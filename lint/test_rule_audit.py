@@ -466,11 +466,11 @@ class SectionFileCitation(unittest.TestCase):
 class CitationTests(unittest.TestCase):
     """`citation_problem` over a throwaway tree: each known-bad file shape must read red."""
 
-    def problem(self, src, test_id, filename="test_x.py"):
-        with tempfile.TemporaryDirectory() as root:
+    def problem(self, src, test_id, filename="test_x.py", **kw):
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as root:
             with open(os.path.join(root, filename), "w", encoding="utf-8") as f:
                 f.write(src)
-            return rule_audit.citation_problem(f"{filename}::{test_id}", root)
+            return rule_audit.citation_problem(f"{filename}::{test_id}", root, **kw)
 
     def test_unittest_method_resolves(self):
         src = "import unittest\nclass T(unittest.TestCase):\n    def test_a(self): pass\n"
@@ -659,6 +659,50 @@ class CitationTests(unittest.TestCase):
     def test_missing_file_is_red(self):
         self.assertIn("does not exist",
                       rule_audit.citation_problem("nope.py::x", tempfile.gettempdir()))
+
+    # exists_only: a Case line needs only proof that the name exists, so the pytest forms resolve and no test runs.
+
+    def test_exists_only_accepts_an_uncalled_pytest_function(self):
+        # Default mode refuses a module function that no live code names; exists_only skips that run proof.
+        problem = self.problem("def test_f(x):\n    assert x\n", "test_f", exists_only=True)
+        self.assertIsNone(problem, "exists_only refused a pytest function that exists: %s" % problem)
+
+    def test_exists_only_accepts_a_pytest_class_method(self):
+        src = "class TestK:\n    def test_m(self):\n        assert True\n"
+        problem = self.problem(src, "TestK::test_m", exists_only=True)
+        self.assertIsNone(problem, "exists_only refused a pytest class method that exists: %s" % problem)
+
+    def test_exists_only_accepts_a_parametrized_name(self):
+        problem = self.problem("def test_f(x):\n    assert x\n", "test_f[1]", exists_only=True)
+        self.assertIsNone(problem, "exists_only refused a parametrized name of a function that exists: %s" % problem)
+
+    def test_exists_only_missing_name_is_a_problem(self):
+        problem = self.problem("def test_f(x):\n    assert x\n", "test_g", exists_only=True)
+        self.assertIn("no test", problem or "", "exists_only passed a name the file does not define")
+
+    def test_exists_only_resolves_a_non_py_id_by_its_literal_name(self):
+        # The scope: the file is a node:test file that registers the name. Default mode starts node to list it.
+        src = NODE_TEST + 'test("it works", () => {});\n'
+        self.assertIn("node:test", src, "scope: the .mjs file must register a node:test case")
+        with mock.patch.object(rule_audit._nowindow, "run") as run:
+            present = self.problem(src, "it works", "t.mjs", exists_only=True)
+            absent = self.problem(src, "it fails", "t.mjs", exists_only=True)
+        self.assertFalse(run.called, "exists_only started node for a .mjs id: %s" % (run.call_args,))
+        self.assertIsNone(present, "exists_only refused a .mjs name the file holds: %s" % present)
+        shell = "run_case 'it works'\n"
+        with self.subTest(case="a .mjs name the file does not hold"):
+            self.assertIsNotNone(absent, "exists_only passed a .mjs name the file does not hold")
+        with self.subTest(case="a .sh name the file holds"):
+            self.assertIsNone(self.problem(shell, "it works", "t.sh", exists_only=True),
+                              "exists_only refused a .sh name the file holds")
+        with self.subTest(case="a .sh name the file does not hold"):
+            self.assertIsNotNone(self.problem(shell, "it fails", "t.sh", exists_only=True),
+                                 "exists_only passed a .sh name the file does not hold")
+        with self.subTest(case="a non-.py file that is absent"):
+            with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as root:
+                self.assertIn("does not exist",
+                              rule_audit.citation_problem("missing.sh::it works", root, exists_only=True) or "",
+                              "exists_only passed a non-.py file that is absent")
 
 
 # The ids hooks/guard.py writes that the old regex reader (a call with the rule third and a plain
@@ -866,7 +910,6 @@ REFUSAL_UNCITED_EXEMPT = {
     "merge:confirm: the local main did not move in": ("refusal-matches-rule", "the local main cannot fast-forward in that tree, so the stop names the fix by hand"),
     "merge:confirm: is not on . Nothing was moved": ("refusal-matches-rule", "the commit is not on origin, so no local move was made, and the stop names only that"),
     "merge:confirm: is not on origin/. Nothing was moved": ("refusal-matches-rule", "the commit is not on origin's base, so no local move was made, and the stop names only that"),
-    "merge:draft_step: the push of was refused": ("refusal-matches-rule", "a plain push was refused, so nothing reaches origin, and the stop prints only that"),
     "merge:ff_main: git fetch origin failed, so the local main": ("refusal-matches-rule", "git fetch failed, so the local main cannot be moved, and the stop prints git's output"),
     "merge:host_default_branch: network error from `gh api repos`": ("refusal-matches-rule", "gh failed on a network error after its retries, and the stop says to run again"),
     "merge:host_default_branch: the default branch cannot be read from gh": ("refusal-matches-rule", "gh could not give the default branch, and the stop prints the error"),

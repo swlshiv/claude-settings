@@ -302,9 +302,12 @@ MAIN_KINDS = {
     "hook-stop-reason-table-chars": "outside-code",
     "hook-system-message-table-chars": "outside-code",
     "hook-text-chars": "outside-doc",
+    "load-per-cpu-darwin": "owner-ruling",
     "prompt-cache-ttl": "outside-doc",
     "prompt-hook-timeout": "outside-doc",
     "read-tool-tokens": "outside-doc",
+    "ready-hook-cleanup": "outside-measured",
+    "ready-mark-head-read": "outside-measured",
     "review-rounds": "owner-ruling",
     "transcript-cleanup-days": "outside-doc",
     "windows-cmdline-chars": "outside-doc",
@@ -542,6 +545,51 @@ class FieldCapTest(ReaderCase):
         module = self.reader([hook_row("fixture-cap-50", 50, ["additionalContext"], enforced=True, verified=True)])
         self.assertEqual(module.limit("fixture-cap-50"), 50,
                          "limit() does not read the fixture row, so the field_cap cases above prove nothing")
+
+
+# The owner's darwin CPU row (B1 a, 18:02 CST Dec 3 2026): the load per CPU for this Mac, read through platform_limit.
+CPU_ROW = {"id": "load-per-cpu-darwin", "value": 4.0, "unit": "load per CPU", "imposer": "owner", "owner_picked": True,
+           "source": "owner, B1 a, 18:02 CST Dec 3 2026: the 5-minute load per CPU", "date": "2026-12-03",
+           "source_kind": "owner-ruling", "platform": "darwin"}
+
+
+class PlatformRowTest(ReaderCase):
+    """The row's platform field: when a row has one, it is a non-empty text naming a platform. The valid pair is
+    accepted first (scope), then each broken platform is refused with a LimitsError that names the field."""
+
+    def test_row_with_an_empty_platform_is_refused_and_named(self):
+        self.assert_refuses([dict(CPU_ROW, platform="")], "load-per-cpu-darwin", "platform")
+
+    def test_row_with_a_platform_that_is_not_text_is_refused_and_named(self):
+        self.assert_refuses([dict(CPU_ROW, platform=5)], "load-per-cpu-darwin", "platform")
+
+    def test_control_darwin_platform_row_is_accepted(self):
+        self.assertIsNone(self.refusal([OUTSIDER, OWNER, CPU_ROW]),
+                          "rows() refuses the darwin CPU row, so the refusals above prove nothing")
+
+
+class PlatformLimitTest(ReaderCase):
+    """platform_limit(base, platform): the limit of the row whose id is base-platform and whose platform field names
+    that platform, or None. The darwin CPU row gives no limit on linux or win32, so no CPU there is judged."""
+
+    def test_control_darwin_row_gives_its_limit_on_darwin(self):
+        module = self.reader([OUTSIDER, OWNER, CPU_ROW])
+        self.assertEqual(module.platform_limit("load-per-cpu", "darwin"), 4.0,
+                         "platform_limit does not give the darwin row's limit on darwin, so the cases below prove nothing")
+
+    def test_darwin_row_gives_no_limit_on_linux(self):
+        module = self.reader([OUTSIDER, OWNER, CPU_ROW])
+        self.assertEqual(module.platform_limit("load-per-cpu", "darwin"), 4.0,
+                         "scope: the darwin row gives no limit on darwin, so the linux case below proves nothing")
+        self.assertIsNone(module.platform_limit("load-per-cpu", "linux"),
+                          "platform_limit gives the darwin row's limit on linux: a linux machine would judge its CPU")
+
+    def test_darwin_row_gives_no_limit_on_win32(self):
+        module = self.reader([OUTSIDER, OWNER, CPU_ROW])
+        self.assertEqual(module.platform_limit("load-per-cpu", "darwin"), 4.0,
+                         "scope: the darwin row gives no limit on darwin, so the win32 case below proves nothing")
+        self.assertIsNone(module.platform_limit("load-per-cpu", "win32"),
+                          "platform_limit gives the darwin row's limit on win32: a Windows machine would judge its CPU")
 
 
 class LiveFileTest(unittest.TestCase):

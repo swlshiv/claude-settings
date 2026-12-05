@@ -3399,12 +3399,12 @@ MUTATIONS = [
     # RULE roadmap-one-writer. A push to the record branch needs the triage tag in the own record, with no
     # set_session_tags call after it (_own_proved_tags, read by record_writer_hit).
     ("roadmap-one-writer: the triage tag is not checked, so any own record is a proof",
-     '            return tags is not None and not tagged_after and ROLE_TAG_PREFIX + role in tags',
-     '            return tags is not None and not tagged_after', "guard",
+     '            if tags is not None and ROLE_TAG_PREFIX + role in tags:',
+     '            if tags is not None:', "guard",
      "a lane's push that names roadmap is refused"),
     ("roadmap-one-writer: a set_session_tags call after the record is ignored",
-     '            return tags is not None and not tagged_after and ROLE_TAG_PREFIX + role in tags',
-     '            return tags is not None and ROLE_TAG_PREFIX + role in tags', "guard",
+     '                return False  # tags set after the record are no proof, and no lease makes them one',
+     '                pass', "guard",
      "a triage record with a set_session_tags call after it is refused a push to roadmap"),
     ("roadmap-one-writer: a push never counts as reaching the record branch",
      '            if not {record, DEFAULT_RECORD_BRANCH} & set(destinations):',
@@ -4215,8 +4215,12 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_scratchpad_owner.py": ["scratchpad-owner"],
     # hooks/guard_agent_tree_scratch.py holds the agent-tree-scratch rule. Its mutants meet that family's section.
     "hooks/guard_agent_tree_scratch.py": ["agent-tree-scratch"],
-    # hooks/guard_search_claim.py holds the send-time Sheet check rule. Its mutants meet the search-claim-matches-search section.
-    "hooks/guard_search_claim.py": ["search-claim-matches-search"],
+    # hooks/guard_search_claim.py holds the send-time Sheet check rule and the gripe check rule. Its mutants meet the
+    # search-claim-matches-search and check-before-add sections.
+    "hooks/guard_search_claim.py": ["search-claim-matches-search", "check-before-add"],
+    # hooks/guard_run_cancel.py holds the run-cancel rule: a cancel of a CI run is refused while its jobs show it moving,
+    # finished, or on the default branch. Its mutants meet that family's section.
+    "hooks/guard_run_cancel.py": ["run-cancel"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
 }

@@ -2646,6 +2646,71 @@ class ConceptPage(unittest.TestCase):
         code, _out = self.cli(root, "--check")
         self.assertEqual(code, 0, "the page that --concepts just wrote should check clean, got %d" % code)
 
+    def raw(self, path):
+        """The bytes of the file at `path`."""
+        with open(path, "rb") as handle:
+            return handle.read()
+
+    # The store stamp moves with the store tip. A page whose rulings lines did not change keeps its bytes, old stamp included.
+    def test_concepts_keeps_the_bytes_of_a_page_whose_rulings_did_not_change_when_the_store_tip_moved(self):
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        built = self.head(root)
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page at the first store commit")
+        before = self.raw(path)
+        self.assertIn(("\n" + self.built_from(built) + "\n").encode("utf-8"), before,
+                      "scope: the page must record the first store commit: %r" % before)
+        moved = self.add_store_commit(root, [concept_entry("r-two", AT, "Ruling two.", quote="Ruling two.")])
+        self.assertEqual(hook_catalog.ruled_store.store_commit(root), moved, "scope: the store tip must move to the new commit")
+        self.assertNotEqual(moved, built, "scope: the new store commit must differ from the page's commit")
+        code, out = self.cli(root)
+        self.assertEqual(code, 0, "--concepts should exit 0 on the moved store, got %d (stdout %r)" % (code, out))
+        after = self.raw(path)
+        changed = sorted(set(after.decode("utf-8").splitlines()) ^ set(before.decode("utf-8").splitlines()))
+        self.assertEqual(after, before, "the store tip moved and ruling r-one did not, so the page should keep its bytes; "
+                         "the write changed these lines: %r" % changed)
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "a page with current rulings and an old store stamp should pass --check, got %d (output %r)" % (code, out))
+
+    def test_concepts_keeps_the_bytes_of_an_old_form_page_with_no_records_line_when_its_rulings_did_not_change(self):
+        """An old-form page has no records line, but its rulings lines are current. A write must keep its bytes."""
+        root, sha = self.records_repo(page=concept_page(["ruling: r-one", "record: concept-decision"]))
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page at the first commit")
+        old = read(path).replace(self.built_records(sha) + "\n\n", "")
+        self.assertNotIn(self.built_records(sha), old, "scope: the old form must carry no records line")
+        put(root, self.FIXTURE_PAGE, old)
+        before = self.raw(path)
+        code, out = self.cli(root)
+        self.assertEqual(code, 0, "--concepts should exit 0 on the old-form page, got %d (stdout %r)" % (code, out))
+        after = self.raw(path)
+        changed = sorted(set(after.decode("utf-8").splitlines()) ^ set(before.decode("utf-8").splitlines()))
+        self.assertEqual(after, before, "the rulings did not change, so the page should keep its bytes; "
+                         "the write changed these lines: %r" % changed)
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "an old-form page with current rulings should pass --check, got %d (output %r)" % (code, out))
+
+    def test_concepts_writes_a_page_missing_only_its_store_line_since_check_needs_that_line(self):
+        """The control: a page whose only missing stamp is the store line is written, because --check fails it without that line."""
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        sha = self.head(root)
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
+        full = read(path)
+        self.assertIn("\n" + self.built_from(sha) + "\n", full, "scope: the written page must carry its store line")
+        bare = full.replace(self.built_from(sha) + "\n\n", "")
+        self.assertNotIn(self.built_from(sha), bare, "scope: the page must lack its store line")
+        put(root, self.FIXTURE_PAGE, bare)
+        code, out = self.cli_text(root, "--check")
+        self.assertNotEqual(code, 0, "scope: --check must fail a page with no store line, got %d (output %r)" % (code, out))
+        self.assertIn("records no store commit", out, "scope: --check must name the missing store line, got %r" % out)
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write a page that lacks only its store line")
+        self.assertEqual(read(path), full, "--concepts should restore the store line and change nothing else")
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "a page with its store line restored should pass --check, got %d (output %r)" % (code, out))
+
     def test_concept_check_fails_a_hand_edit_of_a_page_built_from_its_recorded_commit(self):
         root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
                                [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
@@ -3437,6 +3502,25 @@ class OutsiderNumbersSection(Tree):
         self.assertEqual(code, 1, "--check exits %d after hooks/limits.json changed, not 1: the page is not rendered from that file"
                          % code)
         self.assertIn("catalog", out + err, "--check does not name the stale page: %r" % (out + err))
+
+
+class GeneratedPageSet(unittest.TestCase):
+    """The generated pages a page-only commit may carry (decision records-index-at-merge). One constant names the fully generated pages, and
+    is_generated_page answers for a path: the concept pages come from is_concept_page. merge.py asks the predicate and keeps no copy of the list."""
+
+    def test_generated_pages_names_the_records_and_catalog_pages_as_one_constant(self):
+        pages = getattr(hook_catalog, "GENERATED_PAGES", None)
+        self.assertIsNotNone(pages, "lint/hook_catalog.py has no GENERATED_PAGES constant, so the page-only set has no home")
+        self.assertEqual(set(pages), {"docs/records.md", "docs/catalog.md"}, "GENERATED_PAGES does not list exactly the records and catalog pages")
+
+    def test_is_generated_page_accepts_the_two_pages_and_each_concept_page_and_no_other_path(self):
+        predicate = getattr(hook_catalog, "is_generated_page", None)
+        self.assertIsNotNone(predicate, "lint/hook_catalog.py has no is_generated_page predicate, so merge.py has no home to ask")
+        for rel in ("docs/records.md", "docs/catalog.md", "docs/concepts/merge-pilot.md", "docs\\catalog.md", "docs\\concepts\\merge-pilot.md"):  # the backslash spellings: a Windows path reads the same page
+            self.assertTrue(predicate(rel), "is_generated_page refuses %s, which the generator writes" % rel)
+        for rel in ("docs/concepts/README.md", "docs/concepts/sub/merge-pilot.md", "docs/decisions/merge-pilot.md", "docs/notes.md",
+                    "docs/catalog.md.bak", "notes.txt"):
+            self.assertFalse(predicate(rel), "is_generated_page accepts %s, which the generator does not write" % rel)
 
 
 if __name__ == "__main__":

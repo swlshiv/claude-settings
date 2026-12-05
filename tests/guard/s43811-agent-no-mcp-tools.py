@@ -130,14 +130,20 @@ COST_ROOT = os.path.join(ROOT, "agent-mcp-cost")
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
 PROBE_ENV_DROPS = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_REMOTE", "CLAUDE_PROJECT_DIR",
                    "CS_SESSION_ROLE", "CLAUDE_SCRATCHPAD_BASE")
-# The probe body, run with -c. It records (mode, flags, path) of every open event until the guard returns, then writes
-# the list to PROBE_OUT. Its own write happens after the hook is switched off, so it is not counted.
+# The probe body, run with -c. It records each event named by PROBE_EVENT until the guard returns, then writes the list to
+# PROBE_OUT: (mode, flags, path) for an open, [argv] for a subprocess.Popen start. Its own write happens after the hook is
+# switched off, so it is not counted.
 AUDIT_PROBE = (
     "import json, os, runpy, sys\n"
     "events, done = [], []\n"
+    "want = os.environ.get('PROBE_EVENT', 'open')\n"
     "def hook(event, args):\n"
-    "    if event == 'open' and not done and args and isinstance(args[0], str):\n"
+    "    if event != want or done or not args:\n"
+    "        return\n"
+    "    if event == 'open' and isinstance(args[0], str):\n"
     "        events.append([args[1] if len(args) > 1 else None, args[2] if len(args) > 2 else None, args[0]])\n"
+    "    elif event == 'subprocess.Popen':\n"
+    "        events.append([args[1]])\n"
     "sys.addaudithook(hook)\n"
     "try:\n"
     "    sys.argv = [os.environ['PROBE_GUARD']]\n"
@@ -157,10 +163,11 @@ def is_write_open(event):
     return isinstance(flags, int) and bool(flags & WRITE_FLAGS)
 
 
-def probe_run(label, guard, payload):
-    """Run one payload through `guard` under the audit probe, with a fresh config folder. Returns (stdout, opens, log_lines),
-    where opens is every recorded open and log_lines is what the run left in that folder's guard.log. None when the probe
-    did not finish, so a check reads that as a failure rather than as no opens."""
+def probe_run(label, guard, payload, event="open"):
+    """Run one payload through `guard` under the audit probe, with a fresh config folder. `event` is the audit event the probe
+    records: "open" (the default) or "subprocess.Popen". Returns (stdout, opens, log_lines), where opens is every recorded
+    event and log_lines is what the run left in that folder's guard.log. None when the probe did not finish, so a check
+    reads that as a failure rather than as no events."""
     folder = os.path.join(COST_ROOT, label)
     shutil.rmtree(folder, ignore_errors=True)
     cfg = os.path.join(folder, "cfg")
@@ -170,7 +177,7 @@ def probe_run(label, guard, payload):
     for name in PROBE_ENV_DROPS:
         env.pop(name, None)
     env.update({"CLAUDE_CONFIG_DIR": cfg, "CLAUDE_GUARD_ROOT_PID": str(os.getpid()), "PYTHONDONTWRITEBYTECODE": "1",
-                "PROBE_GUARD": guard, "PROBE_OUT": out_path})
+                "PROBE_GUARD": guard, "PROBE_OUT": out_path, "PROBE_EVENT": event})
     try:
         done = subprocess.run([sys.executable, "-c", AUDIT_PROBE], input=payload, capture_output=True, text=True,
                               env=env, cwd=folder, timeout=120)

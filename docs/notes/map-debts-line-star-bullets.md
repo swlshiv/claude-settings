@@ -1,1 +1,0 @@
-- map-debts-line-star-bullets: PR 4229 (merged): MAP_DEBTS_LINE (heading.mjs:318) matches only `-` bullets, but MAP10 also accepts `*` and `+`. Seen: 2026-12-03 x1

@@ -27,12 +27,16 @@ Four reads, one verdict. Design: docs/decisions/silent-undo-check-design.md.
               branch's own non-merge commits (upstream..head) are replayed oldest first, each counted from its file
               state and its parent's. A slug is refused when its last count change was a delete and head holds more
               copies than that commit left. A note re-added by a non-merge commit passes, and so does a dedupe that
-              keeps a copy. An edit in place changes no count, so it does not keep a note. Cost, per run and per
-              notes path (lint/layout.py, kind debt-notes): a missing file at head, two git reads (`git show`, then
-              `git ls-tree`). A file with no note, one read. A file with a note, two: `git show head:<file>` and one
-              `git log` of upstream..head over the file. When that log names a commit, one `git cat-file --batch`
-              process more (class Blobs) reads each commit's file and its parent's, one commit at a time, so at most
-              two texts are held; each side whose tree lacks the file adds one `git ls-tree`. No process stays running.
+              keeps a copy. An edit in place changes no count, so it does not keep a note. Cost, per run (notes paths
+              from lint/layout.py, kind debt-notes): one `git ls-tree` of head names the paths head holds, and a path
+              it lacks reads as no text with no more reads. A listed file is read through the run's one
+              `git cat-file --batch` process (class Blobs), which the rev reads, the lost-line and restore reads, and the
+              lost-quote reads of the merged tree share. Three reads still use `git show`: a deleted record at upstream
+              (lost quote), and the records page and the concept pages (generated_page, concept_regenerated).
+              A file with no note costs no more. A file with a note adds one `git log` of upstream..head over the file.
+              When that log names a commit, the process reads each commit's file and its parent's, one commit at a
+              time, so at most two texts are held; each side whose tree lacks the file adds one `git ls-tree`. The
+              process is closed when check() ends.
   lost quote  The range deletes a decision record whole, and an owner quote of it (a double-quoted span in a unit that
               the owner-date readers match) or a `Mistake:`/`Harm:` unit is in no kept record, CLAUDE.md, concept page
               (outside its generated block) or `Home:` file. A plain Drops-lines reason does not excuse it: only
@@ -67,6 +71,8 @@ A read that cannot run prints UNKNOWN. Exit 0 locally, exit 1 when env CI is set
 """
 import argparse
 import collections
+import contextlib
+import contextvars
 import difflib
 import json
 import os
@@ -91,9 +97,15 @@ class Unknown(Exception):
     notes = ()
 
 
-def git(cwd, *a, ok=(0,)):
+class ShallowUnknown(Unknown):
+    """The clone is shallow. The merge tool deepens it first, and no reason flag lifts one it could not deepen."""
+
+
+def git(cwd, *a, ok=(0,), input=None):
     # literal pathspecs: a path that starts with `:` is a name, never magic. surrogateescape keeps a non-UTF-8 name exact.
-    r = _nowindow.run(["git", "-C", cwd, *a], capture_output=True, encoding="utf-8", errors="surrogateescape", env=dict(os.environ, GIT_LITERAL_PATHSPECS="1"))
+    # `input` is text for the child's stdin (a read that takes its questions there, such as `diff-tree --stdin`).
+    more = {} if input is None else {"input": input}
+    r = _nowindow.run(["git", "-C", cwd, *a], capture_output=True, encoding="utf-8", errors="surrogateescape", env=dict(os.environ, GIT_LITERAL_PATHSPECS="1"), **more)
     if r.returncode not in ok:
         raise Unknown("git %s failed: %s" % (" ".join(a[:3]), r.stderr.strip() or r.returncode))
     return r.returncode, r.stdout
@@ -167,9 +179,15 @@ def allowed(cwd, rng, pr_body=""):
     """{path: reason} from `Drops-lines: <path> -- <reason>` trailers on any commit of the range
     (a rev or a..b), and from such lines in pr_body (its last_paragraph). A line with no reason excuses nothing."""
     _, out = git(cwd, "log", "--format=%(trailers:key=" + TRAILER + ",valueonly,unfold)", rng)
+    return excuses(out.splitlines(), pr_body)
+
+
+def excuses(trailer_lines, pr_body=""):
+    """The {path: reason} that allowed() returns, from the trailer values of the range's commits (newest commit first,
+    so the oldest reason for a path is the one kept) and the PR body."""
     body = re.findall(r"^" + TRAILER + r":(.*)$", last_paragraph(pr_body), re.I | re.M | re.ASCII)
     res = {}
-    for line in out.splitlines() + body:
+    for line in list(trailer_lines) + body:
         m = re.match(r"\s*(\S.*?)\s+--\s+(\S.*?)\s*$", line)
         if m:
             res[m.group(1)] = m.group(2)
@@ -198,16 +216,34 @@ def judge(items, ok):
     return bad, notes
 
 
-def raw_files(cwd, *revs):
-    """path -> (old blob, new blob) for `git diff-tree old new`, or `--root new` for one rev."""
-    _, out = git(cwd, "diff-tree", "-r", "--no-renames", "-z", "--raw", "--no-abbrev", *revs)
-    t = out.split("\0")
-    res = {}
+_memo = contextvars.ContextVar("silent_undo_memo", default=None)  # check() sets a dict: its reads are made once per run, never across runs (a ref name moves between runs)
+
+
+def memoized(key, read):
+    """read(), made once per check() when a check() is running, else every time. A read that raises is not kept."""
+    memo = _memo.get()
+    if memo is None:
+        return read()
+    if key not in memo:
+        memo[key] = read()
+    return memo[key]
+
+
+def parse_raw(t, res):
+    """Adds each (path -> (old blob, new blob)) of `-z --raw` tokens `t` (meta, path, meta, path ...) to res."""
     for i in range(0, len(t) - 1, 2):
         bits = t[i].split()
         if len(bits) >= 5:
             res[t[i + 1]] = (bits[2], bits[3])
     return res
+
+
+def raw_files(cwd, *revs):
+    """path -> (old blob, new blob) for `git diff-tree old new`, or `--root new` for one rev."""
+    def read():
+        _, out = git(cwd, "diff-tree", "-r", "--no-renames", "-z", "--raw", "--no-abbrev", *revs)
+        return parse_raw(out.split("\0"), {})
+    return memoized(("raw_files", cwd, revs), read)
 
 
 def renamed(cwd, old, new, files):
@@ -380,7 +416,7 @@ def branch_only_lines(cwd, p, bases, path, lines, refs):
             continue
         try:
             if sha not in held:
-                held[sha] = all(git(cwd, "merge-base", "--is-ancestor", sha, r, ok=(0, 1))[0] == 1 for r in refs)
+                held[sha] = all(memoized(("is_ancestor", cwd, sha, r), lambda r=r: git(cwd, "merge-base", "--is-ancestor", sha, r, ok=(0, 1))[0]) == 1 for r in refs)
         except Unknown:
             held[sha] = False
         if held[sha]:
@@ -394,7 +430,8 @@ def branch_only(cwd, p, bases, path, line, refs):
 
 
 class Blobs:
-    """Blob text by `rev:path` through one `git cat-file --batch` process; "" for a path the tree lacks."""
+    """Object reads through one `git cat-file --batch` process: blob text by `rev:path` ("" for a path the tree lacks), and
+    the commit a rev names. check() opens one and every read of the run shares it; a reader called alone opens its own."""
 
     def __init__(self, cwd):
         self.cwd = cwd
@@ -403,27 +440,43 @@ class Blobs:
         except OSError as e:
             raise Unknown("git cat-file failed: %s" % e)
 
-    def get(self, rev, path):
-        if "\n" in path or "\r" in path:  # cat-file reads a line and strips a trailing CR
-            return blob(self.cwd, rev, path)
+    def ask(self, spec, shown):
+        """(sha, type, data) of the object `spec` names, None when the reply says missing. A gitlink has type `submodule` and
+        no data. `shown` names the read in an Unknown."""
         try:
-            self.proc.stdin.write(("%s:%s\n" % (rev, path)).encode("utf-8", "surrogateescape"))
+            self.proc.stdin.write((spec + "\n").encode("utf-8", "surrogateescape"))
             self.proc.stdin.flush()
             line = self.proc.stdout.readline().rstrip(b"\r\n")
             if line.endswith(b" missing"):  # the reply names the spec, which may hold spaces
-                return absent(self.cwd, rev, path)
+                return None
             head = line.split()
             if len(head) > 1 and head[1] == b"submodule":  # a gitlink is no blob: its text is "" (`git show` cannot read it and exits 128)
-                return ""
+                return head[0].decode("ascii", "replace"), "submodule", b""
             if len(head) != 3 or not head[2].isdigit():  # an empty line is EOF: the process died
-                raise Unknown("git cat-file gave no usable header for %s:%s: %r" % (rev[:9], path, line[:80]))
+                raise Unknown("git cat-file gave no usable header for %s: %r" % (shown, line[:80]))
             size = int(head[2])
             data = self.proc.stdout.read(size + 1)  # the reply ends with a newline
         except OSError as e:
-            raise Unknown("git cat-file failed on %s:%s: %s" % (rev[:9], path, e))
+            raise Unknown("git cat-file failed on %s: %s" % (shown, e))
         if len(data) != size + 1:
-            raise Unknown("git cat-file ended early on %s:%s" % (rev[:9], path))
-        return data[:-1].decode("utf-8", "replace") if head[1] == b"blob" else ""
+            raise Unknown("git cat-file ended early on %s" % shown)
+        return head[0].decode("ascii", "replace"), head[1].decode("ascii", "replace"), data[:-1]
+
+    def get(self, rev, path, errors="replace"):
+        """The blob's text. `errors` is how a byte that is no UTF-8 decodes: "replace" (the default), or "surrogateescape", which keeps each such byte distinct as `git show` through git() does."""
+        if "\n" in path or "\r" in path:  # cat-file reads a line and strips a trailing CR
+            return blob(self.cwd, rev, path)
+        got = self.ask("%s:%s" % (rev, path), "%s:%s" % (rev[:9], path))
+        if got is None:
+            return absent(self.cwd, rev, path)
+        return got[2].decode("utf-8", errors) if got[1] == "blob" else ""
+
+    def commit(self, rev):
+        """The full sha of the commit `rev` names, None when it names none: the answer of `git rev-parse --verify -q <rev>^{commit}`."""
+        if "\n" in rev or "\r" in rev:
+            return None
+        got = self.ask(rev + "^{commit}", rev[:9])
+        return got[0] if got is not None and got[1] == "commit" else None
 
     def close(self):
         try:
@@ -434,13 +487,28 @@ class Blobs:
         self.proc.wait()
 
 
-def lost_lines(cwd, m, refs=()):
+@contextlib.contextmanager
+def borrowed(cwd, blobs):
+    """`blobs` when a caller passed the run's reader, else a reader of its own for this one read, closed after it."""
+    if blobs is not None:
+        yield blobs
+        return
+    own = Blobs(cwd)
+    try:
+        yield own
+    finally:
+        own.close()
+
+
+def lost_lines(cwd, m, refs=(), blobs=None, parents=None):
     """[(path, parent, [line])] for merge commit m, of two or more parents. With refs (upstream, then the default branch),
     a lost line whose adding commit no ref holds is the branch's own work and is skipped. The
     test is per line, not per parent: a parent the branch built on an integration branch can still
-    carry main's lines."""
-    _, out = git(cwd, "rev-list", "--parents", "-n", "1", m)
-    parents = out.split()[1:]
+    carry main's lines. `blobs` is the run's reader (check() passes it); `parents` are m's parents when the caller
+    already read them from a `--parents` range."""
+    if parents is None:
+        _, out = git(cwd, "rev-list", "--parents", "-n", "1", m)
+        parents = out.split()[1:]
     if len(parents) < 2:
         return []
     # each parent is read against its merge bases with each other parent, as a two-parent merge reads it. An octopus read against the
@@ -451,8 +519,7 @@ def lost_lines(cwd, m, refs=()):
             rc, out = git(cwd, "merge-base", "--all", p, q, ok=(0, 1))
             bases_of[p, q] = bases_of[q, p] = out.split() if rc == 0 else []
     found = []
-    blobs = Blobs(cwd)
-    try:
+    with borrowed(cwd, blobs) as blobs:
         for p in parents:
             # a pair with no common base has nothing to read against; a parent with no such pair is never flagged
             pairs = [(q, bases_of[p, q]) for q in parents if q != p and bases_of[p, q]]
@@ -471,8 +538,6 @@ def lost_lines(cwd, m, refs=()):
                                                     for q, bases in pairs)]
                 if kept:
                     found.append((path, p, kept))
-    finally:
-        blobs.close()
     return found
 
 
@@ -488,13 +553,13 @@ def removed_by(cwd, blobs, names, p, q, bases, path, line):
     return line not in counts(text_at(q))
 
 
-def unrestored(cwd, h, m, found, unspent):
+def unrestored(cwd, h, m, found, unspent, blobs=None):
     """lost_lines items of merge m less each line that head h holds again in the same path, at least as often as the parent
     held it. unspent (one dict per check(): (path, line) -> head copies not yet used) lets one head copy clear one loss."""
     if not found:
         return []
-    blobs, out = Blobs(cwd), []
-    try:
+    out = []
+    with borrowed(cwd, blobs) as blobs:
         for path, p, lines in found:
             if not blobs.get(m, path):  # the merge renamed or deleted the path: a head copy at that name restores nothing
                 out.append((path, p, lines))
@@ -508,8 +573,6 @@ def unrestored(cwd, h, m, found, unspent):
                     left.append(l)
             if left:
                 out.append((path, p, left))
-    finally:
-        blobs.close()
     return out
 
 
@@ -585,25 +648,54 @@ def hunks(cwd, old, new, path=None):
 
 
 class Commit:
-    def __init__(self, cwd, sha, parent, subject):
-        self.cwd, self.sha, self.parent, self.subject = cwd, sha, parent, subject
+    def __init__(self, cwd, sha, parent, subject, group=None):
+        self.cwd, self.sha, self.parent, self.subject, self.group = cwd, sha, parent, subject, group
         self._files = None
 
     @property
     def files(self):
+        if self._files is None and self.group is not None:
+            read_files(self.cwd, self.group)
         if self._files is None:
             self._files = raw_files(self.cwd, *([self.parent] if self.parent else ["--root"]), self.sha)
         return self._files
 
 
-def first_parent(cwd, rev, limit=0):
+def read_files(cwd, commits):
+    """Sets `_files` of each commit in `commits` that has none, with one `git diff-tree --stdin`: the same files as
+    raw_files(parent, sha) for each, and none for a root commit (see below). Git prints a sha header before the entries of a
+    commit that changed a file and nothing for one that changed none, so a commit with no header has no files."""
+    for c in commits:
+        if c._files is None and not c.parent:
+            c._files = {}  # as raw_files(--root, sha) has always read it: its sha header throws the pairs out of step, so a root commit has no files
+    todo = [c for c in commits if c._files is None]
+    if not todo:
+        return
+    # a line `<commit> <parent>` is the diff parent -> commit, as `diff-tree <parent> <commit>` gives
+    _, out = git(cwd, "diff-tree", "--stdin", "-r", "--no-renames", "-z", "--raw", "--no-abbrev",
+                 input="".join("%s %s\n" % (c.sha, c.parent) for c in todo))
+    t, got, i = out.split("\0"), {}, 0
+    while i < len(t) - 1:
+        sha, i, entries = t[i].strip(), i + 1, []
+        while i < len(t) - 1 and t[i].startswith(":"):  # a header never starts with `:`, a raw entry always does; a path is taken by position
+            entries += t[i:i + 2]
+            i += 2
+        if sha:
+            got[sha] = parse_raw(entries, {})
+    for c in todo:
+        c._files = got.get(c.sha, {})
+
+
+def first_parent(cwd, rev, limit=0, batch=False):  # time-pinned-ok: 0 means no limit, not a number of commits
+    """The commits of rev's first-parent line, newest first. With `batch`, the first `.files` read of any of them reads the
+    files of all of them in one process (see read_files)."""
     a = ["log", "--first-parent", "--format=%H %P%x02%s"] + (["-n%d" % limit] if limit else []) + [rev]
     _, out = git(cwd, *a)
     res = []
     for line in out.splitlines():
         head, _, subj = line.partition("\x02")
         bits = head.split()
-        res.append(Commit(cwd, bits[0], bits[1] if len(bits) > 1 else None, subj))
+        res.append(Commit(cwd, bits[0], bits[1] if len(bits) > 1 else None, subj, res if batch else None))
     return res
 
 
@@ -698,7 +790,7 @@ def note_counts(text):
     return collections.Counter(k for k in map(note_key, text.splitlines()) if k)
 
 
-def revived_notes(cwd, upstream, head):
+def revived_notes(cwd, upstream, head, blobs=None):
     """[(notes path, problem line)] for each note the branch lowered and head holds more copies of than it left. Notes are
     counted per slug. The branch's own non-merge commits (upstream..head) are replayed oldest first, each read from its file
     state and its parent's, never from diff lines. A commit that changes a slug's count is that slug's last event so far.
@@ -715,19 +807,23 @@ def revived_notes(cwd, upstream, head):
     except layout.LayoutError as e:
         raise Unknown("the notes file is not known: %s" % e)
     found = []
-    for path in paths:
-        present = note_counts(blob(cwd, head, path))
-        if not present:
-            continue
-        # --full-history: a merge that brought the file back is TREESAME to the base's side, and default history
-        # simplification would then drop the branch's own delete commit from the walk.
-        _, out = git(cwd, "log", "--no-merges", "--full-history", "--reverse", "--format=%H %P", "%s..%s" % (upstream, head), "--", path)
-        commits = [line.split() for line in out.splitlines() if line.strip()]
-        if not commits:
-            continue
-        last = {}  # slug -> (commit, copies it left) for the last commit that lowered the slug's count
-        blobs = Blobs(cwd)
-        try:
+    # one `ls-tree` names which candidate paths head holds; a path it does not list reads as no text, and is never asked of cat-file
+    listed = {e.partition("\t")[2] for e in git(cwd, "ls-tree", "-z", head, "--", *paths)[1].split("\0") if e} if paths else set()
+    if not listed:
+        return found
+    with borrowed(cwd, blobs) as blobs:
+        for path in paths:
+            # head's text decodes as `git show` through git() did (surrogateescape): two slugs that differ in a non-UTF-8 byte stay two keys
+            present = note_counts(blobs.get(head, path, errors="surrogateescape")) if path in listed else collections.Counter()
+            if not present:
+                continue
+            # --full-history: a merge that brought the file back is TREESAME to the base's side, and default history
+            # simplification would then drop the branch's own delete commit from the walk.
+            _, out = git(cwd, "log", "--no-merges", "--full-history", "--reverse", "--format=%H %P", "%s..%s" % (upstream, head), "--", path)
+            commits = [line.split() for line in out.splitlines() if line.strip()]
+            if not commits:
+                continue
+            last = {}  # slug -> (commit, copies it left) for the last commit that lowered the slug's count
             for sha, *parents in commits:
                 before = note_counts(blobs.get(sha + "^", path)) if parents else collections.Counter()  # a root commit has no parent
                 after = note_counts(blobs.get(sha, path))
@@ -736,16 +832,14 @@ def revived_notes(cwd, upstream, head):
                         last[slug] = (sha, after[slug])
                     elif after[slug] > before[slug]:
                         last.pop(slug, None)
-        finally:
-            blobs.close()
-        for slug in sorted(last):
-            sha, left = last[slug]
-            if present[slug] > left:
-                found.append((path, "%s: note `%s`: head holds %d cop%s, and commit %s left %d. A merge put the extra back, and "
-                              "an edit in place does not keep a note. Delete the extra %s to bring the count back to %d. To keep "
-                              "it on purpose, delete it in one commit and add it back in a later commit."
-                              % (path, slug, present[slug], "y" if present[slug] == 1 else "ies", sha[:9], left,
-                                 "line" if present[slug] - left == 1 else "lines", left)))
+            for slug in sorted(last):
+                sha, left = last[slug]
+                if present[slug] > left:
+                    found.append((path, "%s: note `%s`: head holds %d cop%s, and commit %s left %d. A merge put the extra back, and "
+                                  "an edit in place does not keep a note. Delete the extra %s to bring the count back to %d. To keep "
+                                  "it on purpose, delete it in one commit and add it back in a later commit."
+                                  % (path, slug, present[slug], "y" if present[slug] == 1 else "ies", sha[:9], left,
+                                     "line" if present[slug] - left == 1 else "lines", left)))
     return found
 
 
@@ -889,7 +983,7 @@ def shared_places(cwd, new, blobs, listing):
     return places
 
 
-def lost_quotes(cwd, old, new, files, ok):
+def lost_quotes(cwd, old, new, files, ok, blobs=None):
     """([problem lines], [ALLOWED notes]) for each decision record the range deletes whole whose owner quotes or
     Mistake/Harm units no surviving place holds. Only `Drops-lines: <path> -- superseded by <slug>` excuses a record, and
     only when <slug> is a record on the merged tree with a later owner date. A plain reason excuses nothing."""
@@ -910,8 +1004,7 @@ def lost_quotes(cwd, old, new, files, ok):
         raise Unknown("the owner-date readers cannot load: %s" % e)
     readers = (question_form._OWNER_DATE, answered_claims.OWNER_CITE, question_form.DATE_IN_TEXT)
     problems, notes, shared, listing = [], [], None, None
-    blobs = Blobs(cwd)
-    try:
+    with borrowed(cwd, blobs) as blobs:
         for path in gone:
             text = blob(cwd, old, path)
             items = protected_units(text, readers)
@@ -942,8 +1035,6 @@ def lost_quotes(cwd, old, new, files, ok):
                                 "those, or excuse the record with `Drops-lines: %s -- superseded by <slug>` (a later record)%s%s%s"
                                 % (path, len(lost), path, " [%s]" % why if why else "", shown,
                                    "\n      (+%d more)" % (len(lost) - CAP_SHOWN) if len(lost) > CAP_SHOWN else ""))
-    finally:
-        blobs.close()
     return problems, notes
 
 
@@ -1143,40 +1234,81 @@ def retire_excuses(cwd, upstream, head, pr_body, run_state, paths):
     return {p: why for p, why in got.items() if p in paths}
 
 
+def read_range(cwd, upstream, h):
+    """([(sha, [parent shas])], [Drops-lines trailer values]) of the commits in upstream..h, newest first, from one `git log`.
+    The commits are the ones `rev-list --parents upstream..h` gives, in its order. An empty range means h is at or behind upstream."""
+    _, out = git(cwd, "log", "-z", "--no-show-signature", "--format=%H %P%x01%(trailers:key=" + TRAILER + ",valueonly,unfold)", "%s..%s" % (upstream, h))
+    commits, trailers = [], []
+    for record in out.split("\0"):
+        head, sep, values = record.partition("\x01")  # a trailer value holds no NUL; the first \x01 ends the sha and parents
+        if sep and head.split():
+            sha, *parents = head.split()
+            commits.append((sha, parents))
+            trailers += values.splitlines()
+    return commits, trailers
+
+
 def check(cwd, upstream, head, default=None, tool=None, pr_body="", run_state=None, retire_head=None):
     """(problem lines, ALLOWED notes); no problems is green. Raises Unknown. Reads only the commits
     upstream gained after the branch was cut: from where the branch's own first-parent line left
-    main, up, the fork commit included. The window starts at the fork point, never at a commit time (one-second resolution)."""
+    main, up, the fork commit included. The window starts at the fork point, never at a commit time (one-second resolution).
+    The run starts as few git processes as it can (a test counts them): one `cat-file --batch` answers every rev and file
+    read, and a read the run already made, such as an ancestry test or a diff-tree, is not made again."""
     if git(cwd, "rev-parse", "--is-shallow-repository")[1].strip() != "false":
-        raise Unknown("the history is shallow; fetch with depth 0")
+        raise ShallowUnknown("the history is shallow; fetch with depth 0")
     upstream = resolve_upstream(cwd, upstream)
-    h = git(cwd, "rev-parse", head + "^{commit}")[1].strip()
-    if git(cwd, "merge-base", "--is-ancestor", h, upstream, ok=(0, 1))[0] == 0:
+    token = _memo.set({})
+    try:
+        with borrowed(cwd, None) as blobs:
+            return check_run(cwd, upstream, head, blobs, default, tool, pr_body, run_state, retire_head)
+    finally:
+        _memo.reset(token)
+
+
+def check_run(cwd, upstream, head, blobs, default, tool, pr_body, run_state, retire_head):
+    """check() after the shallow test and resolve_upstream: `upstream` is a ref that names a commit, `blobs` is the run's reader."""
+    def commit_of(rev):
+        sha = blobs.commit(rev)
+        if sha is None:
+            raise Unknown("git rev-parse failed: %s names no commit" % rev)
+        return sha
+    h = commit_of(head)
+    commits, trailers = read_range(cwd, upstream, h)
+    if not commits:
         return [], []  # at or behind upstream: nothing lands
-    ok = allowed(cwd, "%s..%s" % (upstream, h), pr_body)
-    up_sha = git(cwd, "rev-parse", "--verify", "-q", upstream + "^{commit}")[1].strip()  # a failed read raises Unknown
-    shas = [(r, git(cwd, "rev-parse", "--verify", "-q", r + "^{commit}", ok=(0, 1))) for r in ((default,) if default else ("origin/HEAD", "origin/main", "main"))]
+    ok = excuses(trailers, pr_body)
+    parents = dict(commits)
+    up_sha = commit_of(upstream)
     # Reads the default-branch refs in the order origin/HEAD, origin/main, main and keeps the first whose commit
     # differs from upstream's: a ref at upstream's commit holds no line upstream lacks, so local main is still read.
     # Order: decision `silent-undo-check-design`.
-    refs = [upstream] + [r for r, (rc, out) in shas if rc == 0 and out.strip() != up_sha][:1]
+    shas = [(r, blobs.commit(r)) for r in ((default,) if default else ("origin/HEAD", "origin/main", "main"))]
+    refs = [upstream] + [r for r, sha in shas if sha is not None and sha != up_sha][:1]
     items, unspent = [], {}
-    for m in git(cwd, "rev-list", "--merges", "%s..%s" % (upstream, h))[1].split():
-        items += [(x[0], fmt_lost(m, *x)) for x in unrestored(cwd, h, m, lost_lines(cwd, m, refs), unspent)]
-    items += revived_notes(cwd, upstream, h)
+    for m in (sha for sha, ps in commits if len(ps) > 1):
+        items += [(x[0], fmt_lost(m, *x)) for x in unrestored(cwd, h, m, lost_lines(cwd, m, refs, blobs, parents[m]), unspent, blobs)]
+    items += revived_notes(cwd, upstream, h, blobs)
+
+    def merge_base():  # read only where it is used: a conflict, or a fork read that gave no base
+        return memoized(("merge_base", cwd, upstream, h), lambda: git(cwd, "merge-base", upstream, h)[1].strip())
     rc, out = git(cwd, "merge-tree", "--write-tree", upstream, h, ok=(0, 1))
     if rc == 0:
         old, new = upstream, out.split()[0]
     else:  # a conflict leaves no result to read: the branch's own diff off the merge base
-        old, new = git(cwd, "merge-base", upstream, h)[1].strip(), h
+        old, new = merge_base(), h
     files = raw_files(cwd, old, new)
-    base = git(cwd, "merge-base", upstream, h)[1].strip()
-    own = git(cwd, "rev-list", "--first-parent", "%s..%s" % (upstream, h))[1].split()
-    if own:  # the fork point is where the branch's own first-parent line left main, even after it merged main back in
-        rc, fork = git(cwd, "merge-base", upstream, own[-1] + "^", ok=(0, 1))
-        base = fork.strip() if rc == 0 and fork.strip() else base
-    n = int(git(cwd, "rev-list", "--count", "--first-parent", "%s..%s" % (base, upstream))[1]) + 1  # +1: the fork commit
-    earlier = first_parent(cwd, upstream, n)
+    # h is in the range, so the branch's own first-parent line is never empty. It is h and the first parents of each commit of
+    # the range: the commits `rev-list --first-parent upstream..h` names.
+    own, c = [], h
+    while c in parents:
+        own.append(c)
+        c = parents[c][0] if parents[c] else None
+    # the fork point is where the branch's own first-parent line left main, even after it merged main back in
+    rc, fork = git(cwd, "merge-base", upstream, own[-1] + "^", ok=(0, 1))
+    base = fork.strip() if rc == 0 and fork.strip() else merge_base()
+    # a fork at upstream's own commit leaves no commit between: the count is 0 without asking git
+    n = 1 if base == up_sha else int(git(cwd, "rev-list", "--count", "--first-parent", "%s..%s" % (base, upstream))[1]) + 1  # +1: the fork commit
+    earlier = first_parent(cwd, upstream, n, batch=True)
     found = reversals(cwd, old, new, files, earlier)
     regenerated = concept_regenerated(cwd, upstream, old, new, {x[0] for x in found if x[0] not in ok}, tool)
     items += [(x[0], fmt_rev(*x)) for x in found if x[0] not in regenerated]
@@ -1187,7 +1319,7 @@ def check(cwd, upstream, head, default=None, tool=None, pr_body="", run_state=No
     if open_paths:
         ok = dict(retire_excuses(cwd, upstream, retire_head or h, pr_body, run_state, open_paths), **ok)
     bad, notes = judge(items, ok)
-    lost, excused = lost_quotes(cwd, old, new, files, ok)  # this read takes only a superseded-by reason from `ok`; a plain reason excuses nothing here
+    lost, excused = lost_quotes(cwd, old, new, files, ok, blobs)  # this read takes only a superseded-by reason from `ok`; a plain reason excuses nothing here
     bad, notes = bad + lost, notes + excused
     notes += misplaced(cwd, "%s..%s" % (upstream, h)) if bad else []
     return bad, notes
@@ -1196,7 +1328,7 @@ def check(cwd, upstream, head, default=None, tool=None, pr_body="", run_state=No
 def history(cwd, rev, window):
     """(commits read, [problem line]) over a rev's first-parent line and every merge in it."""
     if git(cwd, "rev-parse", "--is-shallow-repository")[1].strip() != "false":
-        raise Unknown("the history is shallow; fetch with depth 0")
+        raise ShallowUnknown("the history is shallow; fetch with depth 0")
     line = first_parent(cwd, rev)
     out = []
     for m in git(cwd, "rev-list", "--merges", rev)[1].split():

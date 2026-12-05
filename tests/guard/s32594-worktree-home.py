@@ -1134,6 +1134,74 @@ LOG_CHECKS_EXTRA.append(("worktree-home: an agent whose home was removed is refu
 LOG_CHECKS_EXTRA.append(("worktree-home: an agent with no record is allowed from the primary", rnh_agent_free_case))
 
 
+# The process starts of a guard call. The probe (s43811's probe_run, event "subprocess.Popen") runs the guard in its own
+# process under an audit hook, so every git start the guard makes is recorded, whichever reader makes it.
+def _starts_git(argv):
+    """True when a recorded process start runs git. The audit event carries the command as a list on POSIX and as one
+    string on Windows, where a quoted program path may hold spaces, so the first word is read with shlex."""
+    import shlex
+    if isinstance(argv, list):
+        first = str(argv[0]) if argv else ""
+    else:
+        try:
+            words = shlex.split(str(argv), posix=False)
+        except ValueError:
+            words = str(argv).split()
+        first = words[0].strip('"') if words else ""
+    return re.split(r"[\\/]", first)[-1].lower() in ("git", "git.exe")
+
+
+def _git_starts(probe):
+    """The argv of each git process start a probe recorded."""
+    _stdout, starts, _log = probe
+    return [item[0] for item in starts if _starts_git(item[0])]
+
+
+def rnh_agent_home_git_starts_case():
+    """Cost of rule worktree-home on an agent's own Bash call from its recorded home. The call is allowed first (scope), then
+    it must start exactly two git processes. Both reads of the clone's common directory run through git_reads._common_dir,
+    two `git rev-parse` each: primary_checkout (guard_checkout.agent_worktree_home) and git_common_dir (read_agent_home). The
+    cut reads the common directory once per call, so one pair of starts goes."""
+    fix = _rnh_fixture()
+    label = "an agent's own Bash call from its recorded home"
+    payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "echo hi"}, "cwd": fix["agent_a"],
+                          "agent_id": RNH_AGENT})
+    probe = probe_run("rnh-agent-git-starts", GUARD, payload, event="subprocess.Popen")
+    if probe is None:
+        return False, "%s: the audit probe did not finish" % label
+    if probe[0].strip():
+        return False, "%s: the call is not allowed, so its starts are not counted: %s" % (label, probe[0].strip()[:160])
+    starts = _git_starts(probe)
+    problems = []
+    if len(starts) != 2:
+        problems.append("%s: %d git processes started, want 2: %s"
+                        % (label, len(starts), " ; ".join(str(argv) for argv in starts)[:400]))
+    return _rnh_result(problems, "an agent's own call from its recorded home starts exactly two git processes")
+
+
+def rnh_orchestrator_git_starts_case():
+    """Control for rnh_agent_home_git_starts_case: the same Bash call with no agent_id starts no git process, so the starts
+    that case counts belong to the agent's home check, and no other rule reads git for this payload."""
+    fix = _rnh_fixture()
+    label = "the same Bash call with no agent_id"
+    payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "echo hi"}, "cwd": fix["agent_a"]})
+    probe = probe_run("rnh-orchestrator-git-starts", GUARD, payload, event="subprocess.Popen")
+    if probe is None:
+        return False, "%s: the audit probe did not finish" % label
+    starts = _git_starts(probe)
+    problems = []
+    if starts:
+        problems.append("%s: %d git processes started, want 0: %s"
+                        % (label, len(starts), " ; ".join(str(argv) for argv in starts)[:400]))
+    return _rnh_result(problems, "the same call with no agent_id starts no git process")
+
+
+LOG_CHECKS_EXTRA.append(("worktree-home: an agent's own Bash call from its recorded home starts exactly two git processes",
+                         rnh_agent_home_git_starts_case))
+LOG_CHECKS_EXTRA.append(("worktree-home: the same Bash call with no agent_id starts no git process",
+                         rnh_orchestrator_git_starts_case))
+
+
 # The checkers that read the log. THE COUNT IS READ FROM THIS LIST, never written beside it: a
 # literal count drifts the moment a case is added, and a suite that miscounts its own cases is a
 # suite a reader stops trusting.

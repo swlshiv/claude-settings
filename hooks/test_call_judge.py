@@ -86,6 +86,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 sys.path.insert(0, os.path.join(REPO, "tests"))
 import lift_line  # noqa: E402  the one reader of the lift line (tests/lift_line.py)
+import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
 ROOT = _test_temp.run_folder()
 atexit.register(shutil.rmtree, ROOT, ignore_errors=True)
@@ -130,9 +131,11 @@ def git(repo, *args):
                           capture_output=True, text=True, env=GIT_ENV, check=True)
 
 
-def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL, visibility=None):
+def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL, visibility=None, notes=None, todo=None):
     """`page` is the repo's waiting-page url. None writes no page key: a repo with no page, which layout reads as unknown.
     `visibility` is "public" or "private", or None for no visibility key (layout reads that as unknown).
+    `notes` maps a slug to the one line of docs/notes/<slug>.md, and `todo` is the text of docs/todo.md. Both default to
+    nothing, so a repo made without them holds neither store.
     A name is cached, so a second call must name the same page and visibility: a different one would silently get the
     first repo."""
     if name in REPOS:
@@ -179,6 +182,19 @@ def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL, visib
         git(repo, "add", "roadmap")
         git(repo, "commit", "-q", "-m", "step notes")
         git(repo, "checkout", "-q", "-")
+    if notes or todo:
+        if notes:
+            folder = os.path.join(repo, "docs", "notes")
+            os.makedirs(folder, exist_ok=True)
+            for slug, line in notes.items():
+                with open(os.path.join(folder, slug + ".md"), "w", encoding="utf-8") as f:
+                    f.write("- %s: %s\n" % (slug, line))
+        if todo:
+            os.makedirs(os.path.join(repo, "docs"), exist_ok=True)
+            with open(os.path.join(repo, "docs", "todo.md"), "w", encoding="utf-8") as f:
+                f.write(todo)
+        git(repo, "add", "docs")
+        git(repo, "commit", "-q", "-m", "note and todo records")
     REPOS[name] = repo
     return repo
 
@@ -249,7 +265,8 @@ def _fake_run(argv, **kwargs):
         f.write(json.dumps({"argv": list(argv), "prompt": prompt}) + "\n")
     if os.environ.get("CJ_MODEL_FAIL"):
         return subprocess.CompletedProcess(argv, 1, stdout="", stderr="stub model failure")
-    return subprocess.CompletedProcess(argv, 0, stdout=json.dumps({"result": os.environ["CJ_ANSWER"]}), stderr="")
+    envelope = dict(json.loads(os.environ.get("CJ_DURATIONS") or "{}"), result=os.environ["CJ_ANSWER"])
+    return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(envelope), stderr="")
 
 
 _real_popen = subprocess.Popen
@@ -345,7 +362,8 @@ def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None):
         write_pass(cfg, *pass_)
     env = {k: v for k, v in os.environ.items() if not k.startswith("CJ_")}
     env.update({"CLAUDE_CONFIG_DIR": cfg, "PYTHONPATH": STUB_DIR, "CJ_LOADED_DIR": base,
-                "CJ_RECORD": os.path.join(base, "calls.jsonl"), "CJ_ANSWER": answer})
+                "CJ_RECORD": os.path.join(base, "calls.jsonl"), "CJ_ANSWER": answer,
+                "CJ_DURATIONS": json.dumps(cost_probe.ENVELOPE_DURATIONS)})  # the envelope a model call returns (ruling 86e)
     if model_fail:
         env["CJ_MODEL_FAIL"] = "1"
     proc = subprocess.run([sys.executable, HOOK], input=stdin_text, capture_output=True, text=True,
@@ -390,11 +408,13 @@ def good_box(goal=GOAL_LINE, problem=PROBLEM_LINE, based=BASED_LINES, options=No
                            "options": options or good_options()}]}
 
 
-def question_input(session=SID_A, agent=None, box=None, cwd=PAGE_REPO):
+def question_input(session=SID_A, agent=None, box=None, cwd=PAGE_REPO, transcript=None):
     payload = {"session_id": session, "tool_name": "AskUserQuestion", "tool_input": box or good_box(),
                "cwd": cwd}
     if agent:
         payload["agent_id"] = agent
+    if transcript:
+        payload["transcript_path"] = transcript  # the session's transcript, which the search-claim check reads
     return json.dumps(payload)
 
 
@@ -509,6 +529,9 @@ def case_agent_refusal():
           and d.get("permissionDecision") == "deny" and "name the files" in r.reason(), detail(r))
     check("agent: the deny names rule spawn-judge and logs one deny line",
           "spawn-judge" in r.reason() and r.log.count("\tdeny\tspawn-judge\t") == 1, detail(r))
+    deny = [line.split("\t") for line in r.log.split("\n") if "\tdeny\tspawn-judge\t" in line]
+    check("agent: the spawn-judge deny line's matched field opens with the envelope's durations (ruling 86e)",
+          len(deny) == 1 and len(deny[0]) >= 5 and deny[0][4].startswith(cost_probe.LINE_DURATIONS), detail(r))
     check("agent: one model call, claude-sonnet-5-5, no effort", len(r.calls) == 1
           and model_of(r.calls[0]["argv"]) == AGENT_MODEL and "--effort" not in r.calls[0]["argv"], detail(r))
     prompt = r.calls[0]["prompt"] if r.calls else ""
@@ -666,6 +689,106 @@ def case_question():
                   r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny", detail(r))
     r = run_hook(question_input(), answer=ALLOW)
     check("question: an ok answer is empty stdout", r.code == 0 and r.out == "" and len(r.calls) == 1, detail(r))
+
+
+# ------------------------------------------------------------------ the question box: a none is backed by the tool
+#
+# A "none" in a question to the owner is checked on the question box too (owner, 15:03 CST Dec 2, 2026, ruling 53a; the box
+# runs through this judge, not guard.py). The judge answers ok in every case here, so a refusal can only come from the check
+# that reads the session transcript. A refusal names the rule search-claim-matches-search.
+SC_BOX_RULE = "search-claim-matches-search"
+SC_BOX_PROBLEM_NONE = "Problem (risk): The repo has no merge queue, so the change needs your word."
+SC_BOX_LINE_NONE = "Sheet check: merge queue -> none"
+# The box keeps its Problem line, which the question form reads in order; the Sheet check line sits under it.
+SC_BOX_PROBLEM_SHEET = "Problem (risk): the change needs your word about the queue.\n" + SC_BOX_LINE_NONE
+SC_BOX_INCIDENT = "Problem (risk): No inbox cleanup item found on the open sheet."
+SC_BOX_SHEET = "ledger/claude-settings-open-work.md"
+
+
+def sc_box_transcript(name, results):
+    """A session transcript file of `name`: the user's ask, then one Bash call per (command, result, error) of `results`."""
+    records = [{"type": "user", "message": {"role": "user", "content": "check the sheet"}}]
+    for index, (command, text, error) in enumerate(results):
+        use = "sc%d" % index
+        records.append({"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": use, "name": "Bash", "input": {"command": command}}]}})
+        records.append({"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": use, "content": text, "is_error": error}]}})
+    path = os.path.join(ROOT, name + ".jsonl")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(json.dumps(r) for r in records) + "\n")
+    return path
+
+
+SC_BOX_UNSEARCHED = sc_box_transcript("sc-box-unsearched", [("git status --short", "", False)])
+SC_BOX_ZERO = sc_box_transcript("sc-box-zero", [('bin/item-search "merge queue"',
+                                                 "0 hits in %s for merge queue" % SC_BOX_SHEET, False)])
+SC_BOX_THREE = sc_box_transcript("sc-box-three", [('bin/item-search "merge queue"',
+                                                   "%s:75: merge queue reader\n%s:331: merge queue trial\n"
+                                                   "%s:336: merge queue owner\n3 hits in %s for merge queue"
+                                                   % (SC_BOX_SHEET, SC_BOX_SHEET, SC_BOX_SHEET, SC_BOX_SHEET), False)])
+SC_BOX_GREP_NONE = sc_box_transcript("sc-box-grep-none", [("git show origin/ledger/sim-manager:%s | grep -n prune"
+                                                          % SC_BOX_SHEET, "Exit code 1", True)])
+
+
+def sc_box_refused(r):
+    """True when the run refused the box on the search-claim rule."""
+    d = r.deny() or {}
+    return d.get("permissionDecision") == "deny" and SC_BOX_RULE in r.reason()
+
+
+def case_question_box_prose_none_with_no_search_is_refused():
+    # Catches: a none of the repo asked in a box, with no search of the sheet and no Sheet check line.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_NONE), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
+    check("question box: a prose none of the repo with no search is refused on the search-claim rule", sc_box_refused(r),
+          detail(r))
+
+
+def case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed():
+    # Control: the box's Sheet check none, backed by the tool's 0 hits line over the sheet, passes.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET), transcript=SC_BOX_ZERO), answer=ALLOW)
+    check("question box: a Sheet check none backed by item-search 0 hits over the sheet is allowed",
+          r.code == 0 and not (r.deny() or {}), detail(r))
+
+
+def case_question_box_sheet_check_none_with_no_search_is_refused():
+    # Catches: a Sheet check none in a box with no search before it.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
+    check("question box: a Sheet check none with no search before it is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
+
+
+F9_BOX_PROSE_NONE = "Problem (risk): the open sheet has no rollback item for lanes.\n" + SC_BOX_LINE_NONE
+
+
+def case_question_box_prose_none_beside_a_backed_sheet_check_none_is_refused():
+    # Catches: a box whose Sheet check none is backed, with a prose none of the open sheet under the Problem line. The
+    # backed Sheet check clears its own line only. The prose none still reads as unbacked, so the box is refused on it.
+    r = run_hook(question_input(box=good_box(problem=F9_BOX_PROSE_NONE), transcript=SC_BOX_ZERO), answer=ALLOW)
+    check("question box: a prose none of the open sheet beside a backed Sheet check none is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
+
+
+def case_question_box_grep_exit_1_backs_no_none():
+    # Catches: the Dec 2 incident's search (a plain grep of prune that exited 1) backing a none in a box.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET.replace("merge queue", "prune")),
+                                transcript=SC_BOX_GREP_NONE), answer=ALLOW)
+    check("question box: a none backed by a plain grep that exited 1 is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
+
+
+def case_question_box_three_hits_back_no_none():
+    # Catches: a none in a box while the tool printed three hits for the word.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET), transcript=SC_BOX_THREE), answer=ALLOW)
+    check("question box: a none with three hits printed by item-search is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
+
+
+def case_question_box_incident_none_naming_the_sheet_is_refused():
+    # Catches: the incident's own sentence, naming the open sheet, asked in a box with no search of it.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_INCIDENT), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
+    check("question box: the incident's none naming the open sheet is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
 
 
 def case_question_departs():
@@ -1523,7 +1646,10 @@ def case_settings_row():
     matcher = set((entry.get("matcher") or "").split("|"))
     check("settings: its matcher is Agent, AskUserQuestion and ArtifactData",
           matcher == {"Agent", "AskUserQuestion", "ArtifactData"}, entry.get("matcher"))
-    check("settings: its timeout exceeds the longest model call (60 s)", hook.get("timeout", 0) > 60, hook)
+    # Ruling 86e: every judge hook takes the command-hook-timeout row, the app's 600 s (the spawn and question judges
+    # share the one hook). The fail-closed question call inside it keeps its own 60 s, pinned by CostTests.
+    row = limits.limit("command-hook-timeout")
+    check("settings: its timeout is the command-hook-timeout row (%r s)" % row, hook.get("timeout") == row, hook)
     empty = os.path.join(ROOT, "empty-config")
     os.makedirs(empty, exist_ok=True)
     proc = subprocess.run(["sh", "-c", hook["command"]], input="{}", capture_output=True, text=True,
@@ -1756,6 +1882,10 @@ def case_unshown_id_takes_the_unvetted_path():
     check("unshown id: a refusal citing an id not shown takes the Unvetted path, not a plain refusal",
           r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and "Unvetted:" in r.reason(),
           detail(r))
+    # The model's verdict is the cause, so its durations open the deny line's matched field (ruling 86e).
+    deny = [line.split("\t") for line in r.log.split("\n") if "\tdeny\t" in line]
+    check("unshown id: the bogus-cite deny line's matched field opens with the envelope's durations (ruling 86e)",
+          len(deny) == 1 and len(deny[0]) >= 5 and deny[0][4].startswith(cost_probe.LINE_DURATIONS), detail(r))
 
 
 def case_marker_does_not_skip_the_check():
@@ -2186,6 +2316,9 @@ class CostTests(unittest.TestCase):
                                 "prompt": "Build the parser."}}
         run = self.fire(json.dumps(spawn), [[json.loads(ALLOW), None]])
         self.assertEqual((run["code"], len(run["models"])), (0, 1), "one spawn, one model call; got %r" % run["models"])
+        row = limits.limit("command-hook-timeout")  # ruling 86e: the spawn judge fails open, so its call takes the row whole
+        self.assertEqual(run["models"][0]["timeout"], row,
+                         "the spawn call waits %r s, want the command-hook-timeout row's %r s" % (run["models"][0]["timeout"], row))
         self.assertEqual(run["children"], [], "an Agent spawn starts no child, so no git read; got %r" % run["children"])
         self.assertEqual(run["files"], [], "an allowed spawn writes no file; got %r" % run["files"])
 
@@ -2201,6 +2334,8 @@ class CostTests(unittest.TestCase):
         box = good_box(goal=CI_GOAL, problem=CI_PROBLEM, based=CI_BASED, options=CI_CHAT_OPTIONS)
         run = self.fire(question_input(box=box, cwd=CI_REPO), [[json.loads(ALLOW), None]])
         self.assertEqual(len(run["models"]), 1, "one judged question, one model call; got %r" % run["models"])
+        self.assertEqual(run["models"][0]["timeout"], 60,
+                         "a question call is fail-closed and keeps its 60 s inner limit; got %r" % run["models"][0]["timeout"])
         self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
                          "the two children are the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
         self.assertEqual(run["files"], [], "an allowed question writes no file; got %r" % run["files"])
@@ -2234,6 +2369,15 @@ class CostTests(unittest.TestCase):
         self.assertIsNotNone(row, "settings.json has a UserPromptSubmit row for local_time.py")
         self.assertLess(call_judge.OPUS_ASK_TIMEOUT + call_judge.OPUS_SCOPE_TIMEOUT, row,
                         "the two reads, back to back, end before the row's hook timeout")
+
+    def test_the_fail_closed_inner_limits_keep_their_values(self):
+        # Control (ruling 86e). Ruling 86e moves the fail-open judges only. The fail-closed limits here answer Unvetted or
+        # ask the owner on a timeout, so they keep their values until the owner's margin answer (PR 2).
+        import call_judge
+        self.assertEqual((call_judge.QUESTION_TIMEOUT, call_judge.PAST_RULING_TIMEOUT), (60, 60),
+                         "the question call and the report guard's past-ruling call keep 60 s")
+        self.assertEqual((call_judge.OPUS_ASK_TIMEOUT, call_judge.OPUS_SCOPE_TIMEOUT), (20, 8),
+                         "the local_time asks keep their 20 s and 8 s")
 
 
 # ------------------------------------------------------------------ the judge's words never reach a refusal (debt judge-dash-order-passes)
@@ -2431,7 +2575,12 @@ def case_past_ruling_cite_of_a_record_cut_from_the_block_is_bogus():
 def main():
     for case in (case_agent_refusal, case_spawn_prompt_bars_a_lane_waiting_page_write, case_agent_override, case_explore_row_is_vetoed,
                  case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,
-                 case_question_departs, case_page_fixture_passes_the_form, case_page_reject_and_accept,
+                 case_question_departs, case_question_box_prose_none_with_no_search_is_refused,
+                 case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed,
+                 case_question_box_sheet_check_none_with_no_search_is_refused, case_question_box_grep_exit_1_backs_no_none,
+                 case_question_box_prose_none_beside_a_backed_sheet_check_none_is_refused,
+                 case_question_box_three_hits_back_no_none, case_question_box_incident_none_naming_the_sheet_is_refused,
+                 case_page_fixture_passes_the_form, case_page_reject_and_accept,
                  case_page_no_model_call, case_page_batch_one_call, case_page_override,
                  case_page_model_failure_fails_open, case_page_str_replace_judged,
                  case_page_task_item_judged, case_page_task_exempt_from_decision_items, case_page_steps_judged,

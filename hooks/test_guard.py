@@ -237,6 +237,7 @@ FAMILIES = {
     "browser-keychain": "a Chromium launched with no mock keychain: a shell command, a script a command runs or writes, the Playwright CLI and a Chromium binary are refused without both switches; a Write, Edit or MultiEdit of a script is judged on the launches it adds; the flagged, other-browser, --version, commented and quoted forms pass",
     "load-brake": "the machine-load brake: busy and full on start calls, full on an agent's or a lane session's shell or file write (a lane session's own record tags cs-build:lane), the reader seam, no child process, no per-call read, no CPU read or wait, the cloud full-disk refusal of a start (CLAUDE_CODE_REMOTE=true reads the disk once at a start, and nothing on a running agent or lane), the neutral load every other family's lane call meets",
     "agent-remote-tools": "an agent's call to an outward claude-code-remote tool is refused; the session's own call, an agent_type with no agent_id, and the read tools keep their verdict",
+    "agent-browser-file-open": "an agent's call (a non-empty agent_id) that opens a file: URL through mcp__Claude_Browser__ or mcp__remote-devices__Claude_Browser__ navigate, preview_start, or a browser_batch item of navigate or preview_start is refused, naming `shoot --file <path>`; the main session's call, an empty agent_id, a localhost, https or back URL, and a batch of https items keep their verdict",
     "agent-no-mcp-tools": "an agent's call to an MCP tool that the settings.json allow list does not cover is refused by agent-no-mcp-tools, with the reason that an agent cannot answer a permission prompt; the session's own call, a covered tool, and an outward claude-code-remote tool keep their verdict",
     "agent-full-lint": "an agent's call that runs a full local check is refused by agent-full-lint: bin/cheap-lints with no --diff in any spelling (plain, relative, python, .cmd, chained, in the background, inside verdict), merge <N> --fast-checks, and a foreground bin/ci-job --lint; its remedy names --diff and never a refused flag. The diff-scoped cheap-lints run, a test file run directly, one bin/ci-job checks --step check with --scoped and --base, and text that only names a command pass, and the session itself passes every form",
     "start-session-audit": "the one PostToolUse command for start_session: a start with an unread handoff prints the stop line (interrupt_session or archive_session), no model is a reason to flag (a Haiku start included), and any other start prints nothing",
@@ -249,7 +250,9 @@ FAMILIES = {
     "fixtureless": "the fixtureless set, checked fresh: each member gives the result it gives with every lazy fixture built, in a fresh process with only its named fixtures built",
     "pipe-hides-git-failure": "a git write (switch, checkout, merge, rebase, cherry-pick, revert, tag, branch, stash and the other write verbs) whose output is piped, with a later command after that pipeline in the same call (;, &&, a newline, || ): refused, since the pipeline's status is the filter's, unless covered; covered is pipefail set earlier with every join to the end of the call &&, or -e and pipefail both set earlier with no || right after the pipeline (set -euo pipefail, set -e -o pipefail, set -o errexit -o pipefail); pipefail or -e alone joined by ; is refused; a bare stash is a write, while stash list and show are reads; a piped git read, a piped write that is last in the call, a write that is not piped, and the form only mentioned in quoted, heredoc or multi-line text pass",
     "search-claim-matches-search": "a Sheet check line in an outgoing message (SendMessage, mcp__ccd_session_mgmt__send_message, mcp__claude-code-remote__send_message) is refused at send time unless a search of the open sheet ran earlier in the session; a quoted, blockquoted or template line is no claim; a send with no Sheet check line opens no transcript",
-    "hook-timeout": "the PreToolUse guard.py hook's timeout in settings.json equals the command-hook-timeout row in hooks/limits.json (ruling 58b); the SubagentStop entry is not judged",
+    "check-before-add": "an Edit that adds a top-level gripe under the open sheet's Open gripes heading states Check: new, Check: fits <id> or Check: changes <id>, after an item-search whose stores line names the sheet; the guard never judges whether the gripe is new",
+    "hook-timeout": "the PreToolUse guard.py hook's timeout, and each judge hook's (the command hooks the model table names, except local_time on UserPromptSubmit), equal the command-hook-timeout row in hooks/limits.json (rulings 58b, 86e); the SubagentStop entry is not judged",
+    "run-cancel": "a cancel of a CI run (gh run cancel, gh api POST to .../cancel or .../force-cancel, or the MCP cancel_workflow_run call) is refused while the run's jobs show it moving: a job in progress whose step finished within the last few minutes, a run on the default branch, or a run whose jobs are all completed; a job in progress whose last step finished 2 h before passes; a failed jobs read passes (rests on owner question 95); quoted or heredoc text passes; a cancel makes exactly one gh call",
     "misc": "anything outside a tagged section",
 }
 GUARD_FAMILY = os.environ.get("GUARD_FAMILY", "")
@@ -1085,6 +1088,31 @@ for _prefix, _family_name in LOG_RULE_FAMILY:
         sys.exit("fixture setup failed: log family prefix %r matches %d log checks, want 1"
                  % (_prefix, len(_hits)))
     LOG_FAMILY[_hits[0]] = _family_name
+
+
+# B4, ruling 59a: the clock the ready budget counts from is the guard's load start. guard.py sets guard_merge's HOOK_START to its own
+# _load_start after its load loop. Both names are read with getattr, so a name that is absent is an assert, not a crash.
+RB_B4_LABEL = "ready-budget: guard_merge counts its budget from the guard's load start, _load_start (ruling 59a)"
+
+
+def rb_case_guard_hands_its_load_start_to_guard_merge():
+    guard = _load_guard_module()  # the guard under test, loaded in this process; its load loop runs at import
+    merge = sys.modules.get("guard_merge")
+    if merge is None:
+        return False, "scope: guard.py loaded no guard_merge module, so no clock is handed over"
+    hook_start = getattr(merge, "HOOK_START", None)
+    load_start = getattr(guard, "_load_start", None)
+    if not isinstance(hook_start, (int, float)) or isinstance(hook_start, bool):
+        return False, "guard_merge.HOOK_START is %r, want guard's load start: the ready budget counts from the first read" % (hook_start,)
+    if not isinstance(load_start, (int, float)) or isinstance(load_start, bool):
+        return False, "guard.py holds no load start (_load_start) to hand guard_merge"
+    if hook_start != load_start:
+        return False, "guard_merge.HOOK_START is %r, want guard's _load_start %r" % (hook_start, load_start)
+    return True, "guard_merge counts its budget from guard's load start, %r" % (load_start,)
+
+
+LOG_FAMILY[RB_B4_LABEL] = "ready-mcp-mark-guard"
+LOG_CHECKS = LOG_CHECKS + ((RB_B4_LABEL, rb_case_guard_hands_its_load_start_to_guard_merge),)
 
 # A case or log check with a family that FAMILIES does not name would hide from GUARD_FAMILY.
 _UNNAMED = sorted({c["family"] for c in CASES} - set(FAMILIES))

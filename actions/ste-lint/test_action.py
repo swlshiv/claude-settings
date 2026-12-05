@@ -36,7 +36,7 @@ passing lint exits 0 with the drift on stderr, a failing lint still exits 1, and
 with `pin note` on its line, and that line holds the drift line's marker and its whole text. Without --lint (`--step`, as merge's ready checks run it), a drifted pin still FAILs.
 Also asserts that every temp file and folder the step makes (its mktemp calls, logged by a shim) is gone when it exits, on
 each way it ends: lint pass and fail, the no-file returns, the unknown read, scope all's audit, and a set -e failure."""
-import ast, atexit, contextlib, errno, json, os, re, shlex, shutil, subprocess, sys, tempfile, time, uuid
+import atexit, contextlib, errno, json, os, re, shlex, shutil, subprocess, sys, tempfile, time, uuid
 
 # A diagnostic print of a non-ASCII name crashed on a cp1252 console (Windows). Print UTF-8, escape what it cannot show.
 sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
@@ -870,7 +870,8 @@ def latin1_name_refusal(make=make_file):
     ValueError that is not a codec error, raises."""
     with scratch("latin1-probe") as d:
         try:
-            make(os.path.join(os.fsencode(d), LATIN1_BYTES))
+            # os.path.join decodes bytes as UTF-8 on Windows, so it raises on the 0xE9 byte before make runs. Join by hand.
+            make(os.fsencode(d) + os.fsencode(os.sep) + LATIN1_BYTES)
             names = os.listdir(os.fsencode(d))
         except OSError as e:
             if e.errno != errno.EILSEQ:
@@ -1288,36 +1289,15 @@ for scope in ("all", "changed"):
 # The pin check. A scratch claude-settings clone holds the command, its imports and LINT_FILES, so the
 # command's ROOT is that clone. History: A, then C changes the lint, then D changes only README.md (HEAD).
 # E, off D on a side branch, changes the lint again: a pin this copy does not hold.
-src = open(CMD, encoding="utf-8").read()
-m = re.search(r"^LINT_FILES = (\([^)]*\))", src, re.M)
-check("the command names the files the step runs (LINT_FILES)", bool(m), "")
-LINT_FILES = ast.literal_eval(m.group(1)) if m else ()
+import pin_files  # noqa: E402  the one home of the pinned set: LINT_ENTRIES and LINT_HAND read from the command's source (hooks/pin_files.py)
+try:
+    LINT_FILES, read_err = tuple(pin_files.from_source(CMD, ROOT)), ""
+except (OSError, SyntaxError, ValueError) as e:
+    LINT_FILES, read_err = (), repr(e)
+check("the command names the files the step runs (LINT_FILES)", bool(LINT_FILES), read_err)
 # The linter's imports, followed at any depth through lint/ and hooks/ (the folders its sys.path reaches).
 # The pin check hashes only LINT_FILES, so every file these imports reach must be listed there.
-IMPORT_DIRS = ("lint", "hooks")
-
-
-def repo_imports(rel):
-    """The lint/ and hooks/ files that the module at `rel` imports, as repo-relative paths."""
-    tree = ast.parse(open(os.path.join(ROOT, rel), encoding="utf-8").read())
-    mods = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-    mods |= {n.module.split(".")[0] for n in ast.walk(tree)
-             if isinstance(n, ast.ImportFrom) and n.module and not n.level}
-    return sorted("%s/%s.py" % (d, m) for m in mods for d in IMPORT_DIRS
-                  if os.path.exists(os.path.join(ROOT, d, m + ".py")))
-
-
-def import_closure(entry):
-    seen, todo = set(), [entry]
-    while todo:
-        rel = todo.pop()
-        if rel not in seen:
-            seen.add(rel)
-            todo.extend(repo_imports(rel))
-    return seen
-
-
-reached = set().union(*(import_closure(e) for e in ("lint/ste_lint.py", "lint/layout.py")))
+reached = pin_files.import_closure(ROOT, ("lint/ste_lint.py", "lint/layout.py"))
 for rel in sorted(reached):
     check("LINT_FILES holds %s, which the linter imports" % rel, rel in LINT_FILES,
           "%s is imported by the linter (lint/ and hooks/ at any depth), and LINT_FILES in bin/ste-changed omits it" % rel)

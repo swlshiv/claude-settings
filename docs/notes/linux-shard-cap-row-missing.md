@@ -1,0 +1,1 @@
+- linux-shard-cap-row-missing: Decision `ci-job-caps` has no table row for the three Linux shard jobs of `lane-touched-tests.yml` (PR 4298, the three Linux shards, review finding F3). Unmeasured: whether each shard stays under 80% of a cap. Since ruling 102a deleted the `run` job cap, the row would record readings only. Seen: 2026-12-04 x1

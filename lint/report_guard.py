@@ -3418,7 +3418,7 @@ REVIEW_HISTORY_RE = re.compile(
 REVIEW_CLAUSE_SPLIT_RE = re.compile(r"[,;]|--")
 REVIEW_PR_RE = re.compile(r"(?<![\w&])#(\d+)\b|\bPRs?\s*#?(\d+)\b|/pull/(\d+)\b", re.I)
 REVIEW_READ_TIMEOUT = 30  # seconds for one gh read
-REVIEW_CHECK_BUDGET = 70  # seconds for the whole review check of one reply, under the Stop hook's 80 s timeout (settings.json); the question and relay checks run outside this budget
+REVIEW_CHECK_BUDGET = 70  # seconds for the whole review check of one reply, under the Stop hook's timeout, the command-hook-timeout row (settings.json); the question and relay checks run outside this budget
 REVIEW_NO_PR = (
     "Review-record guard: a line of this reply claims a review PASS but names no pull request. Name it as #<n> on that "
     "line, and give it a review record for its live head (`merge <pr> --review-record ...`, then post the record on the PR)."
@@ -3834,10 +3834,10 @@ def past_ruling_problem(asked, cwd, whole=None, session=None):
     try:
         # Cost: one appended guard.log line per refusal, no new file and no process. Reader: the guard cull
         # (lint/guard_log_report.py), which weighs the false alarms of rule past-ruling. A log that cannot be
-        # written never turns the refusal into an Unvetted one.
+        # written never turns the refusal into an Unvetted one. The line's matched field holds the model call's durations.
         import guard_core
         guard_core.set_log_session(session)
-        guard_core.record("Stop", "deny", question_form.PAST_RULING_RULE, "")
+        guard_core.record("Stop", "deny", question_form.PAST_RULING_RULE, decision_watch.with_durations(verdict))
     except Exception as exc:
         print("past-ruling log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
     return RELAY_RULE_REASON % text
@@ -4007,7 +4007,7 @@ def triage_hold(hook, records, active):
             return ""
         _hooks_on_path()
         from guard_merge import _own_role_proved
-        if not _own_role_proved(hook.get("transcript_path"), HOLD_TIER):  # glossary-ok: HOLD_TIER is the existing name
+        if not _own_role_proved(hook.get("transcript_path"), HOLD_TIER, hook.get("session_id") or "", hook.get("cwd")):  # glossary-ok: HOLD_TIER is the existing name
             return ""
         if active and _names_every(input_needed_section(last_reply(hook)), entries):
             return ""
@@ -4059,7 +4059,7 @@ def model_line_problem(hook, records, reply):
 SEARCH_CLAIM_CHECK = "Search-claim guard"
 SEARCH_CLAIM_REASON = owner_line(
     SEARCH_CLAIM_CHECK, "a Sheet check line or a none asked of the owner rests on no search this session over the place it names")
-SEARCH_CLAIM_CUE_RE = re.compile(r"sheet check(?:\*\*|__)?:|\bno(?:ne)?\b", re.I)  # the cheap first test: no match, no further read
+SEARCH_CLAIM_CUE_RE = search_claims.CUE_RE  # the cheap first test: no match, no further read
 _SEARCH_NONE_VERBS = (r"(?:has|have|had|holds?|contains?|names?|lists?|mentions?|shows?|adds?|exists?|matche?s?|plans?|"
                       r"builds?|defines?|records?|finds?|found|" + _clause.EXISTENTIAL_PATTERN + r")")
 SEARCH_NONE_RE = re.compile(
@@ -4110,6 +4110,18 @@ def search_claim_rows(text):
     """The rows of `text` that make a claim: its own prose, outside fences and blockquotes with no report label. The one
     row reader of the Sheet check line, for the Stop check below and for the send-time check (hooks/guard_search_claim.py)."""
     return [body for body, ok in _read_quote(_prose_rows(text, questions=True)) if ok]
+
+
+BOX_LABEL_RE = re.compile(r"^\s*[A-Z][A-Za-z ]{0,24}(?:\([a-z ]+\))?:\s+")  # `Problem (risk): ` opens a line of a question box
+
+
+def armed_none_sentences(rows, labelled=False):
+    """The sentences of `rows` that say none of the open sheet, the ledger, open work or "the repo has no" (SEARCH_ARM_RE):
+    the nones that demand a Sheet check line. `labelled`: each row of a question box opens with a label (`Problem (risk):`)
+    that is cut first, so the sentence under it reads as a sentence. A Sheet check line keeps its label, being the form."""
+    if labelled:
+        rows = [row if search_claims.SHEET_LINE_RE.match(row) else BOX_LABEL_RE.sub("", row, count=1) for row in rows]
+    return [s for s in _none_sentences(rows) if SEARCH_ARM_RE.search(s)]
 
 
 def search_claim_problem(records, text, path):

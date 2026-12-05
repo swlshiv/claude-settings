@@ -114,6 +114,7 @@ NO_MD = [
     'Stop-hook hand-off cite suite',
     'Stop-hook model line suite',
     'Stop-hook sheet check suite',
+    'Item search tool suite',
     'Clause parser suite',
     'Stop-hook landing fixture suite',
     'Ruling home fixture suite',
@@ -411,6 +412,7 @@ MAIN_STEPS = [
     'Stop-hook hand-off cite suite',
     'Stop-hook model line suite',
     'Stop-hook sheet check suite',
+    'Item search tool suite',
     'Clause parser suite',
     'Stop-hook cannot-claim suite',
     'Stop-hook landing fixture suite',
@@ -513,6 +515,7 @@ MAIN_STEPS = [
     'Retired names, one word per meaning',
     'project-ops skill scaffold suite',
     'ios-apps skill starter suite',
+    'sim-test fixture suite',
     'Mod version bump',
     'Ruling kind fixture suite',
     'Ruling kind check',
@@ -554,7 +557,7 @@ MAIN_STEPS = [
 # turns the guard red; so does a listed name the file no longer names.
 ALLOWED = {
     "hooks/test_agent_brief.py": (["debts/notes.md", "docs/debts/notes.md"], "the old notes file names the brief is compared against, in its text and in a temp cwd; neither file is opened"),
-    "hooks/test_call_judge.py": (["README.md", "docs/design/last-answer-notes.md"], "README.md is written into a temp repo; the other name is in comments"),
+    "hooks/test_call_judge.py": (["README.md", "docs/design/last-answer-notes.md", "docs/todo.md"], "README.md and docs/todo.md are written into a temp repo; the other name is in comments"),
     "hooks/test_decision_watch.py": (["CLAUDE.md", "decisions/reply-judge-samples-never-refuses.md"], "CLAUDE.md is written into temp repos; the record name is in a comment"),
     "hooks/test_feedback_inbox.py": ([".claude/CLAUDE.md", "CLAUDE.md", "README.md", "docs/debts/notes.md", "docs/notes/README.md", "docs/todo.md"], "fixture repos track or write these names in temp dirs; docs/notes/README.md is written into a temp repo, and the suite never reads the root copy; the frozen notes file is named by the case that checks the home judge refuses it"),
     "hooks/test_prose_judge.py": (["README.md", "decisions/test-strategy-reset.md"], "a hook payload's file path and edit text"),
@@ -566,7 +569,7 @@ ALLOWED = {
     "lint/check_python_floor.py": (["README.md"], "named in the module docstring; the check does not open it"),
     "hooks/test_sendmessage_state.py": (["CLAUDE.md", "README.md"], "written into a temp CLAUDE_CONFIG_DIR and a temp repo"),
     "skills/project-ops/tests/test_scaffold.py": (["CLAUDE.md"], "written into temp folders; the scaffold's own file list names it"),
-    "lint/test_all_jobs_passed.py": (["README.md"], "a changed path handed to the scope detector as a fixture; the file is never read"),
+    "lint/test_all_jobs_passed.py": (["CLAUDE.md", "README.md"], "a changed path handed to the scope detector as a fixture; the file is never read"),
     "lint/test_ci_scope.py": ([
         "README.md", "reference/copies-and-accounts.md", "reference/repo-pages.md", "skills/ci-hygiene/SKILL.md",
         "CLAUDE.md", ".claude/CLAUDE.md", "AGENTS.md", "GLOSSARY.md", "output-styles/shiv-stylisms.md", "skills/waiting-page/SKILL.md",
@@ -575,12 +578,15 @@ ALLOWED = {
         "skills/waiting-page/reference/republish.md", "skills/waiting-page/reference/routing-and-sessions.md",
         "tests/fixture/docs/map/core.md", "tests/fixture/docs/map/traces/home.md", "docs/records.md",
         "agents/builder.md", "docs/decisions/agent-model-cap.md", "docs/decisions/session-tiers.md", "skills/impeccable/SKILL.md",
+        "hooks/precompact_handoff_prompt.md",
     ], "paths that run() commits into temp git repos, the doc-group cases' rule and glossary paths and the guard-inputs cases' three modified .md files included; the records-only skip "
-       "fixtures name the generated page as the one file a records push changes; the file reads no tracked .md at run time"),
+       "fixtures name the generated page as the one file a records push changes; the file reads no tracked .md at run time; the sim-suite data-file list and its fixture "
+       "name hooks/precompact_handoff_prompt.md, asserted by name, never read"),
     "lint/test_find_copies.py": ([
         ".github/pull_request_template.md", "reference/document.md", "skills/impeccable/SKILL.md",
         "skills/impeccable/reference/document.md", "skills/plain-english-map/SKILL.md",
     ], "written into the temp tree by make_parent"),
+    "lint/test_item_search.py": (["docs/todo.md"], "fixture repo files written into temp repos, and the expected output lines; the suite never reads the repo's docs/todo.md"),
     "lint/test_notes_union_merge.py": (["docs/catalog.md", "docs/debts/notes.md", "docs/records.md"], "merge fixtures in temp repos"),
     "lint/test_report_guard_stalled.py": (["skills/roadmap/SKILL.md"], "a command in a fixture transcript"),
     "lint/test_ruled_store.py": (["README.md"], "a fixture file in make_repo"),

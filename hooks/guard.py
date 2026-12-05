@@ -267,6 +267,12 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        tool in shared_names.REMOTE_OUTWARD_TOOLS: starting, messaging, tagging or archiving sessions,
                        scheduled tasks, repos and computers. The session's own call, and the read tools, pass.
                        An override lifts it.
+  agent-browser-file-open
+                       deny. A call by an agent (the payload carries a non-empty agent_id) that opens a `file:` URL (the scheme
+                       read in any case) through navigate or preview_start (`url`), or through a browser_batch item named navigate
+                       or preview_start, short or full (its input `url`), of the built-in browser or of the cloud session's
+                       computer link (guard_rule9.BROWSER_URL_TOOLS). The reason names `shoot --file <path>`. The main session, an empty
+                       agent_id and any other URL pass. Judged before agent-no-mcp-tools. An override lifts it.
   agent-no-mcp-tools   deny. A call by an agent (the payload carries a non-empty agent_id) to an MCP tool that the
                        `permissions.allow` list of settings.json does not cover: an agent cannot answer the permission
                        prompt the call would raise, so it would wait with no one to answer. A whole-server entry
@@ -285,7 +291,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   records-page-ready   deny. Marking a pull request ready (MCP update_pull_request with draft false, or the shell
                        `gh pr ready` without --undo) while its head's records page is stale, or when that read cannot run, in
                        a repo that uses the merge tool. A base that is not the default branch, a head holding a
-                       Record-claim, a head behind the base, and a current page pass. (records-index-at-merge)
+                       Record-claim, a head behind the base, and a current page pass. It reads only a call that rule
+                       ready-mcp-mark-guard could not judge (no transcript, an unreadable one); a call with a pass for the head reads no page.
+                       (records-index-at-merge)
   ready-pr-push        deny. A `git push` to the branch of an open ready pull request while its CI run is running, queued or
                        green, in a repo that uses the merge tool: a push cancels that run. A draft, a branch with no pull
                        request, a run with a red job, another branch, an archive push, a repo with no CI and the merge tool
@@ -299,8 +307,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        and a run-list read per matched head.
   ready-mcp-mark-guard deny. Marking a pull request ready by MCP update_pull_request with draft false, or by the
                        shell `gh pr ready` without --undo, when this session's transcript shows no `merge <pr> --ready` run that passed its ready checks on the
-                       pull request's current head, in a repo that uses the merge tool. A draft true or body-only
-                       update, a missing transcript and a pass on the current head pass. (ready-mcp-mark-guard)
+                       pull request's current head, in a repo that uses the merge tool. The head is read after the agent scan; a head
+                       that cannot be read refuses as unknown. A draft true or body-only update and a pass on the current head pass.
+                       A missing or unreadable transcript is not judged here: rule records-page-ready reads that page. (ready-mcp-mark-guard)
   pr-create-session-link
                        deny. A pull request opened by the MCP create tool whose body has no `Session: https://claude.ai/code/<id>`
                        line for this cloud session, in a repo that uses the merge tool. The reason gives the line to add. A body with
@@ -363,6 +372,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        (override.take); none lifts the settings-write ask.
   ask-alone            deny. Text: hooks/guard_model_cap.py
   guard-crash          crash. The guard itself raised. The call is allowed and the log shows it.
+                       deny. The reader of the code inside a `python -c` or `node -e` raised an error other than a
+                       script that does not parse, so the code could not be judged. An override lifts it.
+                       (guard-hooks-fail-closed)
 
 Other tools, in `judge` order:
   worktree-home        deny. Text: hooks/guard_checkout.py
@@ -495,9 +507,10 @@ Other tools, in `judge` order:
                        it: no answers file and no lastAnswer. A sentence ending in `?`, text in a fence or inline code,
                        and a claim by an id slug alone pass. A number not in the store, an absent ref or registry, a git
                        error or a timeout passes with one stderr line. An override lifts it. (answered-claims-match-page)
-  search-claim-matches-search
+  search-claim-matches-search, check-before-add
                        deny. Text: hooks/guard_search_claim.py
   ci-wait-cap          deny. Text: hooks/guard_ci_wait.py
+  run-cancel           deny. Text: hooks/guard_run_cancel.py
   merge-checks, draft-pr, impeccable-review-only
                        deny. The MCP merge, pull request and Skill forms of the rules above.
   simulator-boot-bypass  deny. Text: hooks/guard_simulator.py
@@ -577,7 +590,7 @@ if sys.path[:1] != [_HERE]:
 
 # The rule families in import order: each one imports only guard_core and the families before it.
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
-                   "guard_push_delete", "guard_merge", "guard_review_log", "guard_frozen", "guard_env",
+                   "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
                    "guard_search_claim", "guard_agent_tree_scratch", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
@@ -658,7 +671,8 @@ def _forget_bytecode():
                     pass   # no cache there, or none that can be removed: the import compiles the source
 
 
-_load_deadline = time.monotonic() + _LOAD_WAIT_SECONDS
+_load_start = time.monotonic()  # the hook's own clock start: a load retry drops git_reads and every family module, so only this stamp survives one
+_load_deadline = _load_start + _LOAD_WAIT_SECONDS
 _forgot_bytecode = False
 _loading = "guard_core"   # the module being loaded, for the fallback line below
 while True:
@@ -679,6 +693,7 @@ while True:
             resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
             segment_tokens, split_segments, strip_heredoc_bodies,
             _git_subcommand_index, amp_pieces, dir_before_segment, dirs_before_segments, shell_abs, layout_module as _layout_module,
+            INLINE_CRASHES, inline_command_texts,
         )
         _loading = "guard_branch_worktree"
         from guard_branch_worktree import (
@@ -717,6 +732,8 @@ while True:
             BRIEF_ID_REASON, BRIEF_TOPIC_REASON, STEP_DUP_REASON,
             undrafted_pr_create, uses_merge_tool, ready_page_hit, ready_mark_hit, ready_push_hit, create_pr_link_hit,
         )
+        _loading = "guard_run_cancel"
+        import guard_run_cancel  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
         _loading = "guard_review_log"
         from guard_review_log import review_log_hit
         _loading = "guard_frozen"
@@ -826,6 +843,7 @@ while True:
             cap_change,
             write_content_parts,
             cap_ask_reason,
+            lift_past_deadline,
             PENDING_ASK,
             FORCED_PUSH_LABEL,
             ASK_ALONE_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1338,6 +1356,9 @@ while True:
         if not stopping:
             _print_crash_refuse()
         sys.exit(0)
+
+# The ready budget (guard_merge.ready_hook_budget) counts from the hook's load start, not from its first read.
+sys.modules["guard_merge"].HOOK_START = _load_start
 
 
 # `_git`, `config_dir` and the session reads are never bound here: a test or the janitor patches
@@ -2709,6 +2730,19 @@ def model_spawn_reason(model: str) -> str:
     return MODEL_SPAWN_HEAD % model + standing + MODEL_SPAWN_TAIL
 
 
+LIFT_PASSED_REASON = (
+    "Rule (configuration): a project settings file (%s) sets the agent model above Sonnet and its _agentCapUntil "
+    "deadline has passed, so this spawn would run on an expired lift. Remedy: take the lift out of that file, or "
+    "write a new deadline through a write the owner approves. (decision agent-model-cap)"
+)
+
+
+def lift_passed_hit(tool: str, cwd: str) -> str:
+    """The settings file whose cap lift is past its deadline, for an Agent, Task or Workflow spawn, else "". The reader is
+    guard_model_cap's lift_past_deadline; a file it cannot read gives "" and leaves the call to config_watch's own sweep."""
+    return lift_past_deadline(cwd) if tool in SPAWN_TOOLS or tool == "Workflow" else ""
+
+
 def opus_spawn_hit(tool: str, tool_input) -> tuple:
     """(model, role, brief_unread) of the first spawn in an Agent, Task or Workflow call that sets Opus with no standing grant,
     or sets Fable, else ("", "", False). `role` is the role the spawn names, "" for none. `brief_unread` is the spawn's BRIEF_UNREAD.
@@ -2742,13 +2776,43 @@ def opus_without_grant(tool_input) -> bool:
     return True
 
 
-def refuse_ready_page(tool: str, tool_input: dict, command: str, where: str) -> None:
+def refuse_ready_page(tool: str, tool_input: dict, command: str, where: str, unjudged) -> None:
     """Rule records-page-ready, the one refuse() for both forms of the ready mark: a shell call (judge_shell) and the MCP
     update_pull_request (judge). Marking a pull request ready while its head holds a stale records page, or while that page
-    cannot be read, is refused. A call that marks nothing ready starts no process."""
-    hit = ready_page_hit(tool, tool_input, command, where)
+    cannot be read, is refused. Only the calls rule ready-mcp-mark-guard could not judge are read (`unjudged`, the out-list it
+    fills, run first); a call it judged reads no page. A call that marks nothing ready starts no process."""
+    hit = ready_page_hit(tool, tool_input, command, where, unjudged)
     if hit:
         refuse(tool, "deny", "records-page-ready", hit[0], hit[1])
+
+
+INLINE_CRASH_REASON = (
+    "Rule (guard-hooks-fail-closed): the guard failed while it read the code inside `python -c` or `node -e` in this "
+    "command, so it cannot tell whether that code runs a refused command, and it refuses the call. Remedy: write "
+    "the code to a script file in this session's scratchpad and run that file, or type the commands it runs as "
+    "commands of their own. (decision guard-hooks-fail-closed, a guard that cannot run its read refuses)")
+
+
+INLINE_DEPTH = [0]   # how many inline lines deep `judge_shell` stands: 0 is the typed command
+INLINE_DEEPEST = 3   # code that runs code that runs code: a fourth level is unread, so the call is refused
+
+
+def judge_inline_lines(tool, inline_texts, cwd, session_id, role, transcript, agent, background, description,
+                       payload, timeout_ms) -> None:
+    """The one place the shell lines inside `python -c` and `node -e` code meet the rules. Each line is judged as a
+    command of its own, by every rule that judges a typed command (`judge_shell`), so a rule added later reads inline
+    code with no change here. The call-level state stays the typed command's: the held ask (`PENDING_ASK`, settled
+    once at the end of the typed command) and the crashes of the reader (`INLINE_CRASHES`)."""
+    for line in inline_texts:
+        if INLINE_DEPTH[0] >= INLINE_DEEPEST:
+            INLINE_CRASHES.append("inline code nested more than %d deep" % INLINE_DEEPEST)
+            return
+        INLINE_DEPTH[0] += 1
+        try:
+            judge_shell(tool, line, cwd, session_id, role, transcript, agent, background, description, payload,
+                        timeout_ms)
+        finally:
+            INLINE_DEPTH[0] -= 1
 
 
 def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str = "",
@@ -2756,7 +2820,10 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
                 background: bool = False, description: str = "", payload=None,
                 timeout_ms=None) -> None:
     POWERSHELL_CALL[0] = tool == "PowerShell"
-    PENDING_ASK.clear()
+    typed = INLINE_DEPTH[0] == 0   # an inline line is judged inside the typed call: it holds no state of its own
+    if typed:
+        PENDING_ASK.clear()
+        INLINE_CRASHES.clear()
     stripped = strip_heredoc_bodies(raw)
     cmd = norm(stripped)
 
@@ -2777,6 +2844,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # read as a command of its own, after the command (rules 1, 2 and 4 read `texts` the same way).
     # Not a recursive judge_shell: that clears PENDING_ASK and would lose a deny.
     texts = [stripped, *substitution_commands(raw, stripped)]
+    inline_texts = inline_command_texts(stripped)   # the shell lines inside `python -c` and `node -e` code
     whole_root = []   # command_root reads the whole command: once per command, never per segment
     judged = []       # (segment, folder the shell is in when it runs, or None) for every text
     whole_reading = (GIT_WORK_TREE_RE.search(stripped) or "<<" in stripped
@@ -3229,14 +3297,16 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     if matched:
         refuse(tool, "deny", "records-page", RECORDS_PAGE_REASON, matched)
 
-    # 6c1. A pull request marked ready while its head holds a stale records page (rule records-page-ready).
-    refuse_ready_page(tool, {}, raw, cite_where)
-
-    # 6c1a. The same ready mark by the shell form with no `merge <pr> --ready` run that stood for the head in this session's transcript (rule
-    # ready-mcp-mark-guard). Cost: a substring test per call; the parse of the call's ready text; a transcript read and a head read only on a `gh pr ready`.
-    unproved = ready_mark_hit(tool, {}, transcript, cite_where, raw)
+    # 6c1. A ready mark by the shell form with no `merge <pr> --ready` run that stood for the head in this session's transcript (rule
+    # ready-mcp-mark-guard). Cost: a substring test per call; the parse of the call's ready text; a transcript read, the agent scan and a head read only on a `gh pr ready`.
+    unjudged = []
+    unproved = ready_mark_hit(tool, {}, transcript, cite_where, raw, unjudged=unjudged)
     if unproved:
         refuse(tool, "deny", "ready-mcp-mark-guard", unproved[0], unproved[1])
+
+    # 6c1a. A pull request marked ready while its head holds a stale records page (rule records-page-ready), for the calls rule 6c1 could not judge
+    # (no transcript, an unreadable one, no merge tool, an MCP selector that is no number): one page read each. A call 6c1 judged reads no page.
+    refuse_ready_page(tool, {}, raw, cite_where, unjudged)
 
     # 6c1b. A push to the branch of a ready pull request whose CI run is running, queued or green (rule ready-pr-push). Cost: GitHub
     # reads only for a call that holds a `git push` in a merge-tool repo (one list read, plus one check-runs read when a ready pull
@@ -3340,7 +3410,10 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
                      log_path_and_text(matched, change), "settings write")
     guard_core.run_family_hits(_FAMILY_MODULES, "shell_hit", payload, tool, (payload or {}).get("tool_input") or {},
                                cwd, session_id, role, transcript, raw, stripped, cmd)
-    settle_ask(tool, raw)
+    judge_inline_lines(tool, inline_texts, cwd, session_id, role, transcript, agent, background, description,
+                       payload, timeout_ms)
+    if typed:
+        settle_ask(tool, raw)
 
 # ------------------------------------------------------------------ a waiting-page item states the question form
 #
@@ -3485,7 +3558,7 @@ def page_stale_hit(tool_input, cwd):
 # file the last allowed publish stamped (stale_pages.PUBLISHED). The checker runs the page's own code, so the
 # sentence a miss quotes is the page's. A miss denies. Unknown (no node, no stamp, the file gone, the checker
 # unable to render, a run past its cap) allows and logs one `noted` line. A write with no picture starts no node.
-# One deadline for every pictured item of one call, under the 60 s hook timeout. A run never outlasts what is left of it.
+# One deadline for every pictured item of one call, under the guard hook's timeout (row `command-hook-timeout`). A run never outlasts what is left of it.
 PAGE_ITEM_DESIGN_BATCH_SECONDS = 45
 _design_deadline = [None]  # time.monotonic() of the deadline of the call being judged; read by _run_check_designs
 PAGE_ITEM_DESIGN_FIX = " (decision page-item-design, a waiting item's design picture is checked when the item is written). Republish the design (the waiting-page skill, \"Add a design\"), then write the item again."
@@ -3666,6 +3739,41 @@ def never_lifted(payload, tool: str, tool_input: dict, cwd: str) -> bool:
 ANSWERED_CLAIM_CITE = "(decision answered-claims-match-page, a claim of an answer matches the page)"
 
 
+def refuse_other_checkout(tool: str, tool_input: dict, cwd: str, other_hit: str) -> None:
+    """Rule other-checkout's one refusal, for the typed call and for each shell line inside inline code."""
+    refuse(tool, "deny", "other-checkout",
+           OTHER_CLONE_CD_REASON if other_hit.startswith(OTHER_CLONE_CD_DETAIL)
+           else OTHER_CLONE_REASON if "into another clone: " in other_hit[:40]
+           else other_checkout_cd_reason(tool_input, cwd) if other_hit.startswith(OTHER_CHECKOUT_CD_DETAIL)
+           else OTHER_CHECKOUT_REASON, other_hit)
+
+
+def all_inline_lines(command: str, depth: int = 0) -> list:
+    """Every shell line inside the `python -c` and `node -e` code of `command`, and of each such line in turn (`judge_inline_lines`
+    reads the same depth)."""
+    out = []
+    for line in inline_command_texts(strip_heredoc_bodies(command)) if depth < INLINE_DEEPEST else []:
+        out.append(line)
+        out += all_inline_lines(line, depth + 1)
+    return out
+
+
+def judge_inline_calls(tool: str, tool_input: dict, command: str, payload: dict, cwd: str) -> None:
+    """The rules that `judge` runs on a shell call as a whole, outside `judge_shell`, read for each shell line inside
+    inline code as for the typed command: other-checkout and session-home, each taking the call with its `command` replaced
+    by the line. Not routed: the simulator boot rules, agent-tree-scratch and scratchpad-owner, whose mutant rows anchor the
+    one block that judges the typed call, so a second block would copy it; and the rules that read no command text
+    (worktree-home reads the call's folder, the override veto and the load brake read the call)."""
+    for line in all_inline_lines(command):
+        sub = dict(tool_input, command=line)
+        other_hit = other_checkout_hit(tool, sub, cwd, session_id_of(payload), payload, bool(payload.get("agent_id")))
+        if other_hit:
+            refuse_other_checkout(tool, sub, cwd, other_hit)
+        session_hit = session_home_hit(payload, tool, sub, cwd)
+        if session_hit:
+            refuse(tool, "deny", "session-home", SESSION_HOME_REASON, session_hit)
+
+
 def judge(payload) -> None:
     if payload.get("hook_event_name") == "SubagentStop":
         judge_stop(payload)
@@ -3720,11 +3828,7 @@ def judge(payload) -> None:
                                    payload,
                                    bool(payload.get("agent_id")))
     if other_hit:
-        refuse(tool, "deny", "other-checkout",
-               OTHER_CLONE_CD_REASON if other_hit.startswith(OTHER_CLONE_CD_DETAIL)
-               else OTHER_CLONE_REASON if "into another clone: " in other_hit[:40]
-               else other_checkout_cd_reason(tool_input, cwd) if other_hit.startswith(OTHER_CHECKOUT_CD_DETAIL)
-               else OTHER_CHECKOUT_REASON, other_hit)
+        refuse_other_checkout(tool, tool_input, cwd, other_hit)
     # 0, session-home. A session whose own worktree is gone writes nowhere in the primary checkout. An
     # override lifts it, and it is not in never_lifted: the owner may mean the write.
     session_hit = session_home_hit(payload, tool, tool_input, cwd)
@@ -3797,6 +3901,11 @@ def judge(payload) -> None:
     if payload.get("agent_id") and tool in REMOTE_OUTWARD_TOOLS:
         refuse(tool, "deny", "agent-no-remote-tools", AGENT_NO_REMOTE_REASON, tool)
 
+    # 8b2. agent-browser-file-open (guard_rule9.early_hit). It runs before 8c, so an agent's file: open on a cloud-linked
+    # browser name is refused with its own remedy, and not as an unlisted MCP tool.
+    guard_core.run_family_hits(("guard_rule9",), "early_hit", payload, tool, tool_input, cwd, session_id_of(payload),
+                               agent_role(payload), payload.get("transcript_path") if isinstance(payload.get("transcript_path"), str) else "")
+
     # 8c. agent-no-mcp-tools. An agent's call to an MCP tool that the allow list does not cover would raise a permission
     # prompt that no one answers. The claude-code-remote server is judged by 8b, which refuses its outward tools first;
     # its read tools pass here, as they did before this rule. An override lifts it.
@@ -3851,6 +3960,11 @@ def judge(payload) -> None:
                opus_model,
                spawn_role=opus_role or "general-purpose", spawn_model=opus_model)
 
+    # 9d2. A spawn under a cap lift whose deadline has passed (decision agent-model-cap).
+    expired = lift_passed_hit(tool, cwd)
+    if expired:
+        refuse(tool, "deny", "agent-model-cap", LIFT_PASSED_REASON % cap_safe(expired, CAP_MAX_PATH), expired)
+
     # 9e. A builder's or test-author's brief that claims what main or today does with an input carries the probe that
     # showed it (rule brief-claim-has-probe). An override lifts it: the owner may mean the brief as it stands.
     claimed = brief_claim_hit(tool, tool_input)
@@ -3887,11 +4001,13 @@ def judge(payload) -> None:
         matched = lane_mcp_ready_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "")
         if matched:
             refuse(tool, "deny", "merge-role-proof", LANE_READY_REASON, matched)
-        refuse_ready_page(tool, tool_input, "", cwd)
-        # A ready mark with no `merge <pr> --ready` run that stood for the head in this session's transcript (rule ready-mcp-mark-guard).
-        unproved = ready_mark_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd)
+        # A ready mark with no `merge <pr> --ready` run that stood for the head in this session's transcript (rule ready-mcp-mark-guard), judged first.
+        unjudged = []
+        unproved = ready_mark_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd, unjudged=unjudged)
         if unproved:
             refuse(tool, "deny", "ready-mcp-mark-guard", unproved[0], unproved[1])
+        # The page read, only for the calls that rule could not judge.
+        refuse_ready_page(tool, tool_input, "", cwd, unjudged)
 
     # The MCP create tool carries its own `draft` field.
     if tool == "mcp__github__create_pull_request" and tool_input.get("draft") is not True:
@@ -4030,6 +4146,9 @@ def judge(payload) -> None:
                         bool(payload.get("agent_id") or payload.get("agent_type")),
                         tool_input.get("run_in_background") is True,
                         tool_input.get("description") or "", payload, tool_input.get("timeout"))
+            judge_inline_calls(tool, tool_input, command, payload, cwd)
+            if INLINE_CRASHES:   # no rule above judged the code of a `python -c` or `node -e` it could not read
+                refuse(tool, "deny", "guard-crash", INLINE_CRASH_REASON, INLINE_CRASHES[0])
             segments = split_segments(strip_heredoc_bodies(command))
             matched = next((hit for seg in segments if (hit := sim_bypass_hit(seg))), "")
             if matched:
@@ -4159,6 +4278,11 @@ def main() -> None:
         sys.exit(0)  # fail open on unreadable input
     if not isinstance(payload, dict):
         sys.exit(0)  # fail open on a payload that is not an object
+    try:
+        import git_reads
+        git_reads.memo_common_dir()  # one common-directory read per start path in this call; the janitor never turns it on
+    except Exception:
+        pass  # a git_reads without the memo still judges: it reads git again each time
     try:
         guard_core.set_log_session(payload.get("session_id"))  # the last column of every log line
     except Exception:
