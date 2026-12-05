@@ -2395,6 +2395,9 @@ class CostTests(unittest.TestCase):
         self.assertEqual(roles, ["Explore"])
         self.assertEqual(len(scope.kwargs), 1, "the scope read makes one call")
         self.assertEqual(scope.kwargs[0]["timeout"], call_judge.OPUS_SCOPE_TIMEOUT)
+        # Pick 1: the typed-prompt hook's three calls name no log, so they write no judge-call line (the green control).
+        self.assertFalse(any("log_as" in kwargs for kwargs in ask.kwargs + scope.kwargs),
+                         "the local_time calls pass no log_as: pick 1 keeps their judge-call lines out")
         self.assertEqual((started.argvs, more.argvs), ([], []), "neither read starts a child")
         row = cost_probe.settings_timeout("local_time.py", "UserPromptSubmit")
         self.assertIsNotNone(row, "settings.json has a UserPromptSubmit row for local_time.py")
