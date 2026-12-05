@@ -8118,7 +8118,7 @@ class CostTests(unittest.TestCase):
         self.assertEqual(len(run["models"]), 1, "both questions share one past-ruling call; got %r" % run["models"])
         self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
                          "two children, the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "an allow writes no file")
+        self.assert_one_judge_call_line(run)
 
     def test_a_refused_relayed_question_blocks_once_and_appends_one_guard_log_line(self):
         verdict = dict(json.loads(REFUSE_APPS), **cost_probe.ENVELOPE_DURATIONS)  # the envelope a model call returns
