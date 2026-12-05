@@ -158,8 +158,14 @@ def override_line(result):
         who = "%s agents" % roles if roles else "every agent"
         return ("Model override: %s run on %s until %s. Each reply until then carries the line `Model %s is on for "
                 "<why>; say \"no %s\" to end it.` (the turn-end check)." % (who, held, ends, held, held))
+    rule = result[2] if len(result) > 2 else None  # a scoped grant names its rule
     if kind == "once":
+        if rule:
+            return ("Override: the next refusal of %s goes through, once. It ends at %s if unused."
+                    % (rule, central_hhmm(until)))
         return "Override: the next refused act goes through, once. It ends at %s if unused." % central_hhmm(until)
+    if rule:
+        return "Override: every refusal of %s goes through until %s." % (rule, central_hhmm(until))
     return "Override: every refused act goes through until %s." % central_hhmm(until)
 
 

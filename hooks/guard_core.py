@@ -2275,10 +2275,11 @@ def set_log_session(value) -> None:
 
 
 def log_line(tool: str, decision: str, rule: str, matched: str, session=None,
-             limit: int = LOG_MAX_MATCHED) -> str:
+             limit: int = LOG_MAX_MATCHED, agent=None) -> str:
     """Return one guard.log line, no newline: time with its UTC offset, tool, decision, rule, matched
-    cut at `limit`, and the session when there is one. The one home of the line's format, shared by
-    `record` and bin/guard-outcome."""
+    cut at `limit`, and the session when there is one. A call an agent made adds the agent's id as a seventh
+    field, so a reader can tell the session's own refusal from its agent's (override._refusal_rows); a line with no
+    agent ends at the session, as before. The one home of the line's format, shared by `record` and bin/guard-outcome."""
     fields = [
         datetime.now().astimezone().isoformat(timespec="seconds"),  # with the UTC offset: a reader on another clock reads the true instant
         tool or "",
@@ -2288,6 +2289,8 @@ def log_line(tool: str, decision: str, rule: str, matched: str, session=None,
     ]
     if session is not None:  # absent: a five-field line, never a lost one
         fields.append(session)
+        if agent:  # after the session, so no column an older reader knows moves
+            fields.append(session_log_field(agent))
     return "\t".join(fields)
 
 
@@ -2307,7 +2310,7 @@ def append_log_line(path: str, line: str) -> None:
 
 def record(tool: str, decision: str, rule: str, matched: str) -> None:
     try:
-        line = log_line(tool, decision, rule, matched, globals().get("_log_session"))
+        line = log_line(tool, decision, rule, matched, globals().get("_log_session"), agent=_override_who[1])
         append_log_line(os.path.join(config_dir(), "guard.log"), line)
     except Exception:
         pass
@@ -2423,7 +2426,7 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
         try:  # an import or read failure is no override: the refusal stands
             import override
             lifted = override.take(_override_who[0], _override_who[1], override.now(), rule, spawn_role,
-                                   _override_cwd, _override_transcript, spawn_model)
+                                   _override_cwd, _override_transcript, spawn_model, _lifted_rules)
             step = override.step_read() if lifted in (override.STEP_LIFTED, override.STEP_UNREAD) else None
         except Exception:
             lifted = step = None

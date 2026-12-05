@@ -121,6 +121,13 @@ Draw with native controls and native proportions:
 - Safe areas. Pad each frame with `env(safe-area-inset-top)` and the other insets, and keep content and
   controls out of the status bar and the home indicator areas.
 - Targets. Make each tap target at least 44x44 pt.
+- Dynamic Island slots. The compact leading and trailing slots are narrow. Each compact view gets 52.33 pt on
+  the narrowest screens and 62.33 pt on the widest, per Apple's table. The minimal view is 36.67 to 45 pt wide,
+  depending on its content size. The widths and the 28 pt circle are from Apple's Live Activities page, read
+  2026-12-04. Size each view in these slots to its widest value, such as the longest countdown it can show.
+  Where width is limited, such as iPhone in landscape, fit each compact and minimal view inside a 28 pt
+  circle, using a short abbreviation, not a full text string. Prefer short forms, such as `1h 27m` or `h:mm`,
+  over `h:mm:ss`. This covers those slots only, not the expanded view.
 
 Draw the Duo first. Draw the folded pose, then the unfolded pose. Each pose is its own layout, by the
 layout page's size-class rule: the unfolded pose uses its width, for example a list beside its detail. It
@@ -149,6 +156,9 @@ Pick the shape by what the test proves. Extends decision `test-practices` (P1: a
 - Every UI tap goes through one helper in the UI test target. The helper taps at the centre of the drawn shape's frame, never at a guessed offset. On the Duo, the helper anchors on the window, as in "Folding the iPhone Duo simulator".
 - A UI test waits on state: `waitForExistence`, or a predicate on an element's value. It never sleeps and never reads a clock (P5).
 - A bug a press or gesture lets through gets a smoke case on its screen. A bug a rule lets through gets a Kit test.
+- A compact or minimal Dynamic Island view gets a render test at its widest value, the longest text it can
+  show. Frame each compact view at 52.33 pt wide, and the minimal view at 36.67 pt, its narrowest width. The
+  render shows that whole value inside that view's frame, with no truncated text.
 
 ## A new app
 

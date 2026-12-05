@@ -1291,6 +1291,15 @@ def _make_checkout(repo: str, sha: str, dest: str, skip, overrides: dict, deps, 
     _link_deps(dest, deps, profile)
 
 
+def _same_path(found: str, target: str) -> bool:
+    """True when `found`, a link's read-back, names `target`. Windows reads an absolute link back with the extended-length
+    prefix, which the link was not made with, and a Windows name folds case and separators. So the prefix goes first on
+    Windows, then both sides are normcased. On POSIX the prefix never occurs and normcase does nothing."""
+    if os.name == "nt" and found.startswith("\\\\?\\"):
+        found = found[4:]
+    return os.path.normcase(found) == os.path.normcase(target)
+
+
 def _link_deps(dest: str, deps, profile: dict) -> None:
     """Link the install folder `deps` into checkout `dest` beside the profile's lockfile, as `link`. Nothing to link for no
     folder or no `link`. A link already there to the same target stays: two parts with one lockfile and one install share one
@@ -1300,7 +1309,7 @@ def _link_deps(dest: str, deps, profile: dict) -> None:
         link = os.path.join(dest, os.path.dirname(profile.get("lockfile", "package-lock.json")), link_name)
         target = os.path.join(deps, link_name)
         if os.path.lexists(link):
-            if os.path.islink(link) and os.readlink(link) == target:
+            if os.path.islink(link) and _same_path(os.readlink(link), target):
                 return
             raise OSError("%s exists and is not a link to %s" % (link, target))
         os.makedirs(os.path.dirname(link), exist_ok=True)
