@@ -56,8 +56,9 @@ OK_SHAPE = {"ok": (True, False)}
 # THE TIME BUDGET. The board read (READER_TIMEOUT, plus up to 5 s for kill_tree) then the busy call
 # (MODEL_TIMEOUT) run beside the wording call (WORDING_TIMEOUT, joined 5 s later at most), so the
 # longest path is 12 + 5 + 25 = 42 s, plus RULINGS_TIMEOUT = 5 s for the past-ruling read before them (one
-# shared deadline) = 47 s plus start-up. The settings.json PreToolUse entry for this hook
-# carries "timeout": 50.
+# shared deadline) = 47 s plus start-up. These inner limits stay below the settings.json PreToolUse entry's
+# "timeout", which takes the command-hook-timeout row: the wording check can hold a refusal while the
+# busy call runs, so a cut at the app's limit would lose that refusal.
 READER_TIMEOUT = 12
 MODEL_TIMEOUT = 25
 RULINGS_TIMEOUT = 5  # one deadline for the whole past-ruling read (ref list, then one grep of about 150 small files)
@@ -297,8 +298,9 @@ def past_ruling_hit(payload, message):
     return None
 
 
-def refuse(payload, to, reason, rule=RULE):
-    """Refuse through guard_core.refuse(), which lets an owner override lift it. refuse() exits."""
+def refuse(payload, to, reason, rule=RULE, verdict=None):
+    """Refuse through guard_core.refuse(), which lets an owner override lift it. refuse() exits. A refusal a model gave
+    passes its `verdict`, whose durations open the line's matched field (decision_watch.with_durations)."""
     reason = reason.strip()
     if reason.startswith(rule):
         reason = reason[len(rule):].lstrip(" :-")
@@ -310,7 +312,11 @@ def refuse(payload, to, reason, rule=RULE):
         guard_core.set_log_session(payload.get("session_id"))
         guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"))
         guard_core.set_override_veto(lambda: False)  # a SendMessage holds no act that no override lifts
-        guard_core.refuse("SendMessage", "deny", rule, text, to)
+        matched = to
+        if verdict:  # a refusal made before any model call imports nothing more, so an import error cannot cost it its override check or log line
+            from decision_watch import with_durations
+            matched = with_durations(verdict, to)
+        guard_core.refuse("SendMessage", "deny", rule, text, matched)
     except Exception:  # no guard_core: no override can be read, so the refusal stands
         pass
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
@@ -348,7 +354,7 @@ def main():
         answers["busy"] = (None, "%s: %s" % (type(exc).__name__, exc))
     wording.join(WORDING_TIMEOUT + 5)
     answers.setdefault("wording", (None, "the wording call did not return"))
-    reasons = []
+    reasons, judged = [], []
     for key, label in (("wording", "sendmessage wording judge"), ("busy", "sendmessage state judge")):
         if key not in answers:
             continue
@@ -358,8 +364,10 @@ def main():
         elif verdict.get("ok") is False:
             reason = verdict.get("reason")
             reasons.append(reason if isinstance(reason, str) else "")
+            judged.append(verdict)
     if reasons:
-        return refuse(payload, to if isinstance(to, str) else "", next((r for r in reasons if r.strip()), ""))
+        pick = next((i for i, r in enumerate(reasons) if r.strip()), 0)  # the verdict that gave the reason the refusal prints
+        return refuse(payload, to if isinstance(to, str) else "", reasons[pick], verdict=judged[pick])
     return 0
 
 

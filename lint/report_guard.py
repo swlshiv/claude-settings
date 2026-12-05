@@ -3418,7 +3418,7 @@ REVIEW_HISTORY_RE = re.compile(
 REVIEW_CLAUSE_SPLIT_RE = re.compile(r"[,;]|--")
 REVIEW_PR_RE = re.compile(r"(?<![\w&])#(\d+)\b|\bPRs?\s*#?(\d+)\b|/pull/(\d+)\b", re.I)
 REVIEW_READ_TIMEOUT = 30  # seconds for one gh read
-REVIEW_CHECK_BUDGET = 70  # seconds for the whole review check of one reply, under the Stop hook's 80 s timeout (settings.json); the question and relay checks run outside this budget
+REVIEW_CHECK_BUDGET = 70  # seconds for the whole review check of one reply, under the Stop hook's timeout, the command-hook-timeout row (settings.json); the question and relay checks run outside this budget
 REVIEW_NO_PR = (
     "Review-record guard: a line of this reply claims a review PASS but names no pull request. Name it as #<n> on that "
     "line, and give it a review record for its live head (`merge <pr> --review-record ...`, then post the record on the PR)."
@@ -3834,10 +3834,10 @@ def past_ruling_problem(asked, cwd, whole=None, session=None):
     try:
         # Cost: one appended guard.log line per refusal, no new file and no process. Reader: the guard cull
         # (lint/guard_log_report.py), which weighs the false alarms of rule past-ruling. A log that cannot be
-        # written never turns the refusal into an Unvetted one.
+        # written never turns the refusal into an Unvetted one. The line's matched field holds the model call's durations.
         import guard_core
         guard_core.set_log_session(session)
-        guard_core.record("Stop", "deny", question_form.PAST_RULING_RULE, "")
+        guard_core.record("Stop", "deny", question_form.PAST_RULING_RULE, decision_watch.with_durations(verdict))
     except Exception as exc:
         print("past-ruling log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
     return RELAY_RULE_REASON % text
@@ -3918,6 +3918,7 @@ def rewrite_relay(hook):
 
 
 HOLD_TIER = "triage"
+HOLD_RULE = "session-tiers"  # glossary-ok: the decision's existing id, as HOLD_REASON cites it (its check name must stay a literal); the guard.log line carries it
 HOLD_REASON = owner_line(
     "Triage hold (decision session-tiers)",
     "the newest roadmap build prints stalled step lines for %s, and the reply does not name each one under "
@@ -4012,8 +4013,16 @@ def triage_hold(hook, records, active):
         if active and _names_every(input_needed_section(last_reply(hook)), entries):
             return ""
         import override
-        if override.take(hook.get("session_id"), None, override.now()) in override.LIFTS:
+        if override.take(hook.get("session_id"), None, override.now(), HOLD_RULE) in override.LIFTS:
             return ""
+        # The hold logs its own refusal, as refuse() does, so a bare `override` typed at it binds to this rule and not
+        # to some other recent refusal. Cost: one appended guard.log line per held Stop; reader: override._recent_refusal.
+        try:
+            import guard_core
+            guard_core.set_log_session(hook.get("session_id"))
+            guard_core.record("Stop", "deny", HOLD_RULE, "")
+        except Exception as exc:
+            print("triage hold log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
         return ", ".join(entries)
     except Exception as exc:
         print("triage hold failed open: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)

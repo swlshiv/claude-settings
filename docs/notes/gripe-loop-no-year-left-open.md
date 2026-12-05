@@ -1,0 +1,1 @@
+- gripe-loop-no-year-left-open: From PR 4274. A sheet line that gives no year passes a cite with any year (`same_day` in lint/check_ledger.py). Decision `gripe-loop` does not say so in its Unguarded section. Seen: 2026-12-04 x1

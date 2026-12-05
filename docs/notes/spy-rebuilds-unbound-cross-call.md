@@ -1,0 +1,1 @@
+- spy-rebuilds-unbound-cross-call: From PR 4285. `RecordsRebuild` calls `DraftReady.spy_rebuilds(self, ...)` as an unbound call across classes (merge/test_merge.py, line 13731). The spy patches `merge.rebuild_records` and `merge.run_records`, so a rename of either turns the case red. Seen: 2026-12-04 x1

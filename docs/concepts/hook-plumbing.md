@@ -43,7 +43,7 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 <!-- concept-rulings:begin -->
 Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 
-Built from records commit b68cf9299b31c69767cb18aaf4ded17cada26dc7
+Built from records commit f444c7b50e749832cb3391b0892db49999a94fa8
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-14T00:12:37-06:00: `"Reopen 809. Fix: the Claude desktop app shows an "Allow Claude to start the session?" card on every mcp__ccd_session__start_session call, even in Bypass mode, because our guard hook lists that tool."` — store own-809-reopen-hook-card, step start-session-not-pretooluse
@@ -61,7 +61,7 @@ Built from records commit b68cf9299b31c69767cb18aaf4ded17cada26dc7
 - record, no date: Hooks share the transcript reader, ruling text: `` The Stop hooks read the transcript through one module, `lint/_transcript.py`. `` — hooks-share-the-transcript-reader, no step
 - record, 2026-10-13: One generated page lists every hook, judge, mod and skill, ruling text: `` `docs/catalog.md` lists every hook, judge, mod and skill. `` — hook-catalog-page, no step
 - record, no date: Catalog cells are never cut, ruling text: `` The cell cap in `docs/catalog.md` sits above the longest cell, so no cell is cut. `` — catalog-cells-never-cut, no step
-- record, 2026-10-21: The hook `if` field filters only the config watch, ruling text: `Owner, 2026-10-21.` — hook-if-filters, no step
+- record, 2026-10-21: The hook `if` field filters three hooks, by forms the probe proved, ruling text: `Owner, 2026-10-21.` — hook-if-filters, no step
 - record, no date: "Check now." — config-watch-fast-exit, no step
 - record, no date: "One shared module." — config-watch-fast-exit, no step
 - record, 2026-10-21: "A missing shared module." — config-watch-fast-exit, no step

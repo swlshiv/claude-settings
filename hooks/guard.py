@@ -508,6 +508,7 @@ Other tools, in `judge` order:
   search-claim-matches-search, check-before-add
                        deny. Text: hooks/guard_search_claim.py
   ci-wait-cap          deny. Text: hooks/guard_ci_wait.py
+  run-cancel           deny. Text: hooks/guard_run_cancel.py
   merge-checks, draft-pr, impeccable-review-only
                        deny. The MCP merge, pull request and Skill forms of the rules above.
   simulator-boot-bypass  deny. Text: hooks/guard_simulator.py
@@ -587,7 +588,7 @@ if sys.path[:1] != [_HERE]:
 
 # The rule families in import order: each one imports only guard_core and the families before it.
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
-                   "guard_push_delete", "guard_merge", "guard_review_log", "guard_frozen", "guard_env",
+                   "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
                    "guard_search_claim", "guard_agent_tree_scratch", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
@@ -729,6 +730,8 @@ while True:
             BRIEF_ID_REASON, BRIEF_TOPIC_REASON, STEP_DUP_REASON,
             undrafted_pr_create, uses_merge_tool, ready_page_hit, ready_mark_hit, ready_push_hit, create_pr_link_hit,
         )
+        _loading = "guard_run_cancel"
+        import guard_run_cancel  # noqa: F401  its rule runs from the family dispatch; the import loads it in _FAMILY_MODULES order
         _loading = "guard_review_log"
         from guard_review_log import review_log_hit
         _loading = "guard_frozen"

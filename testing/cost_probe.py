@@ -31,6 +31,12 @@ REPO = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(REPO, "hooks"))
 import _nowindow  # noqa: E402  the one home of a child start (hooks/_nowindow.py)
 
+# The duration fields of a judge's model envelope (`claude -p --output-format json`). decision_watch.invoke_model returns
+# them in its verdict dict, and a guard.log line a judge writes carries them at the front of its matched field. This is
+# the one home of those values: the fakes that answer a judge call and the line tests that read them back both use it.
+ENVELOPE_DURATIONS = {"duration_ms": 1234, "duration_api_ms": 987}
+LINE_DURATIONS = " ".join("%s=%d" % (key, value) for key, value in ENVELOPE_DURATIONS.items())  # the matched field's prefix
+
 
 class ChildLog(object):
     """What children() saw: `argvs`, one list per start, and `procs`, the Popen object of each start."""

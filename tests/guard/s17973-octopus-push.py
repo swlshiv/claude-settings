@@ -1,5 +1,6 @@
 # section 17973
 FAMILY = "octopus-push"
+import override as _oct_override  # the offer line's one home (hooks/override.py)
 OCT_RULE = "octopus-push"
 OCT_TARGET_WORD = "octopus"                       # the forbidden target, as a remedy would name it
 OCT_THREE = os.path.join(ROOT, "oct-three")       # topic: a commit, a merge of x and y (three parents), a commit
@@ -217,17 +218,26 @@ oct_allow("a dry run, -n, of a push with a three-parent merge in the range",
 
 
 def octopus_remedy_fault(reason):
-    """What is wrong with an octopus-push refusal's remedy, or "" when it is right. The remedy is the text after the
-    `Remedy:` label, in lower case: it names the two-parent form and never the forbidden target
-    (git-remedy-never-names-target). The rule's name sits in the reason's header, so only the remedy is read."""
-    remedy = reason.lower().partition("remedy:")[2]
+    """What is wrong with an octopus-push refusal, or "" when it is right. The refusal ends with the override line that
+    refuse() appends, read here from override.offer and not copied. That line names the rule id, so it may carry the
+    target word; the remedy is the text after `Remedy:` and before that line, and it names the two-parent form and never
+    the forbidden target (git-remedy-never-names-target). Text before the line may name the rule by its id only."""
+    offer = _oct_override.offer(OCT_RULE).strip()
+    if not reason.rstrip().endswith(offer):
+        return "the refusal does not end with its override line: ..%s" % reason.rstrip()[-60:]
+    head = reason.rstrip()[:-len(offer)].lower()
+    remedy = head.partition("remedy:")[2]
     if "two-parent" not in remedy:
-        return "the remedy does not name the two-parent form: %s" % reason[:90]
+        return "the remedy does not name the two-parent form: %s" % remedy[:90]
     if OCT_TARGET_WORD in remedy:
         return "the remedy names the forbidden target %r: %s" % (OCT_TARGET_WORD, remedy[:90])
+    if OCT_TARGET_WORD in head.replace(OCT_RULE, ""):
+        return "the text before the override line names the forbidden target %r, outside the rule id" % OCT_TARGET_WORD
     return ""
 
 
+# The offer line names the rule id, so the id's own word may ride in it. Decision owner-override, option 91a, approved
+# that offer text. The tail check in octopus_remedy_fault holds the line to exactly that text.
 def octopus_remedy_case():
     """The octopus-push refusal names the two-parent form in its remedy, and never the forbidden target
     (git-remedy-never-names-target)."""

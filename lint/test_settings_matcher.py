@@ -8,6 +8,7 @@ It also pins the page-tool names in settings.json's permissions.allow: cloud pag
 and ArtifactComments posts visible text, so it stays asking.
 """
 import ast, fnmatch, glob, json, os, re, sys, unittest
+from unittest import mock
 
 SETTINGS = os.environ.get("SETTINGS_UNDER_TEST") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "settings.json")
 
@@ -15,15 +16,52 @@ CALL_JUDGE = os.environ.get("CALL_JUDGE_UNDER_TEST") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "call_judge.py")
 
 
-def call_judge_judges():
-    """JUDGES of hooks/call_judge.py: tool name -> (prompt, model, timeout, rule, fallback). The Agent spawn
-    judge and the AskUserQuestion reviewer live there, as one command hook, so an owner override can lift them.
+def call_judge_module():
+    """hooks/call_judge.py loaded as its own module: its JUDGES, its constants and its spawn_timeout().
     CALL_JUDGE_UNDER_TEST points the test at another copy (a red run on a wrong model constant)."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("call_judge_under_test", CALL_JUDGE)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return dict(module.JUDGES)
+    return module
+
+
+def call_judge_judges():
+    """JUDGES of hooks/call_judge.py: tool name -> (prompt, model, timeout, rule, fallback). The Agent spawn
+    judge and the AskUserQuestion reviewer live there, as one command hook, so an owner override can lift them."""
+    return dict(call_judge_module().JUDGES)
+
+
+def hooks_module(name):
+    """A module of hooks/, found beside CALL_JUDGE, so a red-run copy imports its own copy of it."""
+    import importlib
+    hooks = os.path.dirname(os.path.abspath(CALL_JUDGE))
+    if hooks not in sys.path:
+        sys.path.insert(0, hooks)
+    return importlib.import_module(name)
+
+
+# The row a judge with no limit of its own reads (call_judge.spawn_timeout). Named here, not read from call_judge, so the
+# test cannot agree with a wrong constant there.
+COMMAND_HOOK_ROW = "command-hook-timeout"
+
+
+def inner_limits():
+    """Each limit inside the call_judge hook, name -> seconds: a judge's model call (a None limit is the row that
+    spawn_timeout reads), and the past-ruling check's git read, which runs in the same hook process."""
+    module = call_judge_module()
+    found = {tool: row[2] if row[2] is not None else module.spawn_timeout() for tool, row in module.JUDGES.items()}
+    found["past-ruling git read"] = hooks_module("question_form").STEP_GIT_TIMEOUT
+    return found
+
+
+def fail_closed_limits():
+    """The limits whose timeout refuses a question (call_judge.unvetted), name -> seconds: each question judge's model
+    call, and the past-ruling git read. A spawn judge fails open on a timeout, so its limit is not here."""
+    module = call_judge_module()
+    closed = {tool: row[2] for tool, row in module.JUDGES.items() if row[3] == module.QUESTION_RULE}
+    closed["past-ruling git read"] = hooks_module("question_form").STEP_GIT_TIMEOUT
+    return closed
 
 
 def call_judge_entries():
@@ -296,6 +334,14 @@ class Matcher(unittest.TestCase):
         # Rule lane-one-topic refuses a brief sent to a lane of another topic, so a guard matcher must see send_message.
         matchers = guard_matchers()
         tool = "mcp__claude-code-remote__send_message"
+        self.assertTrue(any(re.fullmatch(m, tool) for m in matchers),
+                        "no guard matcher covers %s: %r" % (tool, matchers))
+
+    def test_guard_matcher_covers_mcp_run_trigger(self):
+        # Rule run-cancel judges a cancel of a CI run made by the MCP call actions_run_trigger with method cancel_workflow_run,
+        # so a guard matcher must see that call.
+        matchers = guard_matchers()
+        tool = "mcp__github__actions_run_trigger"
         self.assertTrue(any(re.fullmatch(m, tool) for m in matchers),
                         "no guard matcher covers %s: %r" % (tool, matchers))
 
@@ -735,8 +781,40 @@ class QuestionReviewer(unittest.TestCase):
         (_, hook), = call_judge_entries()
         extra = sorted(set(hook) - COMMAND_HOOK_KEYS)
         self.assertEqual(extra, [], "keys outside the command-hook schema: %s" % extra)
-        self.assertGreater(hook.get("timeout", 0), max(j[2] for j in call_judge_judges().values()),
-                           "the hook timeout does not outlast the longest model call")
+
+    def test_a_judge_with_no_limit_of_its_own_reads_the_command_hook_row(self):
+        # Ruling 86e (owner, 01:38 CST Dec 4, 2026): every judge hook goes to the app's 600 s, and a judge with no limit
+        # of its own reads that row through spawn_timeout(). The spy names the row id asked, since two rows can share a value.
+        limits, module = hooks_module("limits"), call_judge_module()
+        expected = limits.limit(COMMAND_HOOK_ROW)
+        with mock.patch.object(limits, "limit", wraps=limits.limit) as spy:
+            value = module.spawn_timeout()
+        self.assertEqual([c.args for c in spy.call_args_list], [(COMMAND_HOOK_ROW,)],
+                         "spawn_timeout asked limits for %r, want only the %s row"
+                         % ([c.args for c in spy.call_args_list], COMMAND_HOOK_ROW))
+        self.assertEqual(value, expected, "spawn_timeout is %r, the %s row is %r" % (value, COMMAND_HOOK_ROW, expected))
+
+    def test_the_hook_limit_covers_every_inner_limit(self):
+        # Ruling 86e: the hook's limit is at least each limit inside it (>=, not >). The spawn judge's limit equals the hook's.
+        (_, hook), = call_judge_entries()
+        for name, seconds in sorted(inner_limits().items()):
+            with self.subTest(limit=name):
+                self.assertGreaterEqual(hook.get("timeout", 0), seconds,
+                                        "the hook timeout is %r, below %s at %r: the app kills the hook before that limit ends"
+                                        % (hook.get("timeout"), name, seconds))
+
+    def test_each_fail_closed_limit_sits_strictly_below_the_hook_limit(self):
+        # A timeout in a question judge or in the past-ruling git read refuses the question (call_judge.unvetted). That
+        # refusal must run before the app kills the hook, so each such limit ends strictly before the hook's. The spawn
+        # judge fails open and is not checked here.
+        (_, hook), = call_judge_entries()
+        closed = fail_closed_limits()
+        self.assertTrue(closed, "no fail-closed limit found: the check would pass on nothing")
+        for name, seconds in sorted(closed.items()):
+            with self.subTest(limit=name):
+                self.assertLess(seconds, hook.get("timeout", 0),
+                                "the fail-closed limit %s is %r, not strictly below the hook timeout %r"
+                                % (name, seconds, hook.get("timeout")))
 
     def test_the_reviewer_prompt_names_every_rubric_item(self):
         gaps = rubric_gaps(self.question_prompt())

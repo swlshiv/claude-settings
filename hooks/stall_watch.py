@@ -164,6 +164,7 @@ import calendar
 import io
 import json
 import os
+import posixpath
 import re
 import shlex
 import shutil
@@ -240,12 +241,20 @@ BLOCK_CLOSERS = ("}", "fi", "done", "esac")
 
 def expand_home(path):
     """path with a leading `~`, `$HOME` or `${HOME}` replaced by HOME from the environment."""
+    if os.name == "nt" and os.environ.get("HOME") and (path == "~" or path.startswith("~/")):
+        return os.environ["HOME"] + path[1:]  # expanduser reads USERPROFILE on Windows, but the shell's `~` is HOME
     path = os.path.expanduser(path)
     home = os.environ.get("HOME") or os.path.expanduser("~")
     for form in ("${HOME}", "$HOME"):
         if path == form or path.startswith(form + "/"):
             return home + path[len(form):]
     return path
+
+
+def _shell_isabs(path):
+    """True for an absolute path as the shell reads it: a leading `/` (on Windows, Python 3.13 and later call that rooted, not absolute)
+    or a drive path. The paths read_named_logs places are shell text, so they join with `/` on every platform."""
+    return path.startswith("/") or os.path.isabs(path)
 
 
 def _cd_target(args, cwd):
@@ -260,7 +269,7 @@ def _cd_target(args, cwd):
     target = expand_home(rest[0] if rest else "~")
     if cwd is None or target == "-" or target.startswith(("+", "~")) or UNREADABLE_PATH.search(target):
         return None
-    return target if os.path.isabs(target) else os.path.join(cwd, target) if cwd else target
+    return target if _shell_isabs(target) else posixpath.join(cwd, target) if cwd else target
 
 
 class _KeepNewline(io.StringIO):
@@ -398,12 +407,12 @@ def read_named_logs(command):
         path = expand_home(path)
         if not path or UNREADABLE_PATH.search(path) or path.startswith("/dev/"):
             continue
-        if not os.path.isabs(path):
+        if not _shell_isabs(path):
             if where is None:
                 if path not in unresolved:
                     unresolved.append(path)
                 continue
-            path = os.path.join(where, path) if where else path
+            path = posixpath.join(where, path) if where else path
         if path not in keep:
             keep.append(path)
     return keep, unresolved
@@ -436,6 +445,9 @@ def _run(args, timeout=TOOL_TIMEOUT):
     return _nowindow.run_text(args, timeout)
 
 
+_REAL_RUN = _run
+
+
 class JobState(str):
     """The ps state of the job. `cpu` is {pid: CPU seconds} for every process under the job's shell,
     or None when ps gave no table (a read that could not run)."""
@@ -450,8 +462,10 @@ cpu_advanced = _nowindow.cpu_advanced
 
 
 def proc_table(timeout=TOOL_TIMEOUT):
-    """(rows, kids, note) from one ps call, read through this module's _run."""
-    return _nowindow.proc_table(timeout, _run)
+    """(rows, kids, note) from one ps call, read through this module's _run. A patched _run is a test's seam and keeps the ps path.
+    With the real _run on Windows no runner is passed, so _nowindow.proc_table reads the native table: the ps on a Windows PATH
+    (Git's) lists only its own shell's processes, so a native job is never in its table and reads as ended."""
+    return _nowindow.proc_table(timeout, None if _run is _REAL_RUN else _run)
 
 
 def tree_cpu(table, pid):
