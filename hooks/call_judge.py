@@ -76,14 +76,14 @@ SPAWN_RULE, QUESTION_RULE = "spawn-judge", "question-judge"
 # and the code rules question_form.chat_hit names) is the question reviewer's.
 SPAWN_CITE = "(decision haiku-prompt-hooks, the spawn judge refuses a brief that breaks the spawn rules)"
 QUESTION_CITE = "(decision question-reviewer-agent-hook, a question is reviewed before it reaches the owner)"
-# THE TIME BUDGET. One model call per hook run. The spawn call fails open on a timeout, as it does on the app's kill, so
-# it takes the command-hook-timeout row whole (ruling 86e; spawn_timeout, read when the call runs) and the settings.json
-# PreToolUse entry for this hook takes the same row. The question call fails closed (an Unvetted refusal), so it waits the
-# row's time left (call_timeout): the row less its margin row less the time since the hook started, which ends the call before
-# the app's cut and leaves the refusal room to print (ruling 92, pick 92b).
+# THE TIME BUDGET. One model call per hook run, and the settings.json PreToolUse entry for this hook takes the
+# command-hook-timeout row (ruling 86e). Each call waits that row's time left (call_timeout): the row less its margin row less
+# the time since the hook started, which ends the call before the app's cut and leaves its judge-call line, and a question's
+# refusal, room to print (ruling 92, pick 92b). The spawn call fails open on a timeout, the question call fails closed.
 SPAWN_MODEL = "claude-sonnet-5-5"
 QUESTION_MODEL = "claude-opus-5-5"  # at the model's default effort
 QUESTION_MARGIN_ROW = "judge-margin-question"
+SPAWN_MARGIN_ROW = "judge-margin-spawn-check"
 
 # The plain asks' time budget. The prompt hook's settings.json row carries "timeout": 30, so OPUS_ASK_TIMEOUT plus
 # start-up fits. The owner's text follows the last line of each prompt.
@@ -251,19 +251,23 @@ JUDGES = {
 PAGE_WRITE_ACTIONS = ("set", "update", "str_replace", "batch")
 
 
-def spawn_timeout():
-    """The spawn call's limit: the command-hook-timeout row. Read inside main's try, so an unreadable limits file fails the
-    spawn judge open with one stderr line and touches no question call."""
+def spawn_timeout(started):
+    """The spawn call's limit: the row's time left after its margin row and the seconds since `started`. Read inside main's
+    try, so an unimportable limits module fails the spawn judge open with one stderr line and touches no question call."""
     import limits
-    return limits.limit(limits.COMMAND_HOOK_ROW)
+    return limits.judge_seconds_left(SPAWN_MARGIN_ROW, started)
 
 
 def call_timeout(tool, started):
-    """The limit of tool `tool`'s one model call. The spawn call: the row whole. A question or page call: the row's time left
-    after its margin row and the seconds since `started`, the hook's time.monotonic reading at the start of main()."""
+    """The limit of tool `tool`'s one model call: the row's time left after its margin row and the seconds since `started`,
+    the hook's time.monotonic reading at the start of main(). A question or page call whose limits module cannot be imported
+    has no time to wait: 0, so the call ends at once and the question is refused as Unvetted, never passed."""
     if tool == "Agent":
-        return spawn_timeout()
-    import limits
+        return spawn_timeout(started)
+    try:
+        import limits
+    except Exception:
+        return 0.0
     return limits.judge_seconds_left(QUESTION_MARGIN_ROW, started)
 
 
@@ -537,8 +541,13 @@ def main():
             full += "\n" + widening_rule()
         if timeout is None:
             timeout = call_timeout(tool, started)  # read last: the reads above count against the time left
-        verdict, error = invoke_model(full + tail, model=model, timeout=timeout, shape=OK_SHAPE, effort=None,
-                                      log_as=(tool, payload.get("session_id")))
+        try:
+            verdict, error = invoke_model(full + tail, model=model, timeout=timeout, shape=OK_SHAPE, effort=None,
+                                          log_as=(tool, payload.get("session_id")))
+        except Exception as exc:  # the model call's own modules did not load (a lost limits.py is one cause)
+            if not units:
+                raise
+            verdict, error = None, "the judge could not run (%s: %s)" % (type(exc).__name__, exc)  # a question is never passed unjudged
     except Exception as exc:
         print("call judge failed open: %s" % " ".join(("%s: %s" % (type(exc).__name__, exc)).split()),
               file=sys.stderr)

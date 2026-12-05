@@ -344,7 +344,17 @@ def main():
         return refuse(payload, to if isinstance(to, str) else "",
                       "decision %s is superseded by ruling %s. Re-check the later ruling before you settle this; "
                       "an owner override lifts this refusal." % (slug, rid), PAST_RULE)
-    import limits  # the one home of the judge's time left
+    try:
+        import limits  # the one home of the judge's time left
+        wording_margin = limits.limit(WORDING_MARGIN_ROW)
+        if limits.hook_budget(BUSY_MARGIN_ROW) is None:
+            raise ValueError("the row %s or the command-hook-timeout row cannot be read" % BUSY_MARGIN_ROW)
+    except Exception as exc:  # no limits, no deadline the judges can answer by: the send is held, never passed unjudged
+        print("sendmessage state judge cannot read its limits: %s" % " ".join(("%s: %s" % (type(exc).__name__, exc)).split()),
+              file=sys.stderr)
+        return refuse(payload, to if isinstance(to, str) else "",
+                      "the judges' time limits (hooks/limits.json) could not be read, so this message cannot be judged. "
+                      "Fix the limits file, then send it again; an owner override lifts this refusal.")
     log_as = ("SendMessage", payload.get("session_id"))
 
     def left():  # seconds to the deadline: the row less the busy margin, from the start of main()
@@ -353,7 +363,7 @@ def main():
     answers = {}
     wording = threading.Thread(target=ask, daemon=True, args=(answers, "wording", build_wording_prompt(tool_input, message)),
                                kwargs={"model": WORDING_MODEL, "effort": None, "log_as": log_as,
-                                       "timeout": max(0.0, left() - limits.limit(WORDING_MARGIN_ROW))})
+                                       "timeout": max(0.0, left() - wording_margin)})
     wording.start()
     try:
         if plain and receiver_state(to) == "busy":
