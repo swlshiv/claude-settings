@@ -12,7 +12,6 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 - record: sim-lease-tool
 - record: shared-resource-owner
 - record: merge-lock
-- ruling: r43
 - ruling: load-def-memory-disk-309a
 - ruling: load-def-shared-304a
 - ruling: sims-load-brake-only
@@ -82,6 +81,5 @@ Built from records commit f1a87e0bd5bebb7f14990392029cf9fabd91cc4e
 - record, no date: "Backends." — merge-lock, no step
 - record, no date: "Release." — merge-lock, no step
 - record, no date: "Unlock." — merge-lock, no step
-- unknown: ruling r43 is not in the ruled store
 - unknown: record sim-lease-tool has no ruling section
 <!-- concept-rulings:end -->
