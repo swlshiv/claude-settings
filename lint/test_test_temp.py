@@ -14,6 +14,9 @@ Run: python3 lint/test_test_temp.py [--stand-in PATH]
 """
 import atexit
 import importlib.util
+import inspect
+import io
+import json
 import os
 import re
 import shutil
@@ -395,12 +398,27 @@ def stale_hold(path, owner=None):
     return False
 
 
+# The child body: stale_hold as the merge tool, held() twice in this one process, each result printed as JSON. The stub's source is
+# stale_hold's own, so the fixture has one home.
+STALE_TWICE = inspect.getsource(stale_hold) + (
+    "import json, types\n"
+    "_test_temp._MERGE[:] = [types.SimpleNamespace(held_by_live_process=stale_hold)]\n"
+    "results = []\n"
+    "for _ in range(2):\n"
+    "    try:\n"
+    "        results.append(_test_temp.held(sys.argv[2]))\n"
+    "    except Exception as exc:\n"
+    "        results.append('raised ' + type(exc).__name__)\n"
+    "print(json.dumps(results))\n"
+)
+
+
 class HeldCallErrors(unittest.TestCase):
-    """held() reads an error raised by the CALL of held_by_live_process as held only when it is an OSError: the process state cannot be read,
-    so the folder is kept, since a removed copy kills a running red-run. Any other error from that call (a TypeError from a stale signature, or a
-    bug in the tool) raises, so the sweep fails loudly instead of keeping every folder. A merge tool that fails to LOAD (an import error or a
-    SystemExit) still reads as held: unknown keeps the folder, the documented rule. This class does not test that path, and does not test it as
-    raising."""
+    """held() reads an error raised by the CALL of held_by_live_process as held, since a removed copy kills a running red-run. An OSError (the
+    process state cannot be read) keeps the folder and prints nothing. Any other error from that call (a TypeError from a stale signature, or a
+    bug in the tool) also keeps the folder, and prints one line to stderr per process that names the error and says the folder was kept, so a
+    broken tool shows in every run's output. A merge tool that fails to LOAD (an import error or a SystemExit) still reads as held; this class
+    does not test that path."""
 
     def setUp(self):
         self.path = os.path.join(RUN, "%d-%s" % (os.getpid(), uuid.uuid4().hex))
@@ -411,21 +429,33 @@ class HeldCallErrors(unittest.TestCase):
         with mock.patch.object(_test_temp, "_MERGE", [tool]):
             return _test_temp.held(self.path)
 
-    def test_a_call_error_other_than_oserror_raises(self):
-        try:
-            result = self.held_by(stale_hold)
-        except TypeError:
-            return
-        self.fail("held() returned %r for the TypeError its call of held_by_live_process raised, instead of raising it: "
-                  "a stale signature reads as held, so the sweep keeps every folder" % result)
+    def test_other_call_error_keeps_the_folder_and_prints_one_line(self):
+        # A child process, so the stderr count is one process's: two calls in it print one line between them.
+        proc = subprocess.run([sys.executable, "-I", "-c", CHILD_PRELUDE + STALE_TWICE, LINT, self.path],
+                              capture_output=True, text=True, timeout=CHILD_TIMEOUT)
+        self.assertEqual(proc.returncode, 0, "the child did not end cleanly: %s" % proc.stderr)
+        results = json.loads(proc.stdout)
+        self.assertEqual(results, [True, True],
+                         "held() did not keep the folder for the TypeError its call of held_by_live_process raised: it gave %r. "
+                         "A folder the sweep cannot read must be kept, not raised out of run_folder() in every test module" % results)
+        lines = proc.stderr.splitlines()
+        self.assertEqual(len(lines), 1, "two held() calls in one process printed %d stderr line(s), not one: %r" % (len(lines), proc.stderr))
+        self.assertIn("TypeError", lines[0], "the stderr line does not name TypeError: %r" % lines[0])
+        self.assertIn("windows_settled_only", lines[0], "the stderr line does not name the TypeError's message: %r" % lines[0])
+        self.assertIn("kept", lines[0], "the stderr line does not say the folder was kept: %r" % lines[0])
 
     def test_oserror_from_the_call_still_reads_as_held(self):
-        # The control: an unreadable process state keeps the folder, on the old code and the fix alike.
+        # The control: an unreadable process state keeps the folder and is not reported, on the old code and the fix alike.
         def unreadable(path, owner=None, windows_settled_only=False, unsettled=None):
             raise OSError("the process state cannot be read")
 
-        self.assertTrue(self.held_by(unreadable),
+        err = io.StringIO()
+        with mock.patch("sys.stderr", err):
+            held = self.held_by(unreadable)
+        self.assertTrue(held,
                         "held() did not read an OSError from the call as held, so a folder whose process state cannot be read could be removed")
+        self.assertEqual(err.getvalue(), "",
+                         "held() printed for an OSError from the call, a normal unreadable state: %r" % err.getvalue())
 
 
 if __name__ == "__main__":
