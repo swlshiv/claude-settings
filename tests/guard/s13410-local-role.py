@@ -550,9 +550,9 @@ sh("triage-lease: a cloud session that holds lease/triage, whose tags were set a
    LT_PUSH, "deny", rule=RECORD_RULE, lacks=LT_LACKS, transcript=role_path("triage-then-tags"), env=ROLE_ENV,
    session=LT_CLOUD_HOLDER, cwd=LT_HELD_CLOUD)
 
-# =========================================================================== the hat lease proves the cloud merge role (decision lease)
+# =========================================================================== the role lease proves the cloud merge role (decision lease)
 #
-# Decision lease and decision session-tiers: in a cloud session, a hat lease proves the merge role its hat names where a
+# Decision lease and decision session-tiers: in a cloud session, a role lease proves the merge role its role names where a
 # cs-build tag proves it today. lease/batch-runner proves `merge --role batch-runner` and a cloud `merge <pr> --confirm`;
 # a coordinator, triage, consultant or batch-runner lease proves `--role standing`. The tag stays a second proof. The lease
 # is read only in a cloud session (guard_core.is_cloud), at the checkout the call acts in: the hook's cwd for `--role`, the
@@ -583,7 +583,7 @@ HB_LIFTED = lt_lease_clone("bat-lifted", holder=LT_CLOUD_HOLDER, lifted=True, le
 HB_MISSING = lt_lease_clone("bat-missing", missing=True, lease=HAT_BATCH)
 HB_OTHER_REPO = lt_lease_clone("bat-held-in-x", holder=LT_CLOUD_HOLDER, lease=HAT_BATCH, repo="x")  # the lease sits in repo o/x
 HS_HELD = lt_lease_clone("stand-held-cloud", holder=LT_CLOUD_HOLDER, lease=HAT_STANDING)
-HS_OTHER = lt_lease_clone("stand-held-other", holder=ROLE_OTHER, lease=HAT_STANDING)
+STAND_LEASE_OTHER = lt_lease_clone("stand-held-other", holder=ROLE_OTHER, lease=HAT_STANDING)
 HS_GIVEN = lt_lease_clone("stand-given", holder=LT_CLOUD_HOLDER, given=True, lease=HAT_STANDING)
 HS_LIFTED = lt_lease_clone("stand-lifted", holder=LT_CLOUD_HOLDER, lifted=True, lease=HAT_STANDING)
 
@@ -630,7 +630,7 @@ hat_case("merge --role batch-runner is refused when lease/batch-runner cannot be
 hat_case("merge --role batch-runner is refused to a session that holds only lease/triage", "deny",
          HAT_RUNNER_CMD, LT_HELD_CLOUD, rule=ROLE_RULE)
 hat_case("merge --role standing is refused when another session holds lease/coordinator", "deny",
-         HAT_STANDING_CMD, HS_OTHER, rule=ROLE_RULE)
+         HAT_STANDING_CMD, STAND_LEASE_OTHER, rule=ROLE_RULE)
 # A standing holder's lease given back or lifted proves nothing: the record is released, so no holder is named in it.
 hat_case("merge --role standing is refused after the coordinator lease is given back", "deny",
          HAT_STANDING_CMD, HS_GIVEN, rule=ROLE_RULE)
@@ -667,7 +667,7 @@ hat_case("merge 12 --confirm is refused after a set_session_tags call, with the 
          HAT_CONFIRM, HB_HELD, rule=HAT_CONFIRM_RULE, transcript=HAT_TAGS_AFTER)
 hat_case("a local session with the remote id and CS_SESSION_ROLE is refused merge 12 --confirm, with the lease held", "deny",
          HAT_CONFIRM, HB_HELD, rule=HAT_CONFIRM_RULE, env=dict(ROLE_ENV, CS_SESSION_ROLE="batch-runner"), config=LT_EMPTY)
-# A batch-runner confirm reads lease/batch-runner only. A build that reads any hat lease in
+# A batch-runner confirm reads lease/batch-runner only. A build that reads any role lease in
 # the checkout would allow this: the session holds lease/triage in o/r, and its tag proves batch-runner in o/a only.
 hat_case("a batch runner whose tag names o/a is refused a confirm in o/r, where it holds only lease/triage", "deny",
          HAT_CONFIRM, LT_HELD_CLOUD, rule=HAT_CONFIRM_RULE, transcript=HAT_RUNNER_A)
@@ -807,7 +807,7 @@ LOG_FAMILY[LT_COST_LABEL] = FAMILY
 SKIP_ROWS.append((LT_COST_LABEL, lt_cost_check))
 FIXTURELESS_CHECKS.add(lt_cost_check)  # it builds only the clones it reads, through materialize
 
-# The hat lease's git starts (decision lease), modelled on lt_cost_check: a cloud holder of lease/batch-runner with no tag starts
+# The role lease's git starts (decision lease), modelled on lt_cost_check: a cloud holder of lease/batch-runner with no tag starts
 # at most LT_COST_BOUND lease git processes on `--role batch-runner` and on a `--confirm`, and a cs-build or cs-repo tag that
 # proves the call starts none. Each call is allowed, so each count comes from an allowed call.
 HAT_COST_LABEL = ("hat-lease cost: a cloud holder of lease/batch-runner starts at most 4 lease git processes on `--role batch-runner` "
@@ -815,7 +815,7 @@ HAT_COST_LABEL = ("hat-lease cost: a cloud holder of lease/batch-runner starts a
 
 
 def hat_cost_check():
-    """The hat lease's git starts on a cloud batch-runner call. See HAT_COST_LABEL."""
+    """The role lease's git starts on a cloud batch-runner call. See HAT_COST_LABEL."""
     if _lt_git_version() < (2, 41):
         return SKIP, "git older than 2.41: the lease read's bound is stated for 2.41 or newer"
     return lt_cost_rows((
