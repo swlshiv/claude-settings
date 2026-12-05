@@ -409,6 +409,42 @@ def deleted_points(base, path):
     return points
 
 
+def deleted_old_lines(base, path):
+    """The set of line numbers in the OLD `path` (at the merge base of `base` and HEAD) that the change deletes or rewrites, from the
+    `-a,b` side of each zero-context hunk. Where a deletion lands in the new file depends on how git aligns the hunk, so the old side
+    is the exact record of what was removed."""
+    lines = set()
+    for start, count in re.findall(r"^@@ -(\d+)(?:,(\d+))? \+\S+ @@", git("diff", "-U0", "--no-renames", f"{base}...HEAD", "--", path),
+                                   re.MULTILINE):
+        lines.update(range(int(start), int(start) + (1 if count == "" else int(count))))
+    return lines
+
+
+def old_side_classes(reach, base, path, source):
+    """The test classes the lines the change deletes reach, read on the old file at the merge base: the names `reach` gives for the
+    old text that still exist as classes in the new `source`, plus the new-side closure of those names (their new spans passed as
+    changed lines), so a subclass added or kept in the new file is reached too. An old file that cannot be read or parsed (a new
+    file, say) gives no classes: the caller's `deleted_points` mapping is the fallback."""
+    r = subprocess.run(["git", "merge-base", base, "HEAD"], capture_output=True)
+    if r.returncode:
+        return set()
+    old = subprocess.run(["git", "show", f"{r.stdout.decode().strip()}:{path}"], capture_output=True)
+    if old.returncode:
+        return set()
+    try:
+        gone = deleted_old_lines(base, path)
+        kept_names = reach(old.stdout.decode("utf-8"), gone)
+        tree = ast.parse(source)
+    except (ValueError, SyntaxError):
+        return set()
+    spans = set()
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name in kept_names:
+            first = min([node.lineno] + [d.lineno for d in node.decorator_list])
+            spans.update(range(first, (node.end_lineno or node.lineno) + 1))
+    return (kept_names | reach(source, spans)) & {n.name for n in tree.body if isinstance(n, ast.ClassDef)}
+
+
 # The one HEAVY suite whose touched classes the Linux leg runs, one unit `<path>::<Class>` each (reached_test_classes in the home).
 # Windows and macOS keep its HEAVY skip.
 CLASS_UNIT_SUITE = "merge/test_merge.py"
@@ -425,7 +461,7 @@ def reached_units(test, base):
     try:
         with open(test, "rb") as f:
             source = f.read().decode("utf-8")
-        classes = reach(source, added_lines(base, test) | deleted_points(base, test))
+        classes = reach(source, added_lines(base, test) | deleted_points(base, test)) | old_side_classes(reach, base, test, source)
     except (OSError, ValueError, SyntaxError) as e:
         return [], [f"{test}:1: cannot read which classes the change reaches ({e})"]
     return [f"{test}{UNIT_SEP}{name}" for name in sorted(classes)], []
