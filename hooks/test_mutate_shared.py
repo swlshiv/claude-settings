@@ -53,6 +53,7 @@ import textwrap
 import threading
 import time
 import unittest
+import uuid
 from unittest import mock
 
 HOOKS = os.path.dirname(os.path.abspath(__file__))
@@ -426,8 +427,11 @@ class GuardMutantLayoutTests(unittest.TestCase):
 
 
 WIN_PATH_LIMIT = 259  # a Windows path past this fails with WinError 206 unless LongPathsEnabled is set
-WIN_PATH_MARGIN = 20  # the longest guard-root path stays this far under the limit
-RUN_FOLDER_ON_WINDOWS = "C:\\" + "r" * 97  # 100 characters: the run folder the measured WinError 206 failures ran in
+WIN_PATH_MARGIN = 20  # the production guard-root path stays this far under the limit (the case's docstring has the figures)
+TEMP_STANDIN = 36  # len(tempfile.gettempdir()) on the Windows PC this was measured on, a folder under AppData\Local\Temp. Both layouts use it
+PID_STANDIN = 12345  # a 5-digit pid, the digits in a run folder's name and in main's work folder's name
+TEST_WORK_PREFIX = "w"  # the one-character prefix run_main_outcome_on gives main's work folder under the run folder
+PROD_WORK_PREFIX = "mutate_guard_%d-"  # main's work folder prefix, the mkdtemp call in mutate_guard.main: 19 characters at a 5-digit pid
 GUARD_ROOT_TARGETS = ("guard", "simlease", "audit")  # the targets lay_out builds a guard root for, with the read folders in it
 
 
@@ -444,10 +448,31 @@ def longest_guard_read_path():
     return max(len(path) for path in listed)
 
 
+def run_folder_length():
+    """The length of a test run folder as lint/_test_temp.py names it: the temp root under the temp folder, then
+    `<pid>-<uuid hex>`. The temp folder is TEMP_STANDIN characters, and the pid is PID_STANDIN."""
+    root = TEMP_STANDIN + 1 + len(os.path.basename(_test_temp.TEMP_ROOT))
+    return root + 1 + len(str(PID_STANDIN)) + 1 + len(uuid.uuid4().hex)
+
+
+def random_tail_length(folder):
+    """The random part of a mkdtemp name, in characters, measured with one real mkdtemp under `folder`."""
+    probe = tempfile.mkdtemp(prefix="", dir=folder)
+    try:
+        return len(os.path.basename(probe))
+    finally:
+        os.rmdir(probe)
+
+
 class SafeNameTests(unittest.TestCase):
-    """mutate_shared.safe_name on Windows. A guard mutant's root is `<run folder>\\<stem>_<name>\\<tracked path>`, and
-    Windows refuses a path past WIN_PATH_LIMIT without LongPathsEnabled. The names are every MUTATIONS label and every
-    control name, the keys main() checks for path collisions."""
+    """mutate_shared.safe_name on Windows. A guard mutant's root is `<work folder>\\<stem>_<name>\\<tracked path>`, where
+    the work folder sits under the run folder (the tests) or the temp folder (production). Windows refuses a path past
+    WIN_PATH_LIMIT without LongPathsEnabled. The names are every MUTATIONS label and every control name, the keys main()
+    checks for path collisions."""
+
+    def setUp(self):
+        self.run = _test_temp.run_folder()
+        self.addCleanup(shutil.rmtree, self.run, True)
 
     def labels(self):
         targets = sorted({mutate_guard.mutation_parts(entry)[3] for entry in mutate_guard.MUTATIONS})
@@ -459,13 +484,30 @@ class SafeNameTests(unittest.TestCase):
             return {label: mutate_shared.safe_name(label) for label in self.labels()}
 
     def test_windows_names_keep_every_guard_root_path_under_the_limit(self):
+        """Two layouts, each with the longest stem, the longest read path and the longest name. (a) The tests' own:
+        the run folder, then main's work folder under it with TEST_WORK_PREFIX, then the root. Here it runs to 250
+        characters, a 9-character margin, and it holds the limit only while the temp path is 45 characters or less.
+        (b) Production: the temp folder, then main's work folder with PROD_WORK_PREFIX, then the root. Here it runs to
+        203 characters: it holds WIN_PATH_MARGIN while the temp path is 72 characters or less, and the limit while it
+        is 92 or less. Both use the stand-in temp and pid lengths, so the figures hold on any machine. A machine with a
+        temp path over 45 characters breaks the tests' own layout, and this case reads the stand-in, so it does not see that."""
         stem, read = guard_root_stem_length(), longest_guard_read_path()
-        paths = {label: len(RUN_FOLDER_ON_WINDOWS) + 1 + stem + 1 + len(name) + 1 + read
-                 for label, name in self.windows_names().items()}
-        worst = max(paths, key=paths.get)
-        self.assertLessEqual(paths[worst], WIN_PATH_LIMIT - WIN_PATH_MARGIN,
-                             "a guard-root path is %d characters, for the label %r, over the limit %d less the margin %d"
-                             % (paths[worst], worst, WIN_PATH_LIMIT, WIN_PATH_MARGIN))
+        tail = random_tail_length(self.run)
+        names = self.windows_names()
+
+        def worst(parent):
+            paths = {label: parent + 1 + stem + 1 + len(name) + 1 + read for label, name in names.items()}
+            label = max(paths, key=paths.get)
+            return label, paths[label]
+
+        label, path = worst(run_folder_length() + 1 + len(TEST_WORK_PREFIX) + tail)
+        self.assertLessEqual(path, WIN_PATH_LIMIT,
+                             "the tests' own guard-root path is %d characters, for the label %r, over the limit %d"
+                             % (path, label, WIN_PATH_LIMIT))
+        label, path = worst(TEMP_STANDIN + 1 + len(PROD_WORK_PREFIX % PID_STANDIN) + tail)
+        self.assertLessEqual(path, WIN_PATH_LIMIT - WIN_PATH_MARGIN,
+                             "a production guard-root path is %d characters, for the label %r, over the limit %d "
+                             "less the margin %d" % (path, label, WIN_PATH_LIMIT, WIN_PATH_MARGIN))
 
     def test_windows_names_stay_unique_case_insensitively(self):
         with mock.patch.object(mutate_shared.os, "name", "nt"):
@@ -522,9 +564,9 @@ def run_main_outcome_on(module, folder, entries, suite, env=None, limit=RUN_LIMI
     outcome = {}
 
     def mkdtemp_in_run(suffix=None, prefix=None, dir=None):
-        # main names its folder mutate_guard_<pid>-, 26 characters before the random part. Under the run folder that
-        # folder pushes a guard root past the Windows path limit, so the folder takes a one-character prefix here.
-        return real_mkdtemp(suffix=suffix, prefix="w", dir=folder)
+        # main names its folder mutate_guard_<pid>-, 19 characters before the random part at a 5-digit pid. Under the run
+        # folder that folder pushes a guard root past the Windows path limit, so the folder takes TEST_WORK_PREFIX here.
+        return real_mkdtemp(suffix=suffix, prefix=TEST_WORK_PREFIX, dir=folder)
 
     def call_main():
         try:
