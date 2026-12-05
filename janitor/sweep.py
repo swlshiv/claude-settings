@@ -3934,17 +3934,25 @@ def _links_outside_tree(tree: str, parts) -> bool:
     """True when the entry at TREE/PARTS is a true symlink whose target resolves outside TREE, a dangling
     target included. A link is a pointer, so its target is not the tree's to keep. `os.path.islink` is
     used and `is_link` is not: `is_link` also reads a Windows junction, and a junction stays judged by
-    name until the sweep can unlink one (step sweep-unlinks-junction-husk). A target that cannot be
-    resolved is not outside: the name decides."""
+    name until the sweep can unlink one (step sweep-unlinks-junction-husk). The target is inside when it
+    or one of its parents is the tree's own folder by file identity (`os.path.samefile`), not by spelling:
+    on a case-blind file system a target spelled in another letter case is still inside, and `realpath`
+    does not fold that case. A parent that does not exist, as in a dangling target, cannot be the tree.
+    A target that cannot be resolved is not outside: the name decides."""
     link = os.path.join(tree, *parts)
     try:
         if not os.path.islink(link):
             return False
-        root = os.path.normcase(os.path.realpath(tree))
-        target = os.path.normcase(os.path.realpath(link))
+        probe = os.path.realpath(link)
+        while True:
+            if os.path.exists(probe) and os.path.samefile(probe, tree):
+                return False
+            above = os.path.dirname(probe)
+            if above == probe:
+                return True
+            probe = above
     except (OSError, ValueError):
         return False
-    return target != root and not target.startswith(root + os.sep)
 
 
 def _is_throwaway_ignored(entry: str, names, tree=None) -> bool:
