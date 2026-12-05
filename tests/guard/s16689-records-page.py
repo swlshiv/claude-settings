@@ -35,9 +35,11 @@ RECMAIN = os.path.join(RECROOT, "main")
 # the index is per tree.
 REC_LANES = {name: os.path.join(RECROOT, "lane-" + name) for name in (
     "staged", "staged-edit", "unstaged", "product", "merge", "merge-rebuilt", "copy-base", "deleted",
-    "deleted-ignored", "deleted-other-ignore", "deleted-negated", "edited-ignored")}
+    "deleted-ignored", "deleted-other-ignore", "deleted-negated", "edited-ignored",
+    "deleted-worktree-unlisted", "deleted-on-disk-ignored")}
 REC_NOPAGE = os.path.join(RECROOT, "nopage")   # a repository that has no page at all
 REC_NOBASE = os.path.join(RECROOT, "nobase")   # a page change staged, and no origin, main or master
+REC_GITSTUB = os.path.join(RECROOT, "gitstub")   # a one-folder PATH whose git fails one .gitignore read (POSIX only)
 
 
 def _rec_run(where, *args):
@@ -133,9 +135,29 @@ def _build_records_page():
     write(page(REC_LANES["edited-ignored"]), REC_LANE)
     write(os.path.join(REC_LANES["edited-ignored"], ".gitignore"), "docs/records.md\n")
     run(REC_LANES["edited-ignored"], "add", "docs/records.md", ".gitignore")
+    # Two lanes whose index and working copies differ in the .gitignore a commit would hold. The first: the page
+    # removed and staged, the index's .gitignore lists it, and the working .gitignore is emptied and unstaged. The
+    # second: the page removed from disk only, and both copies of .gitignore list it.
+    run(REC_LANES["deleted-worktree-unlisted"], "rm", "docs/records.md")
+    write(os.path.join(REC_LANES["deleted-worktree-unlisted"], ".gitignore"), "docs/records.md\n")
+    run(REC_LANES["deleted-worktree-unlisted"], "add", ".gitignore")
+    write(os.path.join(REC_LANES["deleted-worktree-unlisted"], ".gitignore"), "")
+    os.remove(page(REC_LANES["deleted-on-disk-ignored"]))
+    write(os.path.join(REC_LANES["deleted-on-disk-ignored"], ".gitignore"), "docs/records.md\n")
+    run(REC_LANES["deleted-on-disk-ignored"], "add", ".gitignore")
     need(run(REC_LANES["deleted-ignored"], "show", ":.gitignore") == "docs/records.md"
          and run(REC_LANES["deleted-ignored"], "ls-files", "--", "docs/records.md") == "",
          "the deleted-ignored lane does not stage the page's removal and its own .gitignore line")
+    need(run(REC_LANES["deleted-ignored"], "ls-tree", "HEAD", "--", ".gitignore") == "",
+         "the deleted-ignored lane's HEAD has a .gitignore, so a path commit would hold one")
+    need(run(REC_LANES["deleted-worktree-unlisted"], "show", ":.gitignore") == "docs/records.md"
+         and run(REC_LANES["deleted-worktree-unlisted"], "ls-files", "--", "docs/records.md") == ""
+         and open(os.path.join(REC_LANES["deleted-worktree-unlisted"], ".gitignore"), encoding="utf-8").read() == "",
+         "the deleted-worktree-unlisted lane is not 'page removed, index lists it, working .gitignore empty'")
+    need(run(REC_LANES["deleted-on-disk-ignored"], "show", ":.gitignore") == "docs/records.md"
+         and run(REC_LANES["deleted-on-disk-ignored"], "ls-files", "--", "docs/records.md") == "docs/records.md"
+         and not os.path.exists(page(REC_LANES["deleted-on-disk-ignored"])),
+         "the deleted-on-disk-ignored lane is not 'page gone from disk, still in the index, .gitignore lists it'")
     need(run(REC_LANES["deleted-other-ignore"], "show", ":.gitignore") == "docs/catalog.md"
          and run(REC_LANES["deleted-negated"], "show", ":.gitignore") == "docs/records.md\n!docs/records.md"
          and run(REC_LANES["edited-ignored"], "show", ":docs/records.md") == REC_LANE.strip()
@@ -158,6 +180,27 @@ def _build_records_page():
 
 
 lazy_fixture([RECMAIN, REC_NOPAGE, REC_NOBASE, *REC_LANES.values()], _build_records_page)
+
+
+def _build_records_gitstub():
+    """A `git` on a one-folder PATH that fails the one .gitignore read a `-a` commit makes (`ls-files -- .gitignore`,
+    exit 128) and passes every other call to the real git, at the absolute path it had at build time. make_blind_git
+    answers no status read at all, so it cannot stand for this read: every other call must still be answered, or the
+    guard never reaches the read. A POSIX stand-in does not run under CreateProcess, so this builds only on POSIX."""
+    import shutil
+    real = shutil.which("git")
+    _rec_need(real is not None, "no git on PATH to delegate the records-page stub to")
+    os.makedirs(REC_GITSTUB, exist_ok=True)
+    script = os.path.join(REC_GITSTUB, "git")
+    write(script, "#!/bin/sh\n"
+                  "case \" $* \" in\n"
+                  "  *\" ls-files \"*\" .gitignore \"*) echo 'stub git: the .gitignore read fails' >&2; exit 128 ;;\n"
+                  "esac\n"
+                  "exec '%s' \"$@\"\n" % real)
+    os.chmod(script, 0o755)
+
+
+lazy_fixture([REC_GITSTUB], _build_records_gitstub)
 
 # Three more repositories. The base is a property of the repository
 # (origin/HEAD, local main, origin/main), so each needs its own, not a worktree of RECMAIN.
@@ -623,6 +666,26 @@ records_refuse("a commit that deletes the page while only the base's .gitignore 
                REC_IGN_LANE)
 records_refuse("a commit that edits the page while its own .gitignore lists it", VCS + " commit -m x",
                "edited-ignored")
+# The .gitignore a commit holds is not always the index's: a path commit holds HEAD's unless its paths name the file,
+# and `-a` holds the working copy of a tracked one. A line that only the index or only the working copy lists does
+# not allow the delete. The three allow rows after these are the same claim in the other commit forms.
+records_refuse("a path commit that deletes the page while HEAD's .gitignore does not list it, though the index's does",
+               VCS + " commit -m x -- docs/records.md", "deleted-ignored")
+records_allow("a path commit that deletes the page and names its own .gitignore, which lists it",
+              VCS + " commit -m x -- docs/records.md .gitignore", REC_LANES["deleted-ignored"])
+records_allow("a commit -a that deletes the page and lists it in its own .gitignore", VCS + " commit -a -m x",
+              REC_LANES["deleted-ignored"])
+records_refuse("a commit -a that deletes the page while the working .gitignore no longer lists it",
+               VCS + " commit -a -m x", "deleted-worktree-unlisted")
+records_allow("a commit -a that deletes the page from disk and lists it in both .gitignore copies",
+              VCS + " commit -a -m x", REC_LANES["deleted-on-disk-ignored"])
+# A failed read of the working .gitignore under `-a` refuses: the commit's copy is then unknown, and falling back to the
+# index's copy would allow the delete on a line the commit does not hold. The stand-in git is POSIX only (NO_STAND_IN).
+if os.name != "nt":
+    records_refuse("a commit -a whose .gitignore read fails, of a page deleted from disk", VCS + " commit -a -m x",
+                   "deleted-on-disk-ignored", env_path=REC_GITSTUB)
+else:
+    skip_case("records-page: a commit -a whose .gitignore read fails, of a page deleted from disk is refused", NO_STAND_IN)
 # The stage-then-commit forms must hold the same line. A guard that refuses whenever the page on disk
 # differs from HEAD's, with no look at the base, refuses the merge and the remedy: both false alarms.
 for _lane in ("merge", "copy-base"):
