@@ -1,0 +1,1 @@
+- ci-job-caps-stale-line-cite: Decision `ci-job-caps`, the bullet for `lane-touched-tests.yml`, cites `shared_on_macos` at line 128 of `.github/scripts/touched-tests.py`. The function is at line 144. The cite predates PR 4306, the hang-stop wrap (its review finding F2, pre-existing). Seen: 2026-12-04 x1

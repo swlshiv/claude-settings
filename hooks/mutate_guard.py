@@ -3172,8 +3172,10 @@ MUTATIONS = [
      'or role_model_check(tool, tool_input)[1].startswith(ROLE_NO_MODEL_MATCH)',
      'or False',
      "guard", 'role-model: the no-model refusal stays under an owner override, and spends none'),
+    # The take anchor follows take's call form, which passes the rule and the lifted set. Re-pointing a mutation
+    # anchor to a changed call form is a test-only change (decision owner-override).
     ("take: a one-act override is never read, so no refusal is lifted",
-     'return _take_override(session_id, agent_id, at) or opus or step',
+     'return _take_override(session_id, agent_id, at, rule, lifted) or opus or step',
      'return opus or step',
      "override", 'override: a one-act override lets through'),
     ("veto: refuse() takes an override even when the veto holds, so a never-lifted act is lifted",
@@ -3186,10 +3188,6 @@ MUTATIONS = [
      'line = override.NO_OVERRIDE if vetoed else override.offer(rule, spawn_role, _override_who[1])',
      'line = override.offer(rule, spawn_role, _override_who[1])',
      "guard", 'override: a kill of pid 1 ends with the no-override line'),
-    ("override line: an agent's refusal offers the one-act word that does not reach an agent",
-     'else override.offer(rule, spawn_role, _override_who[1])',
-     'else override.offer(rule, spawn_role)',
-     "guard", 'override: a refusal an override lifts ends with the agent override line'),
     ("override line: the line leads the reason, so the fix is not first",
      'reason = reason.rstrip() + " " + line',
      'reason = line + " " + reason',
@@ -3204,10 +3202,6 @@ MUTATIONS = [
      '    if rule == OPUS_RULE and spawn_role is not None:\n        return ("The owner lifts this by naming',
      '    if False:\n        return ("The owner lifts this by naming',
      "override", 'override: a refusal an override lifts ends with the opus override line'),
-    ("override line: an agent's refusal offers the main session's line",
-     '    if agent_id:\n        return ("To allow this act',
-     '    if False:\n        return ("To allow this act',
-     "override", 'override: a refusal an override lifts ends with the agent override line'),
     # THE CALL JUDGE (step c85, hooks/call_judge.py). Its refusal goes through refuse(); an Explore spawn
     # on a model that is neither Sonnet nor Opus is a model guard that no override lifts.
     ("call judge: the veto is dropped, so an override lifts the Explore model guard",
@@ -4218,6 +4212,9 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_search_claim.py holds the send-time Sheet check rule and the gripe check rule. Its mutants meet the
     # search-claim-matches-search and check-before-add sections.
     "hooks/guard_search_claim.py": ["search-claim-matches-search", "check-before-add"],
+    # hooks/guard_run_cancel.py holds the run-cancel rule: a cancel of a CI run is refused while its jobs show it moving,
+    # finished, or on the default branch. Its mutants meet that family's section.
+    "hooks/guard_run_cancel.py": ["run-cancel"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
 }

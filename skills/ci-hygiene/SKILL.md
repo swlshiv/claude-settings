@@ -32,6 +32,16 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    run replaces it. Give each default-branch run its own group. Put the PR draft state in the group,
    as `snippets.md`, section 4 shows. A draft run skips every job (step 11), so it must never cancel
    a ready run. Runners with a low concurrency cap, such as hosted macOS, queue first.
+   A workflow whose `pull_request` types include `labeled` or `unlabeled` keeps label runs out of the
+   push group. This applies to a workflow-level group with `cancel-in-progress: true`. Key label runs
+   (`labeled` and `unlabeled`) on `github.run_id`, so each has a group of its own. Key every other event
+   on the ref, so a push still cancels the older run. Or leave both actions out of that workflow's
+   `pull_request` types. Do not put the event action in the key: `opened` and `synchronize` would then
+   split into different groups, and a push would not cancel the opened run. GitHub's group rules, such
+   as a new queued run replacing the pending one, are at
+   https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/control-the-concurrency-of-workflows-and-jobs.
+   That page does not say whether a run that skips every job joins its group. The draft-run rule above
+   assumes that it does. That assumption is unmeasured.
 5. **Cap each job's time.** Caps are generous on purpose, as a stopgap, until the repo's
    time-pinned tests are gone. Decision `ci-job-caps` (each job's cap)
    holds the rule, the table and how to measure again. A new job's provisional cap
@@ -187,7 +197,8 @@ any, bumps them is set per repo.
     needs no check. A PR goes ready after its last review, and again after any return to draft (step 8): a lane PR in the per-lane flow, the integration PR in a batch.
     A workflow that also has `on: push` for all branches still runs on a draft branch.
     `gh pr create --draft` then `gh pr ready` fires two runs. Keep the draft state in the concurrency
-    group (step 4). Otherwise the skipped draft run cancels an in-progress ready run.
+    group (step 4). Otherwise the skipped draft run cancels an in-progress ready run. A label run
+    is the same case: keep a label run out of the main run's group (step 4).
     Run `merge <pr> --ready` first. When it exits 0 with the line "stays a draft (", mark ready by hand (`gh pr ready`, or in cloud MCP `update_pull_request`) and only after the draft run shows in `gh run list`. A ready sent seconds after the
     PR opens can give both runs `draft=false`. One then cancels the other. Its cancelled check runs
     can stop the merge, even for an admin (PR 381, Sonnet prompt judges).

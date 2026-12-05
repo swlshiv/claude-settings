@@ -1,0 +1,1 @@
+- archive-ref-prefix-copy: From PR 4281. `ARCHIVE_REF_PREFIX` in hooks/ruling_home.py repeats `ARCHIVE_PREFIX` of hooks/guard_push_delete.py. The two are not imported, and no test pins them equal. Seen: 2026-12-04 x1
