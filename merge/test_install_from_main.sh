@@ -98,7 +98,8 @@ payload_files() {
 }
 
 # Fake clone at $1 on branch main, with one commit. $2 is stub (marker installers), link (marker installers that
-# also link the config dir's settings.json, cases 68 to 70) or payload (the real install.sh and its manifest).
+# also link the config dir's settings.json, cases 68 to 70), file (a marker installer that writes the config dir's
+# settings.json in place, a regular file, case 68) or payload (the real install.sh and its manifest).
 # autocrlf is off: this host sets it on, and that would turn the scripts into CRLF.
 live_clone() {
   mkdir -p "$1"
@@ -113,6 +114,9 @@ live_clone() {
     stub_installers "$1"
     link_installer "$1"
     printf '{}\n' > "$1/settings.json"
+  elif [ "$2" = file ]; then
+    file_installer "$1"
+    printf '{"clone": "%s"}\n' "$(basename "$1")" > "$1/settings.json"
   else
     stub_installers "$1"
   fi
@@ -129,6 +133,19 @@ link_installer() {
 here=$(cd "$(dirname "$0")" && pwd)
 printf ran > "$here/ran-sh.txt"
 ln -sfn "$here/settings.json" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+EOF
+}
+
+# The marker installer for file: it writes the config dir's settings.json in place, as install.sh does now, so the
+# file is a regular copy of the clone's own settings.json and no link names the clone.
+file_installer() {
+  cat > "$1/install.sh" <<'EOF'
+#!/bin/sh
+here=$(cd "$(dirname "$0")" && pwd)
+printf ran > "$here/ran-sh.txt"
+cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+mkdir -p "$cfg"
+cat "$here/settings.json" > "$cfg/settings.json"
 EOF
 }
 
@@ -2114,26 +2131,45 @@ case67() {
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
-# ---- Case 68: a run from a clone the live link does not name is refused; the link and the disk stay ----
-# The live link names clone A's pin, as A's first install left it. A run from clone B must not move the link:
-# it must exit non-zero and run no install.
+# ---- Case 68: a run from a clone the live install does not name is refused; the install and the disk stay ----
+# The live install names clone A, as A's first install left it: a link to A's pin (mode link, an older install's
+# act), or a regular settings.json that A's install wrote in place (mode file, the install's act now). A run from
+# clone B must not move it: it must exit non-zero and run no install.
 case68() {
-  name="case68: a run from a clone the live link does not name is refused, the link still names that clone, and no install runs"
-  if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the live link cannot be checked"; return; fi
-  d="$work/case68"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
-  live_clone "$d/clonea" link
-  live_clone "$d/cloneb" link
+  refused_from_clone_b link
+  refused_from_clone_b file
+}
+
+# refuse_names_a MODE DIR CFG: true when the live install names clone A ($DIR/clonea). Mode link: the link names A's
+# pin. Mode file: the regular settings.json holds A's copy (live_clone's file kind writes {"clone": "clonea"}).
+refuse_names_a() {
+  if [ "$1" = link ]; then
+    [ "$(link_dir "$3/settings.json")" = "$(realpwd "$2/clonea-live")" ]
+  else
+    [ -f "$3/settings.json" ] && [ ! -L "$3/settings.json" ] && [ "$(cat "$3/settings.json")" = '{"clone": "clonea"}' ]
+  fi
+}
+
+# refused_from_clone_b MODE: clone A installs, then clone B runs. Each row ends the same way: B's run is refused,
+# the live install still names A, and no install runs.
+refused_from_clone_b() {
+  mode="$1"
+  name="case68 ($mode): a run from a clone the live install does not name is refused, the live install still names that clone, and no install runs"
+  if [ "$mode" = link ] && [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the live link cannot be checked"; return; fi
+  d="$work/case68-$mode"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/clonea" "$mode"
+  live_clone "$d/cloneb" "$mode"
   run_live "$d/clonea"
-  if [ "$rc" -ne 0 ] || [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/clonea-live")" ]; then
-    bad "$name" "setup: the first install from clone A did not leave the live link at A's pin (exit $rc): $out"; return
+  if [ "$rc" -ne 0 ] || ! refuse_names_a "$mode" "$d" "$cfg"; then
+    bad "$name" "setup: the first install from clone A did not leave the live install naming A (exit $rc): $out"; return
   fi
   rm -f "$d/clonea-live/ran-sh.txt"
   run_live "$d/cloneb"
 
-  if [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/clonea-live")" ]; then
-    bad "$name" "a run from a temp clone repoints the live install: the link now names $(link_dir "$cfg/settings.json")"
-  elif [ "$rc" -eq 0 ]; then
+  if [ "$rc" -eq 0 ]; then
     bad "$name" "the run from clone B was not refused: it exited 0: $out"
+  elif ! refuse_names_a "$mode" "$d" "$cfg"; then
+    bad "$name" "a run from clone B was refused, but the live install no longer names clone A"
   elif [ -e "$d/clonea-live/ran-sh.txt" ] || [ -e "$d/cloneb-live/ran-sh.txt" ]; then
     bad "$name" "an install ran although the run from clone B was refused"
   else
