@@ -466,6 +466,14 @@ class SafeNameTests(unittest.TestCase):
                              "a guard-root path is %d characters, for the label %r, over the limit %d less the margin %d"
                              % (paths[worst], worst, WIN_PATH_LIMIT, WIN_PATH_MARGIN))
 
+    def test_windows_names_stay_unique_case_insensitively(self):
+        with mock.patch.object(mutate_shared.os, "name", "nt"):
+            names = [mutate_shared.safe_name(label) for label in self.labels()]
+        folded = [name.lower() for name in names]
+        clashes = sorted({name for name in folded if folded.count(name) > 1})
+        self.assertEqual(clashes, [], "%d name(s) are shared under the Windows cap, the first is %r"
+                         % (len(clashes), clashes[:1]))
+
 
 def tree_text(copy_path):
     """Every module beside `copy_path`, joined: a mutant's new text lands in one of them."""
