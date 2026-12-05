@@ -87,6 +87,7 @@ import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py
 sys.path.insert(0, os.path.join(REPO, "tests"))
 import lift_line  # noqa: E402  the one reader of the lift line (tests/lift_line.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
+import mutate_shared  # noqa: E402  the one copier of the hook family (hooks/mutate_shared.py guard_tree)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
 ROOT = _test_temp.run_folder()
 atexit.register(shutil.rmtree, ROOT, ignore_errors=True)
@@ -350,7 +351,7 @@ def write_pass(cfg, session, body):
         f.write(body if isinstance(body, str) else json.dumps(body))
 
 
-def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None):
+def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None, hook=None):
     RUNS[0] += 1
     base = os.path.join(ROOT, "run-%03d" % RUNS[0])
     cfg = os.path.join(base, "config")
@@ -366,9 +367,29 @@ def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None):
                 "CJ_DURATIONS": json.dumps(cost_probe.ENVELOPE_DURATIONS)})  # the envelope a model call returns (ruling 86e)
     if model_fail:
         env["CJ_MODEL_FAIL"] = "1"
-    proc = subprocess.run([sys.executable, HOOK], input=stdin_text, capture_output=True, text=True,
+    proc = subprocess.run([sys.executable, hook or HOOK], input=stdin_text, capture_output=True, text=True,
                           encoding="utf-8", errors="replace", env=env, timeout=120)
     return Run(proc, base)
+
+
+def limits_broken_hook(kind):
+    """The call judge in a copy of the hook family whose limits file cannot be read, and the copy's path. Kind "import" takes
+    hooks/limits.py out, kind "json" writes hooks/limits.json as text that is not JSON. The repo's files are never touched."""
+    root = os.path.join(tempfile.mkdtemp(dir=ROOT), "root")  # hooks/ and lint/ side by side, as the hook reads them
+    tree = os.path.join(root, "hooks")
+    mutate_shared.guard_tree(tree)
+    shutil.copytree(os.path.join(REPO, "lint"), os.path.join(root, "lint"),
+                    ignore=shutil.ignore_patterns("__pycache__", "test_*"))
+    if kind == "import":
+        os.remove(os.path.join(tree, "limits.py"))
+    else:
+        with open(os.path.join(tree, "limits.json"), "w", encoding="utf-8") as handle:
+            handle.write("{ not json")
+    return os.path.join(tree, "call_judge.py")
+
+
+def refused_as_unvetted(r):
+    return r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and "Unvetted:" in r.reason()
 
 
 def spawn_input(kind="Explore", model="haiku", session=SID_A, agent=None, brief=None):
@@ -1842,6 +1863,12 @@ def case_unvetted_marker():
     r = run_hook(question_input(box=marked, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True)
     check("unvetted box: the same question with an Unvetted: line passes after one model attempt, the check always runs",
           r.code == 0 and r.out == "" and len(r.calls) == 1 and "\tdeny\t" not in r.log, detail(r))
+    # A limits file that cannot be read leaves the judge no time it can answer in: the question is refused as Unvetted too.
+    for kind in ("import", "json"):
+        r = run_hook(question_input(box=box, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True,
+                     hook=limits_broken_hook(kind))
+        check("unvetted box: a limits file that cannot be read (%s) still refuses the question as Unvetted" % kind,
+              refused_as_unvetted(r), detail(r))
 
 
 def case_unvetted_page_marker():
