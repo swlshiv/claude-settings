@@ -27,7 +27,7 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 <!-- concept-rulings:begin -->
 Built from store commit 3a5e010e4bb1f4b61e61112400938cb86ecb5897
 
-Built from records commit 5ec8a2963bb105f4d0fb7884046e336d8b149ff7
+Built from records commit f1a87e0bd5bebb7f14990392029cf9fabd91cc4e
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -73,7 +73,7 @@ Built from records commit 5ec8a2963bb105f4d0fb7884046e336d8b149ff7
 - record, no date: "The memo and its bypass." — gh-api-budget, no step
 - record, no date: "Attribution." — gh-api-budget, no step
 - record, no date: "Output stream." — gh-api-budget, no step
-- record, 2026-11-15: The start checks run in the started session, ruling text: `` Every session that starts from source `startup` gets one check at its own start. `` — start-checks-after-call, no step
+- record, 2026-11-15: The start checks run in the started session, ruling text: `Every started session runs two checks on itself.` — start-checks-after-call, no step
 - record, 2026-10-27: A shared machine names one owning repo, ruling text: `Owner, 2026-10-27 13:22 CDT (cmsg_01DoF7thf3iq2Srr1UsfXgh2FS8R88VGL2A75ER5mnDyai), roadmap step c140: the HA Green box (4 GB) is loaded by home, degen and maila…` — shared-resource-owner, no step
 - record, no date: "Holder." — merge-lock, no step
 - record, no date: "Time limit." — merge-lock, no step
