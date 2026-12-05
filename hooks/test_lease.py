@@ -2773,18 +2773,20 @@ ACT_SIGNAL_CHILD_HOOK = (
     "done\n"
     "exit 0\n"
 )
-# The act writes its pid where the case can read it, then sleeps until the case ends it. The 60 s only bounds a case whose kill never comes.
+# The act writes its pid and its parent's pid where the case can read them, then sleeps until the case ends it. The 60 s only bounds a case
+# whose kill never comes.
 ACT_SLEEP_CODE = (
     "import os, sys, time\n"
     "tmp = sys.argv[1] + '.tmp'\n"
     "with open(tmp, 'w') as handle:\n"
-    "    handle.write(str(os.getpid()))\n"
+    "    handle.write('%d %d' % (os.getpid(), os.getppid()))\n"
     "os.replace(tmp, sys.argv[1])\n"
     "time.sleep(60)\n"
 )
 
 
-# The act writes its pid where the case can read it, then waits. A TERM writes the marker at argv[2] and ends the act with code 7.
+# The act writes its pid and its parent's pid where the case can read them, then waits. A TERM writes the marker at argv[2] and ends the act
+# with code 7.
 ACT_TERM_CODE = (
     "import os, signal, sys, time\n"
     "def on_term(number, frame):\n"
@@ -2794,7 +2796,7 @@ ACT_TERM_CODE = (
     "signal.signal(signal.SIGTERM, on_term)\n"
     "tmp = sys.argv[1] + '.tmp'\n"
     "with open(tmp, 'w') as handle:\n"
-    "    handle.write(str(os.getpid()))\n"
+    "    handle.write('%d %d' % (os.getpid(), os.getppid()))\n"
     "os.replace(tmp, sys.argv[1])\n"
     "time.sleep(60)\n"
 )
@@ -2838,15 +2840,19 @@ class LeaseActLeaseTest(LeaseCase):
             time.sleep(0.05)
 
     def wait_child_recorded(self, act_pid):
-        """Poll until the lease record names `act_pid` as its child. On Windows the command starts before the record is written, so a case
-        that kills the run first waits for this line. Each poll is one read; no clock sets the pace."""
+        """Poll until the lease record names the act as its child: `act_pid` on POSIX, where the stand-in becomes the act. On Windows the stand-in
+        runs the act as its child and its pid is the one named, so the act's parent (`self.act_parent`) is accepted there only. Each poll is
+        one read; no clock sets the pace."""
+        allowed = {str(act_pid)}
+        if os.name == "nt":
+            allowed.add(str(self.act_parent))
         deadline = time.monotonic() + HANG_S
         while True:
             record = lease.read(self.repo, "origin", NAME)
-            if record is not None and record.fields.get("child") == str(act_pid):
+            if record is not None and record.fields.get("child") in allowed:
                 return
             if time.monotonic() > deadline:
-                self.fail("the lease record never named the act's pid %d as its child" % act_pid)
+                self.fail("the lease record never named the act's pid %d as its child (accepted: %s)" % (act_pid, sorted(allowed)))
             time.sleep(0.05)  # time-pinned-ok: a poll of the remote's record; it ends the moment the child line lands, and HANG_S caps it
 
     def install_pre_receive(self, text):
@@ -2890,7 +2896,8 @@ class LeaseActLeaseTest(LeaseCase):
 
     def start_act(self, code, *args):
         """Start `lease run` for ALPHA over `python -c CODE PIDFILE ARGS...`, and leave both running. -> (the run, the act's pid). The act writes its
-        pid to PIDFILE. Waits by polling for that file: the poll ends the moment the file appears, and a run that ends first fails the case."""
+        pid and its parent's pid to PIDFILE; the parent's pid is left in `self.act_parent`. Waits by polling for that file: the poll ends the
+        moment the file appears, and a run that ends first fails the case."""
         pid_file = os.path.join(self.base, "act.pid")
         err_path = os.path.join(self.base, "act.err")
         with open(os.path.join(self.base, "act.out"), "w") as out, open(err_path, "w") as err:
@@ -2904,7 +2911,7 @@ class LeaseActLeaseTest(LeaseCase):
             if time.monotonic() > deadline:
                 self.fail("the command never started within %d s" % HANG_S)
             time.sleep(0.05)
-        act_pid = int(read_log(pid_file))
+        act_pid, self.act_parent = map(int, read_log(pid_file).split())
         self.addCleanup(kill_quiet, act_pid)
         record = lease.read(self.repo, "origin", NAME)
         self.assertIsNotNone(record, "control: the lease is not held while its act runs")
@@ -3075,6 +3082,8 @@ class LeaseActLeaseTest(LeaseCase):
     def test_a_killed_run_keeps_its_lease_while_its_act_lives_and_frees_it_once_both_are_dead(self):
         self.need()
         proc, act_pid = self.start_sleeping_act()
+        if os.name == "nt":
+            self.addCleanup(kill_quiet, self.act_parent)  # the stand-in the record names on Windows: a failed case must not leak it
         self.assertTrue(_test_temp.pid_alive(act_pid), "scope: the act is not running when its run is killed")
         self.wait_child_recorded(act_pid)
         proc.kill()
@@ -3085,6 +3094,10 @@ class LeaseActLeaseTest(LeaseCase):
         self.assertEqual(lease.take(other, "origin", NAME, BETA).status, "held", "a take by another holder got a lease whose act still lives")
         kill_quiet(act_pid)
         self.wait_dead(act_pid)
+        if os.name == "nt":
+            # On Windows the record names the stand-in, not the act. It exits once its act has, but not at once, so the case ends it too.
+            kill_quiet(self.act_parent)
+            self.wait_dead(self.act_parent)
         self.assertFalse(self.reads_held(), "the lease still reads held after its run and its act are both dead")
 
     def test_a_plain_take_by_the_act_holder_makes_its_lease_standing_so_it_stays_held_after_the_act(self):
