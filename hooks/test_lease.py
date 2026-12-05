@@ -2769,6 +2769,20 @@ class LeaseActLeaseTest(LeaseCase):
         record = lease.read(self.repo, "origin", NAME)
         return record is None or record.released
 
+    def reads_held(self):
+        """True when the lease reads held the way `take` and `show` read it: a record that is live. A released record, or one whose recorded
+        pid is dead, reads free."""
+        record = lease.read(self.repo, "origin", NAME)
+        return record is not None and lease.live(record, NAME)
+
+    def wait_dead(self, pid):
+        """Poll until no process has `pid`. An orphan that a kill ended is reaped by its init at that process's own pace, so the case waits for it."""
+        deadline = time.monotonic() + HANG_S
+        while _test_temp.pid_alive(pid):
+            if time.monotonic() > deadline:
+                self.fail("pid %d is still alive %d s after it was killed" % (pid, HANG_S))
+            time.sleep(0.05)
+
     def put_act_record(self, holder, pid):
         """The record a live act makes, with `pid` as its holder pid. A fixture: the case plants it on the remote."""
         return self.put_record("lease %s\nholder: %s\nrepo: fixture\ntaken: fixture\npid: %d" % (NAME, holder, pid))
@@ -2836,16 +2850,28 @@ class LeaseActLeaseTest(LeaseCase):
         self.assertTrue(os.path.isfile(self.marker("fail")), "the failing command did not run")
         self.assertTrue(self.is_free(), "the lease was not given back when the command failed")
 
-    def test_a_run_under_the_standing_holder_keeps_its_plain_take_and_gives_nothing_back(self):
+    def test_a_run_under_the_standing_holder_refuses_and_keeps_its_plain_take(self):
+        """A run never treats a held lease as its own, even under the holder that holds it."""
         self.need()
         self.assertEqual(self.command("take", NAME, "--holder", ALPHA).returncode, 0, "control: the plain take did not take the lease")
+        before = self.ref_sha()
         done = self.run_act(ALPHA, self.mark_cmd("standing"))
-        self.assertEqual(done.returncode, 0, "lease run did not exit 0 for a passing command: " + done.stdout + done.stderr)
-        self.assertTrue(os.path.isfile(self.marker("standing")), "scope: the command did not run under the standing holder")
-        self.assertNotIn("not given back", done.stderr, "the run tried to give back a standing take it did not take: " + done.stderr)
-        self.assertFalse(self.is_free(), "a run under the standing holder gave back the standing take it did not take")
+        self.assertEqual(done.returncode, 1, "a run under the standing holder did not refuse the lease it already holds: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
+        self.assertFalse(os.path.exists(self.marker("standing")), "the command ran under a lease its holder already held")
+        self.assertEqual(self.ref_sha(), before, "the refused run changed the standing take")
         other = self.clone("other")
-        self.assertEqual(lease.take(other, "origin", NAME, BETA).status, "held", "the standing take could be taken over after a run under its holder ended")
+        self.assertEqual(lease.take(other, "origin", NAME, BETA).status, "held", "the standing take could be taken over after a refused run under its holder")
+
+    def test_a_second_run_while_its_act_holds_the_lease_refuses_and_never_runs_its_command(self):
+        """The holder's second run while its own act is live refuses, as a run under another holder does."""
+        self.need()
+        self.start_sleeping_act()
+        before = self.ref_sha()
+        done = self.run_act(ALPHA, self.mark_cmd("second"))
+        self.assertEqual(done.returncode, 1, "a second lease run under the holder of a live act did not refuse: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
+        self.assertFalse(os.path.exists(self.marker("second")), "the second run's command ran while its own live act held the lease")
+        self.assertEqual(self.ref_sha(), before, "the refused second run changed the lease record")
+        self.assertTrue(self.reads_held(), "the refused second run ended the lease its live act holds")
 
     def test_run_refuses_a_lease_another_live_holder_holds_and_never_runs_cmd(self):
         self.need()
@@ -2877,14 +2903,19 @@ class LeaseActLeaseTest(LeaseCase):
         self.assertEqual(done.returncode, 0, "lease run refused a lease whose recorded pid is dead: " + done.stdout + done.stderr)
         self.assertTrue(os.path.isfile(self.marker("dead-pid")), "the command did not run over a lease whose recorded pid is dead")
 
-    def test_a_killed_run_never_strands_its_lease(self):
+    def test_a_killed_run_keeps_its_lease_while_its_act_lives_and_frees_it_once_both_are_dead(self):
         self.need()
         proc, act_pid = self.start_sleeping_act()
         self.assertTrue(_test_temp.pid_alive(act_pid), "scope: the act is not running when its run is killed")
         proc.kill()
         proc.wait(timeout=HANG_S)
-        result = lease.take(self.repo, "origin", NAME, BETA)
-        self.assertEqual(result.status, "taken", "a lease whose run was killed reads held to take: status %s" % result.status)
+        self.assertTrue(_test_temp.pid_alive(act_pid), "scope: the act ended with its run; the case needs the act still alive")
+        self.assertTrue(self.reads_held(), "a lease whose run was killed reads free while its act still lives")
+        other = self.clone("other")
+        self.assertEqual(lease.take(other, "origin", NAME, BETA).status, "held", "a take by another holder got a lease whose act still lives")
+        kill_quiet(act_pid)
+        self.wait_dead(act_pid)
+        self.assertFalse(self.reads_held(), "the lease still reads held after its run and its act are both dead")
 
     def test_a_killed_act_gives_its_lease_back_when_the_run_ends(self):
         self.need()
