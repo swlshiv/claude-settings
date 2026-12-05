@@ -1,0 +1,1 @@
+- sendmessage-test-pr1-narration: From PR 4277. In hooks/test_sendmessage_state.py, the test name `keep_main_inner_limits_on_every_platform` and the comments "in this PR" and "PR 1 scope" (lines 1304 and 1313) go stale when PR 2 lands. Seen: 2026-12-04 x1
