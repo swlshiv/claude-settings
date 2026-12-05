@@ -287,8 +287,12 @@ jobs:
           # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job has no cap of its own, so GitHub's job limit is the net (decision ci-job-caps).
           VERDICT_HANG_SECONDS: 600
           VERDICT_FULL_LOG: "1"
+          # One log per job: bin/verdict appends each suite's printed lines under a header, which the names check below reads.
+          VERDICT_LOG: ${{ runner.temp }}/touched-linux.log
         run: |
           set -u
+          # The names check reads this log, so it exists (empty) before the first suite: a run with no verdict-wrapped file leaves it empty, never missing.
+          : > "$VERDICT_LOG"
           # Each line is "path<TAB>cmd", cmd being the interpreter the file's checks.yml run line starts with (this
           # system's selector map). buffer.write keeps the newlines LF on Windows.
           list=$(python -c 'import json, os, sys; c = json.loads(os.environ["COMMANDS"]); sys.stdout.buffer.write(("".join(f + "\t" + c.get(f, "") + "\n" for f in json.loads(os.environ["FILES"]))).encode())') || { echo "cannot read the file list"; exit 1; }
@@ -335,6 +339,16 @@ jobs:
             if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ] && [ -n "$wrapped" ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (a PowerShell test: it runs in the Windows PowerShell step, not in this step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
           done <<< "$list"
           exit "$failed"
+
+      # A check, not a report: each mutation row whose suite ran in the Linux step must have its required case name in a line that suite
+      # printed (.github/scripts/mutation-names.py). A stale name leaves the row's mutant unprovable. It adds no suite run: it reads the log
+      # the step above wrote, and it runs after a red Linux step too, so both reds show in one run.
+      - name: Check the mutation names
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        shell: bash
+        env:
+          VERDICT_LOG: ${{ runner.temp }}/touched-linux.log
+        run: python .github/scripts/mutation-names.py "$VERDICT_LOG"
 
       # The form checks.yml's pointer-windows job uses: shell powershell is Windows PowerShell 5.1. Each test runs in a
       # child powershell and keeps its exit code. The command is text from a workflow file, so only powershell and

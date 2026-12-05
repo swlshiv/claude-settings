@@ -317,6 +317,13 @@ def names_required(red, required: str) -> bool:
     return any(required in line for line in red)
 
 
+def case_lines(lines):
+    """The case lines of one suite's stdout: those that start PASS, FAIL or `ok ` (test_call_judge.py's pass). Every suite
+    here prints its case lines with one of the three; a SKIP line is no case the run counts. The runner's `ran` list and the
+    names check (.github/scripts/mutation-names.py) both read it from here."""
+    return [line for line in lines if line.startswith(("PASS", "FAIL", "ok "))]
+
+
 def clean_verdict(code, red, required: str) -> bool:
     """True when a result is a verdict a rerun may reuse: a clean SURVIVED (the suite exited 0), or a clean KILLED (a FAIL
     line names `required`). A signal, a nonzero exit with no FAIL line, and a wrong cause are neither, so a rerun judges
