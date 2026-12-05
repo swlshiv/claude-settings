@@ -14,6 +14,9 @@ Run: python3 lint/test_test_temp.py [--stand-in PATH]
 """
 import atexit
 import importlib.util
+import inspect
+import io
+import json
 import os
 import re
 import shutil
@@ -21,6 +24,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 import uuid
 from unittest import mock
@@ -331,6 +335,151 @@ class SweepStaleReadOnly(unittest.TestCase):
     def test_stale_folder_with_writable_file_is_removed(self):
         folder = self.sweep_stale(read_only=False)
         self.assertFalse(os.path.exists(folder), "sweep left a stale run folder that holds a writable file: the sweep did not remove it")
+
+
+STALE_TOOL_SOURCE = "def held_by_live_process(path, owner=None):\n    return False\n"  # the merge tool before windows_settled_only
+
+
+class LinkedHelper(unittest.TestCase):
+    """The installer lands ~/.claude/lint/_test_temp.py as a link into the pinned checkout. The merge tool the helper loads must be the one
+    beside the link's target, never one beside the link. abspath does not follow a link, so MERGE_TOOL pointed at ~/.claude/merge/merge.py,
+    a stale hand copy with no windows_settled_only: held()'s call raised TypeError, held() read that as held, and sweep kept every sibling."""
+
+    def setUp(self):
+        self.tree = tempfile.mkdtemp(prefix="linked-", dir=RUN)
+        self.addCleanup(shutil.rmtree, self.tree, True)
+        self.addCleanup(make_writable, self.tree)  # runs first, so a read-only file of a failed case comes out
+
+    def link_with_stale_tool(self):
+        """Make <tree>/lint/_test_temp.py a symlink to the checkout's helper, and put a stale merge tool at <tree>/merge/merge.py, beside the link.
+        Skips when this host cannot make a symlink, since the link is the subject of the case. Returns the link and the helper it names."""
+        helper = os.path.realpath(os.path.join(ROOT, "lint", "_test_temp.py"))
+        os.mkdir(os.path.join(self.tree, "lint"))
+        os.mkdir(os.path.join(self.tree, "merge"))
+        link = os.path.join(self.tree, "lint", "_test_temp.py")
+        try:
+            os.symlink(helper, link)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest("symlinks cannot be made here, so the linked-helper case has no link to reach the helper through: %s" % exc)
+        with open(os.path.join(self.tree, "merge", "merge.py"), "w", encoding="utf-8") as handle:
+            handle.write(STALE_TOOL_SOURCE)
+        return link, helper
+
+    def test_linked_helper_loads_the_merge_tool_beside_its_target_and_sweeps_a_stale_folder(self):
+        link, helper = self.link_with_stale_tool()
+        # Scope first: the helper is reached through a link, and the tool beside the link is the stale one.
+        self.assertTrue(os.path.islink(link), "the helper is not a link, so the case does not reach it through one")
+        with open(os.path.join(self.tree, "merge", "merge.py"), encoding="utf-8") as handle:
+            self.assertNotIn("windows_settled_only", handle.read(), "the stale tool beside the link has windows_settled_only, so it is not stale")
+        spec = importlib.util.spec_from_file_location("test_temp_linked", link)
+        linked = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(linked)
+        target = os.path.realpath(os.path.join(os.path.dirname(os.path.dirname(helper)), "merge", "merge.py"))
+        self.assertEqual(os.path.realpath(linked.MERGE_TOOL), target,
+                         "the helper loads %r, not the merge tool beside its target %r: its path is built from abspath, which does not follow the link"
+                         % (linked.MERGE_TOOL, target))
+        temp_root = tempfile.mkdtemp(prefix="sweep-", dir=RUN)
+        self.addCleanup(shutil.rmtree, temp_root, True)
+        self.addCleanup(make_writable, temp_root)
+        folder = stale_sibling(temp_root, read_only=False)
+        own = os.path.join(temp_root, "%d-%s" % (os.getpid(), uuid.uuid4().hex))
+        linked.sweep(temp_root, own, now=SYNTHETIC_NOW + _test_temp.MAX_AGE + 60)
+        self.assertFalse(os.path.exists(folder),
+                         "sweep through the linked helper left an old run folder that nothing holds: held() read the stale tool as held")
+
+    def test_unlinked_helper_loads_the_merge_tool_beside_it(self):
+        # The control: the helper reached with no link loads the checkout's own merge tool, on the old code and the fix alike.
+        self.assertEqual(os.path.realpath(_test_temp.MERGE_TOOL), os.path.realpath(os.path.join(ROOT, "merge", "merge.py")),
+                         "the unlinked helper loads %r, not the merge tool beside it" % _test_temp.MERGE_TOOL)
+
+
+def stale_hold(path, owner=None):
+    """A merge tool's held_by_live_process from before windows_settled_only: held() calls it with that keyword, so the call raises TypeError."""
+    return False
+
+
+# The child body: stale_hold as the merge tool, held() twice in this one process, each result printed as JSON. The stub's source is
+# stale_hold's own, so the fixture has one home.
+STALE_TWICE = inspect.getsource(stale_hold) + (
+    "import json, types\n"
+    "_test_temp._MERGE[:] = [types.SimpleNamespace(held_by_live_process=stale_hold)]\n"
+    "results = []\n"
+    "for _ in range(2):\n"
+    "    try:\n"
+    "        results.append(_test_temp.held(sys.argv[2]))\n"
+    "    except Exception as exc:\n"
+    "        results.append('raised ' + type(exc).__name__)\n"
+    "print(json.dumps(results))\n"
+)
+
+
+class HeldCallErrors(unittest.TestCase):
+    """held() reads an error raised by the CALL of held_by_live_process as held, since a removed copy kills a running red-run. An OSError (the
+    process state cannot be read) keeps the folder and prints nothing. Any other error from that call (a TypeError from a stale signature, or a
+    bug in the tool) also keeps the folder, and prints one line to stderr per process that names the error and says the folder was kept, so a
+    broken tool shows in every run's output. A merge tool that fails to LOAD (an import error or a SystemExit) still reads as held; this class
+    does not test that path. A stderr the one-line print cannot write to (closed, or a broken pipe) does not make held() raise."""
+
+    def setUp(self):
+        self.path = os.path.join(RUN, "%d-%s" % (os.getpid(), uuid.uuid4().hex))
+
+    def held_by(self, call):
+        """held() with the merge tool's call replaced by `call`. The tool is already loaded, so no file is read."""
+        tool = types.SimpleNamespace(held_by_live_process=call)
+        with mock.patch.object(_test_temp, "_MERGE", [tool]):
+            return _test_temp.held(self.path)
+
+    def test_other_call_error_keeps_the_folder_and_prints_one_line(self):
+        # A child process, so the stderr count is one process's: two calls in it print one line between them.
+        proc = subprocess.run([sys.executable, "-I", "-c", CHILD_PRELUDE + STALE_TWICE, LINT, self.path],
+                              capture_output=True, text=True, timeout=CHILD_TIMEOUT)
+        self.assertEqual(proc.returncode, 0, "the child did not end cleanly: %s" % proc.stderr)
+        results = json.loads(proc.stdout)
+        self.assertEqual(results, [True, True],
+                         "held() did not keep the folder for the TypeError its call of held_by_live_process raised: it gave %r. "
+                         "A folder the sweep cannot read must be kept, not raised out of run_folder() in every test module" % results)
+        lines = proc.stderr.splitlines()
+        self.assertEqual(len(lines), 1, "two held() calls in one process printed %d stderr line(s), not one: %r" % (len(lines), proc.stderr))
+        self.assertIn("TypeError", lines[0], "the stderr line does not name TypeError: %r" % lines[0])
+        self.assertIn("windows_settled_only", lines[0], "the stderr line does not name the TypeError's message: %r" % lines[0])
+        self.assertIn("kept", lines[0], "the stderr line does not say the folder was kept: %r" % lines[0])
+
+    def test_oserror_from_the_call_still_reads_as_held(self):
+        # The control: an unreadable process state keeps the folder and is not reported, on the old code and the fix alike.
+        def unreadable(path, owner=None, windows_settled_only=False, unsettled=None):
+            raise OSError("the process state cannot be read")
+
+        err = io.StringIO()
+        with mock.patch("sys.stderr", err):
+            held = self.held_by(unreadable)
+        self.assertTrue(held,
+                        "held() did not read an OSError from the call as held, so a folder whose process state cannot be read could be removed")
+        self.assertEqual(err.getvalue(), "",
+                         "held() printed for an OSError from the call, a normal unreadable state: %r" % err.getvalue())
+
+    def held_with_unwritable_stderr(self, stream):
+        """held() with stale_hold (a TypeError from the call) and sys.stderr replaced by `stream`, which the one-line print cannot write to.
+        The once-per-process flag is a fresh list, so the call takes the first-error path that prints."""
+        with mock.patch.object(_test_temp, "_CALL_ERROR_REPORTED", []), mock.patch("sys.stderr", stream):
+            try:
+                return self.held_by(stale_hold)
+            except Exception as exc:
+                self.fail("held() raised %s from its stderr print instead of returning True: %s. The print must never break the call "
+                          "that keeps the folder" % (type(exc).__name__, exc))
+
+    def test_closed_stderr_does_not_break_held(self):
+        closed = open(os.devnull, "w")
+        closed.close()
+        self.assertTrue(self.held_with_unwritable_stderr(closed),
+                        "held() did not return True with sys.stderr closed: the folder is not kept, or the print's error is raised")
+
+    def test_broken_stderr_write_does_not_break_held(self):
+        class BrokenPipe(io.StringIO):
+            def write(self, text):
+                raise OSError("Broken pipe")
+
+        self.assertTrue(self.held_with_unwritable_stderr(BrokenPipe()),
+                        "held() did not return True when writing to sys.stderr raised OSError: the folder is not kept, or the error is raised")
 
 
 if __name__ == "__main__":

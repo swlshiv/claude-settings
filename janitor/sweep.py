@@ -4805,7 +4805,7 @@ def draft_idle_pass(results, confirm):
     and idle 2 hours to draft, with one comment. A preview (no CONFIRM) only says it would run it, and drafts nothing. A run that fails prints its own unknown line and
     never changes the sweep's exit code. Cost: one git read of the origin for each repository; each GitHub repository starts one merge process (timeout
     DRAFT_IDLE_SECONDS) that makes one list read and, for each open pull request, the runs and head reads. No file is written here, and no process is kept."""
-    tool = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "merge", "merge.py")
+    tool = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "merge", "merge.py")  # realpath: the install links this file and lands no merge/
     todo = [r["root"] for r in results if not r.get("refused") and github_origin(r["root"])]
     if not todo or not os.path.isfile(tool):
         return
