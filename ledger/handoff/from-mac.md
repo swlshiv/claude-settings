@@ -1,3 +1,10 @@
+## #4343 merged e51af4d4f, 03:10 CST Dec 5 (Mac lane)
+
+step:slow-suites-speed, owner Q113 (00:28 CST Dec 5, "approved, might as well no", to "then the speed work"). hooks/test_mutate_ci.py reuses each distinct real-repo `--tests-for` child result across cases (cache keyed on args, cwd and env) and prefetches the 32 guard-family children at once. On the Mac: 688 s to 177 s, same 153 cases and pass set (later 118 s at the nit fix). Per-case timing showed 93% of the suite was those repeated children. For 44a, this was the one suite a merge/merge.py diff adds.
+- Agents: test-author, reviewer round 1 PASS (3 nits, fixed), fix check PASS (sonnet).
+- Pre-existing finding to a note: a red-run copy has no .git, so real-tree --tests-for cases cannot go red for their own cause (hooks/mutate_guard.py _tracked_files).
+- Pace: 1 h 22 min from first commit (01:48) to merge. 7 agents ran, at most 1 at once. 23 min with no agent running. Load-brake refusals: none.
+
 ## #4342 merged e60354987, 02:18 CST Dec 5 (Mac lane)
 
 Seven notes in docs/notes for review findings of PR 4325 and PR 4331: sweep-quotepath-non-ascii-links, sweep-real-ignored-folder-pin, sweep-junction-husk-windows (step:sweep-unlinks-junction-husk), inside-case-unc-temp-fixture, ios-dynamic-island-tap-target, ios-dynamic-island-size-wording, ios-live-activities-hig-link. Docs only: merged on green with no review.
