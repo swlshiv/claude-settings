@@ -180,7 +180,7 @@
       "source": "owner, 00:28 CST Dec 5 2026, typed on the Mac, question 109 (the seven margin rows): \"can you just do whatever's generous in making sure it works for rn with no  time worry\". The value is set generously under that word and is unmeasured; step judge-limits-drawn-down-to-measure replaces it with a measured value. The margin must cover the work after the AskUserQuestion and ArtifactData reviewer's call (hooks/call_judge.py). One override read and two guard.log lines run after the call (the judge-call line, then the refusal's line), each waiting at most hooks/guard_core.py LOG_LOCK_WAIT (2.0 s), so the work needs about 4 s. 30 s is far above that need.",
       "date": "2026-12-05",
       "source_kind": "owner-ruling",
-      "note": "Seconds the hook keeps back from the command-hook-timeout row for the work after the AskUserQuestion and ArtifactData reviewer's model call (hooks/call_judge.py): one override read and two guard.log lines. The call waits the row less this margin less the time since the hook started (limits.judge_seconds_left), so its own Unvetted refusal prints before the app's cut. Set generously by the owner's word and unmeasured."
+      "note": "Seconds the hook keeps back from the command-hook-timeout row for the work after the AskUserQuestion and ArtifactData reviewer's model call (hooks/call_judge.py): one override read and two guard.log lines. The call waits the row less this margin less the time since the hook started (limits.judge_seconds_left), so its own Unvetted refusal prints before the app's cut. Set generously by the owner's grant and unmeasured."
     },
     {
       "id": "judge-margin-past-ruling",
@@ -191,7 +191,7 @@
       "source": "owner, 00:28 CST Dec 5 2026, typed on the Mac, question 109 (the seven margin rows): \"can you just do whatever's generous in making sure it works for rn with no  time worry\". The value is set generously under that word and is unmeasured; step judge-limits-drawn-down-to-measure replaces it with a measured value. The margin must cover the work after the past-ruling vetter's call (lint/report_guard.py past_ruling_problem): the vetter's two guard.log lines, then the git reads that run after the judge, which are the later Stop checks, five reads at 10 s each (50 s), and up to five guard.log lines in all, each waiting at most LOG_LOCK_WAIT (2.0 s) in hooks/guard_core.py (10 s). That is about 60 s; 90 s leaves room above it.",
       "date": "2026-12-05",
       "source_kind": "owner-ruling",
-      "note": "Seconds the hook keeps back for the Stop work after the past-ruling vetter's call (lint/report_guard.py past_ruling_problem): the later Stop checks, whose longest budget is five git reads at 10 s each, then up to five guard.log lines. The margin keeps the vetter's own Unvetted refusal ahead of the app's cut. Set generously by the owner's word and unmeasured."
+      "note": "Seconds the hook keeps back for the Stop work after the past-ruling vetter's call (lint/report_guard.py past_ruling_problem): the later Stop checks, whose longest budget is five git reads at 10 s each, then up to five guard.log lines. The margin keeps the vetter's own Unvetted refusal ahead of the app's cut. Set generously by the owner's grant and unmeasured."
     },
     {
       "id": "judge-margin-repeat-check",
@@ -202,7 +202,7 @@
       "source": "owner, 00:28 CST Dec 5 2026, typed on the Mac, question 109 (the seven margin rows): \"can you just do whatever's generous in making sure it works for rn with no  time worry\". The value is set generously under that word and is unmeasured; step judge-limits-drawn-down-to-measure replaces it with a measured value. The margin must cover the work after the feedback repeat check's call (hooks/feedback_guard.py): the git reads that run after the judge, which problems() makes for one repo root, a fast read, a for-each-ref and a slow read (hooks/ruling_home.py GIT_TIMEOUT 10 s, 10 s, and SLOW_BATCH_TIMEOUT_CAP 30 s, so 50 s), then up to two guard.log lines of at most LOG_LOCK_WAIT (2.0 s) each, the item marks and the output. That is about 54 s; 90 s leaves room above it. A second repo root adds its own reads and is not covered.",
       "date": "2026-12-05",
       "source_kind": "owner-ruling",
-      "note": "Seconds the hook keeps back for the work after the feedback repeat check's model call (hooks/feedback_guard.py judge): the Stop's git prefetch for one repo root, its log lines, the item marks and the output. The call waits the row less this margin less the time since the hook started. Set generously by the owner's word and unmeasured."
+      "note": "Seconds the hook keeps back for the work after the feedback repeat check's model call (hooks/feedback_guard.py judge): the Stop's git prefetch for one repo root, its log lines, the item marks and the output. The call waits the row less this margin less the time since the hook started. Set generously by the owner's grant and unmeasured."
     },
     {
       "id": "judge-margin-prose",
@@ -213,7 +213,7 @@
       "source": "owner, 00:28 CST Dec 5 2026, typed on the Mac, question 109 (the seven margin rows): \"can you just do whatever's generous in making sure it works for rn with no  time worry\". The value is set generously under that word and is unmeasured; step judge-limits-drawn-down-to-measure replaces it with a measured value. The margin must cover the work after the prose judge's call (hooks/prose_judge.py). One override read and two guard.log lines run after the call (the judge-call line, then the refusal's line), each waiting at most hooks/guard_core.py LOG_LOCK_WAIT (2.0 s), so the work needs about 4 s. 30 s is far above that need.",
       "date": "2026-12-05",
       "source_kind": "owner-ruling",
-      "note": "Seconds the hook keeps back from the command-hook-timeout row for the work after the prose judge's model call (hooks/prose_judge.py): one override read and two guard.log lines. The call waits the row less this margin less the time since the hook started (limits.judge_seconds_left), so its judge-call line, or its timeout line, is written before the app's cut. Set generously by the owner's word and unmeasured."
+      "note": "Seconds the hook keeps back from the command-hook-timeout row for the work after the prose judge's model call (hooks/prose_judge.py): one override read and two guard.log lines. The call waits the row less this margin less the time since the hook started (limits.judge_seconds_left), so its judge-call line, or its timeout line, is written before the app's cut. Set generously by the owner's grant and unmeasured."
     },
     {
       "id": "judge-margin-spawn-check",
@@ -224,7 +224,7 @@
       "source": "owner, 00:28 CST Dec 5 2026, typed on the Mac, question 109 (the seven margin rows): \"can you just do whatever's generous in making sure it works for rn with no  time worry\". The value is set generously under that word and is unmeasured; step judge-limits-drawn-down-to-measure replaces it with a measured value. The margin must cover the work after the Agent spawn check's call (hooks/call_judge.py). One override read and two guard.log lines run after the call (the judge-call line, then the refusal's line), each waiting at most hooks/guard_core.py LOG_LOCK_WAIT (2.0 s), so the work needs about 4 s. 30 s is far above that need.",
       "date": "2026-12-05",
       "source_kind": "owner-ruling",
-      "note": "Seconds the hook keeps back from the command-hook-timeout row for the work after the Agent spawn check's model call (hooks/call_judge.py): one override read and two guard.log lines. The call waits the row less this margin less the time since the hook started (limits.judge_seconds_left), so its judge-call line, or its timeout line, is written before the app's cut. Set generously by the owner's word and unmeasured."
+      "note": "Seconds the hook keeps back from the command-hook-timeout row for the work after the Agent spawn check's model call (hooks/call_judge.py): one override read and two guard.log lines. The call waits the row less this margin less the time since the hook started (limits.judge_seconds_left), so its judge-call line, or its timeout line, is written before the app's cut. Set generously by the owner's grant and unmeasured."
     },
     {
       "id": "judge-margin-send-busy",
@@ -235,7 +235,7 @@
       "source": "owner, 00:28 CST Dec 5 2026, typed on the Mac, question 109 (the seven margin rows): \"can you just do whatever's generous in making sure it works for rn with no  time worry\". The value is set generously under that word and is unmeasured; step judge-limits-drawn-down-to-measure replaces it with a measured value. The margin must cover the work after the SendMessage busy call (hooks/sendmessage_state.py): the busy call's judge-call line and the refusal's line, each waiting at most LOG_LOCK_WAIT (2.0 s) in hooks/guard_core.py, so about 4 s. The busy call, the wording call and the join all end by the deadline, so the margin also covers the join. 30 s is far above that need.",
       "date": "2026-12-05",
       "source_kind": "owner-ruling",
-      "note": "Seconds the hook keeps back from the command-hook-timeout row for the SendMessage busy call (hooks/sendmessage_state.py): the deadline is the row less this margin, and the busy call, the wording call and the join all end by it. Set generously by the owner's word and unmeasured."
+      "note": "Seconds the hook keeps back from the command-hook-timeout row for the SendMessage busy call (hooks/sendmessage_state.py): the deadline is the row less this margin, and the busy call, the wording call and the join all end by it. Set generously by the owner's grant and unmeasured."
     },
     {
       "id": "judge-margin-send-wording",
@@ -246,7 +246,7 @@
       "source": "owner, 00:28 CST Dec 5 2026, typed on the Mac, question 109 (the seven margin rows): \"can you just do whatever's generous in making sure it works for rn with no  time worry\". The value is set generously under that word and is unmeasured; step judge-limits-drawn-down-to-measure replaces it with a measured value. The margin must cover the wording call's answer being stored after its judge-call line is written, and held before the join ends (hooks/sendmessage_state.py). One guard.log line waits at most LOG_LOCK_WAIT (2.0 s) in hooks/guard_core.py, so about 2 s. 30 s is far above that need.",
       "date": "2026-12-05",
       "source_kind": "owner-ruling",
-      "note": "Seconds the SendMessage wording call ends before the deadline, so its answer, stored after its judge-call line is written, is held before the join ends. Set generously by the owner's word and unmeasured."
+      "note": "Seconds the SendMessage wording call ends before the deadline, so its answer, stored after its judge-call line is written, is held before the join ends. Set generously by the owner's grant and unmeasured."
     },
     {
       "id": "load-per-cpu-darwin",
