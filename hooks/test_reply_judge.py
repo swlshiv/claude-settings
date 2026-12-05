@@ -74,6 +74,9 @@ NEW_FINDING_ANSWER = json.dumps({"ok": True, "new_rules": [{"rule": NEW_FINDING_
                                  "reason": "the finding has no home; file it as a debt or a note."}]})
 NEW_WAIT_ANSWER = json.dumps({"ok": True, "new_rules": [{"rule": NEW_WAIT_RULE,
                              "reason": "the wait names no event; name what it waits for."}]})
+# The program names of the claude call (claude.EXE on Windows: the resolved path of the CLI). One home: the child-process
+# stub below is built from it, and the cost cases check their process starts against it (started_only_claude).
+CLAUDE_NAMES = ("claude", "claude.exe", "claude.cmd")
 
 STUB_SOURCE = '''
 import json
@@ -86,7 +89,7 @@ _real_run = subprocess.run
 def _is_claude(argv):
     if not isinstance(argv, (list, tuple)) or not argv:
         return False
-    return os.path.basename(str(argv[0])).lower() in ("claude", "claude.exe", "claude.cmd")
+    return os.path.basename(str(argv[0])).lower() in (@CLAUDE_NAMES@)
 
 
 def _fake_run(argv, **kwargs):
@@ -187,7 +190,7 @@ if os.environ.get("RJ_FAIL_REMOVE"):
             raise PermissionError("fake remove failure: counter file is read-only")
         return _real_remove(path, *args, **kwargs)
     os.remove = _refused_remove
-'''
+'''.replace("@CLAUDE_NAMES@", ", ".join(json.dumps(name) for name in CLAUDE_NAMES))
 
 
 def check(name, condition, detail=""):
@@ -2391,9 +2394,12 @@ def case_prompt_says_thirteen_rules_with_the_new_rules():
 # file (ruling 107a, owner 23:12 CST Dec 4, 2026). Stop 1 is judged first, so the spy is seen to record a real start
 # before the count means anything.
 
-def spawned_names(starts):
-    """The program name of each process start, without its folder or .exe suffix: claude, not claude.EXE on Windows."""
-    return [os.path.splitext(os.path.basename(s["argv"][0]))[0] for s in starts]
+def started_only_claude(starts):
+    """True when the spy saw exactly one process start and it is the claude call: its program's basename, lowercased,
+    is in CLAUDE_NAMES, so claude.EXE on Windows counts. A second start, or any other program, is False."""
+    if len(starts) != 1 or not starts[0]["argv"]:
+        return False
+    return os.path.basename(str(starts[0]["argv"][0])).lower() in CLAUDE_NAMES
 
 
 def case_rest_count_stop_starts_only_the_model_call_and_one_judge_line():
@@ -2401,7 +2407,7 @@ def case_rest_count_stop_starts_only_the_model_call_and_one_judge_line():
     judged = []
     probe_ignored_stop(stop_payload(MARK), config=config, starts=judged, answer=OK_ANSWER)  # Stop 1, judged
     check("cost, spy: the judged Stop 1 starts one process, the claude call",
-          spawned_names(judged) == ["claude"], judged)
+          started_only_claude(judged), judged)
     before = every_file(config)
     check("cost, count file: Stop 1 leaves its count file and one judge-call line, nothing else",
           before == sorted(counter_files(config) + ["guard.log"]) and len(counter_files(config)) == 1
@@ -2410,7 +2416,7 @@ def case_rest_count_stop_starts_only_the_model_call_and_one_judge_line():
     out, imported, called = probe_ignored_stop(stop_payload(REST_COUNT_REPLY), config=config, starts=starts,
                                                answer=OK_ANSWER)  # Stop 2
     check("cost, REST Stop 2: prints nothing and makes one model call", out.strip() == "" and called, (out, called))
-    check("cost, REST Stop 2: its only process start is the claude call", spawned_names(starts) == ["claude"], starts)
+    check("cost, REST Stop 2: its only process start is the claude call", started_only_claude(starts), starts)
     check("cost, REST Stop 2: loads only guard and decision_watch, no lint module",
           set(imported) <= {"guard", "decision_watch"}, imported)
     check("cost, REST Stop 2: adds its one judge-call line and no file beyond the count file and guard.log",
@@ -2425,11 +2431,8 @@ def case_search_total_stop_starts_only_the_judge_call():
     out, _imported, called = probe_ignored_stop(stop_payload(SEARCH_COUNT_REPLY), config=config, starts=starts,
                                                 answer=OK_ANSWER)
     check("cost, search Stop 2: the model is called", called, (out, called))
-    # The claude name set is copied from _is_claude in STUB_SOURCE: that helper lives in the child-process stub,
-    # so this case cannot call it. Same three names, so claude.EXE on Windows counts as the claude call.
     check("cost, search Stop 2: the trigger starts no process of its own, the only start is the claude call",
-          len(starts) == 1 and os.path.basename(str(starts[0]["argv"][0])).lower()
-          in ("claude", "claude.exe", "claude.cmd"), starts)
+          started_only_claude(starts), starts)
 
 
 # --------------------------------------------------------------------------- counts-from-rest: trigger words

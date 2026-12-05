@@ -1,0 +1,1 @@
+- nowindow-docstring-share-console: PR 4340 (act-scoped lease), review finding no-window F2. The module docstring of `hooks/_nowindow.py` says each wrapper ORs CREATE_NO_WINDOW into the caller's flags on Windows. It omits the `share_console` case that `Popen` documents: with a caller console, the flag is skipped. Add that case to the module docstring. Seen: 2026-12-05 x1
