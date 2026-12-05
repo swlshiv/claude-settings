@@ -29,7 +29,7 @@ Named limits (`guard-guards-mistakes-only`):
 - X's own head is read from the local tracking ref, which a branch delete does not refresh. A branch another clone advanced reads as its old head, so it can read as covered and be deleted with its newer commits uncopied.
 - The local archive refs are as fresh as the last fetch. An archive pushed from another clone since then is not seen, so a delete the remote would cover can be refused until a fetch.
 - When `resolve_default_base` falls back to local `main` and `<remote>/main` is absent, the default arm never covers, so a merged branch is refused. The archive-first remedy still works.
-- Cost: no network, no file written. Per deleted branch, `rev-parse` and `for-each-ref --contains`, two local git processes. The default-branch resolver runs once per folder and remote (one `symbolic-ref`, then up to five `rev-parse` with a dangling `origin/HEAD`), not once per branch. A delete of several branches adds one `rev-list -n 1` that asks whether the default branch holds every head, and stops there when it does. A branch with an unreadable head stops after the first.
+- Cost: no network, no file written. Per deleted branch, `rev-parse` and `for-each-ref --contains`, at most two local git processes. The default-branch resolver runs once per folder and remote (one `symbolic-ref`, then up to five `rev-parse` with a dangling `origin/HEAD`), not once per branch. A delete of several branches adds one `rev-list -n 1` that asks whether the default branch holds every head, and stops there when it does. A branch with an unreadable head stops after the first.
 
 Risk kind: likely risk. The loop was written in normal work.
 
