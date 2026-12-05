@@ -6,6 +6,7 @@ import {
   AGENTS_TIMEOUT_MS, GC_MS, GIT_IDLE_MS, GIT_TIMEOUT_MS, GRACE_MS, HEARTBEAT_MS, MAX_KEYS, MAX_PATH, MAX_POLLS, READ_BUDGET_MS,
   bandText, baseName, clean, cleanPath, detailLines, gitArgs, headerText, isSessionId, isUserOrigin, makeTracker,
   agentRows, configDir, mergeRows, num, parseStatus, readDetail, readEntry, rowText, safeStopMessage, safeStopPlan,
+  BRAKE_PY, BRAKE_RULE, BRAKE_CAUTION, BRAKE_WIND_DOWN, SAFE_STOP_SENT, brakeLevel, brakeRefusal,
   GUARD_PY, QUESTION_RULE, answered, liveAgentCount, questionRefusal, startedCount, startsSession, stoppedTaskId, goneTaskId, taskNotice,
 } from './lib.mjs'
 
@@ -29,6 +30,10 @@ let started = 0 // sessions this one started; kept in its start record (started:
 let startedFor = '' // the id whose start record holds the count now; '' makes the next write store it
 let startedLoad = true // the bound id's start record is not read yet: true at each session start and after a resume
 let startedOwner = '' // the id the count belongs to; '' while none is bound
+let usage = null // the higher of the five_hour and seven_day windows at the last session.measure, or null with no reading
+let windFor = '' // the id whose wind-down marker (store key brake:<id>) is known to be set
+let windClear = '' // the id whose wind-down marker is known to be absent
+let winding = false // a wind-down is being sent
 
 export function register(on) {
   on('session.start', async ($, e, next) => {
@@ -43,6 +48,7 @@ export function register(on) {
       if (isSessionId(e.sessionId)) {
         await $.store.delete('sess:' + e.sessionId)
         await $.store.delete('detail:' + e.sessionId)
+        await $.store.delete('brake:' + e.sessionId)
       }
       if (e.reason === 'clear' || e.reason === 'resume') {
         // The process goes on under a new id and no session.start fires. The heartbeat keeps
@@ -129,6 +135,29 @@ export function register(on) {
     }
   }).catch(($, e, next) => next(e))
 
+  // The usage brake (rule usage-brake), 90% and 97%. Refused here, in tool.call, because only this event carries the agent's
+  // id: the main loop and each agent are stopped alike. Below 90% it reads nothing and starts nothing. A refusal asks
+  // hooks/override.py in one python start, which also writes the guard.log line. It sits inside the hook above, so a
+  // refused call still reaches that hook's cleanup. A failure here lets the call through.
+  on('tool.call', async ($, e, next) => {
+    if (typeof usage !== 'number' || usage < BRAKE_CAUTION) return next(e)
+    const id = await ident($)
+    const refusal = brakeRefusal(usage, e.tool, e.input, id)
+    if (!refusal) return next(e)
+    const verdict = await brakeLift($, id, e.agentId, e.tool, refusal.matched)
+    if (verdict.lifted) return next(e)
+    return { deny: refusal.reason + (verdict.offer ? ' ' + verdict.offer : '') }
+  }).catch(($, e, next) => next(e))
+
+  // The rate-limit windows. 93%: one wind-down prompt per crossing. The level is set first and synchronously, so the next
+  // call already sees it.
+  on('session.measure', async ($, e, next) => {
+    try { usage = brakeLevel(e.rateLimits) } catch { usage = null }
+    const result = await next(e)
+    try { await soon($, windDown($)) } catch (err) { note($, 'wind-down failed: ' + (err && err.message)) }
+    return result
+  }).catch(($, e, next) => next(e))
+
   // The question-box check: refuse AskUserQuestion while this session's agents or background
   // tasks run, or once it has started another session. Reads the agent list once per box, on
   // demand, and not at all once a session was started; no timer, no new process unless it writes a
@@ -200,6 +229,30 @@ export function register(on) {
     const { Box, Text, Button } = $.ui.resolve(e)
     return paneTree($, e, Box, Text, Button)
   })
+}
+
+// At 93% and over, one /safe-stop prompt per crossing, the same text /safe-stop sends. The marker brake:<id> in the store
+// keeps the crossing across a reload; a reading under 93% removes it, so the next crossing sends again.
+async function windDown($) {
+  if (winding) return
+  winding = true
+  try {
+    const id = await ident($)
+    if (!isSessionId(id) || id === staleId) return
+    if (typeof usage !== 'number' || usage < BRAKE_WIND_DOWN) {
+      if (windClear === id) return
+      await $.store.delete('brake:' + id)
+      windClear = id
+      windFor = ''
+      return
+    }
+    if (windFor === id) return
+    if (windClear !== id && await bounded($, $.store.get('brake:' + id))) { windFor = id; windClear = ''; return }
+    if (!(await safeStop($, '', false)).startsWith(SAFE_STOP_SENT)) return note($, 'wind-down prompt not sent')
+    await $.store.set('brake:' + id, { at: await $.clock.now() })
+    windFor = id
+    windClear = ''
+  } catch (err) { note($, 'wind-down failed: ' + (err && err.message)) } finally { winding = false }
 }
 
 async function startUp($) {
@@ -519,6 +572,28 @@ async function guardLog($, decision, matched) {
   } catch (err) { note($, 'guard.log line failed: ' + (err && err.message)) }
 }
 
+// Whether the owner's override lifts this refusal, from one python start that also writes the guard.log line.
+// { lifted, offer }. A failed start is no lift: the refusal stands.
+async function brakeLift($, id, agentId, tool, matched) {
+  try {
+    const { config, hooks } = await configFolder($)
+    const why = []
+    for (const py of ['python3', 'python']) {
+      try {
+        const args = [py, '-I', '-B', '-c', BRAKE_PY, hooks, id, agentId || '', tool, matched, BRAKE_RULE]
+        const r = await bounded($, $.process.run(args, { ...(config ? { cwd: config } : {}), timeoutMs: 5000 }), 6000)
+        if (r.exitCode === 0) {
+          const [first, ...rest] = String(r.stdout).trim().split('\n')
+          return { lifted: first === 'override', offer: clean(rest.join(' '), 200) }
+        }
+        why.push(clean(String(r.stderr).trim().split('\n').pop(), 100))
+      } catch (err) { why.push(clean(err && err.message, 100)) }
+    }
+    note($, 'usage brake override not read: ' + why.join('; '))
+  } catch (err) { note($, 'usage brake override not read: ' + (err && err.message)) }
+  return { lifted: false, offer: '' }
+}
+
 // Python that reuses the installed handoff hook's own path functions, so no second copy of
 // the handoff path rules lives here. argv: hooks folder, session id, mode ("plan" makes no folder).
 const HANDOFF_PY = [
@@ -529,19 +604,20 @@ const HANDOFF_PY = [
   'print(json.dumps({"handoff": p.handoff_path(sys.argv[2]), "prompt": p.prompt_path()}))',
 ].join('\n')
 
-async function safeStop($, args) {
+// strict: no config folder is a refusal to send. The wind-down passes false: python finds the folder itself.
+async function safeStop($, args, strict = true) {
   const plan = String(args ?? '').trim() === 'plan'
   const id = await ident($)
   if (!isSessionId(id)) return safeStopPlan(null, ['this session id'])
   const { config, hooks, win } = await configFolder($)
-  if (!config) return safeStopPlan(null, ['the config folder (set CLAUDE_CONFIG_DIR, HOME, or USERPROFILE)'])
+  if (!config && strict) return safeStopPlan(null, ['the config folder (set CLAUDE_CONFIG_DIR, HOME, or USERPROFILE)'])
   const why = []
   let paths = null
   for (const py of ['python3', 'python']) {
     try {
       // -I: no current-folder or user-site imports. cwd is the config folder, never the session's:
       // a json.py or datetime.py in a repo must not run.
-      const r = await $.process.run([py, '-I', '-B', '-c', HANDOFF_PY, hooks, id, plan ? 'plan' : 'run'], { cwd: config, timeoutMs: 10_000 })
+      const r = await $.process.run([py, '-I', '-B', '-c', HANDOFF_PY, hooks, id, plan ? 'plan' : 'run'], { ...(config ? { cwd: config } : {}), timeoutMs: 10_000 })
       const o = r.exitCode === 0 ? JSON.parse(String(r.stdout).trim().split('\n').pop()) : null
       if (o && typeof o.handoff === 'string' && typeof o.prompt === 'string') { paths = o; break }
       why.push(`${py}: ${clean(String(r.stderr).trim().split('\n').pop(), 100) || 'no usable output'}`)
@@ -563,5 +639,5 @@ async function safeStop($, args) {
   } catch (err) {
     return 'Safe stop: could not send (' + clean(err && err.message, 100) + '). Nothing was sent.'
   }
-  return 'Safe stop sent. The prompt is queued until this session is idle. It then rewrites its handoff at ' + handoff + '.'
+  return SAFE_STOP_SENT + ' The prompt is queued until this session is idle. It then rewrites its handoff at ' + handoff + '.'
 }

@@ -120,3 +120,13 @@ AskUserQuestion is refused while an agent, a background command or a workflow of
 - The refusal says to ask in the reply, send the question to the waiting page's writer in the same turn, and keep working.
 - An unreadable agent list lets the box through, and the debug log and `guard.log` say unknown.
 - Each refusal writes one `guard.log` line through `hooks/guard_core.py`, rule `question-box-while-work`.
+
+## The usage brake
+
+On a subscription account, usage is read from the host's `session.measure` event: the higher of the `five_hour` and `seven_day` windows. An account with no windows never brakes.
+
+- At 90%, no new work: `Workflow`, session starts, and `Agent` or `Task` spawns are refused. A reviewer, a refuter, an Explore agent, or a brief that opens with `Round 2 of 3`, `Round 3 of 3` or `Fix check` still passes, so open work can land.
+- At 93%, the session gets one `/safe-stop` prompt per crossing. The store key `brake:<id>` keeps it from repeating after a reload.
+- At 97%, every call is refused, the main session's and each agent's, except one `git push` and a write to the session's own handoff file.
+- Each refusal names rule `usage-brake`, writes one `guard.log` line and honours an owner override (`hooks/override.py`), all in one python start. Nothing starts while nothing is refused.
+- Not known: whether a refusal reaches the calls inside agents. See decision `usage-brake`.

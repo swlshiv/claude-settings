@@ -42,7 +42,7 @@ its work. An ask clears when its tool call returns. A git read that began before
 
 ## The question-box check
 
-session-board holds one guard: rule `question-box-while-work` refuses AskUserQuestion while this session's own work runs, or once it has started another session (`questions-go-to-owner`, questions go to the owner). Every other hook in the mod observes only.
+session-board holds two guards. Rule `question-box-while-work` refuses AskUserQuestion while this session's own work runs, or once it has started another session (`questions-go-to-owner`, questions go to the owner). Rule `usage-brake` is the second (section "The usage brake" below). Every other hook in the mod observes only.
 
 - **Agents.** The host's agent list, read once per box. A pending, running or waiting agent counts. The asking loop does not count itself.
 - **Background tasks.** A background command or workflow counts. A Bash call whose result names a background task adds it, and a Workflow call adds its task. Its task notice removes it. A TaskStop call removes its task too (see "A missed notice" below). A missed notice holds the box until Claude runs TaskStop on that id or the session ends. A monitor does not count: it watches for as long as the session lives.
@@ -56,6 +56,22 @@ Why: Oct 26, a UI session waited on a question box while its background agents f
 Risk kind: incident, per `building-guard-needs-incident`. Landed 2026-10-27.
 
 Cost, per `outcomes-mechanize-rules`: process starts, none on a box allowed after a good read, and none for a session start. Otherwise one python start per `guard.log` line, which is a refusal, or a box allowed because the list was unknown; `mods/session-board/session-board.test.mjs` pins one line per refusal. Files written: that one line (unmeasured). How often: once per AskUserQuestion call (unmeasured). No timer and no watcher; the agent list is read inside the check. `mods/session-board/session-board.test.mjs` (the "question box" cases) pins the zero starts on an allowed box and one `guard.log` line per refusal.
+
+## The usage brake
+
+Rule `usage-brake` refuses calls from the `tool.call` hook once the account's usage reaches the owner's lines (decision `usage-brake`: 90%, 93%, 97%, subscription accounts only, the mod and not the guard). The level is the higher of the `five_hour` and `seven_day` windows from the `session.measure` event. An empty list sets no level.
+
+- **90%.** Refused: `Workflow`, the two session starts, and each `Agent` or `Task` spawn, unless its type is `reviewer`, `refuter` or `Explore`, or its brief's first non-blank line begins `Round 2 of 3`, `Round 3 of 3` or `Fix check`.
+- **93%.** One `/safe-stop` prompt per crossing. The store key `brake:<id>` marks it, so a reload does not send it again. `session.end` removes the key.
+- **97%.** Every main and agent call is refused, except one `git push` and a write to the session's own handoff file.
+- **Override.** `hooks/override.py` `take`, in one python start per refusal. The same start writes the `guard.log` line. A start that fails leaves the refusal standing.
+- **Not covered.** Whether a refusal reaches calls inside agents is unmeasured (decision `usage-brake`, open points). An account whose host raises no `session.measure` reading never brakes.
+
+Why: a subscription account that runs out mid-work loses the unsaved work (decision `usage-brake`, "Why").
+
+Risk kind: owner ruling, per `building-guard-needs-incident`: the owner set the lines on 2026-11-26 13:57 CST and chose the mod on 2026-12-04 22:59 CST.
+
+Cost, per `outcomes-mechanize-rules`: process starts, none while nothing is refused and below 93%. One python start per refusal, which also writes its one `guard.log` line, and one for the 93% prompt, as `/safe-stop` runs it (unmeasured). Files written: that line; one store key per crossing. How often: once per refused tool call (unmeasured). No timer and no watcher; the level is set by an event the host raises. `mods/session-board/session-board.test.mjs` (the "usage brake" cases) pins the zero starts while nothing is refused, at most one per refusal, and one store write per crossing.
 
 ## A missed notice
 
