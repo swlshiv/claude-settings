@@ -2939,6 +2939,18 @@ class LeaseActLeaseTest(LeaseCase):
         self.assertEqual(done.returncode, 2, "show did not read an act lease held on another host as UNKNOWN: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
         self.assertNotIn("free", done.stdout + done.stderr, "show read an act lease held on another host as free: " + done.stdout + done.stderr)
 
+    def test_take_and_run_refuse_an_act_lease_held_on_another_host_and_run_nothing(self):
+        self.need()
+        self.put_act_record(ALPHA, self.dead_pid(), host="other-host.example")
+        before = self.ref_sha()
+        took = self.command("take", NAME, "--holder", BETA)
+        self.assertEqual(took.returncode, 2, "take took an act lease held on another host: rc=%s %s" % (took.returncode, took.stdout + took.stderr))
+        self.assertIn("UNKNOWN", took.stdout + took.stderr, "take did not read the act lease on another host as UNKNOWN: " + took.stdout + took.stderr)
+        done = self.run_act(BETA, self.mark_cmd("other-host"))
+        self.assertEqual(done.returncode, 2, "run did not refuse an act lease held on another host: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
+        self.assertFalse(os.path.exists(self.marker("other-host")), "the command ran over an act lease held on another host")
+        self.assertEqual(self.ref_sha(), before, "a refused take or run changed the lease record on another host's act lease")
+
     def test_a_killed_run_keeps_its_lease_while_its_act_lives_and_frees_it_once_both_are_dead(self):
         self.need()
         proc, act_pid = self.start_sleeping_act()
