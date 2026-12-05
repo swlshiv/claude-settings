@@ -271,16 +271,20 @@ def _cdf_differential(row, where):
     return True, "%s: the reader gives git's common directory and runs no git read" % row
 
 
-def _cdf_fallback(row, where, env=None, refusal=None):
+def _cdf_fallback(row, where, env=None, refusal=None, rc=None):
     """A row the files do not cover: the reader falls back to git, so at least one git read is counted, and the answer
     is git's answer, read under the same environment. When git gives no answer, `refusal` is the text git must print for
     `where` under that environment (`rev-parse --show-toplevel`), so a None here is a refusal and never a folder that is
-    not a repository. The reader's wrong answer or raise is named before its missing git read."""
+    not a repository. `refusal` is one text, and then git must exit non-zero. A tuple of texts is one refusal that git
+    words by platform: any one of them counts, and git must exit with `rc`. The reader's wrong answer or raise is named
+    before its missing git read."""
     with _cdf_env(**(env or {})):
         want = _cdf_git_common(where)
         if want is None and refusal is not None:
             probe = run_vcs(where, "rev-parse", "--show-toplevel")
-            if probe.returncode == 0 or refusal not in probe.stderr:
+            texts = (refusal,) if isinstance(refusal, str) else tuple(refusal)
+            exit_ok = probe.returncode != 0 if rc is None else probe.returncode == rc
+            if not exit_ok or not any(text in probe.stderr for text in texts):
                 return False, ("%s: scope: git does not refuse %r with %r (rc %d, stderr %r), so the row proves nothing"
                                % (row, where, refusal, probe.returncode, probe.stderr.strip()[:120]))
         got, argvs = _cdf_read(where)
@@ -461,9 +465,11 @@ def cdf_bad_section_case():
 
 def cdf_gitdir_head_gone_case():
     """A linked worktree whose admin folder has no HEAD: git refuses the worktree (exit 128), and the reader must not answer
-    the primary's common directory from the files. It falls back to git, which is counted, and gives git's answer (none)."""
+    the primary's common directory from the files. It falls back to git, which is counted, and gives git's answer (none).
+    git words the refusal by platform: "not a git repository" on Windows, and "fatal: gitfile does not point to a valid
+    repository" on ubuntu. Both exit 128. Only the ubuntu text cannot be reproduced on this host, so the row takes either."""
     return _cdf_fallback("a linked worktree whose admin HEAD is missing", _cdf_build()["gone-linked"],
-                         refusal="not a git repository")
+                         refusal=("not a git repository", "does not point to a valid repository"), rc=128)
 
 
 def cdf_header_key_case():
