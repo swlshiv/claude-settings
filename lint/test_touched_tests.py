@@ -286,9 +286,9 @@ class SelectorBase(unittest.TestCase):
         return r.stderr
 
 
-# Owner ruling 106a: a change to hooks/guard_core.py, hooks/guard.py or hooks/override.py runs the whole guard suite on the Linux leg,
-# as one entry per GUARD_SHARD value of checks-guard to checks-guard-4. Windows and macOS keep the HEAVY skip. Any other hooks/ file
-# keeps today's behaviour.
+# A change to hooks/guard_core.py, hooks/guard.py or hooks/override.py runs the whole guard suite on the Linux leg (decision
+# draft-until-reviewed), so the guard cases run before the ready mark. Each GUARD_SHARD value of checks-guard to checks-guard-4
+# gets one entry. Windows and macOS keep the HEAVY skip. Any other hooks/ file gets the default selection.
 GUARD_SUITE = "hooks/test_guard.py"
 GUARD_TRIGGERS = ("hooks/guard_core.py", "hooks/guard.py", "hooks/override.py")
 GUARD_SHARDS = ["1/4", "2/4", "3/4", "4/4"]
