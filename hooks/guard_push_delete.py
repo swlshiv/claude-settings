@@ -1691,19 +1691,21 @@ def archive_guard_hits(segments, ends):
 
 def _archive_copy_missing(where: str, remote: str, name: str) -> bool:
     """True only when the local remote-tracking head of `<remote>/<name>` is readable and sits in neither the
-    remote's default branch nor any of its `archive/` branches. An unreadable head (no tracking ref, a git read
-    that failed, no default branch found) is False: a guard stops mistakes, and the network read that would settle
-    it can time out on every push. Two local reads for the branch, after the default-branch resolver's own."""
-    head = guard_core._git(where, "rev-parse", "--verify", "--quiet", "refs/remotes/%s/%s^{commit}" % (remote, name))
+    remote's default branch nor any of its `archive/` branches other than `<name>` itself, which the delete removes.
+    An unreadable head (no tracking ref, a git read that failed, no default branch found) is False: a guard stops
+    mistakes, and the network read that would settle it can time out on every push. Two local reads for the branch,
+    after the default-branch resolver's own."""
+    own = "refs/remotes/%s/%s" % (remote, name)
+    head = guard_core._git(where, "rev-parse", "--verify", "--quiet", own + "^{commit}")
     if head is None or head.returncode != 0 or not head.stdout.strip():
         return False
     base = guard_core.resolve_default_base(where, remote)
     if base is None:
         return False
     default = "refs/remotes/%s/%s" % (remote, base.removeprefix(remote + "/"))
-    held = guard_core._git(where, "for-each-ref", "--count=1", "--format=%(refname)", "--contains", head.stdout.strip(),
+    held = guard_core._git(where, "for-each-ref", "--format=%(refname)", "--contains", head.stdout.strip(),
                            default, "refs/remotes/%s/archive/" % remote)
-    return held is not None and held.returncode == 0 and not held.stdout.strip()
+    return held is not None and held.returncode == 0 and not [ref for ref in held.stdout.split() if ref != own]
 
 
 def archive_copy_hits(segments, ends, cwd: str):
@@ -1731,7 +1733,7 @@ ARCHIVE_COPY_REASON = (
     "archive-push-gates-delete: this delete leaves {names} with no copy: its head is on neither the default branch "  # glossary-ok: the pinned rule id, the step slug
     "nor an archive branch, as the last fetch shows (rule shared-trees-archive-then-delete). "
     "Remedy: push the branch to `archive/<name>` first and join the delete to that push with `&&`; "
-    "or, if the branch is already merged, fetch first."
+    "or, if it was merged by a merge commit, fetch first (a squash-merged head is on no default branch: archive it)."
 )
 
 

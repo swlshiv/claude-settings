@@ -15,17 +15,20 @@ The guard rule in `hooks/guard.py` for a delete after an archive push (its pinne
    - The shape of a taken name is `ARCHIVE_COPY_SUFFIX`, the one home that `hooks/guard_merge.py` also reads for its copy check.
 5. The remedy names `&&`. Retry with the delete joined to the push by `&&` alone.
 6. The check runs for POSIX shells only. It reads segments through `split_segments`, so a quoted `;` is text.
-7. The same rule refuses a delete that leaves a branch with no copy. For each branch a delete names, it reads the local remote-tracking head, `refs/remotes/<remote>/<name>`. The branch is covered when that head is contained in the remote's default branch or in any `archive/` branch under that remote (one `git for-each-ref --contains`). The default branch is `resolve_default_base`, never a literal `main`. It is also covered when an archive push of that branch, joined by `&&` and ahead of the delete in the same command, appears in the text, since its tracking ref does not exist yet. Anything else is refused, and the reason names the uncovered branches only. Incident: a branch was deleted in the same command as an archived one, before its own archive push. The standing grant for branch deletes covers a branch whose last commit is on the default branch or an archive branch.
-8. The remedy: push the branch to `archive/<name>` first and join the delete to that push with `&&`, or, if it is merged, fetch first.
+7. The same rule refuses a delete that leaves a branch with no copy. For each branch a delete names, it reads the local remote-tracking head, `refs/remotes/<remote>/<name>`. The branch is covered when that head is contained in the remote's default branch or in any `archive/` branch under that remote other than the deleted ref itself, which goes with the delete (one `git for-each-ref --contains`, the deleted ref filtered from its answer). Deleting `archive/Z` is refused when no other ref holds Z's head. The copy check runs for a PowerShell call too, since it needs no `&&`. The default branch is `resolve_default_base`, never a literal `main`. It is also covered when an archive push of that branch, joined by `&&` and ahead of the delete in the same command, appears in the text, since its tracking ref does not exist yet. Anything else is refused, and the reason names the uncovered branches only. Incident: a branch was deleted in the same command as an archived one, before its own archive push. The standing grant for branch deletes covers a branch whose last commit is on the default branch or an archive branch.
+8. The remedy: push the branch to `archive/<name>` first and join the delete to that push with `&&`, or, if it was merged by a merge commit, fetch first. A fetch does not clear a squash-merged head, since that head is on no default branch: the archive-first remedy does.
 
 Named limits (`guard-guards-mistakes-only`):
 
 - `if git push ...; then git push --delete ...; fi`, `set -e`, and `git push ... || exit` already tie the delete to the push and are still refused. One retry with `&&` fixes each.
 - One push that carries both refspecs (`git push origin HEAD:archive/x :x`) never pairs. Git sends both refs in one call and the pair is not read. It stays a note.
-- `bash -c` bodies, heredocs, script files and PowerShell are not read.
+- `bash -c` bodies, heredocs and script files are not read. PowerShell gets the copy check only, never the `&&` pairing.
+- A variable branch name (`$b`) is unreadable as a ref, so its delete allows.
+- The `&&` pairing ignores the remote: an archive push to `origin` joined to a delete on `upstream` counts the branch as archived, so the `upstream` delete skips its copy check. The reading of other remotes holds for a lone delete only.
 - An unreadable head allows: no local tracking ref, a failed or timed-out git read, or no default branch found. A guard stops mistakes, and a network read (`ls-remote`) on every push can time out.
+- X's own head is read from the local tracking ref, which a branch delete does not refresh. A branch another clone advanced reads as its old head, so it can read as covered and be deleted with its newer commits uncopied.
 - The local archive refs are as fresh as the last fetch. An archive pushed from another clone since then is not seen, so a delete the remote would cover can be refused until a fetch.
-- Cost: no network, no file written. Per deleted branch, `rev-parse` and `for-each-ref`, two local git processes, plus the default-branch resolver's reads (`symbolic-ref`, then one `rev-parse` per candidate until one resolves). A branch with an unreadable head stops after the first.
+- Cost: no network, no file written. Per deleted branch, `rev-parse` and `for-each-ref`, two local git processes, plus the default-branch resolver's reads (one `symbolic-ref`, then up to five `rev-parse` with a dangling `origin/HEAD`). A branch with an unreadable head stops after the first.
 
 Risk kind: likely risk. The loop was written in normal work.
 

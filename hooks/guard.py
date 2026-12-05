@@ -3168,9 +3168,10 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         hits = archive_guard_hits(nm_segments, ends)
         if hits:
             refuse(tool, "deny", "archive-push-gates-delete", ARCHIVE_GUARD_REASON, "; ".join(hits))  # glossary-ok: the pinned rule id, the step slug
-        hits = archive_copy_hits(nm_segments, ends, cwd)
-        if hits:
-            refuse(tool, "deny", "archive-push-gates-delete", ARCHIVE_COPY_REASON.format(names=", ".join(hits)), "; ".join(hits))  # glossary-ok: the pinned rule id, the step slug
+    # The copy check needs no `&&`, so a PowerShell call gets it too.
+    hits = archive_copy_hits(nm_segments, ends, cwd)
+    if hits:
+        refuse(tool, "deny", "archive-push-gates-delete", ARCHIVE_COPY_REASON.format(names=", ".join(hits)), "; ".join(hits))  # glossary-ok: the pinned rule id, the step slug
 
     # 4. A wide delete refuses, and a force push is held to the end and then refuses (settle_ask).
     # Split before backslashes turn to slashes, so `it\'s` opens no quote that hides a delete.
