@@ -3215,7 +3215,7 @@ MUTATIONS = [
     ("call judge: the agent id is not passed, so a one-act override lifts an agent's call",
      'guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"))',
      'guard_core.set_override_context(payload.get("session_id"), None)',
-     "calljudge", "agent: one-act override, an agent's call leaves the deny"),
+     "calljudge", "agent: one blanket one-act override, an agent's call leaves the deny"),
     ("call judge: the question judge runs on Sonnet",
      'QUESTION_MODEL = "claude-opus-5-5"  # at the model\'s default effort',
      'QUESTION_MODEL = "claude-sonnet-5-5"  # at the model\'s default effort',
