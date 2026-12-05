@@ -669,12 +669,13 @@ NONE_FOR_RE = re.compile(r"none\s+found\s+for\s+(?P<words>\S.*)$", re.I)
 
 
 def none_claim(text):
-    """The Claim of a Prior work line's text that reads `none found for <words>`, else None. The words end at a `(` or an em
-    dash, and are cut into terms as a Sheet check line cuts them. A bare `none found` names no words, so it makes no claim."""
+    """The Claim of a Prior work line's text that reads `none found for <words>`, else None. A `(...)` group is cut from the
+    words, an em dash ends them, and they are cut into terms as a Sheet check line cuts them. A bare `none found` names no words, so it makes no claim."""
     found = NONE_FOR_RE.match(text.strip())
     if not found or PLACEHOLDER_RE.search(found.group("words")):
         return None
-    words = re.split(r"[(\u2014]", found.group("words"), 1)[0]  # a parenthesis or an em dash starts a qualifier, not a word
+    import guard_merge  # hooks/guard_merge.py: the one home of the cut of a parenthesised qualifier
+    words = guard_merge._PRIOR_WORK_QUALIFIER.sub(" ", found.group("words")).split("\u2014", 1)[0]  # an em dash starts a tail
     terms = [t for t in (words_of(piece, True) for piece in TERM_SPLIT_RE.split(words.replace("`", ""))) if t]
     return Claim(text.strip(), terms, True) if terms else None
 
