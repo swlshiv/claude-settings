@@ -471,10 +471,10 @@ def _start_act(cmd):
             import msvcrt
             handle = msvcrt.get_osfhandle(wait_read)  # a C fd does not cross a Windows start: the OS handle does, when the start names it
             os.set_handle_inheritable(handle, True)
-            child = subprocess.Popen([*argv, str(handle), *cmd], creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
-                                     startupinfo=subprocess.STARTUPINFO(lpAttributeList={"handle_list": [handle]}))
+            child = _nowindow.Popen([*argv, str(handle), *cmd], creationflags=subprocess.CREATE_NEW_PROCESS_GROUP, share_console=True,
+                                    startupinfo=subprocess.STARTUPINFO(lpAttributeList={"handle_list": [handle]}))
         else:
-            child = subprocess.Popen([*argv, str(wait_read), *cmd], pass_fds=(wait_read,))
+            child = _nowindow.Popen([*argv, str(wait_read), *cmd], pass_fds=(wait_read,))
     except BaseException:
         os.close(wait_write)
         raise
