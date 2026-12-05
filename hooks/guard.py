@@ -138,7 +138,10 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   rm-after-cd          deny. A recursive delete of a relative target after a cd.
                        (rm-after-cd-names-absolute-path)
   archive-push-gates-delete  deny. A remote branch delete after an archive push of the same branch, with
-                       anything but `&&` between them. (shared-trees-archive-then-delete)
+                       anything but `&&` between them. Also a delete of a branch whose local remote-tracking
+                       head is on neither the default branch nor an `archive/` branch, with no `&&`-joined
+                       archive push of it ahead in the same command; an unreadable head allows.
+                       (shared-trees-archive-then-delete)
   ln-over-directory    deny. See the comment at rule 3b in judge_shell.
   destructive-delete   deny. A recursive delete, forced or not, at a root, a home, a glob, `.`,
                        the working folder (`$(pwd)` too) or a folder above it, in either shell.
@@ -719,7 +722,7 @@ while True:
             DELETE_REASON, DESTRUCTIVE_DELETE, LINKED_NM_REASON, PUSH_ASK_BRANCH_REASON, PUSH_ASK_REASON,
             PUSH_MAIN_BRANCH_REASON, PUSH_MAIN_REASON,
             PUSH_AGENT_REASON, PUSH_ALL_AGENT_REASON, PUSH_ALL_REASON, PUSH_REASON,
-            ARCHIVE_GUARD_REASON, archive_guard_hits,
+            ARCHIVE_COPY_REASON, ARCHIVE_GUARD_REASON, archive_copy_hits, archive_guard_hits,
             cmd_exe_delete_hit, delete_text, linked_nm_hit, parent_delete_hit, push_ask_hit, push_verdict,
             rm_delete_hit,
         )
@@ -3172,6 +3175,10 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         hits = archive_guard_hits(nm_segments, ends)
         if hits:
             refuse(tool, "deny", "archive-push-gates-delete", ARCHIVE_GUARD_REASON, "; ".join(hits))  # glossary-ok: the pinned rule id, the step slug
+    # The copy check needs no `&&`, so a PowerShell call gets it too.
+    hits = archive_copy_hits(nm_segments, ends, cwd)
+    if hits:
+        refuse(tool, "deny", "archive-push-gates-delete", ARCHIVE_COPY_REASON.format(names=", ".join(hits)), "; ".join(hits))  # glossary-ok: the pinned rule id, the step slug
 
     # 4. A wide delete refuses, and a force push is held to the end and then refuses (settle_ask).
     # Split before backslashes turn to slashes, so `it\'s` opens no quote that hides a delete.
