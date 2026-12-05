@@ -1,0 +1,1 @@
+- lanes-no-ci-job-ls-tree-cost: From PR 4285. Line 40 of docs/decisions/lanes-run-no-full-ci-job.md gives the cost as one `git ls-tree` of the head. `refuse_incomplete_tree` (merge/merge.py) runs twice in lane lint: at the head, and at the merge commit. Decision `lanes-run-no-full-ci-job` holds this cost. Seen: 2026-12-04 x1

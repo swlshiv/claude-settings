@@ -1,0 +1,1 @@
+- hang-wrap-empty-skip-unpinned: Each leg of `.github/workflows/lane-touched-tests.yml` fails its step when HANG_DEFAULT_SKIP, read from bin/ci-job, comes back empty, since an empty skip would match every path and run every file bare. No test makes that read empty and expects the red, so the guard line is unpinned (PR 4306, the hang-stop wrap). Seen: 2026-12-04 x1
