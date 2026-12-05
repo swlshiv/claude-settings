@@ -12215,10 +12215,14 @@ class _IgnoredKeptRun:
             elif kind == "inside":
                 require(points_inside, "fixture: the %s link points outside its tree" % label)
             elif kind == "inside_case":
-                # The spelling must differ from the tree's, or the case tests nothing, and the same folder must
-                # still lie inside the tree once case is ignored.
-                require(not points_inside, "fixture: the %s link is spelled like its tree" % label)
-                require(os.path.realpath(link).casefold().startswith(os.path.realpath(tree).casefold() + os.sep),
+                # Judged on the spelling the link records, not its resolved path: Windows resolves a link to the
+                # on-disk letter case, so the resolved path reads the same as the tree. The recorded spelling must
+                # differ from the tree's, or the case tests nothing, and the same folder must still lie inside the
+                # tree once case is ignored.
+                recorded = os.readlink(link)
+                require(recorded != os.path.join(tree, "shared", "images"),
+                        "fixture: the %s link is spelled like its tree" % label)
+                require(recorded.casefold().startswith(tree.casefold() + os.sep),
                         "fixture: the %s link does not point inside its tree in another case" % label)
             else:
                 require(not os.path.exists(link), "fixture: the %s link does not dangle" % label)
