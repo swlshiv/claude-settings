@@ -1453,8 +1453,11 @@ def second_stop(text, answer=OK_ANSWER, label="c45", session="c45-session", fail
     """Stop 1 is a sample Stop with a plain reply; the returned run is Stop 2, which is not."""
     config = sample_config(label)
     run_hook(MARK, answer=OK_ANSWER, config=config, session=session)
-    if fail_log:  # a directory where guard.log would go: every append fails
-        os.makedirs(os.path.join(config, "guard.log"), exist_ok=True)
+    if fail_log:  # a directory where guard.log goes: every append fails, Stop 2's judge-call line and finding alike
+        log = os.path.join(config, "guard.log")
+        if os.path.isfile(log):  # Stop 1's judge-call line is a file; the folder takes its place
+            os.remove(log)
+        os.makedirs(log, exist_ok=True)
     return run_hook(text, answer=answer, config=config, session=session), config
 
 
