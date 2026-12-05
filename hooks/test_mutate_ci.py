@@ -1756,7 +1756,7 @@ class TestsForTests(unittest.TestCase):
         code, out, err = run_cli(["--tests-for", target])
         self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
         self.assertEqual(out.splitlines(), [
-            "hooks/test_checks_never_raise.py", "%s::rm-var" % runner, "hooks/test_guard_beat.py", "hooks/test_mutate_shared.py",
+            "hooks/test_call_judge.py", "hooks/test_checks_never_raise.py", "%s::rm-var" % runner, "hooks/test_guard_beat.py", "hooks/test_mutate_shared.py",
             "hooks/test_shared_names.py", "hooks/test_wrappers.py", "lint/test_check_hook_dup_names.py",
             "lint/test_check_landed_dirs.py", "lint/test_guard_log_report.py", "lint/test_guard_merge_imports.py",
             "lint/test_report_guard_stamped.py", "lint/test_rule_audit.py"],
@@ -2348,7 +2348,7 @@ class GuardModuleFamilyTests(unittest.TestCase):
         code, out, err = run_cli(["--tests-for", "hooks/guard_kill.py"])
         self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
         self.assertEqual(out.splitlines(), [
-            "hooks/test_checks_never_raise.py", "hooks/test_guard.py::git-env", "hooks/test_guard.py::kill",
+            "hooks/test_call_judge.py", "hooks/test_checks_never_raise.py", "hooks/test_guard.py::git-env", "hooks/test_guard.py::kill",
             "hooks/test_guard_beat.py", "hooks/test_guard_kill.py", "hooks/test_mutate_shared.py", "hooks/test_shared_names.py",
             "hooks/test_wrappers.py", "lint/test_check_hook_dup_names.py", "lint/test_check_landed_dirs.py",
             "lint/test_guard_log_report.py", "lint/test_guard_merge_imports.py", "lint/test_report_guard_stamped.py",
@@ -2361,7 +2361,7 @@ class GuardModuleFamilyTests(unittest.TestCase):
         code, out, err = run_cli(["--tests-for", "hooks/guard_env.py"])
         self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
         self.assertEqual(out.splitlines(), [
-            "hooks/test_checks_never_raise.py", "hooks/test_guard.py::env", "hooks/test_guard.py::git-env",
+            "hooks/test_call_judge.py", "hooks/test_checks_never_raise.py", "hooks/test_guard.py::env", "hooks/test_guard.py::git-env",
             "hooks/test_guard_beat.py", "hooks/test_mutate_shared.py", "hooks/test_shared_names.py", "hooks/test_wrappers.py",
             "janitor/test_session_end_sweep.py", "lint/test_check_hook_dup_names.py", "lint/test_check_landed_dirs.py",
             "lint/test_guard_log_report.py", "lint/test_guard_merge_imports.py", "lint/test_report_guard_stamped.py",
