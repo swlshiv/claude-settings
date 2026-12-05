@@ -195,6 +195,14 @@ def apply_mutant(tree: str, old: str, new: str, files=None) -> str:
     return path
 
 
+# The longest base of a name on each platform. On Windows a guard mutant's root is `<run folder>\<stem>_<name>\<tracked
+# path>`, and Windows refuses a path past 259 characters without LongPathsEnabled. With the 60-character base that root
+# runs to 275 characters here (a 100-character run folder, the sim_lease stem, the 94-character skills file). At 24 it
+# runs to 239. Posix has no such limit, so its names keep the 60-character base.
+WINDOWS_BASE = 24
+POSIX_BASE = 60
+
+
 def safe_name(label: str) -> str:
     """Turn a mutation label into a filesystem stem that stays unique, even case-insensitively.
 
@@ -205,8 +213,13 @@ def safe_name(label: str) -> str:
     racing to write it. The digest covers the exact label text. It does not depend on letter
     case, and it does not depend on where the mutation sits in a MUTATIONS list. Two different
     labels collide here only if their digests also collide.
+
+    The base is cut to WINDOWS_BASE characters on Windows, not POSIX_BASE, because the name is a folder in a
+    guard mutant's path, and Windows refuses a path past 259 characters (see WINDOWS_BASE). The digest is the
+    same on every platform, so the names stay unique at either length.
     """
-    base = "".join(ch if ch.isalnum() else "_" for ch in label)[:60]
+    base_len = WINDOWS_BASE if os.name == "nt" else POSIX_BASE
+    base = "".join(ch if ch.isalnum() else "_" for ch in label)[:base_len]
     digest = hashlib.sha1(label.encode("utf-8")).hexdigest()[:8]
     return "%s_%s" % (base, digest)
 
