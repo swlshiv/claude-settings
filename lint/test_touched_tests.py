@@ -1974,13 +1974,14 @@ def delete_blank_after(text, marker):
     return "\n".join(lines)
 
 
-def delete_def_and_body(text, def_line):
-    """`text` with the one `def` line `def_line` and the line after it removed: a method at the end of a class, its blank lines kept."""
+def delete_def_and_body(text, def_line, count=2):
+    """`text` with the one line `def_line` and the `count` - 1 lines after it removed: a method at the end of a class, its blank
+    lines kept (the default), or a whole class when `count` is the class's line count."""
     lines = text.split("\n")
     hits = [i for i, line in enumerate(lines) if line == def_line]
     if len(hits) != 1:
         raise ValueError(f"line {def_line!r} is on {len(hits)} lines of the fixture, not one")
-    del lines[hits[0]:hits[0] + 2]
+    del lines[hits[0]:hits[0] + count]
     return "\n".join(lines)
 
 
@@ -2069,6 +2070,15 @@ class MergeClassUnits(SelectorBase):
                          f"RecordsEnv has no test left, yet its unit is listed on Linux (a unit with zero tests exits 5): {units}")
         want = sorted(UNIT + name for name in ("RecordsRebuild", "RecordsGrand"))
         self.assertEqual(units, want, f"the subclasses that still hold tests are not the listed Linux units: {units}")
+
+    def test_a_class_deleted_whole_has_no_unit_on_linux(self):
+        # Unrelated is deleted and no class of that name remains, so no unit may name it: its unit would run no class.
+        # The seven lines are its class line, docstring, blank, test, body and the two blanks after it.
+        base = with_checks({MERGE: MERGE_CLASS_BASE}, MERGE_CHECKS)
+        outputs, _ = self.run_outputs(base, {MERGE: delete_def_and_body(MERGE_CLASS_BASE, "class Unrelated(unittest.TestCase):", count=7)})
+        units = self.linux_units(outputs)
+        self.assertNotIn(UNIT + "Unrelated", units,
+                         f"the deleted class Unrelated still has a Linux unit, though no class of that name remains: {units}")
 
     def git_blob(self, sha):
         """merge/test_merge.py as it is at `sha`, read from this checkout. A missing commit skips the case by name."""
