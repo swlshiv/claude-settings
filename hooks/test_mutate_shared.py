@@ -306,15 +306,17 @@ class GuardTreeImportsTests(unittest.TestCase):
                 [sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import " + module, dest],
                 capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, module + ": " + result.stderr[-300:])
-        # call_judge's spawn check reads the command-hook-timeout row through limits.json beside it. A copy without that
-        # file fails the read, and the judge fails open, so every mutant of its layout is judged on a broken copy.
+        # call_judge's spawn check reads the command-hook-timeout row less its margin row through limits.json beside it. A copy
+        # without that file fails the read, and the judge fails open, so every mutant of its layout is judged on a broken copy.
+        # The child pins its clock, so no time has elapsed when the limit is read.
         result = subprocess.run(
-            [sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import call_judge; "
-             "print(call_judge.spawn_timeout())", dest],
+            [sys.executable, "-c", "import sys, time; sys.path.insert(0, sys.argv[1]); time.monotonic = lambda: 1000.0; "
+             "import call_judge; print(call_judge.spawn_timeout(1000.0))", dest],
             capture_output=True, text=True)
         self.assertEqual(result.returncode, 0,
                          "call_judge's copy cannot read its spawn limit row: " + result.stderr[-300:])
-        self.assertEqual(float(result.stdout), float(limits.limit(limits.COMMAND_HOOK_ROW)),
+        expected = float(limits.limit(limits.COMMAND_HOOK_ROW)) - float(limits.limit("judge-margin-spawn-check"))
+        self.assertEqual(float(result.stdout), expected,
                          "call_judge's copy reads a different spawn limit than the checkout: %r" % result.stdout)
 
 

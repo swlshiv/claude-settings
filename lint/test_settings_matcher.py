@@ -47,10 +47,12 @@ COMMAND_HOOK_ROW = "command-hook-timeout"
 
 
 def inner_limits():
-    """Each limit inside the call_judge hook, name -> seconds: a judge's model call (a None limit is the row that
-    spawn_timeout reads), and the past-ruling check's git read, which runs in the same hook process."""
+    """Each limit inside the call_judge hook, name -> seconds: a judge's model call, as call_timeout reads it at the hook's
+    start (a None limit in JUDGES is that read; the clock is pinned, so no time has elapsed), and the past-ruling check's
+    git read, which runs in the same hook process."""
     module = call_judge_module()
-    found = {tool: row[2] if row[2] is not None else module.spawn_timeout() for tool, row in module.JUDGES.items()}
+    with mock.patch("time.monotonic", return_value=0.0):
+        found = {tool: row[2] if row[2] is not None else module.call_timeout(tool, 0.0) for tool, row in module.JUDGES.items()}
     found["past-ruling git read"] = hooks_module("question_form").STEP_GIT_TIMEOUT
     return found
 
@@ -793,16 +795,23 @@ class QuestionReviewer(unittest.TestCase):
         self.assertEqual(extra, [], "keys outside the command-hook schema: %s" % extra)
 
     def test_a_judge_with_no_limit_of_its_own_reads_the_command_hook_row(self):
-        # Ruling 86e (owner, 01:38 CST Dec 4, 2026): every judge hook goes to the app's 600 s, and a judge with no limit
-        # of its own reads that row through spawn_timeout(). The spy names the row id asked, since two rows can share a value.
-        limits, module = hooks_module("limits"), call_judge_module()
-        expected = limits.limit(COMMAND_HOOK_ROW)
-        with mock.patch.object(limits, "limit", wraps=limits.limit) as spy:
-            value = module.spawn_timeout()
-        self.assertEqual([c.args for c in spy.call_args_list], [(COMMAND_HOOK_ROW,)],
-                         "spawn_timeout asked limits for %r, want only the %s row"
-                         % ([c.args for c in spy.call_args_list], COMMAND_HOOK_ROW))
-        self.assertEqual(value, expected, "spawn_timeout is %r, the %s row is %r" % (value, COMMAND_HOOK_ROW, expected))
+        # Ruling 86e (owner, 01:38 CST Dec 4, 2026): every judge hook goes to the app's 600 s row. A judge with no limit of its
+        # own reads that row less its margin row, the time its work after the call takes (ruling 92): the spawn check through
+        # spawn_timeout(started), the prose judge through model_timeout(started). The spy names each row id asked, since two
+        # rows can share a value, and the clock is pinned so no time has elapsed.
+        limits, module, prose = hooks_module("limits"), call_judge_module(), hooks_module("prose_judge")
+        started = 1000.0
+        for name, judge, margin in (("spawn_timeout", module.spawn_timeout, module.SPAWN_MARGIN_ROW),
+                                    ("model_timeout", prose.model_timeout, prose.MARGIN_ROW)):
+            expected = float(limits.limit(COMMAND_HOOK_ROW)) - float(limits.limit(margin))
+            with self.subTest(judge=name), mock.patch("time.monotonic", return_value=started):
+                with mock.patch.object(limits, "limit", wraps=limits.limit) as spy:
+                    value = judge(started)
+            self.assertEqual([c.args for c in spy.call_args_list], [(COMMAND_HOOK_ROW,), (margin,)],
+                             "%s asked limits for %r, want the %s row, then the %s row"
+                             % (name, [c.args for c in spy.call_args_list], COMMAND_HOOK_ROW, margin))
+            self.assertEqual(value, expected, "%s is %r, the %s row less the %s row is %r"
+                             % (name, value, COMMAND_HOOK_ROW, margin, expected))
 
     def test_the_hook_limit_covers_every_inner_limit(self):
         # Ruling 86e: the hook's limit is at least each limit inside it (>=, not >). The spawn judge's limit equals the hook's.
