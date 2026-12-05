@@ -13,7 +13,8 @@ Each row of hooks/mutate_guard.py's MUTATIONS (the literal rows and the folder r
   unknown  the suite has no section, the row is platform-only on this OS, the suite is hooks/test_guard.py (a Linux shard prints
            a quarter of its cases, and most drafts skip the suite), the row has no required name, or the name is only on SKIP lines.
 Prints `PASS mutation names: N rows judged, U unknown` and exits 0, or one FAIL line per row and a count line, and exits 1.
-A log that cannot be read exits 1: an unknown read is red in CI.
+A log that cannot be read exits 1: an unknown read is red in CI. The Linux step creates its log empty before its first file, so an empty log (no suite ran
+through bin/verdict) reads every row unknown, and a missing one is a wrong path.
 """
 import importlib.util
 import os
@@ -94,10 +95,6 @@ def main(argv):
     try:
         with open(argv[1], encoding="utf-8", errors="replace") as f:
             text = f.read()
-    except FileNotFoundError:
-        # No suite ran through bin/verdict (a mutation suite runs bare, or the step ended before its first file), so no row has a section.
-        print("note: no verdict log at %s, so every row reads unknown" % argv[1])
-        text = ""
     except OSError as e:
         print("FAIL mutation names: cannot read the verdict log %s (%s), so no row was read" % (argv[1], e))
         return 1

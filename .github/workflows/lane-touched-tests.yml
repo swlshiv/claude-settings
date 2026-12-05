@@ -291,6 +291,8 @@ jobs:
           VERDICT_LOG: ${{ runner.temp }}/touched-linux.log
         run: |
           set -u
+          # The names check reads this log, so it exists (empty) before the first suite: a run with no verdict-wrapped file leaves it empty, never missing.
+          : > "$VERDICT_LOG"
           # Each line is "path<TAB>cmd", cmd being the interpreter the file's checks.yml run line starts with (this
           # system's selector map). buffer.write keeps the newlines LF on Windows.
           list=$(python -c 'import json, os, sys; c = json.loads(os.environ["COMMANDS"]); sys.stdout.buffer.write(("".join(f + "\t" + c.get(f, "") + "\n" for f in json.loads(os.environ["FILES"]))).encode())') || { echo "cannot read the file list"; exit 1; }
