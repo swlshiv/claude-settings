@@ -25,6 +25,7 @@ The owner's own words, with their times:
 - Owner, 2026-12-03 09:24 CST, on adding `source_kind` to each row of the home (feedback fb-0924-2): "ah understood add iii". The four kinds and their evidence are in the step-one list below.
 - Owner, 2026-12-04 09:26 CST, answering question 92 in the Sim Manager's chat (ruling 92), on options 92b (a flat 600 s) and 92c (raise those hooks above 600 s): "one of these, the goal is that ok first let's just ensure they're not timing out as in bandaid for now and then we measure and cut as we can". The option taken is pick 92b, the Sim Manager's pick (section Judge limits), not an owner ruling.
 - Owner, 2026-12-04 23:12 CST, by Mac mail, quoting option 107a ("107a (Windows' pick): yes, one line per judge call, written after the verdict; reader: step judge-limits-drawn-down-to-measure. Gain: the later cut of each limit rests on every call's real time, timeouts included. Lose: one more appended log line per judge call (each Stop, each question, each agent spawn, each message send); a refused call writes two lines; about ten tests change what they pin."): "approved". Ruling 107a replaces pick 94b (section Judge limits).
+- Owner, 2026-12-05 00:28 CST, on question 109 (the seven margin rows of `hooks/limits.json`), typed on the Mac: "i never recall saying these words - can you just do whatever's generous in making sure it works for rn with no  time worry".
 
 Sim Manager's reading, 2026-12-02 22:49 CST. Not an owner ruling.
 
@@ -106,31 +107,31 @@ The app's limit for a command hook is the `command-hook-timeout` row in `hooks/l
 
 The seven calls, as the code has them:
 
-- Question box and page-item write (`hooks/call_judge.py`, `main` and `call_timeout`): `judge-margin-question`, 5 s. Fails closed: an error or a timeout refuses the question as Unvetted.
-- Past-ruling vetter (`lint/report_guard.py`, `past_ruling_problem`, line 3825): `judge-margin-past-ruling`, 60 s. Fails closed: an error refuses as Unvetted.
-- Feedback repeat check (`hooks/feedback_guard.py`, `judge`, line 1494): `judge-margin-repeat-check`, 60 s. Fails open: an error prints its note and refuses nothing.
-- SendMessage busy call and wording call (`hooks/sendmessage_state.py`, `main`, lines 358-373): `judge-margin-send-busy`, 5 s, sets one deadline, the row less 5 s, counted from the hook's start (595 s). The wording call ends `judge-margin-send-wording`, 5 s, before that deadline. Both fail open. A row that cannot be read refuses the send before any call (lines 350-357).
-- Prose judge (`hooks/prose_judge.py`, `model_timeout`, line 46): `judge-margin-prose`, 5 s. Fails open.
-- Agent spawn check (`hooks/call_judge.py`, `spawn_timeout`, line 258): `judge-margin-spawn-check`, 5 s. Fails open.
+- Question box and page-item write (`hooks/call_judge.py`, `main` and `call_timeout`): `judge-margin-question`, 30 s. Fails closed: an error or a timeout refuses the question as Unvetted.
+- Past-ruling vetter (`lint/report_guard.py`, `past_ruling_problem`, line 3825): `judge-margin-past-ruling`, 90 s. Fails closed: an error refuses as Unvetted.
+- Feedback repeat check (`hooks/feedback_guard.py`, `judge`, line 1494): `judge-margin-repeat-check`, 90 s. Fails open: an error prints its note and refuses nothing.
+- SendMessage busy call and wording call (`hooks/sendmessage_state.py`, `main`, lines 358-373): `judge-margin-send-busy`, 30 s, sets one deadline, the row less 30 s, counted from the hook's start (570 s). The wording call ends `judge-margin-send-wording`, 30 s, before that deadline. Both fail open. A row that cannot be read refuses the send before any call (lines 350-357).
+- Prose judge (`hooks/prose_judge.py`, `model_timeout`, line 46): `judge-margin-prose`, 30 s. Fails open.
+- Agent spawn check (`hooks/call_judge.py`, `spawn_timeout`, line 258): `judge-margin-spawn-check`, 30 s. Fails open.
 - Reply judge (`hooks/reply_judge.py`, `main`, line 465): no margin. Fails open. Its Stop entry in `settings.json` is async, with timeout 600 (lines 180-182).
 
 The three: `local_time`'s model ask and override ask (`hooks/call_judge.py`, `_ask_verdict`, 20 s) and its scope read (`opus_scope`, 8 s). They pass no `log_as`, so they write no judge-call line. The typed-prompt hook keeps its 30 s limit. This is the Mac lane's pick 93a, not an owner ruling.
 
-A call's time left is `limits.judge_seconds_left` (`hooks/limits.py`, line 186): the row less the margin row, less the seconds since the hook's `started` reading, never below 0. `started` is read at the top of each hook's `main()`, so the time before `main()` runs (interpreter start and module imports) is in no row (note `pre-main-time-uncounted`). A row that cannot be read leaves 0. The call then runs with a 0 limit and ends as a timeout (`hooks/decision_watch.py`, `_run_model`, lines 786-800). The question and past-ruling calls refuse as Unvetted, and the repeat check prints its note.
+A call's time left is `limits.judge_seconds_left` (`hooks/limits.py`, line 186): the row less the margin row, less the seconds since the hook's `started` reading, never below 0. Before any time has passed, that ceiling is 570 s with a 30 s margin and 510 s with a 90 s margin. `started` is read at the top of each hook's `main()`, so the time before `main()` runs (interpreter start and module imports) is in no row (note `pre-main-time-uncounted`). A row that cannot be read leaves 0. The call then runs with a 0 limit and ends as a timeout (`hooks/decision_watch.py`, `_run_model`, lines 786-800). The question and past-ruling calls refuse as Unvetted, and the repeat check prints its note.
 
 Pick 92b (the Sim Manager's pick, not an owner ruling): a flat 600 s. No limit goes above the row, because the app's
 hook docs name no maximum above 600 s, so a higher value is unmeasured.
 
 Margin rows. A margin row is the seconds the hook keeps back for the work after its call, which the time left does not count. As the code has it:
 
-- `judge-margin-question`, 5 s: after the question or page-item call, its judge-call line and its refusal line. Each log line waits at most 2.0 s for the lock (`LOG_LOCK_WAIT`, `hooks/guard_core.py`). One override read follows (unmeasured).
-- `judge-margin-prose`, 5 s, and `judge-margin-spawn-check`, 5 s: the same two lines and one override read, after the prose judge's call and after the spawn check's call.
-- `judge-margin-past-ruling`, 60 s: after the vetter's call, its judge-call line and its refusal line, then the Stop checks that run after the call in `relay_reasons` (`lint/report_guard.py`, line 3906). The row's stated budget is 50 s of git reads (five reads at 10 s each) and 10 s of up to five log lines at 2.0 s. Both budgets are unmeasured.
-- `judge-margin-repeat-check`, 60 s: after the repeat check's call, the Stop's git prefetch for one repo root in `problems()` (`hooks/feedback_guard.py`, line 1888, and `homes.prefetch`, line 1190). That is a fast read, a for-each-ref and a slow read, each at its own limit (`hooks/ruling_home.py`, lines 91-94: 10 s, 10 s and a 30 s cap, 50 s). Then come up to two log lines at 2.0 s each, then the item marks and the output. The stated budget is 54 s, rounded up to 60 s. Unmeasured. Not covered: a second repo root, and one rev-parse per absolute home folder (`hooks/feedback_guard.py`, lines 607-625; note `repeat-margin-second-root`).
-- `judge-margin-send-busy`, 5 s: the deadline. The busy call's judge-call line can land at the deadline, and a refusal adds its own line: up to 4 s of lock waits, then one override read (unmeasured).
-- `judge-margin-send-wording`, 5 s: how far the wording call ends before the deadline. Its judge-call line is written before its answer is stored, so the answer is held before the join ends.
+- `judge-margin-question`, 30 s: after the question or page-item call, its judge-call line and its refusal line. Each log line waits at most 2.0 s for the lock (`LOG_LOCK_WAIT`, `hooks/guard_core.py`). One override read follows (unmeasured).
+- `judge-margin-prose`, 30 s, and `judge-margin-spawn-check`, 30 s: the same two lines and one override read, after the prose judge's call and after the spawn check's call.
+- `judge-margin-past-ruling`, 90 s: after the vetter's call, its judge-call line and its refusal line, then the Stop checks that run after the call in `relay_reasons` (`lint/report_guard.py`, line 3906). Its budget is 50 s of git reads (five reads at 10 s each) and 10 s of up to five log lines at 2.0 s, 60 s in all, so the 90 s margin keeps 30 s past it. Both budgets are unmeasured.
+- `judge-margin-repeat-check`, 90 s: after the repeat check's call, the Stop's git prefetch for one repo root in `problems()` (`hooks/feedback_guard.py`, line 1888, and `homes.prefetch`, line 1190). That is a fast read, a for-each-ref and a slow read, each at its own limit (`hooks/ruling_home.py`, lines 91-94: 10 s, 10 s and a 30 s cap, 50 s). Then come up to two log lines at 2.0 s each, then the item marks and the output. The budget is 54 s, so the 90 s margin keeps 36 s past it. Unmeasured. Not covered: a second repo root, and one rev-parse per absolute home folder (`hooks/feedback_guard.py`, lines 607-625; note `repeat-margin-second-root`).
+- `judge-margin-send-busy`, 30 s: the deadline. The busy call's judge-call line can land at the deadline, and a refusal adds its own line: up to 4 s of lock waits, then one override read (unmeasured).
+- `judge-margin-send-wording`, 30 s: how far the wording call ends before the deadline. Its judge-call line is written before its answer is stored, so the answer is held before the join ends.
 
-Measured: none. The post-call work is not timed on this branch. Each lock wait is a bound (2.0 s per line, `LOG_LOCK_WAIT`), not a measure. Open: the scope test above admits an IN number only when an outsider imposes it or the owner picks it. These seven rows are the Sim Manager's picks, so they wait for an owner pick or move out of the home.
+Measured: none. The post-call work is not timed on this branch. Each lock wait is a bound (2.0 s per line, `LOG_LOCK_WAIT`), not a measure. The owner ruled that these margins be generous (question 109, above) and named no number. The numbers, 30 s and 90 s, are the Sim Manager's under that word. They are unmeasured. Step `judge-limits-drawn-down-to-measure` replaces them with measured values. Open: the scope test above admits an IN number only when an outsider imposes it or the owner picks it. The owner's word picks no number, so whether it admits these seven rows is not decided here.
 
 A judge that the app cuts first lets its act go on (decision `guard-hooks-fail-closed`). When a margin holds, the judge's own
 answer prints before the app's cut: an Unvetted refusal from the past-ruling, question or page-item call, and the repeat
@@ -163,7 +164,7 @@ accepted the same window for the guard's kill.
 Each of these waits for its own record or for the owner:
 
 - Pacing waits that never end a run. The scope test points at them, but step one does not sort them.
-- Safety margins under an outsider number, such as 540 s under the 600 s Bash call limit. The guard's ready budget is one. It derives from the `command-hook-timeout` row less the `ready-hook-cleanup` row (ruling 59a, "approved", owner, 2026-12-02 20:56 CST, relayed by the session that holds the gripe lists). The judges' margins are the Sim Manager's picks, not set by ruling 92 (section Judge limits). Other margins still wait.
+- Safety margins under an outsider number, such as 540 s under the 600 s Bash call limit. The guard's ready budget is one. It derives from the `command-hook-timeout` row less the `ready-hook-cleanup` row (ruling 59a, "approved", owner, 2026-12-02 20:56 CST, relayed by the session that holds the gripe lists). The judges' margins are generous under the owner's word of 2026-12-05 00:28 CST (question 109). The numbers are the Sim Manager's under that word, and ruling 92 does not set them (section Judge limits). Other margins still wait.
 - Measured floors and ratchets, such as `RULE_FLOOR`. Other floors still wait.
 - The handoff's 10,000 tokens. Owner, 2026-12-02 13:25 CST: "wait on changing this for now".
 - Hook timeouts other than the guard's and the judge hooks', and CI job caps. They wait on decision `hang-stop` (the CI and lint hang stop), whose owner ruling reads "no arbitrary
