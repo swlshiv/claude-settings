@@ -896,6 +896,25 @@ class QuestionReviewer(unittest.TestCase):
                 self.assertFalse(os.path.exists(os.path.join(root, rel)), "%s is back" % rel)
 
 
+class RepeatCheckMargin(unittest.TestCase):
+    def test_the_repeat_check_margin_covers_the_reads_after_its_call(self):
+        # The Stop runs judge_stop, then problems(), and problems() prefetches git: the fast read, the for-each-ref and the
+        # slow read, each at its own limit (ruling_home.GIT_TIMEOUT, and the slow read's cap SLOW_BATCH_TIMEOUT_CAP). The
+        # Stop then writes its log lines, each waiting at most guard_core.LOG_LOCK_WAIT. The margin must hold all of it, or
+        # the app's cut lands before the Stop's blocks. One repo root only: the prefetch loops over each root, and this pin
+        # does not bound a second root's reads.
+        ruling_home, guard_core, limits = hooks_module("ruling_home"), hooks_module("guard_core"), hooks_module("limits")
+        after_call = ruling_home.GIT_TIMEOUT + ruling_home.GIT_TIMEOUT + ruling_home.SLOW_BATCH_TIMEOUT_CAP
+        need = after_call + 2 * guard_core.LOG_LOCK_WAIT
+        self.assertIn("judge-margin-repeat-check", [row["id"] for row in limits.rows()],
+                      "limits.json has no row judge-margin-repeat-check")
+        margin = limits.limit("judge-margin-repeat-check")
+        self.assertGreaterEqual(margin, need,
+                                "judge-margin-repeat-check is %r s, but the Stop reads git for up to %r s after the call and "
+                                "writes its log lines (%r s of lock wait): the app's cut can come before the Stop's blocks"
+                                % (margin, after_call, 2 * guard_core.LOG_LOCK_WAIT))
+
+
 # The STE write guard and the markdown sweep are not wired in settings.json.
 # CI's STE lint (actions/ste-lint) carries STE011 and STE013 on changed lines instead.
 class SteHooksRemoved(unittest.TestCase):
