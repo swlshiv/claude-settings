@@ -118,8 +118,9 @@ def _common_dir(where: str):
 
 
 # Git environment variables that move the git directory, the tree or the common directory. With one set, the files below
-# are not the answer, so the reader asks git.
-_GIT_LOCATION_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")
+# are not the answer, so the reader asks git. GIT_CEILING_DIRECTORIES stops git's search above a folder, and
+# GIT_OBJECT_DIRECTORY moves the object store that git checks, so with either set git can refuse what the files accept.
+_GIT_LOCATION_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_CEILING_DIRECTORIES", "GIT_OBJECT_DIRECTORY")
 # Config keys that make a checkout's layout something the files do not give: core.bare true (a bare clone), core.worktree
 # set (a tree elsewhere), extensions.worktreeConfig true (a per-worktree config that can set either). Section -> key.
 _CONFIG_NOT_BY_FILE = {"core": ("bare", "worktree"), "extensions": ("worktreeconfig",)}
@@ -131,10 +132,32 @@ def _first_line(path: str) -> str:
         return handle.readline(4096).strip()
 
 
+def _section_header(line: str):
+    """Split a config header line into (lowercased section name, the text after its `]`), or None when the header is
+    malformed (no closing `]`, or no section name, as in `[ ]` and `[`). A `]` inside a quoted subsection does not close it."""
+    in_quote = False
+    index = 1
+    while index < len(line):
+        char = line[index]
+        if in_quote and char == "\\":
+            index += 1
+        elif char == '"':
+            in_quote = not in_quote
+        elif char == "]" and not in_quote:
+            names = line[1:index].split(None, 1)
+            if not names:
+                return None
+            return names[0].lower(), line[index + 1:].strip()
+        index += 1
+    return None
+
+
 def _config_keys(path: str, missing_ok: bool = False):
     """The set of layout keys the config file PATH sets: "bare" when core.bare is true, "worktree" for any core.worktree,
     "worktreeconfig" when extensions.worktreeConfig is true. A `bare = false` line, which `git init` writes, is not one.
-    None when the file cannot be read; a file that is not there reads as empty when MISSING_OK. One file read, no git."""
+    A key written after the `]` of a header line (`[core] bare = true`) counts as on its own line.
+    None when the file cannot be read or has a malformed section header; a file that is not there reads as empty when
+    MISSING_OK. One file read, no git."""
     try:
         with open(path, encoding="utf-8") as handle:
             lines = handle.read(1 << 20).splitlines()
@@ -147,8 +170,10 @@ def _config_keys(path: str, missing_ok: bool = False):
     for line in lines:
         line = line.strip()
         if line.startswith("["):
-            section = line[1:].split("]", 1)[0].split(None, 1)[0].lower() if line[1:2] != "]" else ""
-            continue
+            header = _section_header(line)
+            if header is None:
+                return None  # git refuses this config: the files do not answer
+            section, line = header
         key, _equals, value = line.partition("=")
         key = key.strip().lower()
         if key in _CONFIG_NOT_BY_FILE.get(section, ()):
@@ -171,11 +196,19 @@ def _config_names_other_layout(common: str, git_dir: str) -> bool:
     return False
 
 
+def _head_ok(git_dir: str) -> bool:
+    """True when GIT_DIR/HEAD is what git accepts as a HEAD: `ref: <name>`, or a full hex object id (a detached HEAD)."""
+    try:
+        head = _first_line(os.path.join(git_dir, "HEAD"))
+    except (OSError, UnicodeDecodeError):
+        return False
+    return head.startswith("ref: ") or (len(head) in (40, 64) and all(char in "0123456789abcdef" for char in head))
+
+
 def _is_git_dir(path: str) -> bool:
-    """True when PATH holds what makes a folder a git directory: a HEAD file, an `objects` folder and a `refs` folder.
-    A stub `.git` folder with only a config is not one."""
-    return (os.path.isfile(os.path.join(path, "HEAD")) and os.path.isdir(os.path.join(path, "objects"))
-            and os.path.isdir(os.path.join(path, "refs")))
+    """True when PATH holds what makes a folder a git directory: a valid HEAD file (`_head_ok`), an `objects` folder and a
+    `refs` folder. A stub `.git` folder with only a config, or with an empty HEAD, is not one."""
+    return _head_ok(path) and os.path.isdir(os.path.join(path, "objects")) and os.path.isdir(os.path.join(path, "refs"))
 
 
 def _common_dir_from_files(where: str):
@@ -210,8 +243,8 @@ def _common_dir_from_files(where: str):
             if not first.startswith("gitdir: "):
                 return None  # git wants `gitdir:` and a space; `gitdir:<path>` is not a gitfile
             git_dir = os.path.join(folder, first[len("gitdir: "):].strip())
-        if not os.path.isdir(git_dir):
-            return None
+        if not os.path.isdir(git_dir) or not _head_ok(git_dir):
+            return None  # a linked worktree's admin folder with no valid HEAD: git refuses it
         common = git_dir
         try:
             common = os.path.join(git_dir, _first_line(os.path.join(git_dir, "commondir")))
@@ -223,8 +256,8 @@ def _common_dir_from_files(where: str):
         if not _is_git_dir(common) or _config_names_other_layout(common, os.path.realpath(git_dir)):
             return None
         return common
-    except (OSError, UnicodeDecodeError, ValueError):
-        return None
+    except Exception:
+        return None  # any failure reading the files falls back to git; a raise here would fail the guard open
 
 
 def _read_common_dir(where: str):
