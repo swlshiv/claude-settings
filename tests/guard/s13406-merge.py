@@ -886,6 +886,8 @@ ROLE_LINES = {
     "triage-then-other-tags": role_call("g1", TRIAGE_TAGS) + role_tag_call("t1", session=ROLE_OTHER),
     "triage-then-tags-no-ids": role_call("g1", TRIAGE_TAGS) + [role_use("t1", SET_SESSION_TAGS, {"add": ["x"]}),
                                                                role_result("t1", "ok")],
+    # A set_session_tags call with no get_session record before it: the tags have no record to sit on, so they prove nothing.
+    "tags-no-record": role_tag_call("t1"),
     "untagged-then-other-tags": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1", session=ROLE_OTHER),
     "untagged-then-both-tags": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1", session=ROLE_OTHER)
     + role_tag_call("t2"),
