@@ -581,12 +581,12 @@ def temp_dead_pid():
     return child.pid
 
 
-def temp_make_link(link, target, junction=False):
-    """A symlink at LINK to the folder TARGET, or with JUNCTION a Windows junction. Returns None on
-    success, else the reason no such link could be made here."""
+def temp_make_link(link, target, junction=False, directory=True):
+    """A symlink at LINK to TARGET, a folder unless DIRECTORY is false, or with JUNCTION a Windows junction (a
+    folder only). Returns None on success, else the reason no such link could be made here."""
     if not junction:
         try:
-            os.symlink(target, link, target_is_directory=True)
+            os.symlink(target, link, target_is_directory=directory)
             return None
         except OSError as exc:
             return "os.symlink failed: %s" % exc
@@ -12083,18 +12083,25 @@ IGNORED_KEPT_TREES = {
     # `link_inside` is the same name pointing inside the tree: judged by name, so the tree is kept. `link_inside_pkg`
     # is a link named as a package pointing inside the tree: judged by name, so the tree is removed.
     # `link_dangling` is `harness/images` pointing at a folder that does not exist: its target lies outside, so removed.
-    # `real_owner` is `harness/images` as a real folder: judged by name, so the tree is kept.
+    # `link_file` is `harness/images` pointing at a file outside the tree: removed. `link_parent` is `harness/images`
+    # pointing at the tree's own parent folder: removed, and the parent is left whole.
+    # `link_inside_case` is `harness/images` pointing at the tree spelled in another letter case: judged by name, so
+    # the tree is kept. Only a case-insensitive file system has that spelling; elsewhere the case is skipped.
     "link_symlink": ({}, ["node_modules"]),
     "link_junction": ({}, ["node_modules"]),
     "link_owner": ({}, ["harness/images"]),
     "link_inside": ({}, ["harness/images"]),
     "link_inside_pkg": ({}, ["node_modules"]),
     "link_dangling": ({}, ["harness/images"]),
-    "real_owner": ({"harness/images/pic.png": "x\n"}, ["harness/images/"]),
+    "link_file": ({}, ["harness/images"]),
+    "link_parent": ({}, ["harness/images"]),
+    "link_inside_case": ({}, ["harness/images"]),
 }
 # The link each `link_*` tree holds: label -> (path in the tree, a Windows junction instead of a symlink, where its
-# target is). `outside`: a folder under ROOT, outside every tree, that holds `LINK_TARGET_FILES`. `inside`: a tracked
-# folder of the tree itself. `missing`: a path that does not exist, so the link dangles.
+# target is). `outside`: a folder under ROOT, outside every tree, that holds `LINK_TARGET_FILES`. `file`: a file under
+# ROOT that holds `LINK_TARGET_TEXT`. `parent`: the tree's own parent, ROOT, which holds `LINK_TARGET_TEXT` in a
+# sentinel file. `inside`: a tracked folder of the tree itself. `inside_case`: the same folder, the tree's name in
+# another letter case. `missing`: a path that does not exist, so the link dangles.
 IGNORED_KEPT_LINKS = {
     "link_symlink": ("node_modules", False, "outside"),
     "link_junction": ("node_modules", True, "outside"),
@@ -12102,8 +12109,12 @@ IGNORED_KEPT_LINKS = {
     "link_inside": (os.path.join("harness", "images"), False, "inside"),
     "link_inside_pkg": ("node_modules", False, "inside"),
     "link_dangling": (os.path.join("harness", "images"), False, "missing"),
+    "link_file": (os.path.join("harness", "images"), False, "file"),
+    "link_parent": (os.path.join("harness", "images"), False, "parent"),
+    "link_inside_case": (os.path.join("harness", "images"), False, "inside_case"),
 }
 LINK_TARGET_FILES = {"keep.txt": "not ours\n", "deep/more.txt": "not ours either\n"}
+LINK_TARGET_TEXT = "not ours\n"
 
 
 def _exclude_ignored(where, *patterns):
@@ -12171,23 +12182,44 @@ class _IgnoredKeptRun:
         rel, junction, kind = IGNORED_KEPT_LINKS[label]
         tree = cls.trees[label]
         link = os.path.join(tree, rel)
+        directory, witness = True, None  # witness: the file a file or parent target must still hold
         if kind == "outside":
             target = os.path.join(ROOT, "ik-%s-%s-target" % (cls.LABEL, label))
             for name, text in LINK_TARGET_FILES.items():
                 write(os.path.join(target, *name.split("/")), text)
+        elif kind == "file":
+            target = os.path.join(ROOT, "ik-%s-%s-target.txt" % (cls.LABEL, label))
+            write(target, LINK_TARGET_TEXT)
+            directory, witness = False, target
+        elif kind == "parent":
+            target = ROOT
+            witness = os.path.join(ROOT, "ik-%s-%s-sentinel.txt" % (cls.LABEL, label))
+            write(witness, LINK_TARGET_TEXT)
         elif kind == "inside":
             target = os.path.join(tree, "shared", "images")
+        elif kind == "inside_case":
+            # The tree's own name with its letters swapped: the same folder on a case-insensitive file system.
+            parent_dir, base = os.path.split(tree)
+            target = os.path.join(parent_dir, base.swapcase(), "shared", "images")
+            if not os.path.isdir(target):
+                return "the file system is case-sensitive: no other letter case of the tree's name exists"
         else:
             target = os.path.join(ROOT, "ik-%s-%s-missing" % (cls.LABEL, label))
-        reason = temp_make_link(link, target, junction=junction)
+        reason = temp_make_link(link, target, junction=junction, directory=directory)
         if reason is None:
             require(sweep.is_link(link), "fixture: %r is not a link after it was made" % link)
             points_inside = os.path.realpath(link).startswith(os.path.realpath(tree) + os.sep)
-            if kind == "outside":
+            if kind in ("outside", "file", "parent"):
                 require(not points_inside, "fixture: the %s link points inside its tree" % label)
-                cls.link_targets[label] = target
+                cls.link_targets[label] = witness or target
             elif kind == "inside":
                 require(points_inside, "fixture: the %s link points outside its tree" % label)
+            elif kind == "inside_case":
+                # The spelling must differ from the tree's, or the case tests nothing, and the same folder must
+                # still lie inside the tree once case is ignored.
+                require(not points_inside, "fixture: the %s link is spelled like its tree" % label)
+                require(os.path.realpath(link).casefold().startswith(os.path.realpath(tree).casefold() + os.sep),
+                        "fixture: the %s link does not point inside its tree in another case" % label)
             else:
                 require(not os.path.exists(link), "fixture: the %s link does not dangle" % label)
         return reason
@@ -12235,9 +12267,15 @@ class _IgnoredKeptRun:
             self.skipTest("no link in the %s tree: %s" % (label, self.link_skips[label]))
 
     def assert_link_target_intact(self, label):
-        """The folder the link of the tree LABEL pointed at still holds exactly `LINK_TARGET_FILES`: a removal
-        unlinks a link and never walks through it."""
+        """The link of the tree LABEL left its target whole, and a removal unlinks a link and never walks through it.
+        A folder target still holds exactly `LINK_TARGET_FILES`. A file target, or the sentinel file in a parent
+        target, still holds `LINK_TARGET_TEXT`."""
         target = self.link_targets[label]
+        if IGNORED_KEPT_LINKS[label][2] in ("file", "parent"):
+            self.assertTrue(os.path.isfile(target), "the removal deleted the link's target file %s" % target)
+            with open(target, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), LINK_TARGET_TEXT, "the link's target file no longer holds its text")
+            return
         self.assertTrue(os.path.isdir(target), "the removal deleted the link's target folder %s" % target)
         found = {}
         for dirpath, _dirs, names in os.walk(target):
@@ -12393,10 +12431,13 @@ class IgnoredKeptUnattendedTests(_IgnoredKeptRun, unittest.TestCase):
                         "the leftover node_modules is no junction: the removal changed it")
         self.assert_link_target_intact("link_junction")
 
-    def test_a_tree_holding_an_ignored_folder_link_to_an_outside_folder_is_removed_and_its_target_intact(self):
+    def test_a_tree_holding_an_ignored_link_to_an_outside_path_is_removed_and_its_target_intact(self):
         # A link whose target lies outside the tree is throwaway by its target, whatever its name, and needs no
-        # buildDirs name. The link is unlinked, never walked through.
-        self.assert_removed_leaves_link_target("link_owner")
+        # buildDirs name. The link is unlinked, never walked through. Three shapes: a folder, a file, and the tree's
+        # own parent, which holds the rest of the run.
+        for label in ("link_owner", "link_file", "link_parent"):
+            with self.subTest(link=label):
+                self.assert_removed_leaves_link_target(label)
 
     def test_a_tree_holding_a_dangling_folder_link_to_an_outside_path_is_removed(self):
         # The target does not exist, but it lies outside the tree, so the link is throwaway like any outside link.
@@ -12404,19 +12445,18 @@ class IgnoredKeptUnattendedTests(_IgnoredKeptRun, unittest.TestCase):
         self.assert_removed("link_dangling")
         self.assert_one_git_removal("link_dangling")
 
-    def test_a_real_harness_images_folder_keeps_its_tree(self):
-        # The control for the link rule: a real folder is judged by its name, so `harness/images` keeps the tree.
-        self.assertTrue(os.path.isdir(os.path.join(self.trees["real_owner"], "harness", "images")),
-                        "the real_owner fixture holds no harness/images folder")
-        self.assertFalse(os.path.islink(os.path.join(self.trees["real_owner"], "harness", "images")),
-                         "the real_owner fixture's harness/images is a link, so this case tests no real folder")
-        self.assert_kept("real_owner", "harness/images/")
-
     def test_a_folder_link_pointing_inside_the_tree_is_judged_by_its_name_and_kept(self):
         # A link whose target lies inside the tree is not throwaway by its target, so its name decides,
-        # as it does for a real folder.
+        # as it does for a real folder (a real ignored folder kept by name is covered by the agent-end
+        # cases for `build/` and `local/`).
         self.need_link("link_inside")
         self.assert_kept("link_inside", "harness/images")
+
+    def test_a_folder_link_inside_the_tree_spelled_in_another_letter_case_is_judged_by_its_name_and_kept(self):
+        # The target names the tree's own folder with its letters swapped. It is inside the tree, so the name decides.
+        # A prefix test on the spelling would call it outside and throw the tree away.
+        self.need_link("link_inside_case")
+        self.assert_kept("link_inside_case", "harness/images")
 
     def test_a_folder_link_pointing_inside_the_tree_named_as_a_package_is_removed(self):
         self.need_link("link_inside_pkg")
