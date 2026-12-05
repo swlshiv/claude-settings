@@ -3,11 +3,11 @@ FAMILY = "push-delete"
 #
 # Step delete-needs-archive-copy: a push that deletes a remote branch X is refused when nothing keeps X's head at delete
 # time. Covered: the head is contained in refs/remotes/origin/<default> or in any refs/remotes/origin/archive/* ref other
-# than the one the delete removes, since that ref goes with the delete. The same command may cover X by pushing X to
-# archive/X joined by `&&` before the delete, since that archive ref does not exist yet when the guard runs. A delete
-# ahead of its archive push, or after an archive push of another branch, leaves X uncovered, so it is refused. X with no
-# local tracking ref is allowed: its head cannot be read, and the guard makes no network read. A PowerShell call gets the
-# same copy check.
+# than those the delete removes, since those refs go with the delete. So refs that one command deletes are no copy of
+# each other. The same command may cover X by pushing X to archive/X joined by `&&` before the delete, since that archive
+# ref does not exist yet when the guard runs. A delete ahead of its archive push, or after an archive push of another
+# branch, leaves X uncovered, so it is refused. X with no local tracking ref is allowed: its head cannot be read, and the
+# guard makes no network read. A PowerShell call gets the same copy check.
 DELARC_RULE = "archive-push-gates-delete"  # glossary-ok: the pinned rule id, the step slug
 DELARC_REMEDY = "&&"
 DELARC_REMOTE = os.path.join(ROOT, "delarc-remote.git")  # a bare remote: real remote-tracking refs for the guard to read
@@ -28,7 +28,8 @@ def build_delarc():
     and merged-work sits at main's new head: origin/main covers it, and no archive branch does, since archive/shelved
     stops at parked-work. ghost-work has no ref at all, locally or on the remote. archive/merged-work holds merged-work's
     head, which origin/main holds too. archive/shelved-copy holds parked-work's head, as archive/shelved does.
-    lone-archived's one commit goes to archive/lone-archived and to no other ref."""
+    lone-archived's one commit goes to archive/lone-archived and to no other ref. twin-work's one commit goes to
+    archive/twin-a and to archive/twin-b, two names that share one head and no other ref."""
     os.makedirs(DELARC_REMOTE, exist_ok=True)
     run_vcs(DELARC_REMOTE, "init", "-q", "--bare")
     make_repo(DELARC_REPO, {"base.txt": "base\n"})
@@ -64,11 +65,19 @@ def build_delarc():
     _delarc_git(*IDENT, "commit", "-q", "-m", "lone-archived's only copy")
     _delarc_git("push", "-q", "origin", "lone-archived:refs/heads/archive/lone-archived")
     _delarc_git("checkout", "-q", "main")
+    _delarc_git("checkout", "-q", "-b", "twin-work")
+    write(os.path.join(DELARC_REPO, "twin.txt"), "kept on archive/twin-a and archive/twin-b and nowhere else\n")
+    _delarc_git("add", "twin.txt")
+    _delarc_git(*IDENT, "commit", "-q", "-m", "twin-work's only copy")
+    _delarc_git("push", "-q", "origin", "twin-work:refs/heads/archive/twin-a")
+    _delarc_git("push", "-q", "origin", "twin-work:refs/heads/archive/twin-b")
+    _delarc_git("checkout", "-q", "main")
     # Read back what each case judges (P7): the refs that exist, and no ref for ghost-work.
     for ref in ("refs/remotes/origin/merged-work", "refs/remotes/origin/open-work",
                 "refs/remotes/origin/parked-work", "refs/remotes/origin/archive/shelved",
                 "refs/remotes/origin/archive/merged-work", "refs/remotes/origin/archive/shelved-copy",
-                "refs/remotes/origin/archive/lone-archived"):
+                "refs/remotes/origin/archive/lone-archived",
+                "refs/remotes/origin/archive/twin-a", "refs/remotes/origin/archive/twin-b"):
         if run_vcs(DELARC_REPO, "rev-parse", "--verify", "-q", ref).returncode != 0:
             sys.exit("fixture setup failed in build_fixtures: %s must exist in the delete checkout" % ref)
     if run_vcs(DELARC_REPO, "rev-parse", "--verify", "-q", "refs/remotes/origin/ghost-work").returncode == 0:
@@ -84,7 +93,10 @@ def build_delarc():
                                   ("refs/remotes/origin/archive/lone-archived", "refs/remotes/origin/main", False),
                                   ("refs/remotes/origin/archive/lone-archived", "refs/remotes/origin/archive/shelved", False),
                                   ("refs/remotes/origin/archive/lone-archived", "refs/remotes/origin/archive/shelved-copy", False),
-                                  ("refs/remotes/origin/archive/lone-archived", "refs/remotes/origin/archive/merged-work", False)):
+                                  ("refs/remotes/origin/archive/lone-archived", "refs/remotes/origin/archive/merged-work", False),
+                                  ("refs/remotes/origin/archive/twin-a", "refs/remotes/origin/main", False),
+                                  ("refs/remotes/origin/archive/twin-a", "refs/remotes/origin/archive/shelved", False),
+                                  ("refs/remotes/origin/archive/twin-a", "refs/remotes/origin/archive/twin-b", True)):
         if (run_vcs(DELARC_REPO, "merge-base", "--is-ancestor", head, ancestor).returncode == 0) != holds:
             sys.exit("fixture setup failed in build_fixtures: %s must %s %s in the delete checkout"
                      % (head, "be contained in" if holds else "not be contained in", ancestor))
@@ -125,6 +137,13 @@ delarc_refused("several branches, open-work uncovered first and merged-work seco
 # delete removes that ref, so the deny holds although the ref itself sits under archive/.
 delarc_refused("--delete of archive/lone-archived, whose head is on no other ref, is denied",
                VCS + " push origin --delete archive/lone-archived", names=("archive/lone-archived",))
+# twin-work's one head sits on archive/twin-a and archive/twin-b and on no other ref. Each name's only other copy is
+# the other name's ref, which the same command removes, so the delete leaves both with no copy and is refused.
+delarc_refused("--delete of archive/twin-a and archive/twin-b, one head on no other ref, is denied",
+               VCS + " push origin --delete archive/twin-a archive/twin-b", names=("archive/twin-a", "archive/twin-b"))
+delarc_refused("--delete of archive/twin-a, then of archive/twin-b, joined by && is denied",
+               VCS + " push origin --delete archive/twin-a && " + VCS + " push origin --delete archive/twin-b",
+               names=("archive/twin-a", "archive/twin-b"))
 # The same copy check runs for a PowerShell call: open-work's head is on no default and no archive ref.
 delarc_refused("PowerShell --delete of open-work, whose head is uncovered, is denied",
                VCS + " push --delete origin open-work", tool="PowerShell")
@@ -140,6 +159,9 @@ delarc_allowed("--delete of archive/merged-work, whose head is on the default br
 # archive/shelved's head is also on archive/shelved-copy, another archive ref that the delete leaves in place.
 delarc_allowed("--delete of archive/shelved, whose head is on another archive ref, is allowed",
                VCS + " push origin --delete archive/shelved")
+# Only one of the two names is deleted: archive/twin-b keeps the head, so the copy check allows the delete.
+delarc_allowed("--delete of archive/twin-a alone, with archive/twin-b kept, is allowed",
+               VCS + " push origin --delete archive/twin-a")
 # The PowerShell call is covered: parked-work's head is on origin/archive/shelved, an archive name other than its own.
 delarc_allowed("PowerShell --delete of parked-work, whose head is on an archive ref, is allowed",
                VCS + " push --delete origin parked-work", tool="PowerShell")
