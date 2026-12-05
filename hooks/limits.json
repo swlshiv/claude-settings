@@ -172,6 +172,17 @@
       "verified": true
     },
     {
+      "id": "ledger-push-owed-minutes",
+      "value": 30,
+      "unit": "min",
+      "samples": 198,
+      "imposer": "ledger push cadence, measured",
+      "source": "git log of origin/ledger/sim-manager read 2026-12-05: the newest 64 hours hold 198 commits (n = 198), a mean gap of 19.2 min and a median gap of 10.6 min between pushes",
+      "date": "2026-12-05",
+      "source_kind": "outside-measured",
+      "note": "How long after the newest ledger sheet edit the Stop check (ledger_owed in hooks/precompact_handoff.py) names the push as owed. The 30 is the Sim Manager's pick (plan question Q3 a), not an owner ruling, and not a bound the measure imposes: the measure only shows a push every 19 minutes on average, so 30 is above the usual gap. The file has no kind for a pick that is neither the owner's nor an outsider's, so it carries outside-measured, the kind whose evidence (a sample count and a date) the measure above holds. Owner to confirm or rule on the 30."
+    },
+    {
       "id": "load-per-cpu-darwin",
       "value": 4.0,
       "unit": "load per CPU",
