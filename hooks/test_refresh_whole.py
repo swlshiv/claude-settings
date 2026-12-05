@@ -210,6 +210,25 @@ def diff_rows(want, got):
     return "%d entries differ, first: %s" % (len(diff), diff[:3])
 
 
+def manifest_of(root):
+    """Each entry under root: a link by its target, a folder by its mode and mtime, a file by its digest, mode and
+    mtime. A link's own mtime is left out. copytree(symlinks=True) keeps it, but install.sh's age checks read only the
+    mtimes of generation folders, guard sets and its lock file, never a link's."""
+    rows = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        for name in dirnames + filenames:
+            path = os.path.join(dirpath, name)
+            st = os.lstat(path)
+            rel = os.path.relpath(path, root)
+            if stat.S_ISLNK(st.st_mode):
+                rows[rel] = ("link", os.readlink(path))  # no mtime: see the docstring
+            elif stat.S_ISDIR(st.st_mode):
+                rows[rel] = ("dir", st.st_mode & 0o7777, st.st_mtime_ns)
+            else:
+                rows[rel] = ("file", digest(path), st.st_mode & 0o7777, st.st_mtime_ns)
+    return rows
+
+
 def tail(done):
     rows = (done.stdout + done.stderr).strip().splitlines()
     return " | ".join(rows[-3:]) if rows else "(no output)"
@@ -474,23 +493,6 @@ class Fixture:
                         seen[os.path.relpath(path, self.cfg)] = digest(path)
         return seen
 
-    def manifest(self):
-        """Each entry under the root: a link by its target, a folder by its mode and mtime, a file by its digest, mode
-        and mtime. A copy keeps every one of these. A link's own mtime is left out, since a copy makes a new link."""
-        rows = {}
-        for dirpath, dirnames, filenames in os.walk(self.root):
-            for name in dirnames + filenames:
-                path = os.path.join(dirpath, name)
-                st = os.lstat(path)
-                rel = os.path.relpath(path, self.root)
-                if stat.S_ISLNK(st.st_mode):
-                    rows[rel] = ("link", os.readlink(path))
-                elif stat.S_ISDIR(st.st_mode):
-                    rows[rel] = ("dir", st.st_mode & 0o7777, st.st_mtime_ns)
-                else:
-                    rows[rel] = ("file", digest(path), st.st_mode & 0o7777, st.st_mtime_ns)
-        return rows
-
     def dangling(self):
         """Links under the landed folders, and the two root files, that do not resolve."""
         broken = []
@@ -541,10 +543,11 @@ class FirstInstall(unittest.TestCase):
             done = fx.install()
             self.assertEqual(done.returncode, 0, "fixture (%s): the first install exited %d: %s"
                              % (name, done.returncode, tail(done)))
-            GEN1 = fx.manifest()
+            GEN1 = manifest_of(fx.root)
+            self.assertTrue(GEN1, "scope: the gen-1 manifest is empty, so the restore check would compare nothing")
             shutil.copytree(fx.root, TEMPLATE, symlinks=True)
         fx = Fixture(WORLD_NAME, restore=TEMPLATE)
-        got = fx.manifest()
+        got = manifest_of(fx.root)
         self.assertTrue(got == GEN1, "fixture (%s): the restored gen-1 world differs from the one the first install "
                                      "left: %s" % (name, diff_rows(GEN1, got)))
         return fx
@@ -913,6 +916,21 @@ class Harness(FirstInstall):
         when = age(path, 7200)
         self.assertEqual(int(os.stat(path).st_mtime), when, "the folder mtime is not the aged value")
         self.assertEqual(int(os.stat(os.path.join(path, "inner.txt")).st_mtime), when, "the file mtime is not aged")
+
+    def test_control_manifest_allows_a_plain_copy_and_refuses_one_that_drops_file_mtimes(self):
+        base = os.path.join(ROOT, "ctl-manifest")
+        src = os.path.join(base, "src")
+        write_file(os.path.join(src, "sub", "a.txt"), "a\n")
+        os.symlink("sub/a.txt", os.path.join(src, "link"))
+        age(src, 7200)
+        want = manifest_of(src)
+        self.assertTrue(any(row[0] == "file" for row in want.values()), "scope: the control tree holds no file entry")
+        kept = os.path.join(base, "kept")
+        shutil.copytree(src, kept, symlinks=True)  # copy2 keeps each file's mtime
+        self.assertEqual(manifest_of(kept), want, "the manifest changed under a plain copy, which keeps file mtimes")
+        dropped = os.path.join(base, "dropped")
+        shutil.copytree(src, dropped, symlinks=True, copy_function=shutil.copyfile)  # copyfile drops file mtimes
+        self.assertNotEqual(manifest_of(dropped), want, "the manifest missed a copy that dropped file mtimes")
 
     def test_control_run_folder_sweep_removes_an_old_sibling_and_keeps_a_new_one(self):
         base = os.path.join(ROOT, "ctl-sweep")
