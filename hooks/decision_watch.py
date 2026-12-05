@@ -70,6 +70,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -644,6 +645,33 @@ JUDGE_ENV_ALLOWLIST = (
 )
 
 
+ISOLATION_PREFIX = "decision_watch_judge_"  # the name every isolation folder starts with, and the sweep's only reach
+
+
+def _sweep_stale_isolation():
+    """Remove the isolation folders of earlier calls that the app killed, from the temp root, at the start of each call.
+    The app's kill skips `invoke_model`'s `finally`, and each leftover folder holds a copy of the login credential. A folder
+    is stale when it is older than the command-hook-timeout row: a younger one may be another session's live call. One
+    directory listing, no process start. A folder that cannot be removed, or any read that fails, never fails the judge."""
+    try:
+        import limits  # the one reader of the fixed limits (hooks/limits.json)
+        age_limit = limits.limit(limits.COMMAND_HOOK_ROW)
+        temp_root = tempfile.gettempdir()
+        now = time.time()
+        names = os.listdir(temp_root)
+    except Exception:
+        return
+    for name in names:
+        if not name.startswith(ISOLATION_PREFIX):
+            continue
+        try:
+            path = os.path.join(temp_root, name)
+            if os.path.isdir(path) and now - os.path.getmtime(path) > age_limit:
+                shutil.rmtree(path, ignore_errors=True)
+        except Exception:
+            continue  # one folder that cannot be read or removed leaves the rest to be swept
+
+
 def _judge_isolation():
     """Return (cwd, env) for the judgment subprocess: an empty directory that is not this
     project, holding only a copy of the login credential, and an environment built from
@@ -652,7 +680,8 @@ def _judge_isolation():
     there is nothing here for a tool call to inherit, write into, or signal back to, even
     if one somehow ran, and the call can still authenticate and reach the API host."""
     token = _hook_token()  # first, so a TokenUnreadable leaves no temp dir behind
-    root = tempfile.mkdtemp(prefix="decision_watch_judge_")
+    _sweep_stale_isolation()
+    root = tempfile.mkdtemp(prefix=ISOLATION_PREFIX)
     config_dir = os.path.join(root, "config")
     os.makedirs(config_dir, exist_ok=True)
     real_config_dir = guard.config_dir()
@@ -693,6 +722,19 @@ class EachPlace(tuple):
 PLACES = {"places": EachPlace()}
 
 
+DURATION_FIELDS = ("duration_ms", "duration_api_ms")  # the envelope's own timers, milliseconds
+
+
+def with_durations(verdict, matched=""):
+    """The `matched` field of a guard.log line with the verdict's two durations in front, as `duration_ms=N duration_api_ms=N`,
+    then `matched`. The log cuts the field at its end, so the durations go first. A verdict with no durations (a
+    judge that timed out, or a stub) leaves `matched` as it was. The one home of the format: each judge's line calls it."""
+    if not isinstance(verdict, dict) or not all(type(verdict.get(field)) is int for field in DURATION_FIELDS):
+        return matched
+    timing = " ".join("%s=%d" % (field, verdict[field]) for field in DURATION_FIELDS)
+    return "%s %s" % (timing, matched) if matched else timing
+
+
 def invoke_model(prompt, model=MODEL, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE, effort="xhigh"):
     """Run the judgment prompt through `claude -p`, isolated. Return (verdict_dict, error).
 
@@ -704,6 +746,7 @@ def invoke_model(prompt, model=MODEL, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE
     `shape` is the caller's accepted answer: one key and the values it may hold. The default
     is this hook's own ALLOW/FLAG verdict. `hooks/reply_judge.py` passes `{"ok": (True, False)}`.
     `effort` None passes no --effort, so the model runs at its default, as a prompt hook does.
+    A verdict carries the envelope's `duration_ms` and `duration_api_ms` when it holds both (DURATION_FIELDS); the return stays two values.
     """
     try:
         root, env = _judge_isolation()
@@ -746,7 +789,13 @@ def invoke_model(prompt, model=MODEL, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE
     text = envelope.get("result") if isinstance(envelope, dict) else None
     if not isinstance(text, str):
         return None, REPLY_OUTPUT_ERROR + " carried no result text"
-    return parse_verdict(text, shape)
+    verdict, error = parse_verdict(text, shape)
+    if verdict is not None:
+        for field in DURATION_FIELDS:  # the judge's own words are data: only the envelope's numbers stand in these keys
+            verdict.pop(field, None)
+            if type(envelope.get(field)) is int:
+                verdict[field] = envelope[field]
+    return verdict, error
 
 
 def parse_verdict(text, shape=VERDICT_SHAPE):

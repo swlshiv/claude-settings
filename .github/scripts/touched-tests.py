@@ -7,7 +7,7 @@ Output: lines written to $GITHUB_OUTPUT (stdout when unset):
   files_windows, any_windows    the tests the Windows job runs
   files_macos, any_macos        the tests the macOS job runs, less the shared hooks suites (MACOS_SHARED, read for MACOS_WORDS), which are skipped with a reason
   matrix                        {"include": [{"os", "files"}]}, one entry per Windows or macOS leg that has tests, and one per non-empty Linux shard
-                                (LINUX_SHARDS); files is a JSON list as text. A Linux entry also has "name" (`ubuntu-latest, shard 1 of 2`, which the
+                                (LINUX_SHARDS); files is a JSON list as text. A Linux entry also has "name" (`ubuntu-latest, shard 1 of 3`, which the
                                 run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text)
   commands_windows, commands_macos, commands_linux   {path: cmd} over that OS's files. cmd is the interpreter its checks.yml run line starts
                                 with: sh, bash, node, node --test, python, python3, powershell or pwsh (mod-tests.sh files:
@@ -747,8 +747,10 @@ def command_for(test, runs, env_ok=False):
 
 # The draft run's Linux leg runs its pick in this many shards, one job each. Suite i of the pick, sorted by path, goes to shard i mod
 # LINUX_SHARDS: the split reads only the pick, so no list of suite times can go stale. One leg ran about 70 min against the run job's
-# 60-min cap (decision ci-job-caps); raise this when a shard nears the cap, with the measured shard times in that change.
-LINUX_SHARDS = 2
+# 60-min cap (decision ci-job-caps); raise this when a shard nears the cap, with the measured shard times in that change. Two shards
+# were not enough: run 47372062971 lost shard 2 of 2 at the cap with 43 of 45 files passed in 57.6 min, while shard 1 took 40 min. Shard 2
+# held hooks/test_mutate_ci.py (1058 s), hooks/test_refresh_whole.py (573 s) and hooks/test_checks_never_raise.py (456 s).
+LINUX_SHARDS = 3
 
 
 def linux_entries(files, commands):

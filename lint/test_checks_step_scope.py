@@ -578,8 +578,10 @@ ALLOWED = {
         "skills/waiting-page/reference/republish.md", "skills/waiting-page/reference/routing-and-sessions.md",
         "tests/fixture/docs/map/core.md", "tests/fixture/docs/map/traces/home.md", "docs/records.md",
         "agents/builder.md", "docs/decisions/agent-model-cap.md", "docs/decisions/session-tiers.md", "skills/impeccable/SKILL.md",
+        "hooks/precompact_handoff_prompt.md",
     ], "paths that run() commits into temp git repos, the doc-group cases' rule and glossary paths and the guard-inputs cases' three modified .md files included; the records-only skip "
-       "fixtures name the generated page as the one file a records push changes; the file reads no tracked .md at run time"),
+       "fixtures name the generated page as the one file a records push changes; the file reads no tracked .md at run time; the sim-suite data-file list and its fixture "
+       "name hooks/precompact_handoff_prompt.md, asserted by name, never read"),
     "lint/test_find_copies.py": ([
         ".github/pull_request_template.md", "reference/document.md", "skills/impeccable/SKILL.md",
         "skills/impeccable/reference/document.md", "skills/plain-english-map/SKILL.md",
