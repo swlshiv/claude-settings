@@ -131,14 +131,18 @@ def _first_line(path: str) -> str:
         return handle.readline(4096).strip()
 
 
-def _config_names_other_layout(common: str) -> bool:
-    """True when COMMON's config file sets core.bare true, core.worktree, or extensions.worktreeConfig true, or cannot be
-    read. A `bare = false` line, which `git init` writes, is not one. One file read, no git."""
+def _config_keys(path: str, missing_ok: bool = False):
+    """The set of layout keys the config file PATH sets: "bare" when core.bare is true, "worktree" for any core.worktree,
+    "worktreeconfig" when extensions.worktreeConfig is true. A `bare = false` line, which `git init` writes, is not one.
+    None when the file cannot be read; a file that is not there reads as empty when MISSING_OK. One file read, no git."""
     try:
-        with open(os.path.join(common, "config"), encoding="utf-8") as handle:
+        with open(path, encoding="utf-8") as handle:
             lines = handle.read(1 << 20).splitlines()
+    except FileNotFoundError:
+        return set() if missing_ok else None
     except (OSError, UnicodeDecodeError):
-        return True
+        return None
+    found = set()
     section = ""
     for line in lines:
         line = line.strip()
@@ -149,7 +153,21 @@ def _config_names_other_layout(common: str) -> bool:
         key = key.strip().lower()
         if key in _CONFIG_NOT_BY_FILE.get(section, ()):
             if key == "worktree" or value.split("#")[0].split(";")[0].strip().strip('"').lower() in _CONFIG_TRUE:
-                return True
+                found.add(key)
+    return found
+
+
+def _config_names_other_layout(common: str, git_dir: str) -> bool:
+    """True when the files do not give the layout: COMMON's config sets core.bare true or core.worktree, or cannot be read;
+    or it sets extensions.worktreeConfig true and the checkout's own `config.worktree` (GIT_DIR/config.worktree: a linked
+    worktree's gitdir, or the common directory for the primary) sets core.bare true or core.worktree, or cannot be read.
+    A missing `config.worktree` is an empty one."""
+    keys = _config_keys(os.path.join(common, "config"))
+    if keys is None or keys & {"bare", "worktree"}:
+        return True
+    if "worktreeconfig" in keys:
+        own = _config_keys(os.path.join(git_dir, "config.worktree"), missing_ok=True)
+        return own is None or bool(own & {"bare", "worktree"})
     return False
 
 
@@ -189,7 +207,7 @@ def _common_dir_from_files(where: str):
         except OSError:
             pass  # no commondir: the git directory is its own common one
         common = os.path.realpath(common)
-        if not os.path.isdir(common) or _config_names_other_layout(common):
+        if not os.path.isdir(common) or _config_names_other_layout(common, os.path.realpath(git_dir)):
             return None
         return common
     except (OSError, UnicodeDecodeError, ValueError):
