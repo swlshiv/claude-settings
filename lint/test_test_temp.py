@@ -384,6 +384,11 @@ class LinkedHelper(unittest.TestCase):
         self.assertFalse(os.path.exists(folder),
                          "sweep through the linked helper left an old run folder that nothing holds: held() read the stale tool as held")
 
+    def test_unlinked_helper_loads_the_merge_tool_beside_it(self):
+        # The control: the helper reached with no link loads the checkout's own merge tool, on the old code and the fix alike.
+        self.assertEqual(os.path.realpath(_test_temp.MERGE_TOOL), os.path.realpath(os.path.join(ROOT, "merge", "merge.py")),
+                         "the unlinked helper loads %r, not the merge tool beside it" % _test_temp.MERGE_TOOL)
+
 
 def stale_hold(path, owner=None):
     """A merge tool's held_by_live_process from before windows_settled_only: held() calls it with that keyword, so the call raises TypeError."""
