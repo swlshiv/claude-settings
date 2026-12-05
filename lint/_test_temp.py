@@ -54,11 +54,15 @@ MERGE_TOOL = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "me
 _MERGE = []  # [the merge tool's module, or None when it did not load]: loaded once, at the first folder the sweep would remove
 
 
+_CALL_ERROR_REPORTED = []  # empty until this process has printed its one line about a merge tool call error
+
+
 def held(path):
     """True when a live process holds `path` (merge.py held_by_live_process, the one reader of that hold), and when that cannot be read:
-    the merge tool did not load (an import error, or a SystemExit), or its call raised an OSError. Unknown keeps the folder: the safe side,
-    since a removed copy kills a running red-run. Any other error from the call (a TypeError from a stale signature, a bug in the tool) is
-    raised, so a broken tool fails the sweep loudly and does not keep every folder without a word.
+    the merge tool did not load (an import error, or a SystemExit), or its call raised an error. Unknown keeps the folder, never raises:
+    a removed copy kills a running red-run, and a raise would fail the import of each test module that calls run_folder() at import.
+    An OSError (the process state cannot be read) is normal and silent. Any other error from the call (a TypeError from a stale signature,
+    a bug in the tool) also keeps the folder, and prints one line to stderr per process, so a stale tool shows in every run's output.
     One exception: on Windows an unreadable pid whose chain stays unsettled holds nothing here (windows_settled_only), or no stale folder would ever go."""
     if not _MERGE:
         try:
@@ -73,6 +77,12 @@ def held(path):
     try:
         return bool(_MERGE[0].held_by_live_process(path, windows_settled_only=True))
     except OSError:
+        return True
+    except Exception as exc:
+        if not _CALL_ERROR_REPORTED:
+            _CALL_ERROR_REPORTED.append(True)
+            print("_test_temp: merge tool held_by_live_process raised %s: %s; the run folder was kept" % (type(exc).__name__, exc),
+                  file=sys.stderr)
         return True
 
 
