@@ -40,6 +40,9 @@ Each selected test then lands in one of these places, each printed with its reas
   HEAVY           the batch shards it in its own jobs; running it per lane push is a cost blow-up
                   A touched HEAVY .py suite is read with `ast` first, and the job exits 1 when it uses a POSIX_ONLY name outside a guard
                   that excludes Windows, on a line the change adds (see posix_offences). No lane run reaches a HEAVY suite on Windows, so this is its only read.
+                  A touched merge/test_merge.py is the one exception on Linux: the Linux leg lists a unit `merge/test_merge.py::<Class>` for each
+                  class the change reaches (reached_test_classes in hooks/mutate_guard.py) and runs `python3 merge/test_merge.py <Class>`. Windows and
+                  macOS keep the skip.
   NEEDS_SETUP     needs a browser or a tool this workflow does not install, or runs on one OS only
   LINUX_NEEDS_SETUP, or a Linux job line that leads with `VAR=value`
                   skipped on the Linux leg only, with its reason: the leg installs no Playwright, node_modules or pinned tools, and
@@ -395,6 +398,28 @@ def added_lines(base, path):
                                    re.MULTILINE):
         added.update(range(int(start), int(start) + (1 if count == "" else int(count))))
     return added
+
+
+# The one HEAVY suite whose touched classes the Linux leg runs, one unit `<path>::<Class>` each (reached_test_classes in the home).
+# Windows and macOS keep its HEAVY skip.
+CLASS_UNIT_SUITE = "merge/test_merge.py"
+UNIT_SEP = "::"
+
+
+def reached_units(test, base):
+    """(units, offences) for the touched suite `test`: `test::Class` for each class that the lines the change from `base` adds reach.
+    A file that cannot be read or parsed, or a home with no `reached_test_classes`, gives no units and one offence line: an unread
+    diff is red (the caller exits 1 on any offence), never an empty list."""
+    reach = getattr(home(), "reached_test_classes", None)
+    if reach is None:
+        return [], [f"{test}:1: hooks/mutate_guard.py has no reached_test_classes, so the classes the change reaches are unknown"]
+    try:
+        with open(test, "rb") as f:
+            source = f.read().decode("utf-8")
+        classes = reach(source, added_lines(base, test))
+    except (OSError, ValueError, SyntaxError) as e:
+        return [], [f"{test}:1: cannot read which classes the change reaches ({e})"]
+    return [f"{test}{UNIT_SEP}{name}" for name in sorted(classes)], []
 
 
 def heavy_offences(test, base):
@@ -818,6 +843,16 @@ def main():
             offences += heavy_offences(test, base)
         if why:
             print(f"skip {test}: {why}")
+            if test == CLASS_UNIT_SUITE and test in touched:
+                cmd, env = command_for(test, texts["linux"], env_ok=True)
+                if cmd is None or env:
+                    print(f"skip {test} on Linux: no Linux job of {CI_PATH} runs it as a plain {' '.join(INTERPRETERS)} line")
+                units, problems = reached_units(test, base) if cmd is not None and not env else ([], [])
+                offences += problems
+                for unit in units:
+                    cmds["linux"][unit] = cmd
+                    lists["linux"].append(unit)
+                    print(f"run {unit} on linux")
             continue
         for word in texts:
             cmd, env = command_for(test, texts[word], env_ok=word == "linux")
