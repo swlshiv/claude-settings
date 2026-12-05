@@ -2126,6 +2126,7 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
 # ---- merge --role: the role is read from this session's own get_session record
 ROLE_TIERS = ("batch-runner", "lane", "standing")  # glossary-ok: ROLE_TIERS is the existing name; merge.py MERGE_ROLES names the same roles
 LOCAL_ROLE_TIERS = ("batch-runner",)  # glossary-ok: the name a test reads; the roles a local role file may name (merge.py LOCAL_MERGE_ROLES), the lane role is a cloud role only
+LEASE_BATCH = "batch-runner"  # the hat whose lease proves the batch merge (decision lease); the one lease the confirm arm reads
 ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by a cs-step tag of the own record
 STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges its own pull request
 STANDING_HOLDERS = ("coordinator", "triage", CONSULTANT_TAG.split(":", 1)[1])  # the cs-build tags that prove the standing session role (decision session-tiers)  # glossary-ok: session-tiers is the decision
@@ -2232,10 +2233,23 @@ def _tags_name_lane_merge_repo(tags) -> bool:
     return any(repo_tag_names(tag, LANE_MERGE_REPO) for tag in tags)
 
 
-def role_proof_hit(stripped: str, transcript: str) -> str:
+def _lease_names_for(role: str):
+    """The lease names whose live hold by this session proves the merge role `role`: the batch runner's lease alone for the batch role (the
+    one lease that proves the batch merge), any role lease for the standing role (the STANDING_HOLDERS leases and the batch runner's;
+    ruling 96b), none for any other role."""
+    if role == LEASE_BATCH:
+        return (LEASE_BATCH,)
+    return STANDING_HOLDERS + (LEASE_BATCH,) if role == STANDING_ROLE else ()
+
+
+def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
     """Return the matched call when a segment runs the merge tool with a role the own record does not
     prove, else ''. Fails closed inside the clause: any error in the reads is a refusal, because the
     allow rule has no classifier behind it and the guard-wide crash path fails open.
+    A cloud session's role is also proved by a live hat lease it holds on the origin of the checkout at `cwd` (_lease_proves; the batch
+    runner's lease for the batch role, the STANDING_HOLDERS leases or the batch runner's for the standing role), read last and only when no tag proved the role and
+    no set_session_tags call follows the record. The lease arm needs no get_session record. Cost: none unless the tag fails; then one
+    rev-parse and a lease read (at most 4 git starts for one lease; for the standing role 1 ls-remote plus 3 per present lease of its four, at most 13, one 10 s budget).
     A script a wrapper hands on (`bash -c`, `$(...)`: _nested_segments) is judged as a top-level call is; one nested deeper than
     MERGE_NEST_DEPTH that holds a role flag is refused."""
     if "--role" not in stripped:   # the cheap filter: every spelling of the flag holds this text, so no other call is cut or read
@@ -2251,18 +2265,19 @@ def role_proof_hit(stripped: str, transcript: str) -> str:
         try:  # cost: one transcript read, only on a role-flag call
             from override import remote_session_id
             own_id = remote_session_id()
-            if own_id and transcript:
-                if role == STANDING_ROLE:  # a tag set after the record may have changed the role, so that record proves nothing
-                    tags, tagged_after = _own_session_read(transcript, own_id)
-                    if tags is not None and not tagged_after and any(ROLE_TAG_PREFIX + r in tags for r in STANDING_HOLDERS):
-                        continue
-                    return "merge role " + role
-                tags = _own_get_session_tags(transcript, own_id)
-                if role in ROLE_TIERS and tags is not None and ROLE_TAG_PREFIX + role in tags:  # glossary-ok: ROLE_TIERS is the existing name
-                    step = role_step_of(segment)
-                    # a lane's step must be a cs-step tag of its own record, exactly, and its record must name the lane-merge repo
-                    if role != ROLE_WITH_STEP or (step and STEP_TAG + step in tags and _tags_name_lane_merge_repo(tags)):
-                        continue
+            tags, tagged_after = _own_session_read(transcript, own_id) if own_id and transcript else (None, False)
+            if role == STANDING_ROLE:  # a tag set after the record may have changed the role, so that record proves nothing
+                if tags is not None and not tagged_after and any(ROLE_TAG_PREFIX + r in tags for r in STANDING_HOLDERS):
+                    continue
+            elif role in ROLE_TIERS and tags is not None and ROLE_TAG_PREFIX + role in tags:  # glossary-ok: ROLE_TIERS is the existing name
+                step = role_step_of(segment)
+                # a lane's step must be a cs-step tag of its own record, exactly, and its record must name the lane-merge repo
+                if role != ROLE_WITH_STEP or (step and STEP_TAG + step in tags and _tags_name_lane_merge_repo(tags)):
+                    continue
+            # The lease arm: a cloud session only (a local session is judged by its role file), outside the record read, so a session with no record is judged.
+            names = _lease_names_for(role)
+            if names and is_cloud() and own_id and not tagged_after and _lease_proves(names, own_id, _checkout_top(cwd)):
+                continue
         except Exception:
             pass
         return "merge role " + role
@@ -2506,13 +2521,12 @@ def _merge_flags(rest):
             raise _FlagsUnreadable("the parser exited")
 
 
-def _merge_target_repo(segments, number: int, cwd: str, ends, repo_dir):
-    """The `owner/name` of the checkout the merge in `segments[number]` acts in, or None: the -C value (relative to the shell directory
+def _merge_target_dir(segments, number: int, cwd: str, ends, repo_dir):
+    """The directory of the checkout the merge in `segments[number]` acts in, or None: the -C value (relative to the shell directory
     in force where that segment runs), else that directory. The directory comes from `dir_before_segment`, which walks each earlier
     segment's `cd` in order, ignores `git -C` (it does not move the shell) and returns None for a move it cannot follow (a variable,
     `cd -` with no earlier directory, `popd`): None here is a refusal. `command_root` is not used: it reads the last `cd` of the whole
     command, and its other callers want that."""
-    import git_reads
     where = dir_before_segment(segments, number, cwd, ends)
     if repo_dir is not None:
         if not repo_dir:
@@ -2522,6 +2536,13 @@ def _merge_target_repo(segments, number: int, cwd: str, ends, repo_dir):
             where = repo_dir
         else:
             where = os.path.join(where, repo_dir) if where else None
+    return where
+
+
+def _merge_target_repo(segments, number: int, cwd: str, ends, repo_dir):
+    """The `owner/name` of the checkout `_merge_target_dir` names, or None."""
+    import git_reads
+    where = _merge_target_dir(segments, number, cwd, ends, repo_dir)
     return git_reads.github_repo(where) if where and os.path.isdir(where) else None
 
 
@@ -2624,10 +2645,14 @@ def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int, local_se
             from override import remote_session_id
             from shared_names import repo_tag_names
             own_id = remote_session_id()
-            if repo and own_id and transcript:
-                tags, tagged_after = _own_session_read(transcript, own_id)
-                if tags is not None and not tagged_after and any(repo_tag_names(tag, repo) for tag in tags):
-                    continue
+            tags, tagged_after = _own_session_read(transcript, own_id) if own_id and transcript else (None, False)
+            if repo and tags is not None and not tagged_after and any(repo_tag_names(tag, repo) for tag in tags):
+                continue
+            # The lease arm, read after the tag: a live lease/batch-runner this session holds on the origin of the target checkout proves the
+            # confirm. Only a cloud session reaches here (a local one returned above). No record is needed; a set_session_tags call voids the arm.
+            if own_id and not tagged_after and repo and _lease_proves((LEASE_BATCH,), own_id,
+                                                                       _checkout_top(_merge_target_dir(segments, number, cwd, ends, flags.repo_dir))):
+                continue
         except Exception:
             pass
         return True
@@ -3108,15 +3133,36 @@ def _own_proved_tags(transcript: str):
 LEASE_REMOTE = "origin"  # the remote a hat lease lives on, as `lease take` names it by default (hooks/lease.py)
 
 
-def _lease_proves(role: str, session_id: str, root) -> bool:
-    """True when lease/<role> on the checkout's origin is live and held by the hook payload's own session id. The payload's id, never the
-    guard process's environment id: a lease held under another id proves nothing for this call. Any failed read (lease.Unknown), no id
-    or no checkout is False. Cost: lease.holds, at most 4 git starts (ls-remote, fetch and its one retry, log) and a 10 s budget."""
-    if role != RECORD_WRITER_TIER or not session_id or not root or not os.path.isdir(root):  # glossary-ok: RECORD_WRITER_TIER is the existing name
+def _checkout_top(where):
+    """The top of the checkout that holds the directory `where`, else None (no directory, not a checkout, or git cannot be read)."""
+    if not where or not os.path.isdir(where):
+        return None
+    top = _git(where, "rev-parse", "--show-toplevel")
+    return top.stdout.strip() if top is not None and top.returncode == 0 and top.stdout.strip() else None
+
+
+def _lease_proves(names, holder: str, root) -> bool:
+    """True when one of the leases `names` (a name or a tuple of names) on the checkout's origin is live and held by `holder`. The caller
+    names the holder: the hook payload's id for the triage proof, the environment's cloud id for the merge role. A lease held under another
+    id proves nothing. Any failed read (lease.Unknown), no name, no id or no checkout is False. Cost: one name is lease.holds, at most 4 git
+    starts (ls-remote, fetch and its one retry, log); several names are one ls-remote plus at most 3 starts for each lease present, and the
+    whole read is inside one 10 s budget."""
+    names = (names,) if isinstance(names, str) else tuple(names)
+    if not names or not holder or not root or not os.path.isdir(root):
         return False
     try:
         import lease
-        return lease.holds(root, LEASE_REMOTE, role, session_id)
+        if len(names) == 1:
+            return lease.holds(root, LEASE_REMOTE, names[0], holder)
+        deadline = time.monotonic() + lease.READ_BUDGET_S
+        present = lease.tips(root, LEASE_REMOTE, "", deadline - time.monotonic())
+        for name in names:
+            if name not in present:
+                continue
+            record = lease.record_of(root, LEASE_REMOTE, name, present[name], max(deadline - time.monotonic(), 0))
+            if not record.released and record.fields.get("holder") == holder:
+                return True
+        return False
     except Exception:
         return False
 
@@ -3142,7 +3188,7 @@ def _own_role_proved(transcript: str, role: str, session_id: str = "", root=None
                 return True
     except Exception:
         pass
-    return _lease_proves(role, session_id, root)
+    return role == RECORD_WRITER_TIER and _lease_proves(role, session_id, root)  # glossary-ok: RECORD_WRITER_TIER is the existing name
 
 
 def _open_substitutions(text: str) -> int:
