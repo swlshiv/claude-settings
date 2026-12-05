@@ -512,9 +512,9 @@ class CostTests(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.folder, ignore_errors=True)
 
-    def fire(self, payload, answers=None):
+    def fire(self, payload, answers=None, env=None):
         folder = tempfile.mkdtemp(dir=self.folder)
-        return cost_probe.run_hook(os.path.join(HERE, "prose_judge.py"), json.dumps(payload), folder, answers)
+        return cost_probe.run_hook(os.path.join(HERE, "prose_judge.py"), json.dumps(payload), folder, answers, env=env)
 
     def test_a_path_outside_decisions_starts_nothing(self):
         run = self.fire(edit("README.md"))
@@ -526,10 +526,20 @@ class CostTests(unittest.TestCase):
         self.assertEqual((run["code"], run["models"], run["children"], run["files"], run["out"]), (0, [], [], [], ""))
 
     def test_an_allowed_decision_edit_costs_one_model_call_and_nothing_else(self):
-        run = self.fire(edit("docs/decisions/x.md"), [[{"ok": True}, None]])
+        # The call ends before the app's cut: the row less judge-margin-prose, less the time spent (zero on this clock).
+        clock = {"COST_CLOCK": "1000", "COST_CLOCK_STEP": "0"}
+        run = self.fire(edit("docs/decisions/x.md"), [[{"ok": True}, None]], env=clock)
         self.assertEqual(len(run["models"]), 1, "one decisions edit makes one model call, got %r" % run["models"])
-        self.assertEqual(run["models"][0]["timeout"], limits.limit("command-hook-timeout"),
-                         "the one call waits %r s, want the command-hook-timeout row (ruling 86e)" % run["models"][0]["timeout"])
+        row = limits.limit("command-hook-timeout")
+        self.assertLess(run["models"][0]["timeout"], row,
+                        "the one call waits %r s, the whole command-hook-timeout row, so the app's cut can come first"
+                        % run["models"][0]["timeout"])
+        self.assertIn("judge-margin-prose", [found["id"] for found in limits.rows()],
+                      "limits.json has no row judge-margin-prose for the prose judge's margin")
+        margin, spent = limits.limit("judge-margin-prose"), run["models"][0]["now"] - 1000.0
+        self.assertEqual(run["models"][0]["timeout"], row - margin - spent,
+                         "the one call waits %r s, want the row %r s less the margin %r s less the time spent %r s"
+                         % (run["models"][0]["timeout"], row, margin, spent))
         self.assertEqual((run["children"], run["out"]), ([], ""), "an allow starts no child and prints nothing")
         # Pick 94b: the one judge call writes its judge-call line, after its verdict, and that line is the only file written.
         self.assertEqual((run["files"], [line.split("\t")[3] for line in run["log"]]), (["guard.log"], ["judge-call"]),
