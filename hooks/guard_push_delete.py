@@ -137,7 +137,7 @@ def _push_folder(segments, ends, number: int, cwd: str) -> str:
             cd = _segment_cd_target(read) if read else cd
         if cd is not None:
             run_dir = _absolute(_read_substitution(cd, run_dir), run_dir)
-    read = segment_tokens(segment_with_vars(segments, number, ends)) or segment_tokens(segments[number])
+    read = segment_tokens(segment_with_vars(segments, number, ends)) or segment_tokens(segments[number]) or []
     git_c = _segment_git_c_target(read)
     return _absolute(_read_substitution(git_c, run_dir), run_dir) if git_c is not None else run_dir
 
