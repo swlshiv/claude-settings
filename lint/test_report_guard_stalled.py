@@ -15,6 +15,8 @@ so a triage session cannot end a wake that leaves a stall unread. The rules the 
   entry id and item n. One missing id keeps the refusal. The escape is an escalation to the coordinator.
 - An owner `override` typed for the session lifts the hold, as guard_core's refuse() honours override.grant.
   The Stop that the override lifts spends it: the next Stop is held again.
+- A bare `override` binds to the session's newest refusal in guard.log. After an unrelated refusal, the owner's bare
+  override still lifts the hold. A grant for another rule does not.
 - A build run through the verdict wrapper is read from the log path its result names, where its lines are kept.
 - A held Stop on a well-formed report ends with the shared correction tail, so the report is not sent again.
 - A non-triage Stop opens its transcript no more often than the base commit does (BASE_OPENS on this transcript).
@@ -32,7 +34,7 @@ import os
 import subprocess
 import sys
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,6 +44,7 @@ import test_report_guard as trg  # noqa: E402  the fixture, helpers and run fold
 import report_guard as RG  # noqa: E402  CORRECTION_TAIL, the one home of the shared correction line
 import build  # noqa: E402  the emitter of the stalled lines (one home)
 import override  # noqa: E402  the owner override and its file (one home)
+import guard_core  # noqa: E402  the guard.log line and its one writer (one home)
 import lease  # noqa: E402  the one home of a lease record (hooks/lease.py)
 
 human = trg.human
@@ -56,6 +59,8 @@ COORD_ID = "session_coord1"
 OWNER_SESSION = "session_stop1"  # the hook's own session id: the owner's override file is named by it
 OTHER_LEASE_SESSION = "session_stop2"  # another session that holds lease/triage in the lease cases
 NOW = "2026-11-06T12:40:00-06:00"  # LOCAL_TIME_NOW for the hook and the grant, so the override clock is fixed
+UNRELATED_RULE = "unrelated-probe-rule"  # a rule this session refused, which no triage hold names
+CLOCK_HOOKS = os.path.abspath(os.path.join(HERE, "..", "hooks"))  # guard_core, which the clock wrapper stamps
 SUMMARY = "roadmap.md: 14 steps, 3 topics, 2 meta"  # the line every build run prints first
 BUILD = "python3 skills/roadmap/build.py --repo ."
 WELL_FORMED = "\n".join(["> **Done** BUILT abc123", "> **Deviations** none", "> **Input Needed** none", "> **Next** wait"])
@@ -72,6 +77,21 @@ COUNT_OPENS_CODE = (
     "            f.write('open\\n')\n"
     "    return real_open(file, *args, **kwargs)\n"
     "builtins.open = counting_open\n"
+    "sys.argv = sys.argv[1:2]\n"
+    "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+)
+# Runs the guard on the synthetic clock: guard_core's log stamps read CLOCK_NOW, so the refusal line the hold writes and the
+# grant the owner types share one instant with LOCAL_TIME_NOW, the hook's own clock. Without it the stamp is the real time.
+CLOCK_CODE = (
+    "import datetime, os, runpy, sys\n"
+    "sys.path.insert(0, os.environ['CLOCK_HOOKS'])\n"
+    "import guard_core\n"
+    "fixed = datetime.datetime.fromisoformat(os.environ['CLOCK_NOW'])\n"
+    "class FixedDatetime(datetime.datetime):\n"
+    "    @classmethod\n"
+    "    def now(cls, tz=None):\n"
+    "        return fixed if tz is None else fixed.astimezone(tz)\n"
+    "guard_core.datetime = FixedDatetime\n"
     "sys.argv = sys.argv[1:2]\n"
     "runpy.run_path(sys.argv[0], run_name='__main__')\n"
 )
@@ -178,30 +198,52 @@ class StalledFixture(trg.SameTurnWriter):
         return [human("wake"), *own_record(TRIAGE_ID, ["cs-build:triage"]),
                 *build_run(stalled_lines(steps=list(steps), items=list(items)), exit_code=1)]
 
-    def transcript_opens(self, records, env_id=TRIAGE_ENV):
-        """How many times one Stop opens its transcript. The hook runs under COUNT_OPENS_CODE, which logs each open."""
+    def hook_run(self, records, code, env_for=None, env_id=TRIAGE_ENV):
+        """One Stop of `records`, run as `python -c code REPORT_GUARD` with the hook's session id set. `env_for(transcript)`
+        adds the env that `code` reads. Returns the process, which must exit 0."""
         path = trg.write_transcript(records, self.run_dir)
         hook = {"hook_event_name": "Stop", "session_id": OWNER_SESSION, "transcript_path": path,
                 "stop_hook_active": False, "cwd": self.repo}
-        log = os.path.join(self.run_dir, "opens.log")
-        env = dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg, HOME=self.home,
-                   COUNT_OPENS_PATH=os.path.abspath(path), COUNT_OPENS_LOG=log)
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg, HOME=self.home, **(env_for(path) if env_for else {}))
         env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
         if env_id:
             env["CLAUDE_CODE_REMOTE_SESSION_ID"] = env_id
-        run = subprocess.run([sys.executable, "-c", COUNT_OPENS_CODE, REPORT_GUARD], input=json.dumps(hook),
+        run = subprocess.run([sys.executable, "-c", code, REPORT_GUARD], input=json.dumps(hook),
                              capture_output=True, text=True, timeout=15, env=env)
         self.assertEqual(run.returncode, 0, run.stderr)
+        return run
+
+    def run_stop_clocked(self, records):
+        """Stop on `records` on the synthetic clock NOW: the hook reads it as LOCAL_TIME_NOW, and CLOCK_CODE stamps the
+        guard.log lines it writes with it."""
+        run = self.hook_run(records, CLOCK_CODE, lambda path: {"LOCAL_TIME_NOW": NOW, "CLOCK_NOW": NOW,
+                                                               "CLOCK_HOOKS": CLOCK_HOOKS})
+        return json.loads(run.stdout) if run.stdout.strip() else None
+
+    def seed_refusal(self, rule, age):
+        """A refusal of `rule` by this session, logged `age` before NOW. guard_core.log_line writes the line, and only its
+        logged_at is replaced, so the bind window reads the synthetic clock."""
+        _, rest = guard_core.log_line("Bash", "deny", rule, "fixture matched text", session=OWNER_SESSION).split("\t", 1)
+        logged_at = (datetime.fromisoformat(NOW) - age).isoformat(timespec="seconds")
+        os.makedirs(self.cfg, exist_ok=True)
+        with open(os.path.join(self.cfg, "guard.log"), "a", encoding="utf-8") as handle:
+            handle.write(logged_at + "\t" + rest + "\n")
+
+    def transcript_opens(self, records, env_id=TRIAGE_ENV):
+        """How many times one Stop opens its transcript. The hook runs under COUNT_OPENS_CODE, which logs each open."""
+        log = os.path.join(self.run_dir, "opens.log")
+        self.hook_run(records, COUNT_OPENS_CODE,
+                      lambda path: {"COUNT_OPENS_PATH": os.path.abspath(path), "COUNT_OPENS_LOG": log}, env_id)
         if not os.path.exists(log):
             return 0
         with open(log, encoding="utf-8") as handle:
             return sum(1 for _ in handle)
 
-    def grant_once(self):
-        """The owner's typed `override`: the once-override file the prompt hook writes for the session."""
+    def grant_once(self, prompt="override"):
+        """The owner's typed `prompt` (`override`, or `override <rule-id>`): the override file the prompt hook writes."""
         with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": self.cfg}):
-            granted = override.grant(OWNER_SESSION, "override", datetime.fromisoformat(NOW))
-        self.assertIsNotNone(granted, "the typed override wrote no override file")
+            granted = override.grant(OWNER_SESSION, prompt, datetime.fromisoformat(NOW))
+        self.assertIsNotNone(granted, "the typed %r wrote no override file" % prompt)
 
 
 class TriageHoldTests(StalledFixture, unittest.TestCase):
@@ -299,6 +341,26 @@ class TriageHoldTests(StalledFixture, unittest.TestCase):
             self.grant_once()
             self.released(self.run_stop(records))  # the one lifted Stop
             self.held(self.run_stop(records), "build-stalled-check")  # the next Stop is held again: it was spent
+
+    def test_st_red_owner_override_lifts_the_hold_after_an_unrelated_refusal(self):
+        # Catches: the owner's bare override binds to a refusal of another rule this session logged 5 minutes before, so
+        # the grant is scoped to that rule and the triage hold, which names no refusal of its own, stays up.
+        records = self.stalled_wake() + [assistant_text("Build read.")]
+        self.seed_refusal(UNRELATED_RULE, age=timedelta(minutes=5))
+        self.held(self.run_stop_clocked(records), "build-stalled-check")  # the hold stands before the override
+        self.grant_once()
+        out = self.run_stop_clocked(records)
+        self.assertFalse(out and out.get("decision") == "block",
+                         "the owner's bare override did not lift the triage hold after an unrelated refusal in the last "
+                         "10 minutes: %r" % (out,))
+
+    def test_st_control_scoped_grant_of_another_rule_does_not_lift_the_hold(self):
+        # Held control: a grant for one rule must not lift the triage hold, so an override stays as narrow
+        # as the block it names. It pins the one thing a fix may not widen.
+        records = self.stalled_wake() + [assistant_text("Build read.")]
+        self.seed_refusal(UNRELATED_RULE, age=timedelta(minutes=5))
+        self.grant_once("override " + UNRELATED_RULE)
+        self.held(self.run_stop_clocked(records), "build-stalled-check")
 
     # Controls: each must stay released. They pass where no hold exists, and they pin the release rules.
 
