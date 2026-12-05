@@ -1,10 +1,11 @@
-# Plan 3: cut hook process starts (step warm-hook-process), 00:05 CST Dec 5, 2026
+# Plan 3: cut hook process starts (step warm-hook-process), 00:30 CST Dec 5, 2026
 
-**Point.** Use the sample of all 97 transcripts and count starts by what each route cuts per event. In that order, the routes rank D, then C, then a sim_boot_record route, then B:
-- **Route D** (guard git reads from files) removes about 7,900 git starts. This is counted from code and not measured.
+**Point.** Use the sample of all 97 transcripts and count starts by what each route cuts per event. The routes rank D1, then C, then a sim_boot_record route, then B. D2 follows D1 after D1 is measured.
+- **Route D1** (the guard's agent-call git reads from files) removes about 7,260 git starts. This is counted from code and not measured.
+- **Route D2** (the guard's write-call git read from files) removes about 670 more.
 - **Route C** (a narrow config_watch row on shell calls, plus a guard refusal) removes about 5,900 starts.
-- **sim_boot_record** off the shared Bash matcher removes about 6,000.
-- **Route B** (combined Stop) removes 2,456 in the five-member form, or 3,684 with all seven.
+- **sim_boot_record** off the shared Bash matcher, per system, removes about 6,000. The shared per-word `if` route saves at best about 1,000 (Q-S).
+- **Route B** (combined Stop) removes 2,456 in the five-member form, or 3,684 with all seven. It waits on Q-B.
 
 The catalog section records every start, generated from code. A warm server still does not pay before these routes. Afterward it could take about 46% of what remains, so reopen it after the re-measure.
 
@@ -28,7 +29,7 @@ Format from decision `premise-format` (each fact names its source kind).
   - The PostToolUse shell run is the only place an approved shell cap write gets explained and re-baselined. `explained_path` recomputes the explanation from that same call (config_watch.py:468-500).
   - Stop passes no tool, so nothing is explained there (:471-472).
   - With no row, the Stop sweep reverts an owner-approved shell lift. The refusal would block every spawn until then.
-- P8 [notes] Route D needs each worktree's HEAD, `<common>/HEAD`, and a detached-HEAD fixture. Source: refuter. **Holds.** `clone_worktrees` returns the branch ref per checkout (git_reads.py:191-213), and guard_branch_worktree.py:236 reads it.
+- P8 [notes] Route D2 needs each worktree's HEAD, `<common>/HEAD`, and a detached-HEAD fixture. Source: refuter. **Holds.** `clone_worktrees` returns the branch ref per checkout (git_reads.py:191-213), and guard_branch_worktree.py:236 reads it.
 - P9 [notes] A combined Stop entry could share one git result. Source: refuter. **Holds, but the gain is nil.**
   - The only read two members share is the cwd's repo top. feedback_guard gets it by git (feedback_guard.py:477); report_guard gets it by a stat walk (report_guard.py:1732).
   - A stat read removes the git read with no combined entry. No other git read repeats across members.
@@ -41,9 +42,12 @@ Format from decision `premise-format` (each fact names its source kind).
 - P14 [read] No Stop member exits 2 or sets `continue`. Source: a grep of the 7 members at cdf51707ba. **Holds.** The only hit is stall_watch.py:2129, which is its watch mode.
 - P15 [read] Two Stop members make model calls: report_guard.py:3817 (the past-ruling judge) and feedback_guard.py:1490 (the repeat judge). Both are conditional. **Holds.**
 - P16 [read] `command-hook-timeout` is 600 s (limits.json:24). Ruling 86e (600 s for hooks that make a model-judge call) gives it only to judge hooks (:31). **Holds.**
-- P17 [measured] 317 of 3,024 Bash calls (10.5%) in session 9a5547d4 and its 96 agent transcripts hold `<<`. Six name a sim recorder word. Source: a `python -I` one-liner over the jsonl, 23:5x CST Dec 4. **Holds, roughly:** `<<` also catches here-strings and quoted text.
+- P17 [measured] 317 of 3,024 Bash calls (10.5%) in session 9a5547d4 and its 96 agent transcripts hold `<<`. Six name a sim recorder word. Source: a `python -I` one-liner over the jsonl, 23:5x CST Dec 4. **Holds, roughly:** `<<` also catches here-strings and quoted text, so any heredoc count from it is an upper figure.
 - P18 [read] Each `if` holds one pattern, and a heredoc command starts every `if` hook (hook-if-filters.md probe (c)). **Holds.**
-- P19 [read] The glossary check reads tagged banned words in paths, and `entry (this sense)` is one of them (GLOSSARY.md:12-13, :41). **Holds.** So plan 2's `hooks/combined_entry.py` fails it.
+- P19 [read] The glossary check reads tagged banned words in paths, and `entry (this sense)` is one of them (GLOSSARY.md:12-13, :41). **Holds.** So plan 2's `hooks/combined_entry.py` fails it. This plan's constant is `PLATFORM_EXITS`; `lint/check_glossary.py` passes it against GLOSSARY.md (checked 00:30 CST Dec 5).
+- P20 [read] `_git_common_dir` (guard_checkout.py:456) reads files alone and returns '' on a miss. `_checkout_root_by_stat` (guard_core.py:2613) reads stat alone. Both spawn no git. Source: the two bodies at cdf51707ba. **Holds.**
+- P21 [ruling] Owner ruling 111c (about 23:16 CST Dec 4, 2026): move `docs/records.md`, `docs/catalog.md` and `docs/concepts/` off PR branches. Source: generated-pages-move-picks.md, "Owner ruling that governs". **Holds as relayed.** Where the pages live is question 108, open with the owner.
+- P22 [notes] The Sim Manager's picks of 00:19 CST Dec 5, 2026, are not owner rulings. Route B waits, with no separate B1 step. Q-S gains the shared per-word `if` option. Route D is split into D1 and D2. Route 1 waits on the pages move. The rollout order is set under Rollout overall. Source: the Sim Manager's picks. **Holds for this plan.**
 
 ## Sample and counting
 
@@ -68,13 +72,20 @@ Format from decision `premise-format` (each fact names its source kind).
   - Read .md 150
   - .json writes and Skill about 120
 - **Guard git, counted from code (unmeasured):**
-  - 2 per guarded agent call (git_reads.py:131 and :137, reached through the memo `_common_dir`, guard.py:4274).
-  - 1 per write or cd-move call in any session (git_reads.py:199).
-  - The sample has 3,631 guarded agent calls and at least 673 file writes, so at least about 7,900 git starts.
+  - 2 per guarded agent call (git_reads.py:131 and :137, reached through the memo `_common_dir`, guard.py:4274). Route D1 covers these.
+  - 1 per write or cd-move call in any session (git_reads.py:199). Route D2 covers this.
+  - The sample has 3,631 guarded agent calls and at least 673 file writes, so at least about 7,935 git starts: about 7,262 (D1) and about 673 (D2).
 
-## Routes, in rollout order
+## Routes
+
+Landing order is set under Rollout overall.
 
 ### 1. Catalog section "Process starts" (the owner's ask)
+
+**Waits on the pages move.** Per generated-pages-move-picks.md, the catalog moves in slice E1 of generated-pages-move-build-plan.md (picks items 4 and 5). E1 starts when slice C is on stable and slice A is on main (picks item 3). Slice A is the generator's output root, in its narrow form (picks item 1).
+- Where the pages live is question 108, open with the owner. It blocks slices D and E.
+- The picks name the default shape for the pages branch: an orphan branch, with links made absolute to main (picks item 6). That default goes into question 108's option text.
+- Until question 108 answers, this route names no page path and writes no code.
 
 - **What it adds.** A new section in `docs/catalog.md`, written by `lint/hook_catalog.py`. There is no second page. It has two tables.
   - **Starts per call.** It has one row per fixed call:
@@ -83,7 +94,7 @@ Format from decision `premise-format` (each fact names its source kind).
   - **Start sites.** One row for each call in hook code that starts a process: program, file:function, and the leading args. Every git site is marked "conditional". The page gives no git number per event, because that depends on repo state.
 - **One home.**
   - Move `handler_rows`, `pre_tool_covers`, `command_text`, `if_matches` and `starts_for` (lint/test_settings_matcher.py:398, :1170-1248) into a new `lint/hook_starts.py`. The catalog and the test then both import it.
-  - Add a `GATES` constant there: the hooks whose row exits in bash on a platform (sim_boot_record without xcrun; stall_watch Pre in the foreground on MINGW).
+  - Add a `PLATFORM_EXITS` constant there: the hooks whose row exits in bash on a platform (sim_boot_record without xcrun; stall_watch Pre in the foreground on MINGW).
 - **Scanners.**
   - .py: `ast`, which hook_catalog already imports. It finds calls to the start helpers (`_git`, `_run_git`, `git_run`, `git_out`, `_nowindow.run`/`Popen`, `subprocess.*`) whose first list item is a string constant or `resolve_program("<name>")`.
   - .mjs and .tsx: `mask_js` (lint/find_time_pinned.py:1021) first, then `$.process.run([`.
@@ -95,67 +106,62 @@ Format from decision `premise-format` (each fact names its source kind).
     - a fixture settings file with known hooks gives the known counts;
     - a `_git(where, "rev-parse")` site is listed;
     - git named only in a comment or docstring is not;
-    - a `.mjs` file with `'git'` inside a template literal or comment is not listed (rule `building-scanner-respects-strings`);
-    - a stale page fails `--check`.
-  - P11: `test_hook_platform_exit.py` checks each `GATES` row against the real row run.
+    - a `.mjs` file with `'git'` inside a template literal or comment is not listed (rule `building-scanner-respects-strings`).
+  - P11: `test_hook_platform_exit.py` checks each `PLATFORM_EXITS` row against the real row run.
   - Checked reader for the numbers (rule `verification-checked-reader-for-numbers`): a case runs the Stop and Bash rows through `testing/cost_probe.py` `children()` and asserts the page's python counts.
-- **Order.** This touches `hook_catalog.py` and its test, and so does step generated-pages-off-pr-branches (the 111c move of all three pages off PR branches, slice A). Land after that slice, or rebase onto it.
+- **Order.** Lands after slice E1, on the moved catalog. It lands before C2, route 4 and B: all three edit `lint/test_settings_matcher.py`, and this route moves helpers out of it. It also edits `lint/hook_catalog.py` and its test, which slice A edits too.
 - **Failure modes.**
   - A start site the scanner misses: a call through a wrapper name not in the helper list. The start-site row then lies. Mitigation: the helper list is a constant, and a test fails on any `subprocess`/`_nowindow` call in a hook module the scanner cannot classify.
 
-### 2. Route D: the guard's git reads from files
+### 2. Route D: the guard's git reads from files, in two PRs
 
-- **Files.**
-  - `hooks/git_reads.py`:
-    - move `_checkout_root_by_stat` (guard_core.py:2613) and `_git_common_dir` (guard_checkout.py:456) here as the one home, keeping the old names as imports;
-    - `_read_common_dir` (:118-146) reads by file first;
-    - `clone_worktrees` (:191-213) reads `<common>/HEAD`, and each `<common>/worktrees/<name>/gitdir` and `HEAD`.
-  - It falls back to git, never to "clear", when:
-    - `GIT_DIR`, `GIT_WORK_TREE` or `GIT_COMMON_DIR` is set;
-    - a `.git` file lacks `gitdir:` or names a missing folder;
-    - `<common>/config` holds `bare`, `worktree =` or `worktreeConfig`;
-    - any read errors.
-  - It keeps the per-process memo.
-- **Who gains.**
-  - `agent_worktree_home` (guard_checkout.py:249, :199).
-  - `other_checkout_hit` (:701).
-  - guard.py:1438 and guard_readonly.py:282.
-  - `janitor/agent_end_reap.py:288`, which keeps no memo.
-- **Saving per event (counted, unmeasured).**
-  - An agent's guarded call: −2 git (−1 outside a repo, where `--show-toplevel` fails).
-  - Any write or cd-move call: −1 git.
-  - Sample: at least about 7,900 git starts. The measures show 0 because of P3.
-- **Measure first.** Re-run the harness on an agent's own Bash and Edit calls (`agent_id` payload) in a git fixture with a linked worktree. This is the busiest event, and nothing has measured it.
+**D1: agent calls (being built now, as its own PR).**
+- **Scope.** The two git starts of each guarded agent call (git_reads.py:131 and :137, via guard_checkout.py:249 and :199) go to file readers: `_git_common_dir` (guard_checkout.py:456) for the common dir, and `_checkout_root_by_stat` (guard_core.py:2613) for the checkout root. Each is called where it is. No function moves.
+  - Edits: `hooks/guard_checkout.py` at the call sites (:249, :199), and the tests.
+  - No edit of `hooks/guard_core.py` while PR 4326 (an open pull request) is open.
+- **Empty answer means ask git.** `_git_common_dir` returns '' on a miss. An empty answer means "ask git", never "clear". D1 falls back to git, not to clear, when:
+  - `GIT_DIR`, `GIT_WORK_TREE` or `GIT_COMMON_DIR` is set;
+  - a `.git` file lacks `gitdir:` or names a missing folder;
+  - `<common>/config` holds `bare`, `worktree =` or `worktreeConfig`;
+  - any read errors.
+  - The per-process memo stays.
+- **Who gains.** `agent_worktree_home`'s guarded calls (guard_checkout.py:249, :199).
+- **Saving per event (counted, unmeasured).** An agent's guarded call: −2 git (−1 outside a repo, where `--show-toplevel` fails). Sample: 2 × 3,631 = about 7,260 of the 7,935 counted git starts.
+- **Gap closed.** Under load, a file read cannot time out into "unknown → allow" (guard_checkout.py:249-255). That closes the gap the Dec 3 incident showed.
+- **Measure.** Re-run the harness on an agent's own Bash and Edit calls (`agent_id` payload) in a git fixture with a linked worktree. D2 waits on this measure. The busiest event has not been measured before this.
 - **Tests.**
-  - Extend the `counting_git` cost case (tests/guard/s03975-branch-worktree.py:412): an agent Bash call in a linked worktree costs 0 git. It is red on cdf51707ba through `bin/red-run` (2 rev-parses plus 1 `worktree list`).
-  - Extend tests/guard/s04342-two-worktrees-one-branch.py with a differential table: the file read equals git's answer. Compare as sets, because the order callers depend on is unknown.
-  - Fixtures (P8):
-    - primary on a branch;
-    - primary detached;
-    - worktree detached;
-    - a relative `gitdir`;
-    - a drive-form `gitdir`;
-    - a missing `commondir`;
-    - a prunable worktree (folder gone);
-    - bare (falls back);
-    - `core.worktree` (falls back);
-    - `GIT_DIR` set (falls back, and the git call is counted).
+  - An agent's Bash call in a linked worktree costs 0 git. This is a new case, or an extension of tests/guard/s04342-two-worktrees-one-branch.py if that file holds the count (P12, extend before add). It does not extend tests/guard/s03975-branch-worktree.py:412, which is `base_copies_read_cost_case`: it tests `dirty_paths_are_pushed_copies`, not an agent's call. The case is shown red on cdf51707ba through `bin/red-run` before the fix (2 git starts).
+  - Extend tests/guard/s04342-two-worktrees-one-branch.py with a differential table: the file read of the common dir equals git's answer. Compare as sets, because the order callers depend on is unknown.
+  - Fixtures (D1): a relative `gitdir`; a drive-form `gitdir`; a missing `commondir`; bare (falls back); `core.worktree` (falls back); `GIT_DIR` set (falls back, and the git call is counted).
   - Existing worktree-home cases stay green (P11).
 - **Failure modes.**
   - A file answer that differs from git gives a wrong worktree-home or other-checkout verdict: either a refusal of a correct move, or an allow.
-  - Under load, a file read cannot time out into "unknown → allow" (guard_checkout.py:250-255). That closes the gap the Dec 3 incident showed.
   - This is a guard change, so it gets the guard review rounds.
-- **Rollout.** One PR, at any time, in parallel with route 1.
+- **Rollout.** One PR, now. It touches no file that route 1, C1 or route B touches.
+
+**D2: write and cd-move calls (after D1 is measured).**
+- **Scope.** `clone_worktrees` (git_reads.py:191-213) reads by file: `<common>/HEAD`, and each `<common>/worktrees/<name>/gitdir` and `HEAD`. The common dir comes from one file reader. D2 moves that reader to `hooks/git_reads.py` as its one home (rule `building-one-home-per-capability`), and guard_checkout.py imports it there. D1 does not move it.
+  - It falls back to git, never to clear, on the same list as D1.
+  - It keeps the per-process memo.
+- **Who gains.** `other_checkout_hit` (guard_checkout.py:701) and `guard_branch_worktree.py:236`. The reads at guard.py:1438, guard_readonly.py:282 and janitor/agent_end_reap.py:288 gain only where they reach `clone_worktrees`. That is not traced here.
+- **Saving per event (counted, unmeasured).** A write or cd-move call: −1 git. Sample: about 670 (673 file writes).
+- **Tests.**
+  - A differential table: the file read of each worktree's branch ref equals git's answer. Compare as sets. It extends tests/guard/s04342-two-worktrees-one-branch.py (P12).
+  - Fixtures (D2): primary on a branch; primary detached; worktree detached (P8); a prunable worktree (folder gone).
+  - The D1 fallback fixtures (bare, `core.worktree`, `GIT_DIR`) also run here.
+- **Failure modes.** A wrong branch ref gives a wrong other-checkout verdict. This is a guard change, so it gets the guard review rounds.
+- **Not in D1 or D2.** The stale_install prompt reads (about 3 starts, `local_sha` HEAD, `origin/stable`, merge-base when behind) stay as they are. Refs by file (`head_sha_by_file`, :356) are not planned. Named so none drops.
 
 ### 3. Route C: config_watch's shell row, narrow, plus a guard refusal
 
-Q-C applies.
+**Waits on Q-C.**
 
 - **C1, the guard.** Step 9d2b sits after `lift_passed_hit` (guard.py:3955). It refuses an Agent, Task or Workflow spawn while a watched settings file's **cap reading** differs from config_watch's baseline.
   - It compares readings, not digests (Decision 7, config_watch.py:42-45).
   - A file with no baseline is not refused, which matches today's allow on first sight.
   - The reader goes in a new stdlib-only `hooks/cap_baseline.py`, which takes `store_dir`, `store_key`, `digest`, `read_file` and `load_baseline` from config_watch.py:201-275.
   - It is added to `hooks/guard-set.txt`, as `cap_deadline.py` is at :12. The guard cannot import config_watch, which loads the whole guard (:115-127).
+  - **The refusal names a remedy within the turn.** A Bash call that matches the row's `if` runs the sweep, which reverts the change and clears the refusal. Without that remedy, every spawn is refused until Stop. The refusal text names no forbidden target (rule `git-remedy-never-names-target`).
 - **C2, settings.** Split settings.json:473-478 into:
   - `Bash` with `if: Bash(*SUBAGENT_MODEL*)`;
   - `PowerShell` with `if: PowerShell(*SUBAGENT_MODEL*)`;
@@ -173,39 +179,45 @@ Q-C applies.
     - Red on cdf51707ba.
   - `lint/test_settings_matcher.py`:
     - `COUNT_CALLS` (:1115) Bash target 5 → 3, together with route 4;
-    - a case that every `cap_change`-true shell fixture matches the row's `if` pattern, built from `AGENT_CAP_KEY` (rule `building-allow-list-is-the-constant`).
+    - a case that every `cap_change`-true shell fixture matches the row's `if` pattern, built from `AGENT_CAP_KEY` (rule `building-allow-list-is-the-constant`). This is a model of the harness, not proof of harness behaviour: it checks that the fixtures carry the pattern text. It cannot see the harness strip a leading `VAR=` or skip text after `#`.
   - Rewrite the "Unfiltered route kept" row of hook-if-filters and the docstring at config_watch.py:31-36.
 - **Rollout.** C1 first, then C2. Otherwise a window opens where an unnamed shell cap write is neither reverted nor refused.
 - **Failure modes.**
   - An unnamed shell cap write (`cp`, a script) now stays until Stop or a .json Edit. Spawns are refused meanwhile. That is stricter than today's revert-and-allow, so it opens no safety hole.
   - A `claude` started from Bash in that folder reads the unasked cap until Stop.
-  - The refusal text must not name the forbidden target (rule `git-remedy-never-names-target`).
 
 ### 4. sim_boot_record (Q-S)
 
-- **The shared `if` route fails on numbers (P17, P18).**
-  - Windows today: 2 × 3,024 = 6,048 bash starts.
-  - With 10 `if` hooks per event, heredocs alone start 317 × 20 = 6,340.
-  - On a Mac it is worse: each matching hook also starts python. Today a Mac runs 2 bash and 2 python per Bash call (the python check of `BASH_GUARD`, sim_boot_record.py:43).
-- **The routes left are in Q-S.** The recommended one moves the `Bash` part of both rows into the iOS repos' project settings. The MCP matcher `mcp__Claude_Code_iOS_Simulator__control` stays in the shared file, and that tool exists only on a Mac.
-- **Saving per event.**
+**Waits on Q-S.** The options are in Q-S.
+
+- **The shared per-word `if` route comes first.** It is option (a) in Q-S, per the owner's word of 11:46 CST Dec 4: "a per-system route is allowed when forced, the shared route first".
+  - Heredocs alone start the ten rows: 2 × 10 × 317 = 6,340, an upper figure (P17, P18), against 6,048 today. That is break-even.
+  - Best case: about 1,000 starts saved (the refuter's estimate). Beyond that, unknown.
+- **Mac.** On a Mac it is worse: each matching hook also starts python. Today a Mac runs 2 bash and 2 python per Bash call (the python check of `BASH_GUARD`, sim_boot_record.py:43).
+- **Saving per event, for the per-system route (Q-S (b)).**
   - Bash 5 → 3 on Windows and in the cloud. Sample: −6,048.
   - A Mac Bash call outside an iOS repo: −4.
 - **Tests.** Re-point, red then green:
   - `UnfilteredHooks` (test_settings_matcher.py:1429);
   - `SimBootRecord` in lint/test_hook_platform_exit.py (rows on Pre and Post);
   - `MOVED` (test_wrappers.py:82) if the rows leave.
-- **Failure mode.** A boot the hook no longer sees goes unrecorded, so the sweep keeps that device booted. The cost is RAM, never a wrong shutdown (decision `sweep-shuts-down-idle-simulators`, ruling 2).
+  - If Q-S (a) is chosen, also:
+    - a case that each row's `if` matches exactly the commands `BASH_GUARD` matches (the per-row argument);
+    - a `declines`-style check, a row that starts the hook and the hook declines, as config_watch's two Edit rows have (settings.json:483-495).
+    - A row that matches two words starts the hook twice, so each row needs its own argument.
+- **Failure mode (any route that moves the Bash row).** A boot the hook no longer sees goes unrecorded, so the sweep keeps that device booted. The cost is RAM, never a wrong shutdown (decision `sweep-shuts-down-idle-simulators`, ruling 2).
 
 ### 5. Route B: a combined Stop entry (Q-B)
 
+**Waits on Q-B.** It is one step, B, in one PR: the script with its tests, the settings switch, and the re-points. The wall measure is taken before the switch merges.
+
 - **New `hooks/stop_members.py`.** It holds `MEMBERS`, one constant, in this order:
   1. `reread_check --stop`
-  2. `stall_watch --stop`
-  3. `config_watch`
+  2. `config_watch`
+  3. `precompact_handoff --nudge`
   4. `ruling_home`
-  5. `precompact_handoff --nudge`
-  - Under Q-B (b), add `feedback_guard` and then `report_guard`.
+  5. `stall_watch --stop`. It runs last: it makes a `gh api` call (stall_watch.py:1863), and hang-prone members run last.
+  - Under Q-B (b), where `feedback_guard` and `report_guard` go among the hang-prone members is open. Both make model calls (P15).
   - `reply_judge` keeps its own async row (settings.json:180-182).
 - **How it runs each member.** `runpy.run_path(path, run_name="__main__")`, with `sys.argv`, stdin and stdout swapped and `SystemExit` caught. After each member it restores `sys.path` and drops the modules the member added (stall_watch imports report_guard, :2102).
   - A member that raises prints one stderr line naming itself.
@@ -217,15 +229,19 @@ Q-C applies.
   - Exit 0 (P14).
   - The harness's own join of two Stop blocks is unknown. Probe it with the stub harness from hook-if-filters and copy it.
 - **Watchdog.** One daemon thread, started before member 1. It fires at the first of two times:
-  - the current member's old timeout (taken from the settings rows into `MEMBERS`);
-  - `command-hook-timeout` − `ready-hook-cleanup` (598.8 s). This is derived from two existing rows, the same way the guard's ready budget is.
+  - the current member's own old timeout (from the settings rows into `MEMBERS`);
+  - the entry row's limit less `ready-hook-cleanup`. That is 598.8 s under a 600 s row (command-hook-timeout − ready-hook-cleanup, as the guard's ready budget is derived). Under (a)'s 90 s row it is 88.8 s.
 - **When it fires.** Under a lock, it writes the merge of the finished members to the real stdout as UTF-8 and flushes, because `os._exit` skips the flush. It prints one stderr line naming the cut member and the skipped ones, then calls `os._exit(0)`.
 - **Watchdog cost record** (in decision `stop-members-one-process`, plus the docstring): 1 thread per Stop process, 0 process starts, 0 files, and it ends with the process. A test proves it: `cost_probe.children()` sees no start from the watchdog, and one extra thread is alive.
-- **The settings row.** Advisory wrapper, timeout 600. If `stop_members.py` is missing, it prints one stderr line, as call_judge does at settings.json:345.
+- **The settings row.** Advisory wrapper. Its timeout is the entry row's limit:
+  - (a): 90 s, the sum of the five old rows (settings.json:136, :154, :163, :172, :200: 10, 20, 20, 30, 10). No 600 s row covers a non-judge member.
+  - (b): 600 s. It holds two model-judge members, which ruling 86e (600 s for model-judge hooks) covers.
+  - If `stop_members.py` is missing, it prints one stderr line, as call_judge does at settings.json:345.
 - **Saving per event.**
   - (a): Stop 17 → 9. Sample: −2,456.
   - (b): 17 → 5. Sample: −3,684.
-- **Wall time is unknown.** Today the Stop wall is 0.69 s median, run in parallel. The sum of the five members' per-hook medians is 1.96 s, and each median includes a bash and a python start. So serial in one process lands somewhere between those two. Measure it in step B1 before the switch.
+- **Wall time is unknown.** Today the Stop wall is 0.69 s median, run in parallel. The sum of the five members' per-hook medians is 1.96 s, and each median includes a bash and a python start. So serial in one process lands somewhere between those two. Measure it with the harness before the switch merges.
+- **Refusals and the brief's limit.** The brief's limit is "a combined entry never turns a member's refusal into a pass." Neither (a) nor (b) meets it. A hung member drops the members after it for that Stop, and their refusals then become passes. Running hang-prone members last shrinks that loss. It does not remove it. The departure is recorded in Q-B.
 - **Tests.**
   - New `hooks/test_stop_members.py`: no existing case covers a combiner (P12).
   - For each member, its verdict alone equals its verdict inside the entry, on these fixtures:
@@ -238,42 +254,43 @@ Q-C applies.
   - Starts per Stop: extend `stand_in_run` (test_wrappers.py:889) over every Stop row. Want 4 python starts under (a); cdf51707ba gives 8.
   - Re-point S10 (test_stall_watch_stop.py:625) and `STOP_SCRIPTS_AFTER_SWAP` (test_settings_matcher.py:630).
   - `check_hook_stubs` counts the `MEMBERS` scripts as called.
-- **Rollout.**
-  - B1: the script lands unused, with its tests, and the wall is measured with the harness.
-  - B2: the settings switch, after Q-B.
 - **Failure modes.**
-  - A hung member drops the members after it for that Stop.
+  - A hung member drops the members after it for that Stop, and the brief's limit is not met (above).
   - Under (b), the two judge calls run back to back, and stall_watch and report_guard both add their correction tail (report_guard.py:345-348). That needs a dedupe.
 
 ### Rollout overall
 
 - One PR each.
-- Routes 1, 2, C1 and B1 touch disjoint files and can run in parallel.
-- C2, route 4 and B2 each edit `settings.json` and `test_settings_matcher.py`, so they go one after another.
+- **Landing order.**
+  1. D1, now, on its own PR. D2 after D1 is measured.
+  2. C1 after Q-C. C1 touches guard.py and new files, none of them D1's or route 1's.
+  3. Route 1 after slice E1 and question 108.
+  4. C2 after C1 and route 1. C2, route 4 and B each edit `settings.json` and `lint/test_settings_matcher.py`, so they go one after another, in that order.
+  5. Route 4 after Q-S and C2. It also edits `hooks/test_wrappers.py:82` (`MOVED`).
+  6. B after Q-B and route 4. B's re-points (test_settings_matcher.py:630, test_wrappers.py:889) are in B, not in a separate step.
+- Scripts land before the rows that name them: C1 before C2, and B's script in the same PR as its row.
 - After each PR, re-measure the five events through `verdict` with the same harness and confirm the catalog numbers.
 - **What a running session sees.**
   - `~/.claude/settings.json` links to the live pin, so a change reaches sessions once stable moves.
   - Project settings reload in 1.8 to 8.1 s (hook-changes-live PC probe). The user-settings link case is unknown.
-  - Scripts land before the rows that name them (C1 before C2, B1 before B2).
 - **Merge practices** (decision `merge-practices`):
   - M3: a clean merge with main, plus a green run or a lane-lint PASS.
   - M6: a fix check per finding.
-  - M7: one file per note, and generated tables are rebuilt.
-- **Review.** Routes 2, C1 and 5 change a guard verdict or program logic, so each gets a fresh reviewer.
+- **Review.** Routes D1, D2, C1 and B change a guard verdict or program logic, so each gets a fresh reviewer.
 
 ## Git-start list (counted from code, cdf51707ba)
 
 | When | Site | Starts | Route |
-|---|---|---|---|
-| Each guarded call from an agent | `_read_common_dir` (git_reads.py:131, :137) via guard_checkout.py:249/:199 | 2 (memoized per process) | D → 0 |
-| Each write or cd-move call, any session | `clone_worktrees` (git_reads.py:199) via guard_checkout.py:701 | 1 | D → 0 |
-| Guard rules on git-shaped commands | guard_merge, guard_paths, guard_push_delete, guard_shared_tree, guard_pointer, guard_review_log, guard_core.py:2127/:2534, guard_branch_worktree.py:236 | conditional, unknown | D covers only the :236 list |
-| Agent end (SubagentStop) | agent_end_reap.py:288 (`primary_checkout`, no memo), :523 (`status`), `worktree_live_session` | 3 or more | D → 1 or more |
+| --- | --- | --- | --- |
+| Each guarded call from an agent | `_read_common_dir` (git_reads.py:131, :137) via guard_checkout.py:249/:199 | 2 (memoized per process) | D1 → 0 |
+| Each write or cd-move call, any session | `clone_worktrees` (git_reads.py:199) via guard_checkout.py:701 | 1 | D2 → 0 |
+| Guard rules on git-shaped commands | guard_merge, guard_paths, guard_push_delete, guard_shared_tree, guard_pointer, guard_review_log, guard_core.py:2127/:2534, guard_branch_worktree.py:236 | conditional, unknown | D2 covers only the :236 list |
+| Agent end (SubagentStop) | agent_end_reap.py:288 (`primary_checkout`, no memo), :523 (`status`), `worktree_live_session` | 3 or more | D1 or D2, by the read used → 1 or more |
 | Stop | feedback_guard.py:477 (toplevel per folder), :696, :775, :1301, :1683 | conditional; the page and inbox paths | :477 → stat read (P9) |
 | Stop | ruling_home.py:415, :432 | only on a turn that wrote a memory file | none |
 | Stop | report_guard `last_commit_epoch` (report_guard.py:2120 → git_reads.py:322) | only for a stamped rewritten decision, up to `REWRITE_CAP` | none |
 | Stop, not git | stall_watch `gh api` (stall_watch.py:1863), report_guard `gh api` (:3484), reply_judge `claude -p` | conditional / 1 | none |
-| Prompt | stale_install: `local_sha` HEAD, origin/stable, the clone's origin/stable (:162), plus merge-base when behind (:170) | about 3 | D2: refs by file, `head_sha_by_file` (:356) extended to loose and packed refs |
+| Prompt | stale_install: `local_sha` HEAD, origin/stable, the clone's origin/stable (:162), plus merge-base when behind (:170) | about 3 | Not in D1 or D2. Refs by file (`head_sha_by_file`, :356) not planned |
 | Session start | session_start.sh (fetch, merge, ls-remote) | about 16 first time (measured) | out of scope |
 | Mods, each turn end, attach, and every 5 min idle | session-board register.mjs:339 (1); desktop-statusline register.tsx:123-124 (2, desktop only) | 1 to 3 | none |
 | Mods, on their own command | plain-diff register.mjs:118-121 | 3 | none |
@@ -283,7 +300,7 @@ Sharing a git result inside a combined Stop gains nothing beyond the stat read o
 
 ## Warm-server finding
 
-- **After the routes** (C, sim, B (b), D), the per-event starts left are:
+- **After the routes** (C, sim, B (b), D1 and D2), the per-event starts left are:
   - Bash 3 (guard 2, stall_watch Pre 1)
   - PowerShell 2
   - Edit or Write 4
@@ -315,28 +332,27 @@ Sharing a git result inside a combined Stop gains nothing beyond the stat read o
 
 ## Not to claim without a measure
 
-- Seconds saved by D. A git start took 3.47 s once under load, Dec 3.
+- Seconds saved by D1 or D2. A git start took 3.47 s once under load, Dec 3.
 - The serial Stop wall.
 - The per-start CPU cost under the antivirus.
 - The heredoc share outside this one session.
 - Any per-day count.
-- Agent-call starts. The busiest event has not been measured.
 
 ## Questions for the owner
 
-None of these blocks route 1, route 2, C1 or B1.
+Each question blocks one route only. Q-B blocks route B. Q-C blocks C1 and C2. Q-S blocks route 4. Route 1 waits on question 108 (where the pages live), not on these three. D1 waits on none of them.
 
 **Q-B. How the Stop hooks run in one process.**
 - Goal: fewer starts per Stop.
 - Problem: one entry has one timeout, and the members run in series. Stake: the Stop wall, and the verdicts of the members after a hung one.
-- Based on: read, settings.json:130-200; measured, Stop 17 starts and 0.69 s median; read, limits.json:24 and :31.
-- Departs from: settings.json Stop rows. Five or seven per-row timeouts become watchdog deadlines in `MEMBERS` under one 600 s row. That row holds non-judge members, outside the scope of ruling 86e (600 s for model-judge hooks). A hung member drops the later members for that Stop, where today they run.
-- (a) Recommended. Combine the five fast members; report_guard, feedback_guard and reply_judge keep their rows.
-  - Gain: −8 per Stop (−2,456 in the sample); no model calls in series; no new number.
+- Based on: read, settings.json:130-200 and the Stop rows' timeouts (:136, :145, :154, :163, :172, :181, :191, :200); measured, Stop 17 starts and 0.69 s median; read, limits.json:24 and :31.
+- Departs from: settings.json Stop rows. Each member's own timeout becomes a watchdog deadline in `MEMBERS`, under one entry row. Under (a) that row is 90 s, so no 600 s row covers a non-judge member, and ruling 86e (600 s for model-judge hooks) is not reached. A hung member still drops the later members for that Stop, where today they run. Neither form meets the brief's limit "a combined entry never turns a member's refusal into a pass" (route 5).
+- (a) Recommended. Combine the five fast members; report_guard, feedback_guard and reply_judge keep their rows. The entry row is 90 s, the sum of the five old rows, so no timeout is invented. Hang-prone members run last, with stall_watch last.
+  - Gain: −8 per Stop (−2,456 in the sample); no model calls in series.
   - Lose: a serial run of five; the hang loss above.
-- (b) Combine all seven synchronous members.
+- (b) Combine all seven synchronous members. The entry holds two model-judge members, so its row is 600 s, which ruling 86e covers.
   - Gain: −12 per Stop (−3,684).
-  - Lose: the two judges run back to back; a dedupe is needed for the repeated correction tail.
+  - Lose: the two judges run back to back, and a dedupe is needed for the repeated correction tail; the hang loss above; where the two judges go among the hang-prone members is open.
 - (c) No combined entry.
   - Gain: no risk.
   - Lose: 17 starts per Stop stay.
@@ -356,19 +372,22 @@ None of these blocks route 1, route 2, C1 or B1.
 
 **Q-S. The sim boot recorder on Bash.**
 - Goal: no recorder start where it can do nothing (owner, 11:46 CST Dec 4).
-- Problem: one `if` per word costs more than it saves (P17, P18), and the hook schema I read has no platform key. Stake: the record of a boot started from Bash.
-- Based on: measured, 2 bash per Bash call on Windows; read, sim_boot_record.py:43, decision `sim-test-is-the-one-boot-path` rulings 4 to 6.
-- Departs from: decision `sweep-shuts-down-idle-simulators` ruling 1 (a Bash hook records each boot), in every option except (c).
-- (a) Recommended. Move the Bash part to the project settings of each iOS repo and its starter (skill `ios-apps`); keep the MCP row shared.
-  - Gain: −2 per Bash call on Windows and in the cloud (−6,048 in the sample), −4 on a Mac outside iOS repos; the same route on every platform.
+- Problem: each Bash call starts the recorder twice on Windows, and the hook schema I read has no platform key. Stake: the record of a boot started from Bash.
+- Based on: measured, 2 bash per Bash call on Windows; read, sim_boot_record.py:43; decision `sim-test-is-the-one-boot-path` rulings 4 to 6; the owner's word of 11:46 CST Dec 4, "a per-system route is allowed when forced, the shared route first".
+- Departs from: decision `sweep-shuts-down-idle-simulators` ruling 1 (a Bash hook records each boot). It is departed from in options (b), (c) and (e). Option (a) departs only if its per-row arguments fail. Option (d) does not depart.
+- (a) Recommended, per the owner's word. The shared per-word `if` route. One `if` per word of `BASH_GUARD` (sim_boot_record.py:43) on the shared row, each with a per-row argument and a `declines`-style check, as config_watch's two Edit rows have (settings.json:483-495).
+  - Gain: at best about 1,000 starts in the sample (the refuter's estimate). Heredocs alone start 2 × 10 × 317 = 6,340 (an upper figure, P17) against 6,048 today: break-even.
+  - Lose: a per-row argument to write and check for each word; a row that matches two words starts the hook twice; no saving near the 6,048 that (b) gives.
+- (b) The per-system route, allowed only when (a) is forced. Move the Bash part of both rows into the iOS repos' project settings (skill `ios-apps`); keep the MCP row shared.
+  - Gain: −2 per Bash call on Windows and in the cloud (−6,048 in the sample), −4 on a Mac outside iOS repos.
   - Lose: one PR in each iOS repo, which is work in other repos and needs your yes; a boot started from Bash outside an iOS repo goes unrecorded and stays booted.
-- (b) Drop `Bash` from the shared matcher and rely on the guard's boot rules and `bin/sim-test --record`.
+- (c) Drop `Bash` from the shared matcher and rely on the guard's boot rules and `bin/sim-test --record`.
   - Gain: the same cut, with one edit.
   - Lose: boots inside fastlane, flutter, react-native, tuist or expo go unrecorded everywhere.
-- (c) Fold the Pre gate into stall_watch's Pre string.
+- (d) Fold the sim recorder's Pre row into stall_watch's Pre row.
   - Gain: −1 per Bash call; no change to the record.
   - Lose: half the cut; two hooks in one row.
-- (d) A per-platform settings file written at install (your "when forced" case).
+- (e) A per-platform settings file written at install (the "when forced" case).
   - Gain: −2 on Windows only.
   - Lose: settings.json stops being one linked file.
 
@@ -379,13 +398,16 @@ None of these blocks route 1, route 2, C1 or B1.
   - `hooks\git_reads.py`, `hooks\guard_checkout.py`, `hooks\guard_core.py`, `hooks\guard.py`, `hooks\guard_model_cap.py`, `hooks\config_watch.py`, `hooks\cap_deadline.py`, `hooks\guard-set.txt`
   - `hooks\sim_boot_record.py`, `hooks\stale_install.py`, `hooks\feedback_guard.py`, `hooks\ruling_home.py`, `hooks\limits.json`
   - `hooks\test_wrappers.py`, `hooks\test_config_watch.py`, `hooks\test_stall_watch_stop.py`
-  - `lint\hook_catalog.py`, `lint\test_hook_catalog.py`, `lint\test_settings_matcher.py`, `lint\test_hook_platform_exit.py`, `lint\check_hook_stubs.py`, `lint\find_time_pinned.py`, `lint\report_guard.py`
+  - `lint\hook_catalog.py`, `lint\test_hook_catalog.py`, `lint\test_settings_matcher.py`, `lint\test_hook_platform_exit.py`, `lint\check_hook_stubs.py`, `lint\find_time_pinned.py`, `lint\report_guard.py`, `lint\check_glossary.py`
   - `testing\cost_probe.py`
   - `tests\guard\s03975-branch-worktree.py`, `tests\guard\s04342-two-worktrees-one-branch.py`
   - `mods\session-board\hooks\register.mjs`, `mods\desktop-statusline\hooks\register.tsx`, `mods\decision-watch\hooks\register.mjs`, `mods\plain-diff\hooks\register.mjs`
   - `docs\decisions\hook-if-filters.md`, `docs\decisions\guard-hooks-fail-closed.md`, `docs\decisions\sweep-shuts-down-idle-simulators.md`, `docs\decisions\sim-test-is-the-one-boot-path.md`
+  - `GLOSSARY.md`
 - Measures: `C:\Users\ShivamSemwal\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\side-session-notes\local_cb618494-6d72-432c-b078-37e33b67a146\warm-hook-plan3-measures.md`
 - Sample: `C:\Users\ShivamSemwal\.claude\projects\C--Users-ShivamSemwal-Clones-claude-settings\9a5547d4-762c-4492-94e2-fdfdea934018.jsonl` and its `subagents\`
-- Order dependency: `C:\Users\ShivamSemwal\Clones\claude-settings-ledger-work\ledger\group-plans\generated-pages-move-build-plan.md`
+- Refuter's verdict on this plan: `C:\Users\ShivamSemwal\Clones\claude-settings-ledger-work\ledger\group-plans\hook-starts-plan3-refuter.md`
+- Order dependency (pages move): `C:\Users\ShivamSemwal\Clones\claude-settings-ledger-work\ledger\group-plans\generated-pages-move-build-plan.md`
+- Pages move picks, which govern the order dependency: `C:\Users\ShivamSemwal\Clones\claude-settings-ledger-work\ledger\group-plans\generated-pages-move-picks.md`
 
-Next: send this plan and its brief to a refuter (decision `plan-refuter`).
+Next: D1's PR now. Q-B, Q-C and Q-S go to the owner. Route 1 waits on question 108.
