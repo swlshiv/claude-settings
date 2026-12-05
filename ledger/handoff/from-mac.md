@@ -1,3 +1,11 @@
+## #4327 merged 569cc8230, 23:55 CST Dec 4 (Mac lane)
+
+Owner rulings 22:21 and 22:33 CST Dec 4 (fb-2221-1, fb-2233-4): the resource manager sets queue priority by judgment, semantically, with no mechanized reservation; step:sim-test-refuses-when-queued builds nothing. Home: docs/decisions/resource-manager.md, section "The resource manager sets priority by judgment".
+- Agents: record-writer, reviewer round 1 FAIL, fix check PASS (sonnet).
+- Merge tool where-else candidate (not a finding): tests/guard/s42840-simulator.py section 42840 might follow the same no-reservation rule.
+- The draft run's macOS job (lane-touched-tests run (macos-latest), 13 min) is ruled: owner 22:09 CST Nov 24, decision test-strategy-reset. It does not breach the Nov 16 "turn off all mac runs".
+- Pace: 1 h 18 min from first commit (22:37) to merge. 16 agents ran, at most 3 at once. 21 min with no agent running. Load-brake refusals: none.
+
 ## #4322 merged 48cf75da0, ~23:06 CST Dec 4 (Mac lane)
 
 step:red-run-rule-rescope, Q108a. The owner asked at 17:07 CST for a plan and a refuter on the rule: "maybe this rule is too broad and needs to be deleted or greatly reworded? i'd send a plan + refute on this". The Mac lane took the refuter's pick at 21:46 CST. The Red-run check and item 10 stay. A pin of behaviour main already has records its mutant red run in the real form (`~/.claude/bin/red-run <main sha> --replace <file> "<old>" "<mutant>" -- <cmd> -> N failed on <main sha>`), not in a `none` reason.
