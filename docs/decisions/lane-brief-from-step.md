@@ -1,10 +1,11 @@
-# Every agent brief is built from its step and checked against the step's rulings
+# Target scope: every agent brief is built from its step and checked against the step's rulings
 
 ## Scope
 
-Covered: the brief of each agent role (builder, test-author, reviewer, fix verifier, record-writer, Plan, refuter, Explore, designer, design reviewer) and the lane session brief. Source: plan `agent-brief-templates-plan`, point 2 and lane L8; open-work item A2.10.
+Target scope, not yet on main: the brief of each agent role (builder, test-author, reviewer, fix verifier, record-writer, Plan, refuter, Explore, designer except blind designer briefs, design reviewer) and the lane session brief. Only lane briefs have a printer on main. Plan lane L5 brings the printer for the other roles. Source: plan `agent-brief-templates-plan` (ledger branch), point 2 and lane L8; open-work item A2.10.
 
 - The refuter is the exception. Its brief is the task brief and the plan, word for word, and nothing else (decision `plan-refuter`).
+- Blind designer briefs are excluded. They follow `skills/design-explore/blind-brief.md` and name no path, spec or keep rule (decision `blind-briefs-use-a-template`).
 - The field list is `BRIEF_FIELDS` in `hooks/shared_names.py`, the one home. This record copies no field. Plan lane L4 adds it; it is not on main yet.
 
 ## The ruling
