@@ -41,6 +41,7 @@ unique under a case-insensitive filesystem, and posix names keep their 60-charac
 """
 import contextlib
 import functools
+import hashlib
 import io
 import os
 import re
@@ -473,6 +474,16 @@ class SafeNameTests(unittest.TestCase):
         clashes = sorted({name for name in folded if folded.count(name) > 1})
         self.assertEqual(clashes, [], "%d name(s) are shared under the Windows cap, the first is %r"
                          % (len(clashes), clashes[:1]))
+
+    def test_posix_names_keep_the_sixty_character_base(self):
+        with mock.patch.object(mutate_shared.os, "name", "posix"):
+            got = [mutate_shared.safe_name(label) for label in self.labels()]
+        want = ["%s_%s" % ("".join(ch if ch.isalnum() else "_" for ch in label)[:60],
+                           hashlib.sha1(label.encode("utf-8")).hexdigest()[:8])
+                for label in self.labels()]
+        wrong = [(g, w) for g, w in zip(got, want) if g != w]
+        self.assertEqual(wrong, [], "%d posix name(s) left the 60-character base, the first is %r"
+                         % (len(wrong), wrong[:1]))
 
 
 def tree_text(copy_path):
