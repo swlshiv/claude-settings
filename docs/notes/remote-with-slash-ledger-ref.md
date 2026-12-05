@@ -1,0 +1,1 @@
+- remote-with-slash-ledger-ref: From PR 4281. `_REF_REMOTE_OR_HEAD` in hooks/ruling_home.py takes one path segment as the remote name. So a ledger ref under a remote whose name has a slash is not recognized. It is listed as a home, not dropped. Seen: 2026-12-04 x1
