@@ -73,6 +73,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -2094,6 +2095,27 @@ class SuiteSteps(Job):
                          "a selector that hangs must read as unknown on the CI step, and the job must exit 2\n" + out + err)
         self.assertIn("ran past %s s" % self.SELECTOR_ENV_LIMIT, out + err,
                       "the unknown must be the selector's own stop at CI_JOB_SELECTOR_LIMIT, not another exit\n" + out + err)
+
+    def test_the_selector_limit_is_60_when_the_env_setting_is_unset_or_invalid(self):  # the default, read from the module and from the selector's timeout: no case waits 60 s
+        for value in (None, "", " ", "abc", "0", "-5"):
+            with self.subTest(CI_JOB_SELECTOR_LIMIT=value):
+                limit, timeout = self.selector_limit_under(value)
+                self.assertEqual(limit, 60, "CI_JOB_SELECTOR_LIMIT=%r: bin/ci-job's SELECTOR_LIMIT is not the 60 s default" % (value,))
+                self.assertEqual(timeout, 60, "CI_JOB_SELECTOR_LIMIT=%r: the selector runs with a timeout other than the 60 s default" % (value,))
+
+    def selector_limit_under(self, value):
+        """(SELECTOR_LIMIT of bin/ci-job loaded with CI_JOB_SELECTOR_LIMIT set to value, None: unset; and the timeout its selector
+        runs with). The selector is a fake, so no case waits out a limit. The env is restored on exit."""
+        with mock.patch.dict(os.environ):
+            os.environ.pop("CI_JOB_SELECTOR_LIMIT", None)
+            if value is not None:
+                os.environ["CI_JOB_SELECTOR_LIMIT"] = value
+            mod = load_ci_job()
+            fake = subprocess.CompletedProcess([], 0, stdout="", stderr="")
+            with mock.patch.object(mod._nowindow, "run", return_value=fake) as run:
+                mod.select_suites(self.root, "origin/main")
+        self.assertEqual(run.call_count, 1, "scope: the selector ran once, so the timeout it got is the one read")
+        return mod.SELECTOR_LIMIT, run.call_args.kwargs["timeout"]
 
     @staticmethod
     def counted(text):
