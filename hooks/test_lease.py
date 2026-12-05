@@ -3056,6 +3056,22 @@ class LeaseActLeaseTest(LeaseCase):
         self.assertFalse(os.path.exists(self.marker("other-host")), "the command ran over an act lease held on another host")
         self.assertEqual(self.ref_sha(), before, "a refused take or run changed the lease record on another host's act lease")
 
+    def test_holds_is_false_for_an_act_lease_whose_recorded_pids_are_dead(self):
+        self.need()
+        self.put_act_record(ALPHA, os.getpid())
+        self.assertTrue(lease.holds(self.repo, "origin", NAME, ALPHA), "control: holds did not pass the holder of a live act lease")
+        self.put_act_record(ALPHA, self.dead_pid())
+        self.assertFalse(lease.holds(self.repo, "origin", NAME, ALPHA), "holds passed the holder of an act lease whose recorded pid is dead")
+
+    def test_holds_raises_unknown_for_an_act_lease_recorded_on_another_host(self):
+        self.need()
+        here = " ".join(socket.gethostname().split())
+        self.put_act_record(ALPHA, os.getpid(), host=here)
+        self.assertTrue(lease.holds(self.repo, "origin", NAME, ALPHA), "control: holds did not pass the holder of a live act lease on this host")
+        self.put_act_record(ALPHA, self.dead_pid(), host="other-host.example")
+        with self.assertRaises(lease.Unknown, msg="holds did not raise Unknown for an act lease held on another host"):
+            lease.holds(self.repo, "origin", NAME, ALPHA)
+
     def test_a_killed_run_keeps_its_lease_while_its_act_lives_and_frees_it_once_both_are_dead(self):
         self.need()
         proc, act_pid = self.start_sleeping_act()
@@ -3085,6 +3101,7 @@ class LeaseActLeaseTest(LeaseCase):
         other = self.clone("other")
         self.assertEqual(lease.take(other, "origin", NAME, BETA).status, "held", "the standing take could be taken over after its act ended")
         self.assertFalse(self.is_free(), "the standing take read free after its act ended")
+        self.assertTrue(lease.holds(self.repo, "origin", NAME, ALPHA), "holds did not pass the holder of a standing lease after its act ended")
 
     @unittest.skipIf(os.name == "nt", "a TERM sent to one process is a POSIX signal: the Windows run is stopped another way")
     def test_a_term_to_the_run_reaches_its_act_and_the_lease_is_given_back(self):
