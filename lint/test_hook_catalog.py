@@ -1331,7 +1331,7 @@ class RecordsStale(Tree):
                 put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
                 self.assertEqual(generator(root, "--check", env=pr_env), (0, "", ""))
 
-    # Owner ruling, 23:16 CST Dec 4, 2026 (option c, slice A): a missing page passes on every kind of run.
+    # A missing page is not a stale one: it passes on every kind of run, so no PR branch has to carry it (ruled 23:16 CST Dec 4, 2026, slice A).
     def test_b7_a_missing_records_page_is_not_red_on_any_run(self):
         for name, env in self.ANY_RUN:
             with self.subTest(name):
@@ -1371,7 +1371,7 @@ class RecordsStale(Tree):
         self.assertEqual(code, 1, out + err)
         self.assertIn("docs/catalog.md", out + err)
         self.assertNotIn("docs/records.md", out + err)
-        # Owner ruling, 23:16 CST Dec 4, 2026 (option c, slice A): a missing catalog passes on every kind of run.
+        # A missing catalog passes on every kind of run, as a missing records page does (ruled 23:16 CST Dec 4, 2026, slice A).
         for name, env in self.ANY_RUN:
             with self.subTest(name):
                 root = self.published()
