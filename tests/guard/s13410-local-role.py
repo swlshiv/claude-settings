@@ -599,6 +599,10 @@ hat_case("a cloud holder of lease/batch-runner runs merge --role batch-runner wi
 # RED. Cause: the standing proof reads the cs-build tags only, so a cloud holder of lease/coordinator with no tag is refused.
 hat_case("a cloud holder of lease/coordinator runs merge --role standing with no tag, and is allowed", "allow",
          HAT_STANDING_CMD, HS_HELD)
+# RED. Cause: the standing arm reads the STANDING_HOLDERS leases only, so a batch-runner lease this session holds proves nothing for
+# the standing role. Any role lease proves a standing session (ruling 96b, 09:26 CST, Dec 4, 2026).
+hat_case("a cloud holder of lease/batch-runner runs merge --role standing with no tag, and is allowed", "allow",
+         HAT_STANDING_CMD, HB_HELD)
 # RED. Cause: the confirm needs a cs-repo tag that names the checkout, and this session has no record to read one from.
 hat_case("a cloud holder of lease/batch-runner confirms in its own checkout with no cs-repo tag, and is allowed", "allow",
          HAT_CONFIRM, HB_HELD)
