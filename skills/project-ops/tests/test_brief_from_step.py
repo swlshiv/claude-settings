@@ -105,6 +105,13 @@ MARKER_FORMS = ("Guard or check: yes", "Fix check", "Round 2 of 3", "Round 3 of 
 GUARD = os.environ.get("GUARD_UNDER_TEST") or os.path.abspath(os.path.join(HERE, "..", "..", "..", "hooks", "guard.py"))
 # The real decision record the guard reads for the role table and the round rows.
 DECISION_RECORD = os.path.abspath(os.path.join(HERE, "..", "..", "..", "docs", "decisions", "agent-model-cap.md"))
+# The --role flag (plan R2). Each role below prints a brief that the real guard passes on the model the printer names.
+ROLES = ("builder", "test-author", "reviewer", "fix-verifier")
+PRIOR = "#4373 (open)"  # the --prior-work text a build role's brief needs
+PRIOR_RULE = "spawn-searches-existing-builds"  # the rule a build brief with no Prior work line is refused under
+GUARD_FILE = "hooks/guard_kill.py"  # a guard module (mutate_guard GUARD_MODULE_FAMILIES): its brief carries Guard or check
+PLAIN_FILE = "skills/project-ops/scripts/brief_from_step.py"  # not a guard module
+SUITE = "skills/project-ops/tests/test_brief_from_step.py"  # the suite `mutate_guard.py --tests-for` names for PLAIN_FILE
 
 
 def setUpModule():
@@ -126,6 +133,22 @@ def load_module():
 def cli(*args):
     return _nowindow.run([sys.executable, MODULE, *args], capture_output=True, text=True, env=fixture.ENV,
                          timeout=60)
+
+
+def role_args(repo, role, *extra):
+    """The printer's arguments for one role's brief on step SLUG, with any extra flags."""
+    return [SLUG, "--repo", repo, "--ref", REF, "--role", role] + list(extra)
+
+
+def role_json(out, case):
+    """The object a --json run printed. Anything else fails the case with its cause."""
+    try:
+        data = json.loads(out)
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        case.fail("--json did not print a JSON object: %r" % out[:200])
+    return data
 
 
 def step_doc(**over):
@@ -471,6 +494,58 @@ class Cli(BriefCase):
         report = section(done.stdout, "Report cap") or ""
         self.assertIn("7 lines", report, "--cap 7 does not name 7 lines in the Report cap section")
 
+    def test_lane_role_prints_the_same_brief_as_no_role_flag(self):
+        repo = self.make_repo(step=step_doc())
+        default = cli(SLUG, "--repo", repo, "--ref", REF)
+        self.assertEqual(default.returncode, 0,
+                         "control: the brief with no --role did not exit 0: %s" % default.stderr.strip())
+        lane = cli(*role_args(repo, "lane"))
+        self.assertEqual(lane.returncode, 0,
+                         "--role lane did not exit 0 (exit %d): %s" % (lane.returncode, lane.stderr.strip()))
+        self.assertEqual(lane.stdout, default.stdout, "--role lane does not print the default brief, byte for byte")
+
+    def test_refuter_role_prints_nothing_and_exits_2_naming_the_refuter(self):
+        repo = self.make_repo(step=step_doc())
+        done = cli(*role_args(repo, "refuter"))
+        self.assertNotIn("unrecognized", done.stderr, "the printer takes no --role flag on this checkout")
+        self.assertEqual(done.returncode, 2, "--role refuter did not exit 2 (exit %d)" % done.returncode)
+        self.assertEqual(done.stdout, "", "--role refuter printed a brief; the refuter's brief is the task and the plan")
+        self.assertIn("refuter", done.stderr, "the refusal does not name the refuter as having no printed brief")
+
+    def test_build_role_without_prior_work_exits_3_and_names_the_rule(self):
+        repo = self.make_repo(step=step_doc())
+        done = cli(*role_args(repo, "builder"))
+        self.assertNotIn("unrecognized", done.stderr, "the printer takes no --role flag on this checkout")
+        self.assertEqual(done.returncode, 3,
+                         "a builder brief with no --prior-work did not exit 3 (exit %d)" % done.returncode)
+        self.assertIn(PRIOR_RULE, done.stderr, "the refusal does not name the rule %s" % PRIOR_RULE)
+
+    def test_build_role_with_prior_work_fills_the_prior_work_line(self):
+        repo = self.make_repo(step=step_doc())
+        done = cli(*role_args(repo, "builder", "--prior-work", PRIOR))
+        self.assertEqual(done.returncode, 0, "a builder brief with --prior-work did not exit 0 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        lines = [line.strip() for line in done.stdout.splitlines()]
+        self.assertIn("Prior work: %s" % PRIOR, lines, "--prior-work does not fill the Prior work line")
+
+    def test_round_two_builder_brief_opens_with_its_round_marker(self):
+        repo = self.make_repo(step=step_doc())
+        done = cli(*role_args(repo, "builder", "--prior-work", PRIOR, "--round", "2"))
+        self.assertEqual(done.returncode, 0, "--round 2 did not exit 0 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        first = done.stdout.splitlines()[0] if done.stdout.strip() else ""
+        self.assertEqual(first, "Round 2 of 3", "the try 2 builder brief does not open with its round marker")
+
+    def test_json_names_the_subagent_type_model_and_effort_of_the_role(self):
+        repo = self.make_repo(step=step_doc())
+        done = cli(*role_args(repo, "builder", "--prior-work", PRIOR, "--json"))
+        self.assertEqual(done.returncode, 0, "--json did not exit 0 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        data = role_json(done.stdout, self)
+        self.assertEqual(data.get("subagent_type"), "builder", "--json does not name the subagent type")
+        self.assertRegex(str(data.get("model")), MODEL_NAME, "--json names no model from the round table")
+        self.assertTrue(data.get("effort"), "--json names no effort from the round table")
+
 
 class FixedLayout(BriefCase):
 
@@ -507,6 +582,28 @@ class FixedLayout(BriefCase):
         self.assertLessEqual(out_words, 0.6 * BASELINE_WORDS,
                              "the brief has %d words, over 60%% of the %d-word baseline"
                              % (out_words, BASELINE_WORDS))
+
+    def test_each_role_brief_has_its_headings_in_brief_fields_order(self):
+        fields = brief_fields(self)
+        repo = self.make_repo(step=step_doc())
+        for role in ROLES:
+            with self.subTest(role=role):
+                done = cli(*role_args(repo, role, "--prior-work", PRIOR))
+                self.assertEqual(done.returncode, 0, "--role %s did not exit 0 (exit %d): %s"
+                                 % (role, done.returncode, done.stderr.strip()))
+                got = headings(done.stdout)
+                self.assertEqual([name for name in fields if name in got], got,
+                                 "the %s brief's headings are not BRIEF_FIELDS in order: %s" % (role, got))
+                self.assertIn("Done-check", got, "the %s brief has no ## Done-check section" % role)
+
+    def test_files_flag_puts_the_path_under_the_files_heading(self):
+        repo = self.make_repo(step=step_doc())
+        done = cli(*role_args(repo, "builder", "--prior-work", PRIOR, "--files", PLAIN_FILE))
+        self.assertEqual(done.returncode, 0, "--files did not exit 0 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        files = section(done.stdout, "Files")
+        self.assertIsNotNone(files, "the brief has no ## Files section")
+        self.assertIn(PLAIN_FILE, files, "--files %s is not under the Files heading" % PLAIN_FILE)
 
 
 class TemplateTail(unittest.TestCase):
@@ -699,6 +796,22 @@ class SpawnBriefHead(BriefCase):
                          "the real guard refused a haiku reviewer for the pasted block, its marker forms inline: %r"
                          % reason[:200])
 
+    def test_each_role_brief_passes_the_real_guard_on_its_printed_model(self):
+        repo = self.make_repo(step=step_doc())
+        for role in ROLES:
+            with self.subTest(role=role):
+                as_json = cli(*role_args(repo, role, "--prior-work", PRIOR, "--json"))
+                self.assertEqual(as_json.returncode, 0, "--role %s --json did not exit 0 (exit %d)"
+                                 % (role, as_json.returncode))
+                meta = role_json(as_json.stdout, self)
+                printed = cli(*role_args(repo, role, "--prior-work", PRIOR))
+                self.assertEqual(printed.returncode, 0, "--role %s did not exit 0 (exit %d)"
+                                 % (role, printed.returncode))
+                reason = guard_reason(self.config, printed.stdout, model=meta.get("model"),
+                                      role=meta.get("subagent_type"))
+                self.assertEqual(reason, "", "the real guard refused the printed %s brief on %s: %s"
+                                 % (role, meta.get("model"), reason[:200]))
+
 
 class DoneCheckFields(BriefCase):
     """The optional step fields done_check and ci_only fill the Done-check line; the note's prose never does."""
@@ -730,6 +843,28 @@ class DoneCheckFields(BriefCase):
         out = self.build(self.make_repo(step=step_doc(note=note)))
         self.assertIn(CHECK_MARKER, self.done_check_body(out), "the note's prose replaced the Done-check marker")
         self.assertNotIn(PROVED, out, "the note's prose set the proved at batch CI form")
+
+    def test_build_role_done_check_names_the_suite_tests_for_gives_the_file(self):
+        repo = self.make_repo(step=step_doc())
+        done = cli(*role_args(repo, "builder", "--prior-work", PRIOR, "--files", PLAIN_FILE))
+        self.assertEqual(done.returncode, 0, "--files did not exit 0 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        self.assertIn(SUITE, self.done_check_body(done.stdout),
+                      "the Done-check does not name %s, the suite mutate_guard --tests-for gives for %s"
+                      % (SUITE, PLAIN_FILE))
+
+    def test_guard_module_brief_has_a_guard_or_check_line_and_a_plain_file_has_none(self):
+        repo = self.make_repo(step=step_doc())
+        guard = cli(*role_args(repo, "builder", "--prior-work", PRIOR, "--files", GUARD_FILE))
+        self.assertEqual(guard.returncode, 0, "--files %s did not exit 0 (exit %d)" % (GUARD_FILE, guard.returncode))
+        guard_lines = [line.strip() for line in guard.stdout.splitlines()]
+        self.assertTrue(any(line.startswith("Guard or check:") for line in guard_lines),
+                        "a brief for %s, a guard module, has no Guard or check: line" % GUARD_FILE)
+        plain = cli(*role_args(repo, "builder", "--prior-work", PRIOR, "--files", PLAIN_FILE))
+        self.assertEqual(plain.returncode, 0, "--files %s did not exit 0 (exit %d)" % (PLAIN_FILE, plain.returncode))
+        plain_lines = [line.strip() for line in plain.stdout.splitlines()]
+        self.assertFalse(any(line.startswith("Guard or check:") for line in plain_lines),
+                         "a brief for %s, not a guard module, has a Guard or check: line" % PLAIN_FILE)
 
 
 if __name__ == "__main__":
