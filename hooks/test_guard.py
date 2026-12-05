@@ -987,6 +987,8 @@ if os.name != "nt":
     FIXTURELESS_CHECKS.add(_late_check)
 else:
     skip_case(LATE_APPEND_LABEL, NO_SYMLINK)
+    LOG_FAMILY[LATE_APPEND_LABEL] = "sections"  # its family is sections, not the last section file's
+    FIXTURELESS_CHECKS.add(SKIP_ROWS[-1][1])  # a SKIP row reads no fixture, so a family run that selects it builds none
 
 # The SKIP rows join last, so a skip_case anywhere above, the simulator one too, prints its row.
 LOG_CHECKS = LOG_CHECKS + tuple(SKIP_ROWS)

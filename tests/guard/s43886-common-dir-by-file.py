@@ -358,6 +358,23 @@ def cdf_gitfile_nospace_case():
     return _cdf_fallback("linked worktree, .git reads gitdir:<path> with no space", _cdf_build()["gitfile-nospace"])
 
 
+def cdf_family_fixtureless_case():
+    """Every log check and case of this family is fixtureless, so a family run builds no fixture folder. A selected log check
+    that is not in FIXTURELESS_CHECKS makes the runner build every lazy fixture (materialize_all): 765 folders and over
+    12 minutes on this host, for the one SKIP row that the sections loader had tagged with this family."""
+    rows = [label for label, _check in LOG_CHECKS if LOG_FAMILY.get(label) == FAMILY]
+    if not rows:
+        return False, "scope: no log check is in the %s family, so the row proves nothing" % FAMILY
+    lazy = [label for label, check in LOG_CHECKS if LOG_FAMILY.get(label) == FAMILY and check not in FIXTURELESS_CHECKS]
+    if lazy:
+        return False, ("a family run builds every fixture: %r is a row of the %s family and is not fixtureless "
+                       "(%d such row(s))" % (lazy[0], FAMILY, len(lazy)))
+    lazy_cases = [case["name"] for case in CASES if case["family"] == FAMILY]
+    if lazy_cases:
+        return False, "a family run builds fixtures: case %r is in the %s family" % (lazy_cases[0], FAMILY)
+    return True, "all %d log checks of the %s family are fixtureless, and it has no case" % (len(rows), FAMILY)
+
+
 # LOG_CHECKS_EXTRA was joined in section 40805, so a row registers into LOG_CHECKS with its family, as the later sections
 # do. Each row is FIXTURELESS: it builds its own folders and reads no lazy fixture.
 CDF_LOG_CHECKS = (
@@ -393,6 +410,8 @@ CDF_LOG_CHECKS = (
      cdf_commondir_folder_case),
     ("common-dir-by-file: linked worktree whose .git reads gitdir: with no space falls back to git, the git read is counted",
      cdf_gitfile_nospace_case),
+    ("common-dir-by-file: every row of this family is fixtureless, so a family run builds no fixture folder",
+     cdf_family_fixtureless_case),
 )
 LOG_CHECKS = LOG_CHECKS + CDF_LOG_CHECKS
 for _cdf_label, _cdf_check in CDF_LOG_CHECKS:
