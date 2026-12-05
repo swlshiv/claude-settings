@@ -1,3 +1,10 @@
+## #4322 merged 48cf75da0, ~23:06 CST Dec 4 (Mac lane)
+
+step:red-run-rule-rescope, Q108a. The owner asked at 17:07 CST for a plan and a refuter on the rule: "maybe this rule is too broad and needs to be deleted or greatly reworded? i'd send a plan + refute on this". The Mac lane took the refuter's pick at 21:46 CST. The Red-run check and item 10 stay. A pin of behaviour main already has records its mutant red run in the real form (`~/.claude/bin/red-run <main sha> --replace <file> "<old>" "<mutant>" -- <cmd> -> N failed on <main sha>`), not in a `none` reason.
+- Files: decision red-run-trailer-on-test-commits item 3 (the pick, its source, the options weighed, the measures) and agents/test-author.md.
+- Agents: record-writer, reviewer round 1 PASS (haiku, 4 nits), fix check PASS (sonnet).
+- Pace: 1 h 17 min from first commit (21:49) to merge. 12 agents ran, at most 2 at once. 17 min with no agent running. Load-brake refusals: none.
+
 ## #4323 merged f58e8561f, 22:48 CST Dec 4 (Mac lane)
 
 step:sweep-keeps-link-target. These tests pin that when the sweep removes a worktree, a link inside it never takes the link's target folder along. Banchi asked for this before relying on the sweep.
