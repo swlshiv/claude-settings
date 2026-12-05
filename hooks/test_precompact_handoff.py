@@ -485,6 +485,253 @@ def is_block(c, proc):
             and "precompact_handoff_prompt.md" in r)
 
 
+# --------------------------------------------------------------------------- Stop --nudge: ledger push owed
+# The ledger section of case_nudge (PR C of open-sheet-stays-current). bin/push-ledger writes one marker under the config
+# folder's state after each accepted push, with the ledger folder and the push time (LOCAL_TIME_NOW). A session whose
+# handoff names that folder is told the push is owed when a ledger sheet is newer than the push and was edited more than
+# LEDGER_LIMIT_MIN minutes before the Stop. Until a clean push is recorded, the Stop check gives a notice, not a block.
+# Every time is the frozen hook clock, and each sheet's mtime is set to a time on that clock. No verdict reads the real clock.
+LEDGER_LIMIT_MIN = 30  # plan Q3 a, the Sim Manager's pick (not an owner ruling)
+LEDGER_OLD = "2026-12-03T09:00:00-06:00"  # the sheets' edit time before any push
+LEDGER_PUSH = "2026-12-04T10:00:00-06:00"  # the clean push's clock
+FAKE_EMPTY_MERGE = 'import sys\nsys.stdout.write(\'{"readAt": "2026-12-04T00:00:00Z", "rows": []}\')\n'
+# Runs the hook as __main__ with its file opens and stats logged, so a case can count what the Stop check touches.
+# The log is written with the real open, so the wrapper never logs its own write.
+LOGGED_RUN = "\n".join([
+    "import builtins, os, runpy, sys",
+    "LOG = os.environ['NUDGE_LOG']",
+    "real_open, real_stat = builtins.open, os.stat",
+    "def note(kind, path):",
+    "    with real_open(LOG, 'a', encoding='utf-8') as f:",
+    "        f.write('%s %s\\n' % (kind, os.path.normcase(os.path.abspath(str(path)))))",
+    "def stat(path, *a, **k):",
+    "    note('stat', path)",
+    "    return real_stat(path, *a, **k)",
+    "def opened(file, *a, **k):",
+    "    if isinstance(file, (str, bytes, os.PathLike)):",
+    "        note('open', file)",
+    "    return real_open(file, *a, **k)",
+    "os.stat, builtins.open = stat, opened",
+    "sys.argv = sys.argv[1:]",
+    "runpy.run_path(sys.argv[0], run_name='__main__')",
+]) + "\n"
+
+
+def iso_at(text, minutes=0):
+    """`text` moved `minutes` on the frozen clock, as ISO-8601 with its offset."""
+    return (datetime.datetime.fromisoformat(text) + datetime.timedelta(minutes=minutes)).isoformat()
+
+
+def set_mtime(path, iso):
+    t = datetime.datetime.fromisoformat(iso).timestamp()
+    os.utime(path, (t, t))
+
+
+def abs_key(path):
+    """The form the logged paths take: absolute and case-folded on Windows."""
+    return os.path.normcase(os.path.abspath(str(path)))
+
+
+def ledger_paths(folder):
+    """The three ledger sheets, open first. The sheet names are check_ledger's: lint/ is on sys.path here."""
+    import check_ledger
+    return [os.path.join(folder, *rel.split("/")) for rel in (check_ledger.OPEN, check_ledger.DONE, check_ledger.GRIPES)]
+
+
+def ledger_seed(c, tag):
+    """A git repo with a bare origin, the ledger's base (README.md and the three sheets) on main and on origin's
+    ledger/sim-manager, and a working folder with the same files. Both are the minimum the real push needs: an empty ledger
+    that the check accepts. The lint fixture (lint/test_check_ledger.py clean()) also builds open PRs and the fake merge
+    tool's replies, which no case here reads, so this copy stays small."""
+    seed = make_repo(os.path.join(c.root, "seed-%s" % tag))
+    origin = os.path.join(c.root, "origin-%s.git" % tag)
+    subprocess.run(["git", "init", "-q", "--bare", origin], check=True, capture_output=True)
+    for rel_path in [os.path.join(seed, "README.md")] + ledger_paths(seed):
+        put(rel_path, "# %s\n" % os.path.basename(rel_path))
+    _git(seed, "add", "-A")
+    _git(seed, "commit", "-q", "-m", "ledger base")
+    _git(seed, "remote", "add", "origin", origin)
+    _git(seed, "push", "-q", "origin", "HEAD:refs/heads/main", "HEAD:refs/heads/ledger/sim-manager")
+    put(os.path.join(seed, "merge", "merge.py"), FAKE_EMPTY_MERGE)  # untracked: the check asks the merge tool for open PRs
+    folder = os.path.join(c.root, "work-%s" % tag)
+    put(os.path.join(folder, "README.md"), "# README.md\n")
+    for path in ledger_paths(folder):
+        put(path, "# %s\n" % os.path.basename(path))
+    return seed, folder
+
+
+def ledger_push(c, seed, folder, iso):
+    """bin/push-ledger --push, with the push's clock set to `iso` and the config folder of the case."""
+    env = c.env()
+    env["LOCAL_TIME_NOW"] = iso
+    return subprocess.run([sys.executable, os.path.join(REPO_ROOT, "bin", "push-ledger"), seed, "ledger push test",
+                           "--folder", folder, "--push"], capture_output=True, text=True, env=env)
+
+
+def state_listing(c):
+    return sorted(os.path.join(d, n) for d, _, names in os.walk(os.path.join(c.cfg, "state")) for n in names)
+
+
+def nudge_state(c):
+    try:
+        with open(c.nudge_path(), "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def ledger_handoff(c, folder=None):
+    """The case's handoff: every section, and when `folder` is given, a line that names the ledger folder."""
+    text = handoff_text()
+    if folder is not None:
+        text += "\nLedger folder: `%s`\n" % folder
+    put(c.handoff_path(), text)
+
+
+def ledger_stop(c, iso, via=None):
+    """A Stop at `iso` with a transcript of 150k tokens, which fires no context checkpoint."""
+    c.extra_env["LOCAL_TIME_NOW"] = iso
+    return nudge(c, 150000, via=via)
+
+
+def nudge_logged(c, log):
+    def via(args, payload):
+        env = c.env()
+        env["NUDGE_LOG"] = log
+        return subprocess.run([sys.executable, "-c", LOGGED_RUN, MODULE, *args], input=json.dumps(payload),
+                              capture_output=True, text=True, env=env, cwd=c.repo)
+    return via
+
+
+def read_log(path):
+    """(kind, absolute path) for each logged open or stat, in order."""
+    if not os.path.isfile(path):
+        return []
+    with open(path, "r", encoding="utf-8") as f:
+        return [tuple(line.rstrip("\n").split(" ", 1)) for line in f if line.strip()]
+
+
+def silent(proc):
+    return proc.returncode == 0 and not proc.stdout.strip()
+
+
+def hook_strings(proc):
+    """Every string in the hook's JSON output, lower-cased with forward slashes. Raw stdout when it is not JSON."""
+    try:
+        obj = json.loads(proc.stdout)
+    except ValueError:
+        return [proc.stdout.lower().replace("\\", "/")]
+    out = []
+
+    def walk(value):
+        if isinstance(value, str):
+            out.append(value.lower().replace("\\", "/"))
+        elif isinstance(value, dict):
+            for item in value.values():
+                walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+    walk(obj)
+    return out
+
+
+def ledger_named(proc, folder):
+    """True when the output names bin/push-ledger, the ledger folder and the branch ledger/sim-manager."""
+    text = " ".join(hook_strings(proc))
+    return ("bin/push-ledger" in text and folder.lower().replace("\\", "/") in text
+            and "ledger/sim-manager" in text)
+
+
+def ledger_blocked(proc, folder):
+    try:
+        obj = json.loads(proc.stdout)
+    except ValueError:
+        return False
+    return isinstance(obj, dict) and obj.get("decision") == "block" and ledger_named(proc, folder)
+
+
+def ledger_notice(proc, folder):
+    return not ledger_blocked(proc, folder) and ledger_named(proc, folder)
+
+
+def ledger_section():
+    """The ledger section of case_nudge. One Case holds the pushed folder: the clean push, the block once per sheet time,
+    and a new session id that sees the same marker. A second Case holds a folder never pushed: the notice. A handoff that
+    names no folder is checked for cost: the Stop reads no ledger sheet and opens no marker file."""
+    cases = []
+    try:
+        c = Case("nudge-ledger", extra_env={"LOCAL_TIME_NOW": LEDGER_OLD})
+        cases.append(c)
+        seed, folder = ledger_seed(c, "pushed")
+        sheet_open = ledger_paths(folder)[0]
+        for path in ledger_paths(folder):
+            set_mtime(path, LEDGER_OLD)
+        ledger_handoff(c, folder)
+
+        before = state_listing(c)
+        p = ledger_push(c, seed, folder, LEDGER_PUSH)
+        check("ledger: a clean push is accepted", p.returncode == 0, "rc=%r out=%r" % (p.returncode, p.stdout + p.stderr))
+        new = [f for f in state_listing(c) if f not in before]
+        check("ledger: a clean push writes one marker file under the config state folder", len(new) == 1,
+              "new state files: %r" % [os.path.relpath(f, c.cfg) for f in new])
+        marker = abs_key(new[0]) if len(new) == 1 else None
+
+        p = ledger_stop(c, iso_at(LEDGER_PUSH, 31))
+        check("ledger: sheets not newer than the push: silent", silent(p), "out=%r" % p.stdout)
+
+        set_mtime(sheet_open, iso_at(LEDGER_PUSH, 1))  # the open sheet is edited one minute after the push
+        p = ledger_stop(c, iso_at(LEDGER_PUSH, 10))
+        check("ledger: a sheet edited 9 min ago is inside the limit: silent", silent(p), "out=%r" % p.stdout)
+
+        p = ledger_stop(c, iso_at(LEDGER_PUSH, 1 + LEDGER_LIMIT_MIN + 1))
+        check("ledger: a sheet edited past the limit after the push blocks, naming bin/push-ledger, the folder and ledger/sim-manager",
+              ledger_blocked(p, folder), "out=%r" % p.stdout)
+        check("ledger: the block records ledger_mtime in nudge.json", "ledger_mtime" in nudge_state(c),
+              "nudge.json=%r" % nudge_state(c))
+
+        p = ledger_stop(c, iso_at(LEDGER_PUSH, 45))
+        check("ledger: the same sheet time stays silent after the block", silent(p), "out=%r" % p.stdout)
+
+        set_mtime(sheet_open, iso_at(LEDGER_PUSH, 60))  # a new edit: a new sheet time
+        p = ledger_stop(c, iso_at(LEDGER_PUSH, 60 + 1 + LEDGER_LIMIT_MIN))
+        check("ledger: a new sheet edit past the limit blocks once more", ledger_blocked(p, folder), "out=%r" % p.stdout)
+
+        c.session_id = "sess-nudge-ledger-new"
+        ledger_handoff(c, folder)
+        p = ledger_stop(c, iso_at(LEDGER_PUSH, 60 + 1 + LEDGER_LIMIT_MIN))
+        check("ledger: a new session id whose handoff names the folder blocks too (the marker is keyed on the folder)",
+              ledger_blocked(p, folder), "out=%r" % p.stdout)
+
+        c.session_id = "sess-nudge-ledger-plain"
+        put(c.handoff_path(), handoff_text())  # names no ledger folder
+        log = os.path.join(c.root, "nudge-reads.log")
+        p = ledger_stop(c, iso_at(LEDGER_PUSH, 60 + 1 + LEDGER_LIMIT_MIN), via=nudge_logged(c, log))
+        check("ledger: a handoff that names no folder stays silent", silent(p), "out=%r" % p.stdout)
+        touched = read_log(log)
+        sheets = {abs_key(x) for x in ledger_paths(folder)}
+        check("ledger: a handoff that names no folder reads and stats no ledger sheet",
+              not [t for t in touched if t[1] in sheets], "touched=%r" % touched)
+        marker_calls = [kind for kind, path in touched if marker is not None and path == marker]
+        check("ledger: a handoff that names no folder opens no marker file and checks it with one file-exists stat",
+              marker_calls == ["stat"], "marker calls=%r" % marker_calls)
+
+        c2 = Case("nudge-ledger-unpushed", extra_env={"LOCAL_TIME_NOW": LEDGER_OLD})
+        cases.append(c2)
+        _seed2, folder2 = ledger_seed(c2, "unpushed")
+        for path in ledger_paths(folder2):
+            set_mtime(path, LEDGER_OLD)
+        ledger_handoff(c2, folder2)
+        p = ledger_stop(c2, iso_at(LEDGER_OLD, 1 + LEDGER_LIMIT_MIN))
+        check("ledger: no push ever recorded and a sheet past the limit gives a notice that names the push, not a block",
+              ledger_notice(p, folder2), "out=%r" % p.stdout)
+        p = ledger_stop(c2, iso_at(LEDGER_OLD, 1 + LEDGER_LIMIT_MIN + 5))
+        check("ledger: the notice is given once per sheet time", silent(p), "out=%r" % p.stdout)
+    finally:
+        for case in cases:
+            case.cleanup()
+
+
 def case_nudge():
     """The nudge's bucket walk. The Stops that fire no block keep the checkpoint flag while it is within
     AUDIT_HOLD_CAP_SECONDS (the time-boxed flag pick, decision precompact-handoff, rule 3). The clock is frozen and each
@@ -537,6 +784,7 @@ def case_nudge():
         check("nudge: 210k blocks again after reset", is_block(c, p), "out=%r" % p.stdout)
         check("nudge: 210k block after reset writes the checkpoint flag", os.path.isfile(c.checkpoint_path()),
               "no checkpoint flag on disk after the block")
+        ledger_section()
     finally:
         c.cleanup()
 
