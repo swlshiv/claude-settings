@@ -42,6 +42,7 @@ unique under a case-insensitive filesystem, and posix names keep their 60-charac
 import contextlib
 import functools
 import hashlib
+import inspect
 import io
 import os
 import re
@@ -508,6 +509,13 @@ class SafeNameTests(unittest.TestCase):
         self.assertLessEqual(path, WIN_PATH_LIMIT - WIN_PATH_MARGIN,
                              "a production guard-root path is %d characters, for the label %r, over the limit %d "
                              "less the margin %d" % (path, label, WIN_PATH_LIMIT, WIN_PATH_MARGIN))
+
+    def test_production_work_prefix_is_the_one_main_makes(self):
+        """The production side of the path case takes PROD_WORK_PREFIX from main's own work folder name. This fails when
+        main's prefix moves, so the case's figures do not go on measuring a folder main no longer makes."""
+        self.assertTrue(PROD_WORK_PREFIX in inspect.getsource(mutate_guard.main),
+                        "main no longer makes its work folder with the prefix %r: re-point PROD_WORK_PREFIX"
+                        % PROD_WORK_PREFIX)
 
     def test_windows_names_stay_unique_case_insensitively(self):
         with mock.patch.object(mutate_shared.os, "name", "nt"):
