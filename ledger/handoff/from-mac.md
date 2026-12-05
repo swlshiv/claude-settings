@@ -1,3 +1,10 @@
+## #4372 merged 4a6562353, 17:56 CST Dec 5 (Mac lane)
+
+step:config-watch-sonnet-cap-workflow-macos (Windows mail 802be9ace3a8). Main was red on macOS (scheduled run 47548210062): hooks/test_config_watch.py runs the real guard, whose load brake reads the host's live load and refused a Workflow spawn on a busy runner. The test now pins the load reading, and its three expired-lift cases require rule agent-model-cap. Test only. Not yet confirmed: no scheduled macOS run since the merge.
+- Agents: builder (diagnosis), test-author, reviewer round 1 FAIL (F1: a crashed guard read as allow), fix check PASS (sonnet).
+- Pace: 1 h 38 min from first commit (16:19) to merge. 3 agents ran in the window, at most 1 at once. 52 min with no agent running (CI waits). Load-brake refusals: none.
+- Filed: a notes PR for three open findings follows.
+
 ## #4357 merged 73605fd46, 06:40 CST Dec 5 (Mac lane)
 
 step:slow-suites-speed, owner Q113 (00:28 CST Dec 5). bin/ci-job `selector_limit()` reads CI_JOB_SELECTOR_LIMIT: a positive int is used, anything else gives the default 60 s. The variable is in VOLATILE_ENV, so it never splits the cache. The hang case in lint/test_ci_job.py sets it to 2, so it waits 2 s, not 60 s, and its bound went from 120 s to 30 s. On the Mac: 292 s to 229 s. A refuter overturned the first plan (a parallel runner); the env limit was my pick after that consult.
