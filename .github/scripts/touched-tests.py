@@ -8,7 +8,9 @@ Output: lines written to $GITHUB_OUTPUT (stdout when unset):
   files_macos, any_macos        the tests the macOS job runs, less the shared hooks suites (MACOS_SHARED, read for MACOS_WORDS), which are skipped with a reason
   matrix                        {"include": [{"os", "files"}]}, one entry per Windows or macOS leg that has tests, and one per non-empty Linux shard
                                 (LINUX_SHARDS); files is a JSON list as text. A Linux entry also has "name" (`ubuntu-latest, shard 1 of 3`, which the
-                                run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text)
+                                run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text). A draft that touches
+                                GUARD_TRIGGERS adds GUARD_SHARD_COUNT more Linux entries for the whole guard suite, each also with "env"
+                                ({"GUARD_SHARD": "k/n"} as JSON text) that the Linux run step exports
   commands_windows, commands_macos, commands_linux   {path: cmd} over that OS's files. cmd is the interpreter its checks.yml run line starts
                                 with: sh, bash, node, node --test, python, python3, powershell or pwsh (mod-tests.sh files:
                                 `node` for a mods test, `node --test` for a map skill test). Each OS names its own, so a
@@ -40,6 +42,9 @@ Each selected test then lands in one of these places, each printed with its reas
   HEAVY           the batch shards it in its own jobs; running it per lane push is a cost blow-up
                   A touched HEAVY .py suite is read with `ast` first, and the job exits 1 when it uses a POSIX_ONLY name outside a guard
                   that excludes Windows, on a line the change adds (see posix_offences). No lane run reaches a HEAVY suite on Windows, so this is its only read.
+                  A touched merge/test_merge.py is the one exception on Linux: the Linux leg lists a unit `merge/test_merge.py::<Class>` for each
+                  class the change reaches (reached_test_classes in hooks/mutate_guard.py) and runs `python3 merge/test_merge.py <Class>`. Windows and
+                  macOS keep the skip.
   NEEDS_SETUP     needs a browser or a tool this workflow does not install, or runs on one OS only
   LINUX_NEEDS_SETUP, or a Linux job line that leads with `VAR=value`
                   skipped on the Linux leg only, with its reason: the leg installs no Playwright, node_modules or pinned tools, and
@@ -84,9 +89,16 @@ RUNNER_SCRIPTS = {
     ".github/scripts/mod-tests.sh": {"mods": MODS_TESTS, "skill": SKILL_TESTS, "": MODS_TESTS + SKILL_TESTS},
 }
 
+# A draft that touches one of GUARD_TRIGGERS (ruling 106a of decision draft-until-reviewed) also runs the whole guard suite on
+# the Linux leg, as GUARD_SHARD_COUNT entries, one per GUARD_SHARD value, the way checks.yml's checks-guard jobs shard it. Windows and macOS
+# keep the HEAVY skip. Any other hooks/ change keeps today's behaviour.
+GUARD_SUITE = "hooks/test_guard.py"
+GUARD_TRIGGERS = ("hooks/guard_core.py", "hooks/guard.py", "hooks/override.py")
+GUARD_SHARD_COUNT = 4
+
 # The suites checks.yml runs in shard jobs or under a step cap of its own (glob -> reason).
 HEAVY = {
-    "hooks/test_guard.py": "heavy: runs in the batch's shard jobs (GUARD_SHARD)",
+    GUARD_SUITE: "heavy: runs in the batch's shard jobs (GUARD_SHARD)",
     "tests/guard/*": "heavy: section files of hooks/test_guard.py, which runs in the batch's shard jobs (GUARD_SHARD)",
     "merge/test_merge.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
     "janitor/test_sweep.py": "heavy: runs in the batch's checks-windows-sweep job",
@@ -395,6 +407,74 @@ def added_lines(base, path):
                                    re.MULTILINE):
         added.update(range(int(start), int(start) + (1 if count == "" else int(count))))
     return added
+
+
+def deleted_points(base, path):
+    """The set of line numbers in the new `path` after which the change from `base` to HEAD only deletes lines (a `+c,0` hunk). In a
+    zero-context diff `c` is the line before the deletion, and 0 means the top of the file, which maps to line 1."""
+    points = set()
+    for start in re.findall(r"^@@ -\S+ \+(\d+),0 @@", git("diff", "-U0", "--no-renames", f"{base}...HEAD", "--", path), re.MULTILINE):
+        points.add(max(int(start), 1))
+    return points
+
+
+def deleted_old_lines(base, path):
+    """The set of line numbers in the OLD `path` (at the merge base of `base` and HEAD) that the change deletes or rewrites, from the
+    `-a,b` side of each zero-context hunk. Where a deletion lands in the new file depends on how git aligns the hunk, so the old side
+    is the exact record of what was removed."""
+    lines = set()
+    for start, count in re.findall(r"^@@ -(\d+)(?:,(\d+))? \+\S+ @@", git("diff", "-U0", "--no-renames", f"{base}...HEAD", "--", path),
+                                   re.MULTILINE):
+        lines.update(range(int(start), int(start) + (1 if count == "" else int(count))))
+    return lines
+
+
+def old_side_classes(reach, base, path, source):
+    """The test classes the lines the change deletes reach, read on the old file at the merge base: the names `reach` gives for the
+    old text that still exist as classes in the new `source`, as the new-side closure of those names (their new spans passed as
+    changed lines), so a subclass added or kept in the new file is reached too. The old names are not listed themselves: only
+    `reach` on the new file lists a class, so a class that lost its last test method has no unit. An old file that cannot be read or parsed (a new
+    file, say) gives no classes: the caller's `deleted_points` mapping is the fallback."""
+    r = subprocess.run(["git", "merge-base", base, "HEAD"], capture_output=True)
+    if r.returncode:
+        return set()
+    old = subprocess.run(["git", "show", f"{r.stdout.decode().strip()}:{path}"], capture_output=True)
+    if old.returncode:
+        return set()
+    try:
+        gone = deleted_old_lines(base, path)
+        kept_names = reach(old.stdout.decode("utf-8"), gone)
+        tree = ast.parse(source)
+    except (ValueError, SyntaxError):
+        return set()
+    spans = set()
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name in kept_names:
+            first = min([node.lineno] + [d.lineno for d in node.decorator_list])
+            spans.update(range(first, (node.end_lineno or node.lineno) + 1))
+    return reach(source, spans)
+
+
+# The one HEAVY suite whose touched classes the Linux leg runs, one unit `<path>::<Class>` each (reached_test_classes in the home).
+# Windows and macOS keep its HEAVY skip.
+CLASS_UNIT_SUITE = "merge/test_merge.py"
+UNIT_SEP = "::"
+
+
+def reached_units(test, base):
+    """(units, offences) for the touched suite `test`: `test::Class` for each class that the lines the change from `base` adds reach.
+    A file that cannot be read or parsed, or a home with no `reached_test_classes`, gives no units and one offence line: an unread
+    diff is red (the caller exits 1 on any offence), never an empty list."""
+    reach = getattr(home(), "reached_test_classes", None)
+    if reach is None:
+        return [], [f"{test}:1: hooks/mutate_guard.py has no reached_test_classes, so the classes the change reaches are unknown"]
+    try:
+        with open(test, "rb") as f:
+            source = f.read().decode("utf-8")
+        classes = reach(source, added_lines(base, test) | deleted_points(base, test)) | old_side_classes(reach, base, test, source)
+    except (OSError, ValueError, SyntaxError) as e:
+        return [], [f"{test}:1: cannot read which classes the change reaches ({e})"]
+    return [f"{test}{UNIT_SEP}{name}" for name in sorted(classes)], []
 
 
 def heavy_offences(test, base):
@@ -763,16 +843,24 @@ def linux_entries(files, commands):
             for n, shard in enumerate(shards, 1)]
 
 
+def guard_entries(command):
+    """The matrix entries of the whole guard suite on Linux: one per GUARD_SHARD value, each with the shard's env as JSON text. The
+    name carries the ubuntu token the merge tool's DRAFT_TEST_JOB reads."""
+    return [{"os": "ubuntu-latest", "name": f"ubuntu-latest, guard shard {k} of {GUARD_SHARD_COUNT}", "files": json.dumps([GUARD_SUITE]),
+             "commands": json.dumps({GUARD_SUITE: command}), "env": json.dumps({"GUARD_SHARD": f"{k}/{GUARD_SHARD_COUNT}"})}
+            for k in range(1, GUARD_SHARD_COUNT + 1)]
+
+
 def flag(listed):
     return "true" if listed else "false"
 
 
-def write_outputs(windows, macos, cmds, linux=()):
-    """`cmds` is {OS word: {test: command}}; a Linux list or command map left out is empty."""
+def write_outputs(windows, macos, cmds, linux=(), extra=()):
+    """`cmds` is {OS word: {test: command}}; a Linux list or command map left out is empty. `extra` is more Linux matrix entries."""
     files = sorted(set(windows) | set(macos))
     matrix = [{"os": name, "files": json.dumps(sorted(listed))}
               for name, listed in (("windows-latest", windows), ("macos-latest", macos)) if listed]
-    matrix += linux_entries(linux, cmds.get("linux", {}))
+    matrix += linux_entries(linux, cmds.get("linux", {})) + list(extra)
     lines = (f"files={json.dumps(files)}\nany={flag(files)}\n"
              f"files_windows={json.dumps(windows)}\nany_windows={flag(windows)}\n"
              f"files_macos={json.dumps(macos)}\nany_macos={flag(macos)}\n"
@@ -818,6 +906,16 @@ def main():
             offences += heavy_offences(test, base)
         if why:
             print(f"skip {test}: {why}")
+            if test == CLASS_UNIT_SUITE and test in touched:
+                cmd, env = command_for(test, texts["linux"], env_ok=True)
+                if cmd is None or env:
+                    print(f"skip {test} on Linux: no Linux job of {CI_PATH} runs it as a plain {' '.join(INTERPRETERS)} line")
+                units, problems = reached_units(test, base) if cmd is not None and not env else ([], [])
+                offences += problems
+                for unit in units:
+                    cmds["linux"][unit] = cmd
+                    lists["linux"].append(unit)
+                    print(f"run {unit} on linux")
             continue
         for word in texts:
             cmd, env = command_for(test, texts[word], env_ok=word == "linux")
@@ -848,11 +946,20 @@ def main():
                 print(f"skip {test} on {word}: {CI_PATH} runs it on no {labels[word]} job")
         if listed:
             print(f"run {test} on {' and '.join(listed)}")
+    guard = []
+    changed = [path for path in GUARD_TRIGGERS if path in touched]
+    if changed:
+        cmd, env = command_for(GUARD_SUITE, texts["linux"], env_ok=True)
+        if cmd is None or env:
+            print(f"skip {GUARD_SUITE} on Linux: no Linux job of {CI_PATH} runs it as a plain {' '.join(INTERPRETERS)} line")
+        else:
+            guard = guard_entries(cmd)
+            print(f"run {GUARD_SUITE} on linux in {len(guard)} guard shards: the change touches {', '.join(changed)}")
     if offences:
         for line in offences:
             print(f"touched-tests: {line}", file=sys.stderr)
         sys.exit(1)
-    write_outputs(lists["windows"], lists["macos"], cmds, lists["linux"])
+    write_outputs(lists["windows"], lists["macos"], cmds, lists["linux"], guard)
 
 
 if __name__ == "__main__":

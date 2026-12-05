@@ -405,6 +405,110 @@ export function questionRefusal(agents, tasks, started = 0) {
   return `Question box refused: ${why.join(', and ')}. A box stops the session until the owner answers. Ask in your reply instead, and send the question to the waiting page's writer in the same turn. Then keep working on what does not depend on the answer (rule questions-go-to-owner).`
 }
 
+// The usage brake (rule usage-brake). Only the subscription windows count: an account with no windows, or the gateway's
+// spend_limit alone, never brakes. The level is the higher of five_hour and seven_day, or null with no reading.
+export const BRAKE_RULE = 'usage-brake'
+export const BRAKE_CAUTION = 90
+export const BRAKE_WIND_DOWN = 93
+export const BRAKE_STOP = 97
+const BRAKE_WINDOWS = new Set(['five_hour', 'seven_day'])
+// An Agent or Task spawn that lands open work still passes at 90%: these types, or a brief that opens with one of these lines.
+const BRAKE_SPAWN_TYPES = new Set(['reviewer', 'refuter', 'Explore'])
+const BRAKE_BRIEF = /^(?:Round [23] of 3|Fix check)(?![\w])/
+// The four git lines the hard stop leaves open to the main session: push, status, add, commit.
+const BRAKE_GIT = /^\s*git(?:\s+-C\s+\S+)?\s+(?:push|status|add|commit)(?:\s|$)/
+const BRAKE_WRITES = new Set(['Write', 'Edit', 'MultiEdit'])
+
+// Whether the shell runs this line as more than one command. One pass over quotes and comments: outside quotes a
+// ; | & ` $( or line break chains, and so does a redirect to a file (< or >), except a fd duplicate (>&2, 2>&1). Single
+// quotes hide everything; double quotes hide all but $( and a backtick; a # that opens a word starts a comment, which
+// hides the rest of its line, but its line break still chains. An unclosed quote is not a clean line.
+export function chainsCommands(line) {
+  const n = line.length
+  for (let i = 0; i < n; i++) {
+    const c = line[i]
+    if (c === '\\') { i++; continue }
+    if (c === "'") {
+      i = line.indexOf("'", i + 1)
+      if (i < 0) return true
+    } else if (c === '"') {
+      for (i++; i < n && line[i] !== '"'; i++) {
+        if (line[i] === '\\') i++
+        else if (line[i] === '`' || (line[i] === '$' && line[i + 1] === '(')) return true
+      }
+      if (i >= n) return true
+    } else if (c === '#' && (i === 0 || /\s/.test(line[i - 1]))) {
+      while (i < n && line[i] !== '\n' && line[i] !== '\r') i++
+      if (i < n) return true
+    } else if (c === '>' || c === '<') {
+      if (line[i + 1] !== '&' || !/[\d-]/.test(line[i + 2] ?? '')) return true
+      i += 2
+    } else if (';|&`\n\r'.includes(c) || (c === '$' && line[i + 1] === '(')) return true
+  }
+  return false
+}
+
+export function brakeLevel(rateLimits) {
+  let level = null
+  for (const w of Array.isArray(rateLimits) ? rateLimits : []) {
+    if (w && typeof w === 'object' && BRAKE_WINDOWS.has(w.kind) && typeof w.percentUsed === 'number' && Number.isFinite(w.percentUsed)) level = Math.max(level ?? 0, w.percentUsed)
+  }
+  return level
+}
+
+const openingLine = text => (typeof text === 'string' ? text.split(/\r?\n/).find(l => l.trim()) ?? '' : '').trim()
+
+// This session's own handoff file, the one write the hard stop leaves open: <anything>/handoffs/<session id>.md.
+function isHandoffWrite(tool, input, sessionId) {
+  const p = input && typeof input === 'object' ? input.file_path : null
+  if (!BRAKE_WRITES.has(tool) || !isId(sessionId) || typeof p !== 'string') return false
+  const path = p.replace(/\\/g, '/')
+  return !path.split('/').includes('..') && path.endsWith('/handoffs/' + sessionId + '.md')
+}
+
+// { reason, matched } when the brake refuses this call at this level, else null. At the hard stop an agent's call
+// (agentId set) is always refused; the main session keeps one git line and its handoff write.
+export function brakeRefusal(level, tool, input, sessionId, agentId) {
+  if (typeof level !== 'number' || level < BRAKE_CAUTION) return null
+  const pct = Number(level.toFixed(1))
+  const matched = `${pct}% ${clean(tool, 40)}`
+  if (level >= BRAKE_STOP) {
+    const git = tool === 'Bash' && input && typeof input.command === 'string' && BRAKE_GIT.test(input.command) && !chainsCommands(input.command)
+    if (!agentId && (git || isHandoffWrite(tool, input, sessionId))) return null
+    return { matched, reason: `Usage brake (rule ${BRAKE_RULE}): usage is at ${pct}%, over the ${BRAKE_STOP}% hard stop. ${agentId ? 'Every agent call is refused.' : 'Every call is refused except one git push, status, add or commit line and the write of your own handoff.'} Commit and push your work, write the handoff, and stop.` }
+  }
+  const refused = tool === 'Workflow' || startsSession(tool) || (SPAWN_TOOLS.has(tool) && !(
+    input && typeof input === 'object' && (BRAKE_SPAWN_TYPES.has(input.subagent_type) || BRAKE_BRIEF.test(openingLine(input.prompt)))))
+  if (!refused) return null
+  return { matched, reason: `Usage brake (rule ${BRAKE_RULE}): usage is at ${pct}%, over the ${BRAKE_CAUTION}% line. Start no new work: no Workflow, no new session, and no Agent or Task spawn except a reviewer, a refuter, Explore, or a brief that opens with Round 2 of 3, Round 3 of 3 or Fix check. Land the work that is open.` }
+}
+
+// Python for the hooks folder: the one handed in, else the config folder's own (CLAUDE_CONFIG_DIR, else ~/.claude).
+// The mod has no platform call, so python finds the folder where the mod cannot.
+const HOOKS_PATH_PY = [
+  'import os, sys',
+  'sys.path.append(sys.argv[1] or os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"), "hooks"))',
+]
+
+// Python that asks hooks/override.py whether the owner's override lifts a usage-brake refusal, and writes the guard.log line
+// in the same start. argv: hooks folder, session id, agent id ("" for the main loop), tool, matched, rule. Prints
+// the decision on line one (the LIFTED word, or None) and, when nothing lifts, the line that offers the override.
+export const BRAKE_PY = [
+  ...HOOKS_PATH_PY,
+  'import guard_core as g, override',
+  'sid, agent, tool, matched, rule = sys.argv[2:7]',
+  'g.set_log_session(sid)',
+  'g.set_override_context(sid, agent or None)',
+  'lifted = override.take(sid, agent or None, override.now(), rule)',
+  'g.record(tool, lifted if lifted else "deny", rule, matched)',
+  'ok = lifted in override.LIFTS',
+  'print(lifted if ok else None)',
+  'if not ok: print(override.offer(rule, None, agent or None))',
+].join('\n')
+
+// What `safeStop` returns once the prompt is queued. The wind-down reads it to know the prompt went.
+export const SAFE_STOP_SENT = 'Safe stop sent.'
+
 // /safe-stop. The text goes to the session as a prompt. The handoff hook's own prompt file holds
 // the rules for the file itself. No handoff writer lives in this mod.
 export const safeStopMessage = (prompt, handoff) =>
