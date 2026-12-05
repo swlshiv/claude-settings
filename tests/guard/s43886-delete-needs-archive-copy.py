@@ -3,11 +3,11 @@ FAMILY = "push-delete"
 #
 # Step delete-needs-archive-copy: a push that deletes a remote branch X is refused when nothing keeps X's head at delete
 # time. Covered: the head is contained in refs/remotes/origin/<default> or in any refs/remotes/origin/archive/* ref other
-# than the one the delete removes, since that ref goes with the delete. The same
-# command may cover X by pushing X to archive/X joined by `&&` before the delete, since that archive ref does not exist
-# yet when the guard runs. A delete ahead of its archive push, or after an archive push of another branch, leaves X
-# uncovered, so it is refused. X with no local tracking ref is allowed: its head cannot be read, and the guard makes no
-# network read.
+# than the one the delete removes, since that ref goes with the delete. The same command may cover X by pushing X to
+# archive/X joined by `&&` before the delete, since that archive ref does not exist yet when the guard runs. A delete
+# ahead of its archive push, or after an archive push of another branch, leaves X uncovered, so it is refused. X with no
+# local tracking ref is allowed: its head cannot be read, and the guard makes no network read. A PowerShell call gets the
+# same copy check.
 DELARC_RULE = "archive-push-gates-delete"  # glossary-ok: the pinned rule id, the step slug
 DELARC_REMEDY = "&&"
 DELARC_REMOTE = os.path.join(ROOT, "delarc-remote.git")  # a bare remote: real remote-tracking refs for the guard to read
@@ -93,16 +93,16 @@ def build_delarc():
 lazy_fixture([DELARC_REMOTE, DELARC_REPO], build_delarc)
 
 
-def delarc_refused(name, command, lacks=(), names=("open-work",)):
+def delarc_refused(name, command, lacks=(), names=("open-work",), tool="Bash"):
     """One refusal, judged on the rule, the remedy's `&&` and the uncovered branch's name. `lacks` names fragments the
-    reason must not carry, and `names` the branches the reason must name."""
-    sh("delete-archive: " + name, command, "deny", DELARC_RULE, cwd=DELARC_REPO,
+    reason must not carry, `names` the branches the reason must name, and `tool` the tool that sent the call."""
+    sh("delete-archive: " + name, command, "deny", DELARC_RULE, tool=tool, cwd=DELARC_REPO,
        carries=tuple(names) + (DELARC_REMEDY,), lacks=lacks)
 
 
-def delarc_allowed(name, command):
+def delarc_allowed(name, command, tool="Bash"):
     """One control: an allow that must print nothing."""
-    sh("delete-archive: " + name, command, "allow", cwd=DELARC_REPO, silent=True)
+    sh("delete-archive: " + name, command, "allow", tool=tool, cwd=DELARC_REPO, silent=True)
 
 
 # REFUSED. open-work's head is on no default and no archive ref, so no copy survives the delete.
@@ -125,6 +125,9 @@ delarc_refused("several branches, open-work uncovered first and merged-work seco
 # delete removes that ref, so the deny holds although the ref itself sits under archive/.
 delarc_refused("--delete of archive/lone-archived, whose head is on no other ref, is denied",
                VCS + " push origin --delete archive/lone-archived", names=("archive/lone-archived",))
+# The same copy check runs for a PowerShell call: open-work's head is on no default and no archive ref.
+delarc_refused("PowerShell --delete of open-work, whose head is uncovered, is denied",
+               VCS + " push --delete origin open-work", tool="PowerShell")
 
 # ALLOWED. Each is a control that holds on main today and must hold after the rule lands.
 # merged-work's head is contained in origin/main.
@@ -137,6 +140,9 @@ delarc_allowed("--delete of archive/merged-work, whose head is on the default br
 # archive/shelved's head is also on archive/shelved-copy, another archive ref that the delete leaves in place.
 delarc_allowed("--delete of archive/shelved, whose head is on another archive ref, is allowed",
                VCS + " push origin --delete archive/shelved")
+# The PowerShell call is covered: parked-work's head is on origin/archive/shelved, an archive name other than its own.
+delarc_allowed("PowerShell --delete of parked-work, whose head is on an archive ref, is allowed",
+               VCS + " push --delete origin parked-work", tool="PowerShell")
 # ghost-work has no local tracking ref, so its head cannot be read and the guard allows.
 delarc_allowed("--delete of a branch with no local tracking ref is allowed", VCS + " push --delete origin ghost-work")
 # The archive push of X joined by && before X's delete covers X, as archive-push-gates-delete already reads it.
