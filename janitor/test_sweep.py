@@ -12043,11 +12043,13 @@ class FastSweepNoRemoteBaseTests(unittest.TestCase):
 # merge's removal. Git collapses a folder whose every file is ignored to one `!! folder/` line, which hides the
 # name inside it. So each folder a case names holds one tracked file (`IGNORED_KEPT_TRACKED`, committed to main),
 # and each name is ignored by an exact pattern. The setup proves git lists each expected `!!` entry before any
-# verdict is read.
+# verdict is read. A folder link whose target lies outside the tree is throwaway whatever its name: the link is only
+# a pointer, and its target is not the tree's to keep. A real folder, and a link whose target lies inside the tree,
+# are judged by name.
 
 THROWAWAY_FILES = ("DerivedData/out.bin", "node_modules/pkg/index.js", "__pycache__/mod.pyc", ".env.local")
 IGNORED_KEPT_TRACKED = {"local/keep.txt": "tracked\n", "build-notes/keep.txt": "tracked\n", ".claude/keep.txt": "tracked\n",
-                        "harness/keep.txt": "tracked\n"}
+                        "harness/keep.txt": "tracked\n", "shared/images/keep.txt": "tracked\n"}
 # One tree per case: label -> (files the tree holds, the `!!` entries git must list for them). Each entry is also
 # the exact ignore pattern, so the entry text is the one home for both.
 IGNORED_KEPT_TREES = {
@@ -12076,18 +12078,30 @@ IGNORED_KEPT_TREES = {
     "env_production": ({".env.production": "x\n"}, [".env.production"]),
     "env_dev_local": ({".env.development.local": "x\n"}, [".env.development.local"]),
     # A folder link, ignored by its exact name with no trailing slash (git reads a link as a file, so `node_modules/`
-    # would not match it). `link_symlink` and `link_junction` carry a throwaway name, so the tree is removed.
-    # `link_owner` is the banchi shape: `harness/images` is outside the throwaway set, so the tree is kept.
+    # would not match it). `link_symlink` and `link_junction` carry a throwaway name and point outside the tree.
+    # `link_owner` is `harness/images` pointing outside the tree: throwaway by its target, so the tree is removed.
+    # `link_inside` is the same name pointing inside the tree: judged by name, so the tree is kept. `link_inside_pkg`
+    # is a link named as a package pointing inside the tree: judged by name, so the tree is removed.
+    # `link_dangling` is `harness/images` pointing at a folder that does not exist: its target lies outside, so removed.
+    # `real_owner` is `harness/images` as a real folder: judged by name, so the tree is kept.
     "link_symlink": ({}, ["node_modules"]),
     "link_junction": ({}, ["node_modules"]),
     "link_owner": ({}, ["harness/images"]),
+    "link_inside": ({}, ["harness/images"]),
+    "link_inside_pkg": ({}, ["node_modules"]),
+    "link_dangling": ({}, ["harness/images"]),
+    "real_owner": ({"harness/images/pic.png": "x\n"}, ["harness/images/"]),
 }
-# The link each `link_*` tree holds: label -> (path in the tree, a Windows junction instead of a symlink). Its target
-# is a folder under ROOT, outside every tree, that holds `LINK_TARGET_FILES`.
+# The link each `link_*` tree holds: label -> (path in the tree, a Windows junction instead of a symlink, where its
+# target is). `outside`: a folder under ROOT, outside every tree, that holds `LINK_TARGET_FILES`. `inside`: a tracked
+# folder of the tree itself. `missing`: a path that does not exist, so the link dangles.
 IGNORED_KEPT_LINKS = {
-    "link_symlink": ("node_modules", False),
-    "link_junction": ("node_modules", True),
-    "link_owner": (os.path.join("harness", "images"), False),
+    "link_symlink": ("node_modules", False, "outside"),
+    "link_junction": ("node_modules", True, "outside"),
+    "link_owner": (os.path.join("harness", "images"), False, "outside"),
+    "link_inside": (os.path.join("harness", "images"), False, "inside"),
+    "link_inside_pkg": ("node_modules", False, "inside"),
+    "link_dangling": (os.path.join("harness", "images"), False, "missing"),
 }
 LINK_TARGET_FILES = {"keep.txt": "not ours\n", "deep/more.txt": "not ours either\n"}
 
@@ -12149,17 +12163,33 @@ class _IgnoredKeptRun:
 
     @classmethod
     def _make_link(cls, label):
-        """Put the ignored folder link of the tree LABEL in place, pointing at a folder under ROOT that holds
-        `LINK_TARGET_FILES`. None when it is made, else why this platform cannot make it. `temp_make_link` returns
-        that reason, so no setup exit fires for a Windows machine without symlink rights."""
-        rel, junction = IGNORED_KEPT_LINKS[label]
-        target = os.path.join(ROOT, "ik-%s-%s-target" % (cls.LABEL, label))
-        for name, text in LINK_TARGET_FILES.items():
-            write(os.path.join(target, *name.split("/")), text)
-        link = os.path.join(cls.trees[label], rel)
+        """Put the ignored folder link of the tree LABEL in place, pointing where its IGNORED_KEPT_LINKS kind says.
+        None when it is made, else why this platform cannot make it. `temp_make_link` returns that reason, so no setup
+        exit fires for a Windows machine without symlink rights. Once made, the link is checked to be the kind its
+        case names (a link, and inside or outside the tree, or dangling), so a verdict is never read off the wrong
+        shape. `sweep.is_link` reads a junction too, which `os.path.islink` does not on Windows."""
+        rel, junction, kind = IGNORED_KEPT_LINKS[label]
+        tree = cls.trees[label]
+        link = os.path.join(tree, rel)
+        if kind == "outside":
+            target = os.path.join(ROOT, "ik-%s-%s-target" % (cls.LABEL, label))
+            for name, text in LINK_TARGET_FILES.items():
+                write(os.path.join(target, *name.split("/")), text)
+        elif kind == "inside":
+            target = os.path.join(tree, "shared", "images")
+        else:
+            target = os.path.join(ROOT, "ik-%s-%s-missing" % (cls.LABEL, label))
         reason = temp_make_link(link, target, junction=junction)
         if reason is None:
-            cls.link_targets[label] = target
+            require(sweep.is_link(link), "fixture: %r is not a link after it was made" % link)
+            points_inside = os.path.realpath(link).startswith(os.path.realpath(tree) + os.sep)
+            if kind == "outside":
+                require(not points_inside, "fixture: the %s link points inside its tree" % label)
+                cls.link_targets[label] = target
+            elif kind == "inside":
+                require(points_inside, "fixture: the %s link points outside its tree" % label)
+            else:
+                require(not os.path.exists(link), "fixture: the %s link does not dangle" % label)
         return reason
 
     def preview_rows(self):
@@ -12363,10 +12393,34 @@ class IgnoredKeptUnattendedTests(_IgnoredKeptRun, unittest.TestCase):
                         "the leftover node_modules is no junction: the removal changed it")
         self.assert_link_target_intact("link_junction")
 
-    def test_a_tree_holding_an_ignored_folder_link_outside_the_throwaway_set_is_kept_and_its_target_intact(self):
-        self.need_link("link_owner")
-        self.assert_kept("link_owner", "harness/images")
-        self.assert_link_target_intact("link_owner")
+    def test_a_tree_holding_an_ignored_folder_link_to_an_outside_folder_is_removed_and_its_target_intact(self):
+        # A link whose target lies outside the tree is throwaway by its target, whatever its name, and needs no
+        # buildDirs name. The link is unlinked, never walked through.
+        self.assert_removed_leaves_link_target("link_owner")
+
+    def test_a_tree_holding_a_dangling_folder_link_to_an_outside_path_is_removed(self):
+        # The target does not exist, but it lies outside the tree, so the link is throwaway like any outside link.
+        self.need_link("link_dangling")
+        self.assert_removed("link_dangling")
+        self.assert_one_git_removal("link_dangling")
+
+    def test_a_real_harness_images_folder_keeps_its_tree(self):
+        # The control for the link rule: a real folder is judged by its name, so `harness/images` keeps the tree.
+        self.assertTrue(os.path.isdir(os.path.join(self.trees["real_owner"], "harness", "images")),
+                        "the real_owner fixture holds no harness/images folder")
+        self.assertFalse(os.path.islink(os.path.join(self.trees["real_owner"], "harness", "images")),
+                         "the real_owner fixture's harness/images is a link, so this case tests no real folder")
+        self.assert_kept("real_owner", "harness/images/")
+
+    def test_a_folder_link_pointing_inside_the_tree_is_judged_by_its_name_and_kept(self):
+        # A link whose target lies inside the tree is not throwaway by its target, so its name decides,
+        # as it does for a real folder.
+        self.need_link("link_inside")
+        self.assert_kept("link_inside", "harness/images")
+
+    def test_a_folder_link_pointing_inside_the_tree_named_as_a_package_is_removed(self):
+        self.need_link("link_inside_pkg")
+        self.assert_removed("link_inside_pkg")
 
 
 class IgnoredKeptFastTests(IgnoredKeptUnattendedTests):
