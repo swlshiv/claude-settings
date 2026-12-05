@@ -2226,11 +2226,12 @@ def _tags_name_lane_merge_repo(tags) -> bool:
 
 
 def _lease_names_for(role: str):
-    """The lease names whose live hold by this session proves the merge role `role`: the batch runner's lease for the batch role, the
-    STANDING_HOLDERS leases for the standing role, none for any other role."""
+    """The lease names whose live hold by this session proves the merge role `role`: the batch runner's lease alone for the batch role (the
+    one lease that proves the batch merge), any role lease for the standing role (the STANDING_HOLDERS leases and the batch runner's;
+    ruling 96b), none for any other role."""
     if role == LEASE_BATCH:
         return (LEASE_BATCH,)
-    return STANDING_HOLDERS if role == STANDING_ROLE else ()
+    return STANDING_HOLDERS + (LEASE_BATCH,) if role == STANDING_ROLE else ()
 
 
 def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
@@ -2238,9 +2239,9 @@ def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
     prove, else ''. Fails closed inside the clause: any error in the reads is a refusal, because the
     allow rule has no classifier behind it and the guard-wide crash path fails open.
     A cloud session's role is also proved by a live hat lease it holds on the origin of the checkout at `cwd` (_lease_proves; the batch
-    runner's lease for the batch role, the STANDING_HOLDERS leases for the standing role), read last and only when no tag proved the role and
+    runner's lease for the batch role, the STANDING_HOLDERS leases or the batch runner's for the standing role), read last and only when no tag proved the role and
     no set_session_tags call follows the record. The lease arm needs no get_session record. Cost: none unless the tag fails; then one
-    rev-parse and a lease read (at most 4 git starts for one lease, 1 plus 3 per present lease for the standing role, one 10 s budget).
+    rev-parse and a lease read (at most 4 git starts for one lease; for the standing role 1 ls-remote plus 3 per present lease of its four, at most 13, one 10 s budget).
     A script a wrapper hands on (`bash -c`, `$(...)`: _nested_segments) is judged as a top-level call is; one nested deeper than
     MERGE_NEST_DEPTH that holds a role flag is refused."""
     if "--role" not in stripped:   # the cheap filter: every spelling of the flag holds this text, so no other call is cut or read
