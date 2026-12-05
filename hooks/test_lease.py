@@ -2746,6 +2746,22 @@ ACT_SLEEP_CODE = (
 )
 
 
+# The act writes its pid where the case can read it, then waits. A TERM writes the marker at argv[2] and ends the act with code 7.
+ACT_TERM_CODE = (
+    "import os, signal, sys, time\n"
+    "def on_term(number, frame):\n"
+    "    with open(sys.argv[2], 'w') as handle:\n"
+    "        handle.write('term')\n"
+    "    sys.exit(7)\n"
+    "signal.signal(signal.SIGTERM, on_term)\n"
+    "tmp = sys.argv[1] + '.tmp'\n"
+    "with open(tmp, 'w') as handle:\n"
+    "    handle.write(str(os.getpid()))\n"
+    "os.replace(tmp, sys.argv[1])\n"
+    "time.sleep(60)\n"
+)
+
+
 class LeaseActLeaseTest(LeaseCase):
     """An act lease: `lease run NAME -- CMD` holds NAME while CMD runs and gives it back when CMD ends, on pass and on fail. Its record names
     the run's pid, so a lease whose recorded pid is dead reads free to take and to run. A plain take keeps no pid and never expires."""
@@ -2804,12 +2820,16 @@ class LeaseActLeaseTest(LeaseCase):
             proc.wait(timeout=HANG_S)
 
     def start_sleeping_act(self):
-        """Start `lease run` for ALPHA over a command that sleeps, and leave both running. -> (the run, the act's pid). Waits by polling for the
-        act's pid file: the poll ends the moment the file appears, and a run that ends first fails the case."""
+        """Start `lease run` for ALPHA over a command that sleeps, and leave both running. -> (the run, the act's pid)."""
+        return self.start_act(ACT_SLEEP_CODE)
+
+    def start_act(self, code, *args):
+        """Start `lease run` for ALPHA over `python -c CODE PIDFILE ARGS...`, and leave both running. -> (the run, the act's pid). The act writes its
+        pid to PIDFILE. Waits by polling for that file: the poll ends the moment the file appears, and a run that ends first fails the case."""
         pid_file = os.path.join(self.base, "act.pid")
         err_path = os.path.join(self.base, "act.err")
         with open(os.path.join(self.base, "act.out"), "w") as out, open(err_path, "w") as err:
-            proc = subprocess.Popen(self.act_argv(ALPHA, [sys.executable, "-c", ACT_SLEEP_CODE, pid_file]), cwd=self.repo, stdout=out,
+            proc = subprocess.Popen(self.act_argv(ALPHA, [sys.executable, "-c", code, pid_file, *args]), cwd=self.repo, stdout=out,
                                     stderr=err)
         self.addCleanup(self.reap, proc)
         deadline = time.monotonic() + HANG_S
@@ -2965,6 +2985,18 @@ class LeaseActLeaseTest(LeaseCase):
         kill_quiet(act_pid)
         self.wait_dead(act_pid)
         self.assertFalse(self.reads_held(), "the lease still reads held after its run and its act are both dead")
+
+    @unittest.skipIf(os.name == "nt", "a TERM sent to one process is a POSIX signal: the Windows run is stopped another way")
+    def test_a_term_to_the_run_reaches_its_act_and_the_lease_is_given_back(self):
+        self.need()
+        term_mark = self.marker("term")
+        proc, act_pid = self.start_act(ACT_TERM_CODE, term_mark)
+        self.assertTrue(_test_temp.pid_alive(act_pid), "scope: the act is not running when the run is sent its TERM")
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=HANG_S)
+        self.assertTrue(os.path.isfile(term_mark), "the act did not get the TERM sent to its run")
+        self.assertEqual(proc.returncode, 7, "the run did not exit with its act's code after a TERM: rc=%s" % proc.returncode)
+        self.assertTrue(self.is_free(), "the lease was not given back after a TERM ended its act")
 
     def test_a_killed_act_gives_its_lease_back_when_the_run_ends(self):
         self.need()
