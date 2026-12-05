@@ -1,0 +1,1 @@
+- closed-note-ledger-clause-all: From PR 4281. `_closed_reason` in hooks/feedback_guard.py adds the ledger clause to every closed-note refusal, even a bare `noted`. Seen: 2026-12-04 x1
