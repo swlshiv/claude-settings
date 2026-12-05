@@ -1256,6 +1256,16 @@ class RecordsStale(Tree):
         self.assertEqual(generator(root, "--check"), (0, "", ""))
         return root
 
+    def listed_tree(self, gitignore):
+        """A published tree that git holds, with a committed root .gitignore of text `gitignore`. Git does not track the
+        pages that the file lists, so each of them is an ignored local copy."""
+        root = self.published()
+        put(root, ".gitignore", gitignore)
+        fixture_git(root, "init", "-q")
+        fixture_git(root, "add", "-A")
+        fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
+        return root
+
     def test_b1_a_new_debt_fails_the_check_until_the_page_is_written_again(self):
         root = self.published()
         put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
@@ -1331,16 +1341,28 @@ class RecordsStale(Tree):
                 put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
                 self.assertEqual(generator(root, "--check", env=pr_env), (0, "", ""))
 
-    # A missing page is not a stale one: it passes on every kind of run, so no PR branch has to carry it (ruled 23:16 CST Dec 4, 2026, slice A).
-    def test_b7_a_missing_records_page_is_not_red_on_any_run(self):
+    # A missing records page passes only when the tracked .gitignore lists it, so git holds no copy and the page is off the
+    # tree. Unlisted, it is judged as before: a pull request run waives it, and every other run is red.
+    def test_b7_a_missing_records_page_is_red_off_a_pull_request_unless_gitignore_lists_it(self):
+        pulls = {"pull request %d" % i for i in range(len(self.PULL_REQUEST_RUNS))}
         for name, env in self.ANY_RUN:
-            with self.subTest(name):
+            want = 0 if name in pulls else 1
+            with self.subTest("not listed, " + name):
                 root = self.published()
                 self.records_text(root)  # a failure, not an error, while the page is not written
                 os.remove(os.path.join(root, "docs", "records.md"))
                 code, out, err = generator(root, "--check", env=env)
-                self.assertEqual(code, 0, "a missing records page is red on %s:\n%s%s" % (name, out, err))
-                self.assertEqual(out + err, "", "a missing records page prints on %s: %s" % (name, out + err))
+                self.assertEqual(code, want, "an unlisted missing records page: exit %d, want %d on %s:\n%s%s" % (code, want, name, out, err))
+                if want:
+                    self.assertIn("docs/records.md", out + err, name)
+                else:
+                    self.assertEqual(out + err, "", "a waived missing records page prints on %s: %s" % (name, out + err))
+            with self.subTest("listed, " + name):
+                root = self.listed_tree("docs/records.md\n")
+                os.remove(os.path.join(root, "docs", "records.md"))
+                code, out, err = generator(root, "--check", env=env)
+                self.assertEqual(code, 0, "a listed missing records page is red on %s:\n%s%s" % (name, out, err))
+                self.assertEqual(out + err, "", "a listed missing records page prints on %s: %s" % (name, out + err))
 
     def test_b8_on_a_push_to_the_default_branch_a_stale_page_is_red(self):
         # The signal that a merge made without the tool, or a failed rebuild, left main with a stale index.
