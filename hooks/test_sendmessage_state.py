@@ -1513,6 +1513,60 @@ class CostTests(unittest.TestCase):
         self.assertEqual(log.argvs, [argv], "group_members starts no child that children() counts; got %r" % log.argvs)
         self.assertEqual(members, [child.pid], "the one live member of the group it was given; got %r" % members)
 
+    def send_once(self, breakage):
+        """One plain send to a busy receiver, in this process, with the limits read broken as `breakage` says: "none" (the
+        repo's limits file), "import" (limits cannot be imported) or "json" (the limits file is not JSON). The judge calls
+        answer ok, so only the limits read can refuse. Returns (exit code, stdout, the exception the hook raised or None)."""
+        import contextlib
+        import io
+        folder = self.folder()
+        bad_file = os.path.join(folder, "limits.json")
+        with open(bad_file, "w", encoding="utf-8") as handle:
+            handle.write("{ not json")
+        payload = json.dumps({"session_id": "cost-send", "tool_name": "SendMessage",
+                              "tool_input": {"to": "peer", "message": "Done"}})
+
+        def ask_ok(answers, key, prompt, **kwargs):
+            answers[key] = ({"ok": True}, None)
+
+        patches = [mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": os.path.join(folder, "config")}),
+                   mock.patch.object(self.sm, "ask", ask_ok),
+                   mock.patch.object(self.sm, "receiver_state", lambda to: "busy"),
+                   mock.patch.object(sys, "stdin", io.StringIO(payload))]
+        if breakage == "import":
+            patches.append(mock.patch.dict(sys.modules, {"limits": None}))
+        elif breakage == "json":
+            patches.append(mock.patch.object(limits, "limits_path", lambda: bad_file))
+        out, code, error = io.StringIO(), None, None
+        with contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            stack.enter_context(contextlib.redirect_stdout(out))
+            try:
+                code = self.sm.main()
+            except SystemExit as done:  # guard_core.refuse prints its deny and exits
+                code = done.code
+            except Exception as exc:  # a crash is what this run reports, not an error of the case
+                error = exc
+        return code, out.getvalue(), error
+
+    def test_an_unreadable_limits_file_refuses_the_send_without_a_crash(self):
+        # Control: with the repo's limits the send is allowed. Then a limits.py that cannot be imported, and a limits.json that
+        # cannot be read: each refuses the send by the hook's deny line (exit 0) and neither crashes the hook.
+        code, printed, error = self.send_once("none")
+        self.assertEqual((code, printed, error), (0, "", None),
+                         "control: healthy limits allow the send; got code %r, stdout %r, error %r" % (code, printed, error))
+        for breakage in ("import", "json"):
+            with self.subTest(limits=breakage):
+                code, printed, error = self.send_once(breakage)
+                self.assertIsNone(error, "the hook crashed with %r when its limits were %s, so it did not refuse the send"
+                                  % (error, breakage))
+                self.assertEqual(code, 0, "the refusal exits %r, want 0" % (code,))
+                self.assertIn('"deny"', printed, "the send was not refused when its limits were %s; stdout %r"
+                              % (breakage, printed[:300]))
+                self.assertIn(self.sm.RULE, printed, "the refusal does not name rule %s; stdout %r"
+                              % (self.sm.RULE, printed[:300]))
+
 
 if __name__ == "__main__":
     write_launchers()
