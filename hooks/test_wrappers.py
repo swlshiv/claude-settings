@@ -774,7 +774,7 @@ def wiring_case():
     return True, "one SessionStart entry runs install_from_main.sh"
 
 
-def subagent_start_check(settings):
+def agent_start_check(settings):
     """SubagentStart in `settings` holds one hook, and it runs agent_brief.py. No second entry runs local_time.py --agent."""
     hooks = [h for group in settings["hooks"].get("SubagentStart", []) for h in group.get("hooks", [])]
     if len(hooks) != 1:
@@ -784,17 +784,17 @@ def subagent_start_check(settings):
     return True, "one SubagentStart entry runs hooks/agent_brief.py"
 
 
-def subagent_start_case():
+def agent_start_case():
     """SubagentStart in settings.json: one hook, and it runs agent_brief.py."""
-    return subagent_start_check(load())
+    return agent_start_check(load())
 
 
-def subagent_start_control():
+def agent_start_control():
     """Control, green on the old code: a settings holding one SubagentStart entry that runs agent_brief.py passes the same
     check, so the red above is the entry count and not the check."""
     one = {"hooks": {"SubagentStart": [{"hooks": [{"type": "command",
                                                    "command": 'g="$HOME/.claude/hooks/agent_brief.py"; exec python3 "$g"'}]}]}}
-    return subagent_start_check(one)
+    return agent_start_check(one)
 
 
 def refresh_case(uname_value, runs):
@@ -1240,9 +1240,9 @@ def build_cases():
     cases.append(("no advisory entry carries onFailure", check_advisory_no_onfailure))
     cases.append(("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL equals CLAUDE_CODE_SUBAGENT_MODEL",
                   check_env_agent_model))
-    cases.append(("SubagentStart: one hook entry in settings.json, and it runs hooks/agent_brief.py", subagent_start_case))
+    cases.append(("SubagentStart: one hook entry in settings.json, and it runs hooks/agent_brief.py", agent_start_case))
     cases.append(("SubagentStart: one hook control, a settings with one agent_brief entry passes the same check",
-                  subagent_start_control))
+                  agent_start_control))
     cases.append(("CLAUDE_CODE_SUBAGENT_MODEL is \"sonnet\"",
                   check_env_equals("CLAUDE_CODE_SUBAGENT_MODEL", "sonnet")))
     cases.append(("CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH is \"1\"",
