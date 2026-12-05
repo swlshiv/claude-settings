@@ -1702,7 +1702,10 @@ def _archive_copy_missing(where: str, remote: str, name: str) -> bool:
     base = guard_core.resolve_default_base(where, remote)
     if base is None:
         return False
-    default = "refs/remotes/%s/%s" % (remote, base.removeprefix(remote + "/"))
+    default_name = base.removeprefix(remote + "/")
+    if name == default_name:  # the default branch's delete is the force-push rule's, and no other ref could cover it
+        return False
+    default = "refs/remotes/%s/%s" % (remote, default_name)
     held = guard_core._git(where, "for-each-ref", "--format=%(refname)", "--contains", head.stdout.strip(),
                            default, "refs/remotes/%s/archive/" % remote)
     return held is not None and held.returncode == 0 and not [ref for ref in held.stdout.split() if ref != own]
