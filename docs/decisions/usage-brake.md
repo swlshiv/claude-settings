@@ -55,13 +55,13 @@ Built in `mods/session-board`. These are design picks, not owner rulings. Each o
 - Where it refuses: `tool.call`, not `tool.check`, because only `tool.call` carries `agentId` (type file, `AgentLoop`). The refusal names rule `usage-brake`.
 - Override: `hooks/override.py` `take` is the one home. A refusal runs one python start that calls `take`, writes the `guard.log` line and prints the override offer. A timed override or a scoped one lifts; a one-act blanket override never reaches an agent's call (`_take_override`). A python that cannot start leaves the refusal standing.
 - Platform: no switch. Python finds the config folder itself when the mod has none.
-- Cost: no process start while nothing refuses and below 93%. One python start per refusal, which also writes its one `guard.log` line (unmeasured). The wind-down starts python once for the handoff paths (as `/safe-stop` does), writes one store key per crossing, and deletes it at the first reading under 93% (unmeasured). No timer. The cases in `mods/session-board/session-board.test.mjs` ("usage brake") pin the zero starts, one start per refusal and one write per crossing.
+- Cost: no process start while nothing refuses and below 93%. At most one python start per refusal, which also writes its `guard.log` line (unmeasured). The wind-down starts python for the handoff paths, as `/safe-stop` does (unmeasured), and writes one store key per crossing (unmeasured). It deletes the key at the first reading under 93% (unmeasured). No timer. `mods/session-board/session-board.test.mjs` (the "usage brake" cases) pins the zero starts while nothing refuses, at most one start per refusal, and one store write per crossing.
 
 Departs from: the earlier build note read the override file directly and claimed zero process starts. The build asks `hooks/override.py` instead, so the override rules stay in one home, and pays one python start per refusal. It also sends the 93% prompt to every session, update-ready ones too, where the note said non-update-ready only: the session cannot know that a reload left its handoff current, and the prompt is cheap. It reads `session.measure` only, not `$.session.usage()` on the 30-second beat, and it refuses in `tool.call`, where the note said `tool.check`.
 
 Open points:
 
-- Whether a mod's `deny` reaches calls inside agents. Unmeasured. The type file says `tool.call` carries `agentId` for a subagent's loop, and the probes that tested the refusal hung. Until a probe returns, the 97% hard stop is certain for the main session only.
+- Whether a mod's `deny` reaches calls inside agents. Unmeasured. The type file says `tool.call` carries `agentId` for an agent's loop, and the probes that tested the refusal hung. Until a probe returns, the 97% hard stop is certain for the main session only.
   Probe: a test `tool.call` returns `{ deny }` for one tool name. An Agent then calls that tool. The probe records whether the inner call is refused.
 - Whether a workflow's agents and the engine's own forks pass through `tool.call` at all. The type file says they carry ids no agent list names. Unmeasured.
 
