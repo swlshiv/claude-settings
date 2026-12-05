@@ -98,7 +98,8 @@ payload_files() {
 }
 
 # Fake clone at $1 on branch main, with one commit. $2 is stub (marker installers), link (marker installers that
-# also link the config dir's settings.json, cases 68 to 70) or payload (the real install.sh and its manifest).
+# also link the config dir's settings.json, cases 68 to 70), file (a marker installer that writes the config dir's
+# settings.json in place, a regular file, case 68) or payload (the real install.sh and its manifest).
 # autocrlf is off: this host sets it on, and that would turn the scripts into CRLF.
 live_clone() {
   mkdir -p "$1"
@@ -113,6 +114,9 @@ live_clone() {
     stub_installers "$1"
     link_installer "$1"
     printf '{}\n' > "$1/settings.json"
+  elif [ "$2" = file ]; then
+    file_installer "$1"
+    printf '{"clone": "%s"}\n' "$(basename "$1")" > "$1/settings.json"
   else
     stub_installers "$1"
   fi
@@ -129,6 +133,19 @@ link_installer() {
 here=$(cd "$(dirname "$0")" && pwd)
 printf ran > "$here/ran-sh.txt"
 ln -sfn "$here/settings.json" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+EOF
+}
+
+# The marker installer for file: it writes the config dir's settings.json in place, as install.sh does now, so the
+# file is a regular copy of the clone's own settings.json and no link names the clone.
+file_installer() {
+  cat > "$1/install.sh" <<'EOF'
+#!/bin/sh
+here=$(cd "$(dirname "$0")" && pwd)
+printf ran > "$here/ran-sh.txt"
+cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+mkdir -p "$cfg"
+cat "$here/settings.json" > "$cfg/settings.json"
 EOF
 }
 
@@ -351,9 +368,9 @@ case7() {
   fi
 }
 
-# ---- Case 8: a branch switch in the clone does not change what the links point at ---------
+# ---- Case 8: a branch switch in the clone does not change the config's settings.json --------
 case8() {
-  name="case8: a branch switch in the clone does not change what the links point at"
+  name="case8: a branch switch in the clone does not change the config's settings.json, which is a regular file equal to the pin's"
   if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the link check cannot run"; return; fi
   d="$work/case8"; h="$d/home"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
   live_clone "$d/clone" payload
@@ -372,7 +389,6 @@ case8() {
   git -C "$d/linked" commit -q -am main
   c1=$(git -C "$d/linked" rev-parse HEAD)
   git -C "$d/clone" branch -f main "$c1"
-  git -C "$d/clone" show "$c1:settings.json" > "$work/case8.want"
   # The real install.sh takes the install lock too. A helper that holds the lock while it runs
   # install.sh makes install.sh wait on it and fail, so the short wait turns that into a visible red.
   export CLAUDE_SETTINGS_LOCK_WAIT=5
@@ -392,10 +408,10 @@ case8() {
     bad "$name" "pinned checkout is on a branch, expected a detached HEAD"
   elif [ "$(git -C "$d/clone" symbolic-ref -q HEAD)" != refs/heads/lane ]; then
     bad "$name" "the helper changed the clone's branch"
-  elif [ ! -L "$cfg/settings.json" ]; then
-    bad "$name" "settings.json in CLAUDE_CONFIG_DIR is not a link: $out"
-  elif ! cmp -s "$cfg/settings.json" "$work/case8.want"; then
-    bad "$name" "the link does not read main's settings.json, so it follows the clone's branch"
+  elif [ -L "$cfg/settings.json" ] || [ ! -f "$cfg/settings.json" ]; then
+    bad "$name" "settings.json in CLAUDE_CONFIG_DIR is not a regular file, so the install did not write it in place: $out"
+  elif ! cmp -s "$cfg/settings.json" "$d/clone-live/settings.json"; then
+    bad "$name" "the config's settings.json is not a copy of the pin's settings.json, so it may follow the clone's branch"
   else
     ok "$name"
   fi
@@ -1902,7 +1918,7 @@ case57() {
 # The pin sits at the stale copy of stable (c0). Origin has no stable branch, so the helper pins local main (m1)
 # and prints one WARN line. Its install.sh is the real one, so it must read the commit the helper pinned, not the stale copy.
 case58() {
-  name="case58: the helper with origin's stable deleted and the clone's copy stale runs the real install.sh, which exits 0, links the config and prints one WARN naming stable"
+  name="case58: the helper with origin's stable deleted and the clone's copy stale runs the real install.sh, which exits 0, writes the config's settings.json in place and prints one WARN naming stable"
   if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the link check cannot run"; return; fi
   d="$work/case58"; h="$d/home"; SHIM="$d/shim"
   hook_fixture "$d" trunk ahead payload
@@ -1924,8 +1940,8 @@ case58() {
     bad "$name" "install.sh refused the pin: it read the stale origin/stable copy, not the commit the helper pinned: $out"
   elif [ "$rc" -ne 0 ]; then bad "$name" "helper exited $rc: $out"
   elif grep -q 'exit=[1-9]' "$cfg/claude-settings-install.log" 2>/dev/null; then bad "$name" "an install log end line exited non-zero: $(cat "$cfg/claude-settings-install.log")"
-  elif [ ! -L "$cfg/settings.json" ]; then bad "$name" "settings.json in CLAUDE_CONFIG_DIR is not a link, so the install wrote no config link: $out"
-  elif ! cmp -s "$cfg/settings.json" "$d/clone-live/settings.json"; then bad "$name" "the settings.json link does not read the pinned checkout's file"
+  elif [ -L "$cfg/settings.json" ] || [ ! -f "$cfg/settings.json" ]; then bad "$name" "settings.json in CLAUDE_CONFIG_DIR is not a regular file, so the install did not write it in place: $out"
+  elif ! cmp -s "$cfg/settings.json" "$d/clone-live/settings.json"; then bad "$name" "the config's settings.json is not a copy of the pinned checkout's file"
   elif [ "$(git -C "$d/clone-live" rev-parse HEAD)" != "$m1" ]; then bad "$name" "the pinned checkout is at $(git -C "$d/clone-live" rev-parse HEAD), want local main $m1 once origin's stable is gone"
   elif [ "$warns" -ne 1 ]; then bad "$name" "want one WARN line in the run's output, got $warns: $out"
   elif ! printf '%s\n' "$out" | grep -q 'WARN.*stable'; then bad "$name" "the one WARN line does not name stable: $out"
@@ -2114,31 +2130,97 @@ case67() {
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
-# ---- Case 68: a run from a clone the live link does not name is refused; the link and the disk stay ----
-# The live link names clone A's pin, as A's first install left it. A run from clone B must not move the link:
-# it must exit non-zero and run no install.
+# ---- Case 68: a run from a clone the live install does not name is refused; the install and the disk stay ----
+# The live install names clone A, as A's first install left it: a link to A's pin (mode link, an older install's
+# act), or a regular settings.json that A's install wrote in place (mode file, the install's act now). A run from
+# clone B must not move it: it must exit non-zero and run no install. The file-mode rows after it are the runs that
+# must still install: a rerun from clone A, a rerun from a linked worktree of A, and a regular settings.json that no
+# clone record names.
 case68() {
-  name="case68: a run from a clone the live link does not name is refused, the link still names that clone, and no install runs"
-  if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the live link cannot be checked"; return; fi
-  d="$work/case68"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
-  live_clone "$d/clonea" link
-  live_clone "$d/cloneb" link
+  refused_from_clone_b link
+  refused_from_clone_b file
+  allowed_file_rerun root
+  allowed_file_rerun worktree
+  allowed_file_no_record
+}
+
+# refuse_names_a MODE DIR CFG: true when the live install names clone A ($DIR/clonea). Mode link: the link names A's
+# pin. Mode file: the regular settings.json holds A's copy (live_clone's file kind writes {"clone": "clonea"}).
+refuse_names_a() {
+  if [ "$1" = link ]; then
+    [ "$(link_dir "$3/settings.json")" = "$(realpwd "$2/clonea-live")" ]
+  else
+    [ -f "$3/settings.json" ] && [ ! -L "$3/settings.json" ] && [ "$(cat "$3/settings.json")" = '{"clone": "clonea"}' ]
+  fi
+}
+
+# refused_from_clone_b MODE: clone A installs, then clone B runs. Each row ends the same way: B's run is refused,
+# the live install still names A, and no install runs.
+refused_from_clone_b() {
+  mode="$1"
+  name="case68 ($mode): a run from a clone the live install does not name is refused, the live install still names that clone, and no install runs"
+  if [ "$mode" = link ] && [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the live link cannot be checked"; return; fi
+  d="$work/case68-$mode"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/clonea" "$mode"
+  live_clone "$d/cloneb" "$mode"
   run_live "$d/clonea"
-  if [ "$rc" -ne 0 ] || [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/clonea-live")" ]; then
-    bad "$name" "setup: the first install from clone A did not leave the live link at A's pin (exit $rc): $out"; return
+  if [ "$rc" -ne 0 ] || ! refuse_names_a "$mode" "$d" "$cfg"; then
+    bad "$name" "setup: the first install from clone A did not leave the live install naming A (exit $rc): $out"; return
   fi
   rm -f "$d/clonea-live/ran-sh.txt"
   run_live "$d/cloneb"
 
-  if [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/clonea-live")" ]; then
-    bad "$name" "a run from a temp clone repoints the live install: the link now names $(link_dir "$cfg/settings.json")"
-  elif [ "$rc" -eq 0 ]; then
+  if [ "$rc" -eq 0 ]; then
     bad "$name" "the run from clone B was not refused: it exited 0: $out"
+  elif ! refuse_names_a "$mode" "$d" "$cfg"; then
+    bad "$name" "a run from clone B was refused, but the live install no longer names clone A"
   elif [ -e "$d/clonea-live/ran-sh.txt" ] || [ -e "$d/cloneb-live/ran-sh.txt" ]; then
     bad "$name" "an install ran although the run from clone B was refused"
   else
     ok "$name"
   fi
+}
+
+# allowed_file_rerun KIND: clone A installs, then A reruns (KIND root), or a linked worktree of A reruns (KIND worktree).
+# Both runs come from clone A, so the record must not refuse them: exit 0, the install runs from A's pin, and the
+# record still names A. The setup check comes first, so a rerun that passes is a rerun past a record that names A.
+allowed_file_rerun() {
+  kind="$1"
+  name="case68 (file, same clone, $kind): a rerun from clone A, or from a linked worktree of A, is allowed, the install runs from A's pin, and the record still names A"
+  d="$work/case68-same-$kind"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/clonea" file
+  run_live "$d/clonea"
+  if [ "$rc" -ne 0 ] || [ "$(cat "$cfg/state/settings-clone" 2>/dev/null)" != "$(realpwd "$d/clonea/.git")" ]; then
+    bad "$name" "setup: the first install from clone A did not record clone A (exit $rc): $out"; return
+  fi
+  rm -f "$d/clonea-live/ran-sh.txt"
+  if [ "$kind" = worktree ]; then
+    git -C "$d/clonea" worktree add -q -b lane "$d/linked"
+    run_live "$d/linked"
+  else
+    run_live "$d/clonea"
+  fi
+  why=""
+  [ "$rc" -eq 0 ] || why="$why; the rerun exited $rc: $out"
+  [ -e "$d/clonea-live/ran-sh.txt" ] || why="$why; the install did not run from clone A's pin"
+  [ "$(cat "$cfg/state/settings-clone" 2>/dev/null)" = "$(realpwd "$d/clonea/.git")" ] || why="$why; the record no longer names clone A"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
+}
+
+# allowed_file_no_record: a regular settings.json that no clone record names is no refusal. The run from clone A
+# installs and writes the record, as a first install does.
+allowed_file_no_record() {
+  name="case68 (file, no record): a regular settings.json that no clone record names does not refuse a run from clone A; the install runs and the record names A"
+  d="$work/case68-norecord"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$cfg"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/clonea" file
+  printf '{"person": 1}\n' > "$cfg/settings.json"
+  if [ -e "$cfg/state/settings-clone" ]; then bad "$name" "setup: a clone record exists before the first run"; return; fi
+  run_live "$d/clonea"
+  why=""
+  [ "$rc" -eq 0 ] || why="$why; the run exited $rc: $out"
+  [ -e "$d/clonea-live/ran-sh.txt" ] || why="$why; the install did not run from clone A's pin"
+  [ "$(cat "$cfg/state/settings-clone" 2>/dev/null)" = "$(realpwd "$d/clonea/.git")" ] || why="$why; the record does not name clone A"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
 # ---- Case 69: a run from the clone the live link names still installs from its pin ----
