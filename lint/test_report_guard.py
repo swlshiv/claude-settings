@@ -36,6 +36,7 @@ import report_guard as RG  # noqa: E402  session_wording, the one detector for a
 import limits  # noqa: E402  the fixed limits and the judge margin rows (hooks/limits.json)
 import _transcript as TR  # noqa: E402  the transcript reads; the unit cases below call inactive_tool_use_ids (lint/_transcript.py)
 import test_call_judge as tcj  # noqa: E402  the model stub and git fixtures (one home)
+import decision_watch as DW  # noqa: E402  JUDGE_CALL_RULE, the rule of each judge call's guard.log line (hooks/decision_watch.py)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
 import test_refusal_note as hook_base  # noqa: E402  the route-rows seam name and fixture (one home, hooks/test_refusal_note.py)
@@ -8070,8 +8071,9 @@ class MistakeNamesGuardTests(unittest.TestCase):
 
 # The cost of one Stop (the past-ruling check, which reads the ruled store and the roadmap through git and makes one model
 # call). A reply that relays questions makes one past-ruling model call for all of them, and two git processes: the
-# ruled-store ls-tree and the roadmap cat-file. A reply with no question starts nothing. A refusal appends one line to
-# guard.log under the config dir, and writes no other file.
+# ruled-store ls-tree and the roadmap cat-file. A reply with no question starts nothing. Each judged call, an allow or a
+# refusal, appends its judge-call line to guard.log under the config dir (a refusal its deny line too), and writes no
+# other file (ruling 107a, owner 23:12 CST Dec 4, 2026).
 
 TWO_QUESTIONS = RELAY + "\n\n" + "Should the caps stay at 2x?"  # two different questions, not one repeated
 
@@ -8093,6 +8095,13 @@ class CostTests(unittest.TestCase):
         run["config"] = os.path.join(folder, "config")  # the config dir of this run, where guard.log is written
         return run
 
+    def assert_one_judge_call_line(self, run):
+        """An allow writes its one judge-call line after the verdict, and no other file (ruling 107a)."""
+        self.assertEqual(run["files"], ["guard.log"],
+                         "an allow writes its judge-call line and no other file; got %r" % run["files"])
+        self.assertEqual([line.split("\t")[3] for line in run["log"]], [DW.JUDGE_CALL_RULE],
+                         "one judge call, one judge-call line, its rule read from decision_watch; got %r" % run["log"])
+
     def test_a_reply_with_no_question_starts_nothing(self):
         run = self.stop(self.ci, DONE_ONLY, [[{"ok": True}, None]])
         self.assertEqual((run["models"], run["children"], run["files"]), ([], [], []))
@@ -8102,7 +8111,7 @@ class CostTests(unittest.TestCase):
         self.assertEqual(len(run["models"]), 1, "one question, one past-ruling call; got %r" % run["models"])
         self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
                          "two children, the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "an allow writes no file")
+        self.assert_one_judge_call_line(run)
 
     def test_two_relayed_questions_cost_one_model_call_and_two_git_reads(self):
         run = self.stop(self.ci, TWO_QUESTIONS, [[{"ok": True}, None]])
