@@ -7,9 +7,10 @@
 #   ~\.claude\agents\*.md    -> role definitions (builder, reviewer), symlink per file
 #   ~\.claude\lint\*         -> STE linter and report guard (needs python3 on PATH), symlink per file
 #   ~\.claude\hooks\*        -> PreToolUse guard + session-start line, symlink per file
-#   ~\.claude\settings.json  -> symlink to <clone>\settings.json (needs Developer Mode or admin),
-#                               falls back to a copy plus a git post-merge hook that re-copies
-#                               settings.json, agents\*.md, and lint\* after each git pull.
+#   ~\.claude\settings.json  -> a regular file, written in place from <clone>\settings.json (never a link)
+#   The agents and lint links fall back to copies when symlinks are not permitted (Developer Mode or
+#   admin); a git post-merge hook then re-copies agents\*.md and lint\*, and reruns this script when
+#   install.ps1 changed, after each git pull.
 $ErrorActionPreference = 'Stop'
 
 $ScriptPath = $MyInvocation.MyCommand.Path
@@ -220,8 +221,11 @@ function Resolve-PostMergeHook {
 }
 
 # Bandaid for machines without symlink rights: a git post-merge hook in this clone re-copies
-# settings.json into ~\.claude after every `git pull`, so pull stays the only update step.
-# Returns 'installed' or 'skipped', for the install-log summary.
+# settings.json, agents and lint into ~\.claude after every `git pull`, so pull stays the only update
+# step (decision post-merge-hook-is-a-fallback). The hook writes settings.json in place, as install.ps1
+# does, and leaves a link at that path alone. A post-merge hook that is not ours stays untouched.
+# Returns 'installed', 'skipped' or 'kept', for the install-log summary. 'kept': our hook could not be
+# rewritten (a handle holds it open), so the old one stays and the run goes on.
 function Install-PostMergeHook {
     $hooksDir = Join-Path $CloneDir '.git\hooks'
     if (-not (Test-Path $hooksDir)) { Log "no .git\hooks directory found; skipping post-merge hook"; return 'skipped' }
@@ -340,7 +344,21 @@ land_guard_set() {
 }
 dest="`$cfg/settings.json"
 if [ -f "`$repo/settings.json" ] && [ ! -L "`$dest" ]; then
-  put "`$repo/settings.json" "`$dest" && echo "claude-settings: refreshed `$dest"
+  # Written in place, as install.ps1 writes it: a running session re-reads the same file. A reader that
+  # holds it open can block the write for a moment, so retry for about 2.5 s, then leave it as it was.
+  n=0
+  until cat "`$repo/settings.json" > "`$dest" 2>/dev/null; do
+    n=`$((n + 1))
+    if [ "`$n" -ge 25 ]; then
+      echo "claude-settings: could not write `$dest; left as it was. Re-run install.ps1." >&2
+      mkdir -p "`$cfg"
+      echo "`$(stamp) post-merge: could not write `$dest" >> "`$log"
+      failed=1
+      break
+    fi
+    sleep 0.1
+  done
+  [ "`$n" -lt 25 ] && echo "claude-settings: refreshed `$dest"
 fi
 nl='
 '
@@ -388,9 +406,15 @@ exit "`$failed"
 "@
     $hook = $hook -replace "`r`n", "`n"
     $tmpPath = Join-Path $hooksDir 'post-merge.tmp'
-    [System.IO.File]::WriteAllText($tmpPath, $hook, (New-Object System.Text.UTF8Encoding $false))
-    Move-Item -Force $tmpPath $hookPath
-    Log "installed git post-merge hook; 'git pull' on main now refreshes settings.json, agents, and lint, and reruns install.ps1 when it changed. Merges on other branches are skipped."
+    try {
+        [System.IO.File]::WriteAllText($tmpPath, $hook, (New-Object System.Text.UTF8Encoding $false))
+        Move-Item -Force $tmpPath $hookPath
+    } catch {
+        Log "could not rewrite the post-merge hook at ${hookPath} ($($_.Exception.Message)); the old one stays"
+        try { Remove-Item -LiteralPath $tmpPath -Force -ErrorAction SilentlyContinue } catch { }
+        return 'kept'
+    }
+    Log "installed git post-merge hook; 'git pull' on main now refreshes agents and lint, and reruns install.ps1 when it changed. Merges on other branches are skipped."
     return 'installed'
 }
 
@@ -1049,52 +1073,82 @@ function Complete-Run([bool]$Failed) {
 $SrcJson    = Join-Path $RepoDir 'settings.json'
 $TargetJson = Join-Path $ClaudeDir 'settings.json'
 
-$item = Get-Item $TargetJson -ErrorAction SilentlyContinue
-if ($item -and $item.LinkType -eq 'SymbolicLink' -and $item.Target -eq $SrcJson) {
-    Log "$TargetJson already links to $SrcJson"
-    $HookMode = Resolve-PostMergeHook
-    Write-InstallLog -SettingsMode 'symlink' -AgentsMode $AgentsMode -HookMode $HookMode
-    Complete-Run $AgentFailed
-    Exit-Install $(if ($StillFailed.Count -gt 0) { 1 } else { 0 })
-}
-
-# A real file here is backed up before Install-File replaces it, whether it is a person's own
-# settings.json or this installer's earlier copy (a no-symlink-rights machine). On the first local
-# run, with no settings.json.orig yet, the backup is settings.json.orig: kept for good, never
-# pruned. Any other backup is settings.json.bak.<time>.<pid>, and only the newest of those stays;
-# a no-pid settings.json.bak.<time> from an older installer stays too. The backup is a copy, not a
-# move, so settings.json is never absent during the swap. If the copy fails, nothing is replaced.
-# This is the one exception to D: copy-mode-overwrites-no-backup.
-if ($item -and -not $item.LinkType) {
-    $keep = $false
-    $bak  = "$TargetJson.bak.$(Get-Date -Format yyyyMMddHHmmss).$PID"
-    if ($FirstLocalRun -and -not (Test-Path -LiteralPath "$TargetJson.orig")) { $keep = $true; $bak = "$TargetJson.orig" }
-    try { Copy-Item -LiteralPath $TargetJson -Destination $bak -ErrorAction Stop }
+# Local: settings.json is a regular file, written in place (same file), never a link. A running session
+# re-reads an in-place edit within seconds but never sees a link swapped (owner go 02:05 CST Dec 4,
+# fb-0205-1). A link an older install left is removed first, so the write never goes through it into the
+# clone. $SettingsShaFile holds the hash of what this installer last wrote: a real file that differs from
+# both that and the source was edited by a person or an app, so it is backed up before the write. On the
+# first local run, with no settings.json.orig yet, the backup is settings.json.orig: kept for good, never
+# pruned. Any other backup is settings.json.bak.<time>.<pid>, and only the newest of those stays; a
+# no-pid settings.json.bak.<time> from an older installer stays too. The backup is a copy. If the copy
+# fails, nothing is written. A file that cannot be read counts as edited, so it is copied, not skipped.
+$SettingsShaFile = Join-Path $ClaudeDir 'state\settings-last-write.sha256'
+$SrcSha = Get-FileSha $SrcJson
+$item = Get-Item -LiteralPath $TargetJson -Force -ErrorAction SilentlyContinue
+if ($item -and $item.LinkType) {
+    try { Remove-Leftover $TargetJson }
     catch {
-        Log "ERROR: cannot copy $TargetJson to ${bak}: $($_.Exception.Message); nothing replaced"
+        Log "ERROR: cannot remove the old link ${TargetJson}: $($_.Exception.Message); nothing written"
         Exit-Install 1
     }
-    if (-not $keep) {
-        # Match on Name, not a -Filter wildcard: in PS 5.1 `.*.*` can match an empty part, which would prune the no-pid backups.
-        foreach ($old in @(Get-ChildItem -LiteralPath (Split-Path $TargetJson -Parent) -Force | Where-Object { $_.Name -match '^settings\.json\.bak\.\d{14}\.\d+$' -and $_.Name -ne (Split-Path $bak -Leaf) })) {
-            try { Remove-Item -LiteralPath $old.FullName -Force -ErrorAction Stop }
-            catch { Log "could not remove the older backup $($old.FullName) ($($_.Exception.Message)); left behind" }
+    Log "removed the old link at $TargetJson"
+} elseif ($item) {
+    $curSha = $null
+    try { $curSha = Get-FileSha $TargetJson } catch { }
+    $lastSha = ''
+    if (Test-Path -LiteralPath $SettingsShaFile) { $lastSha = ([IO.File]::ReadAllText($SettingsShaFile)).Trim() }
+    if ($curSha -ne $lastSha -and $curSha -ne $SrcSha) {
+        $keep = $false
+        $bak  = "$TargetJson.bak.$(Get-Date -Format yyyyMMddHHmmss).$PID"
+        if ($FirstLocalRun -and -not (Test-Path -LiteralPath "$TargetJson.orig")) { $keep = $true; $bak = "$TargetJson.orig" }
+        try { Copy-Item -LiteralPath $TargetJson -Destination $bak -ErrorAction Stop }
+        catch {
+            Log "ERROR: cannot copy $TargetJson to ${bak}: $($_.Exception.Message); nothing replaced"
+            Exit-Install 1
         }
+        if (-not $keep) {
+            # Match on Name, not a -Filter wildcard: in PS 5.1 `.*.*` can match an empty part, which would prune the no-pid backups.
+            foreach ($old in @(Get-ChildItem -LiteralPath (Split-Path $TargetJson -Parent) -Force | Where-Object { $_.Name -match '^settings\.json\.bak\.\d{14}\.\d+$' -and $_.Name -ne (Split-Path $bak -Leaf) })) {
+                try { Remove-Item -LiteralPath $old.FullName -Force -ErrorAction Stop }
+                catch { Log "could not remove the older backup $($old.FullName) ($($_.Exception.Message)); left behind" }
+            }
+        }
+        Log "existing $TargetJson backed up to $bak; merge any keys you want (permissions, etc.) into $SrcJson"
     }
-    Log "existing $TargetJson backed up to $bak; merge any keys you want (permissions, etc.) into $SrcJson"
 }
 
-$how = Install-File $SrcJson $TargetJson
-if ($how -eq 'linked') {
-    Log "linked $TargetJson -> $SrcJson (git pull in the clone is now the whole update)"
-    Write-InstallLog -SettingsMode 'symlink' -AgentsMode $AgentsMode -HookMode (Resolve-PostMergeHook)
+$wrote = $true
+$curNow = $null
+if (Test-Path -LiteralPath $TargetJson -PathType Leaf) { try { $curNow = Get-FileSha $TargetJson } catch { } }
+if ($curNow -eq $SrcSha) {
+    Log "$TargetJson already holds $SrcJson"
 } else {
-    if ($how -eq 'copied') { Log "symlink not permitted (enable Windows Developer Mode, or run as admin); copied instead." }
-    $HookMode = Install-PostMergeHook
-    Write-InstallLog -SettingsMode $(if ($how -eq 'failed') { 'kept' } else { 'copy' }) -AgentsMode $AgentsMode -HookMode $HookMode
+    # A reader that has the file open (a Python import, say) can block the write for a moment: retry for
+    # about 2.5 s, then give up and leave the file as it was.
+    $srcBytes = [IO.File]::ReadAllBytes($SrcJson)
+    for ($try = 1; ; $try++) {
+        try { [IO.File]::WriteAllBytes($TargetJson, $srcBytes); break }
+        catch {
+            if ($try -ge 25) {
+                Log "could not write $TargetJson ($($_.Exception.Message)); $TargetJson unchanged"
+                $StillFailed[$TargetJson] = $SrcJson
+                $wrote = $false
+                break
+            }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+    if ($wrote) { Log "wrote $TargetJson in place from $SrcJson" }
 }
-if ($how -eq 'failed') { Resolve-Failures; if ($StillFailed.Count -gt 0) { $how = 'failed' } else { $how = 'copied' } }
-Complete-Run ($AgentFailed -or $how -eq 'failed')
+if ($wrote) {
+    # If the record cannot be written, the next run backs the file up once more: the safe side.
+    try {
+        New-Item -ItemType Directory -Force -Path (Split-Path $SettingsShaFile -Parent) | Out-Null
+        [IO.File]::WriteAllText($SettingsShaFile, "$SrcSha`n")
+    } catch { Log "WARNING: cannot write $SettingsShaFile ($($_.Exception.Message)); the next install backs up settings.json as if it were edited" }
+}
+Write-InstallLog -SettingsMode $(if ($wrote) { 'file' } else { 'kept' }) -AgentsMode $AgentsMode -HookMode (Resolve-PostMergeHook)
+Complete-Run ($AgentFailed -or -not $wrote)
 
 # ~\.claude\bin on the user PATH, so `merge` and `verdict` resolve in new sessions.
 if ($env:OS -ne 'Windows_NT') {

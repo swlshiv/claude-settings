@@ -15,7 +15,7 @@ Run `git fetch origin +refs/heads/roadmap:refs/remotes/origin/roadmap` before an
 
 Why: {{why}}
 Source: {{source}}
-Prior work: <#N|branch|none found>
+Prior work: <#N (state)|branch|none found for words>
 Fences: <coordinator names what not to change, by intent, with each exception>
 For test or merge changes, read decisions `test-practices` and `merge-practices`.
 
@@ -29,7 +29,7 @@ For test or merge changes, read decisions `test-practices` and `merge-practices`
 
 ## Failure classes
 
-Sort each failing test into class a, b, c or d (rule `outcomes-tests-are-statements`). Class d covers only a ruling quoted above.
+Sort each failing test into class a-d (rule `outcomes-tests-are-statements`). Class d covers only a ruling quoted above.
 Extend before add, red first (test-practices P12).
 Round 1 follows the store's round-1 review ruling. Round 3 is not automatic; that ruling says when.
 

@@ -76,12 +76,13 @@ def make_fixture(root, files=None, links=None):
 
 def escapes(dest):
     """(path, real path) of each entry under dest whose real path lies outside dest. Links are not followed into."""
-    root = os.path.realpath(dest)
+    # Windows realpath keeps the 8.3 short names of a link's target; a second pass expands them, so both sides spell one way
+    root = os.path.realpath(os.path.realpath(dest))
     found = []
     for folder, names, files in os.walk(dest):
         for name in names + files:
             path = os.path.join(folder, name)
-            real = os.path.realpath(path)
+            real = os.path.realpath(os.path.realpath(path))
             if os.path.commonpath([root, real]) != root:
                 found.append((os.path.relpath(path, dest), real))
     return found
@@ -114,7 +115,8 @@ class TreeExportSymlinkCases(unittest.TestCase):
         self.assertIsNone(error, "the export of a commit with a tracked symlink failed: %s" % error)
         link = os.path.join(dest, LINK_PATH)
         self.assertTrue(os.path.islink(link), "the tracked symlink is missing from the export")
-        self.assertEqual(os.readlink(link), LINK, "the exported link does not point at the tracked target")
+        # Windows follows a link target only when it is spelled with backslashes, so the export must write it that way
+        self.assertEqual(os.readlink(link), LINK.replace("/", os.sep), "the exported link does not point at the tracked target")
         self.assertEqual(self.read(link), SPEC, "reading the exported link does not give the target's text")
 
     def test_a_refused_symlink_leaves_the_target_text_at_its_path(self):
@@ -161,6 +163,15 @@ class TreeExportLinkTargetCases(unittest.TestCase):
         found = escapes(dest)
         self.assertEqual(found, [], "a link under the export still resolves outside it: %s" % found)
 
+    def assert_chain_held(self, dest, error, names):
+        """A chain through a link to the export. On POSIX it is refused by name; on Windows nothing is refused and nothing escapes."""
+        if os.name != "nt":
+            return self.assert_refused_by_name(dest, error, names)
+        # NTFS resolves ".." in a link target lexically: chain-b\..\secret.txt lands at dest\secret.txt and dangles, inside the export
+        self.assertIsNone(error, "Windows refused a chain that stays inside the export: %s" % error)
+        found = escapes(dest)
+        self.assertEqual(found, [], "on Windows a chain under the export resolves outside it: %s" % found)
+
     def test_a_direct_link_out_of_the_export_is_refused_by_name(self):
         dest, error = escape_export("direct", {"escape-link.txt": "../secret.txt"})
         self.assert_refused_by_name(dest, error, ["escape-link.txt"])
@@ -172,12 +183,12 @@ class TreeExportLinkTargetCases(unittest.TestCase):
 
     def test_a_chain_through_a_link_to_the_export_is_refused_by_name(self):
         dest, error = escape_export("chain", {"chain-a": "chain-b/../secret.txt", "chain-b": "."})
-        self.assert_refused_by_name(dest, error, ["chain-a"])
+        self.assert_chain_held(dest, error, ["chain-a"])
 
     def test_a_three_level_chain_out_of_the_export_is_refused_by_name(self):
         links = {"chain3-a": "chain3-b/../secret2.txt", "chain3-b": "chain3-c/..", "chain3-c": "."}
         dest, error = escape_export("chain3", links)
-        self.assert_refused_by_name(dest, error, ["chain3-a", "chain3-b"])
+        self.assert_chain_held(dest, error, ["chain3-a", "chain3-b"])
 
     def test_a_refused_link_to_a_tracked_directory_copies_its_contents(self):
         base = os.path.join(ROOT, "dirlink")

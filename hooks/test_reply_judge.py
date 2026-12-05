@@ -2425,8 +2425,11 @@ def case_search_total_stop_starts_only_the_judge_call():
     out, _imported, called = probe_ignored_stop(stop_payload(SEARCH_COUNT_REPLY), config=config, starts=starts,
                                                 answer=OK_ANSWER)
     check("cost, search Stop 2: the model is called", called, (out, called))
+    # The claude name set is copied from _is_claude in STUB_SOURCE: that helper lives in the child-process stub,
+    # so this case cannot call it. Same three names, so claude.EXE on Windows counts as the claude call.
     check("cost, search Stop 2: the trigger starts no process of its own, the only start is the claude call",
-          [os.path.basename(s["argv"][0]) for s in starts] == ["claude"], starts)
+          len(starts) == 1 and os.path.basename(str(starts[0]["argv"][0])).lower()
+          in ("claude", "claude.exe", "claude.cmd"), starts)
 
 
 # --------------------------------------------------------------------------- counts-from-rest: trigger words

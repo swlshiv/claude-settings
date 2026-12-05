@@ -408,7 +408,7 @@ function host(opts) {
     now: NOW, sid: ID, cwd: '/home/u/secret/repo/sub', repoRoot: '/home/u/secret/repo',
     git: '# branch.head main\n# branch.ab +0 -0\n', gitFail: null, agents: [], agentsExit: 0, liveAgents: [],
     agentListThrow: false, usageThrow: false, hang: false, submitFails: false,
-    python: null, context: { window: 1000, percent: 42 }, env: {}, placed: true,
+    python: null, context: { window: 1000, percent: 42 }, rateLimits: [], env: {}, placed: true,
     hooks: [], beats: [], registered: [], opened: [], logs: [], submitted: [], pythonCalls: [], pythonOpts: [], agentCalls: [], writes: [], gitCalls: [], gitHang: false,
     gitManual: false, gitPending: [], hangStore: false, hangId: false, holdStore: false, held: [], gitDelayMs: 0, timers: [], fake: false,
     ...opts,
@@ -441,7 +441,7 @@ function host(opts) {
     },
     session: {
       id: async () => { if (h.hangId) return never(); return h.sid }, cwd: async () => h.cwd, repo: async () => ({ root: h.repoRoot }),
-      usage: async () => { if (h.hang) return never(); if (h.usageThrow) throw new Error('usage read failed'); return { context: h.context } },
+      usage: async () => { if (h.hang) return never(); if (h.usageThrow) throw new Error('usage read failed'); return { context: h.context, rateLimits: h.rateLimits } },
     },
     agent: { list: async () => { if (h.hang) return never(); if (h.agentListThrow) throw new Error('agent list failed'); return h.liveAgents } },
     process: {
@@ -491,6 +491,13 @@ async function fire(h, event, e = {}, decision) {
   const hook = h.hooks.find(x => x.event === event && Object.entries(x.matcher).every(([k, v]) => e[k] === v))
   if (!hook) throw new Error(`no handler for ${event}`)
   return hook.fn(h.$, e, async () => (decision === undefined ? undefined : { decision }))
+}
+// Every hook for event that fits e, run in registration order, as the host chains them. The last next is the rest of
+// the host. With no hook it is that last step alone, so a case without its hook fails on its assert, not on a crash.
+async function chain(h, event, e, last) {
+  const hooks = h.hooks.filter(x => x.event === event && Object.entries(x.matcher).every(([k, v]) => e[k] === v))
+  const step = i => e2 => (i < hooks.length ? hooks[i].fn(h.$, e2, step(i + 1)) : last(e2))
+  return step(0)(e)
 }
 const pane = h => fire(h, 'ui.render', { surface: 'terminal', component: 'Pane', requestId: PANE, bodyColumns: 80 })
 const boardText = async h => (await fire(h, 'command.run', { command: 'board', args: 'text' })).text
@@ -1430,8 +1437,7 @@ await test('question box: an earlier deny stands and costs no read', async () =>
 
 // One tool call through the tool.call hook; `answer` is what the rest of the chain returns, or throws.
 async function callTool(h, tool, answer, input = {}) {
-  const hook = h.hooks.find(x => x.event === 'tool.call')
-  try { await hook.fn(h.$, { tool, input, tool_use_id: 'u-' + tool }, async () => { if (answer instanceof Error) throw answer; return answer }) } catch { /* the call failed */ }
+  try { await chain(h, 'tool.call', { tool, input, tool_use_id: 'u-' + tool }, async () => { if (answer instanceof Error) throw answer; return answer }) } catch { /* the call failed */ }
 }
 const STARTED = { result: { content: [{ type: 'text', text: 'session_x started' }] } }
 
@@ -1578,6 +1584,195 @@ await test("question box: GUARD_PY writes one guard.log line through the real gu
     const fields = readFileSync(join(cfg, 'guard.log'), 'utf8').trim().split('\t')
     same(fields.slice(1), ['AskUserQuestion', 'deny', 'question-box-while-work', 'agents=1 tasks=0', ID], 'guard.log fields after the time')
   } finally { rmSync(cfg, { recursive: true, force: true }) }
+})
+
+// ---- the usage brake (rule usage-brake): the session's rate-limit reading sets one level, and each refusal names the rule.
+// session.measure carries the windows. 90: no new work (Workflow, session starts, Agent/Task spawns that open no
+// finished work). 93: one wind-down prompt per crossing, the safe-stop text. 97: every main and agent call refused,
+// except one git push, status, add or commit line in the main session, and the handoff write. Every reading here is a
+// fixture: no case reads the machine's usage.
+
+const BRAKE = 'usage-brake'
+const win = (kind, percentUsed) => ({ kind, percentUsed, resetsAt: null })
+// The override read: 'override' (the LIFTED value in hooks/override.py) only for a call that names this rule, else no lift.
+const brakePy = lift => argv => ({ exitCode: 0, stdout: lift && argv.join(' ').includes(BRAKE) ? 'override\n' : 'None\n', stderr: '' })
+let callN = 0
+
+// A rate-limit reading, as the host raises session.measure. The usage mock answers the same windows.
+async function measure(h, rateLimits) {
+  h.rateLimits = rateLimits
+  await chain(h, 'session.measure', { rateLimits }, async e => e)
+  await settle()
+}
+
+// One tool call as the host runs it: the check, then the call. A brake may stop the call at either step.
+// refused: the check denied it, or the call never reached the tool. why: what the refusal carries.
+async function attempt(h, tool, input = {}, agentId) {
+  const e = { tool, input, tool_use_id: 'u' + ++callN, ...(agentId ? { agentId } : {}) }
+  const verdict = await chain(h, 'tool.check', e, async () => ({ decision: 'allow' }))
+  if (verdict && verdict.decision === 'deny') return { refused: true, why: JSON.stringify(verdict) }
+  let reached = false
+  const toolRuns = async () => { reached = true; return { result: { stdout: '', stderr: '', interrupted: false } } }
+  try {
+    const out = await chain(h, 'tool.call', e, toolRuns)
+    return { refused: !reached, why: JSON.stringify(out ?? null) }
+  } catch (err) {
+    return { refused: !reached, why: String((err && err.message) || err) }
+  }
+}
+const expectRefused = (r, why) => {
+  assert.ok(r.refused, `${why}: expected a refusal, the call ran`)
+  assert.match(r.why, /usage-brake/, `${why}: the refusal does not name rule usage-brake`)
+}
+const expectRuns = (r, why) => assert.ok(!r.refused, `${why}: expected the call to run, it was refused: ${r.why.slice(0, 120)}`)
+
+async function brakeHost(opts = {}) {
+  const h = await start({ python: brakePy(false), ...opts })
+  await fire(h, 'session.start', {})
+  return h
+}
+
+await test('usage brake reader: the higher of five_hour and seven_day sets the level; an empty list or spend_limit alone sets none', async () => {
+  const h = await brakeHost()
+  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow before any reading')
+  await measure(h, [])
+  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow after an empty rateLimits')
+  await measure(h, [win('spend_limit', 150)])
+  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow after spend_limit at 150% alone')
+  await measure(h, [win('five_hour', 10), win('seven_day', 20), win('spend_limit', 150)])
+  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow with all three windows, the two limits under 90%')
+  await measure(h, [win('five_hour', 50), win('seven_day', 91), win('spend_limit', 150)])
+  expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow with seven_day at 91% and five_hour at 50%')
+  await measure(h, [win('five_hour', 92), win('seven_day', 40)])
+  expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow with five_hour at 92% and seven_day at 40%')
+})
+
+await test('usage brake at 90%: Workflow and each session start are refused; at 89% they run', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('five_hour', 89)])
+  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow at 89%')
+  for (const tool of lib.SESSION_START_TOOLS) expectRuns(await attempt(h, tool, {}), `${tool} at 89%`)
+  await measure(h, [win('five_hour', 90)])
+  expectRefused(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow at 90%')
+  for (const tool of lib.SESSION_START_TOOLS) expectRefused(await attempt(h, tool, {}), `${tool} at 90%`)
+})
+
+await test('usage brake at 90%: an Agent or Task spawn is refused unless its type is reviewer, refuter or Explore, or its brief opens Round 2 of 3, Round 3 of 3 or Fix check', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('five_hour', 89)])
+  expectRuns(await attempt(h, 'Agent', { subagent_type: 'general-purpose', prompt: 'build it' }), 'Agent general-purpose at 89%')
+  await measure(h, [win('five_hour', 90)])
+  expectRefused(await attempt(h, 'Agent', { subagent_type: 'general-purpose', prompt: 'build it' }), 'Agent general-purpose at 90%')
+  expectRefused(await attempt(h, 'Task', { subagent_type: 'builder', prompt: 'Round 1 of 3\nbuild' }), 'Task builder, brief opens Round 1 of 3, at 90%')
+  expectRefused(await attempt(h, 'Agent', { subagent_type: 'builder', prompt: 'Intro\nRound 2 of 3' }), 'Agent builder, Round 2 of 3 on line two, at 90%')
+  for (const type of ['reviewer', 'refuter', 'Explore']) expectRuns(await attempt(h, 'Agent', { subagent_type: type, prompt: 'look' }), `Agent ${type} at 90%`)
+  expectRuns(await attempt(h, 'Task', { subagent_type: 'reviewer', prompt: 'review' }), 'Task reviewer at 90%')
+  for (const first of ['Round 2 of 3', 'Round 3 of 3', 'Fix check']) {
+    expectRuns(await attempt(h, 'Agent', { subagent_type: 'builder', prompt: `${first}\nfix` }), `Agent builder, brief opens ${first}, at 90%`)
+  }
+})
+
+await test('usage brake at 93%: one wind-down prompt per crossing, the safe-stop text, one store write; none again for the same crossing', async () => {
+  const h = await brakeHost({ python: pyOk() })
+  await measure(h, [win('five_hour', 92)])
+  same(h.submitted.length, 0, 'wind-down prompts at 92%')
+  const writes = h.writes.length
+  await measure(h, [win('five_hour', 93)])
+  same(h.submitted.length, 1, 'wind-down prompts after the 93% reading')
+  same(h.submitted[0], lib.safeStopMessage(PROMPT, HANDOFF), 'wind-down text is the safe-stop text')
+  same(h.writes.length - writes, 1, 'store writes for the 93% crossing')
+  await measure(h, [win('five_hour', 95)])
+  same(h.submitted.length, 1, 'wind-down prompts after a 95% reading in the same crossing')
+  await measure(h, [win('five_hour', 80)])
+  await measure(h, [win('five_hour', 93)])
+  same(h.submitted.length, 2, 'wind-down prompts after a new 93% crossing')
+  const reloaded = await brakeHost({ python: pyOk(), seed: [...h.store] })
+  await measure(reloaded, [win('five_hour', 95)])
+  same(reloaded.submitted.length, 0, 'wind-down prompts after a reload inside the crossing already sent')
+})
+
+// The git lines the brake lets through at 97%: one command, in the main session. The four verbs share one shape rule.
+const GIT_AT_97 = { push: 'git push origin HEAD:usage-brake-mod', status: 'git status', add: 'git add mods/session-board/hooks/lib.mjs', commit: 'git commit -m "fix"' }
+// Refused: a line the shell runs as more than one command. That is a chain character outside quotes (&&, ;, |, a backtick,
+// $(), a newline, a pipe after a fd duplicate), a file redirect (> or <, other than a fd duplicate), and a $( or a
+// backtick inside double quotes. A newline after a comment still ends the line.
+const CHAINED_AT_97 = b => [
+  `${b} && echo done`,
+  `${b}; echo done`,
+  `${b} | tee log`,
+  `${b} $(echo x)`,
+  `${b} \`echo x\``,
+  `${b}\necho done`,
+  `${b} "$(echo x)"`,
+  `${b} # note\necho done`,
+  `${b}#x; echo done`,
+  `${b} "don't"; echo done`,
+  `${b} 2>&1 | tee log`,
+  `${b} > out.txt`,
+  `${b} < list`,
+]
+// Allowed: one command. A fd duplicate (2>&1, >&2); chain characters inside quotes the shell does not expand, and a line
+// break inside double quotes; a comment with no line break after it; a lone quote inside a quoted word; a # inside a
+// word, such as foo#bar, which is no comment.
+const INERT_AT_97 = b => [
+  `${b} 2>&1`,
+  `${b} >&2`,
+  `${b} "note; a && b | c"`,
+  `${b} 'a; $(b) \`c\`'`,
+  `${b} "don't"`,
+  `${b} "fix #12; a"`,
+  `${b} "a\nb"`,
+  `${b} # then; rm -rf x`,
+  `${b} # a && b | c $(d)`,
+  `${b} foo#bar`,
+]
+
+await test('usage brake at 97%: every main and agent call is refused, except one git push, status, add or commit line in the main session, and the handoff write; at 96% they run', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('five_hour', 96)])
+  expectRuns(await attempt(h, 'Bash', { command: 'make test' }), 'Bash at 96%')
+  await measure(h, [win('five_hour', 97)])
+  expectRefused(await attempt(h, 'Bash', { command: 'make test' }), 'main Bash at 97%')
+  expectRefused(await attempt(h, 'Read', { file_path: '/r/a.ts' }), 'main Read at 97%')
+  expectRefused(await attempt(h, 'Bash', { command: 'make test' }, 'agent-1'), 'agent Bash at 97%')
+  expectRefused(await attempt(h, 'Agent', { subagent_type: 'Explore', prompt: 'look' }, 'agent-1'), 'agent spawn at 97%')
+  expectRuns(await attempt(h, 'Bash', { command: GIT_AT_97.push }), 'git push at 97%')
+  expectRefused(await attempt(h, 'Bash', { command: GIT_AT_97.push }, 'agent-1'), 'agent git push at 97%')
+  expectRuns(await attempt(h, 'Write', { file_path: HANDOFF, content: '# handoff' }), 'handoff write at 97%')
+  for (const verb of ['status', 'add', 'commit']) {
+    expectRuns(await attempt(h, 'Bash', { command: GIT_AT_97[verb] }), `main git ${verb} at 97%`)
+    expectRefused(await attempt(h, 'Bash', { command: GIT_AT_97[verb] }, 'agent-1'), `agent git ${verb} at 97%`)
+  }
+  expectRefused(await attempt(h, 'Bash', { command: 'git diff' }), 'main git diff at 97%')
+  expectRefused(await attempt(h, 'Bash', { command: 'git log -1' }), 'main git log at 97%')
+})
+
+await test('usage brake at 97%: a git push, status, add or commit line that runs a second command is refused; a fd duplicate, a quoted or commented chain character runs', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('five_hour', 97)])
+  expectRefused(await attempt(h, 'Bash', { command: 'make test' }), 'scope: main Bash at 97%')
+  for (const [verb, base] of Object.entries(GIT_AT_97)) {
+    for (const cmd of CHAINED_AT_97(base)) expectRefused(await attempt(h, 'Bash', { command: cmd }), `main git ${verb} at 97%, chained: ${JSON.stringify(cmd)}`)
+    for (const cmd of INERT_AT_97(base)) expectRuns(await attempt(h, 'Bash', { command: cmd }), `main git ${verb} at 97%, no second command: ${JSON.stringify(cmd)}`)
+  }
+  expectRuns(await attempt(h, 'Bash', { command: 'git commit -m "fix; a && b | c"' }), 'main git commit at 97%, chain characters in a quoted message')
+  expectRuns(await attempt(h, 'Bash', { command: 'git commit -m "fix #12; a"' }), 'main git commit at 97%, a # in a quoted message')
+  expectRuns(await attempt(h, 'Bash', { command: 'git commit -m "a\nb"' }), 'main git commit at 97%, a line break in a quoted message')
+})
+
+await test('usage brake override: an override for usage-brake lifts a refusal; no python starts while nothing is refused, at most one per refusal', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('five_hour', 50)])
+  const idle = h.pythonCalls.length
+  for (let i = 0; i < 20; i++) expectRuns(await attempt(h, 'Bash', { command: 'ls' }), 'Bash at 50%')
+  same(h.pythonCalls.length - idle, 0, 'python starts while nothing is refused')
+  await measure(h, [win('five_hour', 90)])
+  const before = h.pythonCalls.length
+  for (let i = 0; i < 3; i++) expectRefused(await attempt(h, 'Workflow', { script: 'x' }), `Workflow at 90%, refusal ${i + 1}, no override`)
+  const starts = h.pythonCalls.length - before
+  assert.ok(starts <= 3, `python starts for 3 refusals: ${starts}, want at most 3`)
+  h.python = brakePy(true)
+  expectRuns(await attempt(h, 'Workflow', { script: 'x' }), 'Workflow at 90% under an owner override for usage-brake')
 })
 
 const fails = results.filter(r => r.startsWith('FAIL')).length

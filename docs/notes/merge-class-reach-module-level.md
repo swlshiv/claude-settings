@@ -1,0 +1,1 @@
+- merge-class-reach-module-level: A change to the imports, the `__main__` block or a module-level statement of `merge/test_merge.py` reaches no class, so it gets no unit. Main skips those too. Found in PR 4324 (the Linux draft leg for reached test classes), round 3, finding F3. Seen: 2026-12-05 x1
