@@ -22,18 +22,16 @@ def _delarc_git(*args):
 
 
 def build_delarc():
-    """A bare remote and a checkout on main, pushed. merged-work sits at main's head, so origin/main covers it. open-work
-    has one commit on no default and no archive ref. parked-work has one commit, on archive/shelved (a name other than its
-    own). ghost-work has no ref at all, locally or on the remote."""
+    """A bare remote and a checkout on main, pushed. open-work has one commit on no default and no archive ref.
+    parked-work has one commit, on archive/shelved (a name other than its own). Then main moves past parked-work's base,
+    and merged-work sits at main's new head: origin/main covers it, and no archive branch does, since archive/shelved
+    stops at parked-work. ghost-work has no ref at all, locally or on the remote."""
     os.makedirs(DELARC_REMOTE, exist_ok=True)
     run_vcs(DELARC_REMOTE, "init", "-q", "--bare")
     make_repo(DELARC_REPO, {"base.txt": "base\n"})
     _delarc_git("remote", "add", "origin", slash(DELARC_REMOTE))
     _delarc_git("push", "-q", "origin", "main")
     _delarc_git("remote", "set-head", "origin", "main")
-    _delarc_git("checkout", "-q", "-b", "merged-work")
-    _delarc_git("push", "-q", "origin", "merged-work")
-    _delarc_git("checkout", "-q", "main")
     _delarc_git("checkout", "-q", "-b", "open-work")
     write(os.path.join(DELARC_REPO, "open.txt"), "found on no default and no archive ref\n")
     _delarc_git("add", "open.txt")
@@ -47,6 +45,14 @@ def build_delarc():
     _delarc_git("push", "-q", "origin", "parked-work")
     _delarc_git("push", "-q", "origin", "parked-work:refs/heads/archive/shelved")
     _delarc_git("checkout", "-q", "main")
+    # main moves past parked-work's base, so merged-work's head is on origin/main and on no archive branch.
+    write(os.path.join(DELARC_REPO, "main.txt"), "main's second commit\n")
+    _delarc_git("add", "main.txt")
+    _delarc_git(*IDENT, "commit", "-q", "-m", "main's second commit")
+    _delarc_git("push", "-q", "origin", "main")
+    _delarc_git("checkout", "-q", "-b", "merged-work")
+    _delarc_git("push", "-q", "origin", "merged-work")
+    _delarc_git("checkout", "-q", "main")
     # Read back what each case judges (P7): the four refs that exist, and no ref for ghost-work.
     for ref in ("refs/remotes/origin/merged-work", "refs/remotes/origin/open-work",
                 "refs/remotes/origin/parked-work", "refs/remotes/origin/archive/shelved"):
@@ -54,6 +60,14 @@ def build_delarc():
             sys.exit("fixture setup failed in build_fixtures: %s must exist in the delete checkout" % ref)
     if run_vcs(DELARC_REPO, "rev-parse", "--verify", "-q", "refs/remotes/origin/ghost-work").returncode == 0:
         sys.exit("fixture setup failed in build_fixtures: ghost-work must have no ref in the delete checkout")
+    # origin/main covers merged-work and archive/shelved does not, and origin/main does not cover open-work. A case
+    # judges the default arm and the archive arm apart only if these hold.
+    for head, ancestor, holds in (("refs/remotes/origin/merged-work", "refs/remotes/origin/main", True),
+                                  ("refs/remotes/origin/merged-work", "refs/remotes/origin/archive/shelved", False),
+                                  ("refs/remotes/origin/open-work", "refs/remotes/origin/main", False)):
+        if (run_vcs(DELARC_REPO, "merge-base", "--is-ancestor", head, ancestor).returncode == 0) != holds:
+            sys.exit("fixture setup failed in build_fixtures: %s must %s %s in the delete checkout"
+                     % (head, "be contained in" if holds else "not be contained in", ancestor))
 
 
 lazy_fixture([DELARC_REMOTE, DELARC_REPO], build_delarc)
