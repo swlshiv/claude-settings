@@ -558,7 +558,7 @@ def pass_result(*names):
 
 
 JOIN_WAIT = 0.5  # a call waits this long for a second call to join it, so overlap shows without a fixed sleep
-RELEASE_WAIT = 30.0  # a held control waits this long for the mutant it is held on, so no case hangs. A guard copy takes 0.9 s to lay out here once warm and 4.6 s on the first call (mutate_guard.lay_out, measured 2026-12-05), so the wait outlasts the copy the held mutant lays out
+RELEASE_WAIT = 30.0  # a held control waits this long for the mutant it is held on, so no case hangs. A guard copy takes 0.9 s to lay out here once warm and 4.6 s on the first call (mutate_guard.lay_out, measured on this PC), so the wait outlasts the copy the held mutant lays out
 RUN_LIMIT = 30.0  # main must return within this long, or the case reads a stall, not a hang. Each mutant and each control lays out a real copy, at 0.9 s warm here (measured as above): five warm copies take 4.5 s, so 4 s was too short
 
 
