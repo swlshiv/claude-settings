@@ -3557,5 +3557,27 @@ class GeneratedPageSet(unittest.TestCase):
             self.assertFalse(predicate(rel), "is_generated_page accepts %s, which the generator does not write" % rel)
 
 
+class OutFolder(Tree):
+    def test_g1_out_writes_the_pages_under_the_folder_and_changes_no_tracked_file(self):
+        # The tracked records page is stale and the tree is clean. --out writes the fresh pages to its folder and touches
+        # no tracked file.
+        root = self.tree(with_records())
+        self.publish(root)
+        fixture_git(root, "init", "-q")
+        fixture_git(root, "add", "-A")
+        fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
+        put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
+        fixture_git(root, "add", "-A")
+        fixture_git(root, "commit", "-q", "--no-verify", "-m", "debt, page not regenerated")
+        self.assertEqual(fixture_git(root, "status", "--porcelain"), "", "scope: the fixture tree must start clean")
+        folder = self.tree({})
+        code, out, err = generator(root, "--out", folder)
+        self.assertEqual(code, 0, "--out exit %d:\n%s%s" % (code, out, err))
+        for rel in ("docs/records.md", "docs/catalog.md"):
+            self.assertTrue(os.path.isfile(os.path.join(folder, *rel.split("/"))), "%s was not written under the --out folder" % rel)
+        self.assertIn("new-gap", read(os.path.join(folder, "docs", "records.md")))
+        self.assertEqual(fixture_git(root, "status", "--porcelain"), "", "--out changed a tracked file")
+
+
 if __name__ == "__main__":
     unittest.main()
