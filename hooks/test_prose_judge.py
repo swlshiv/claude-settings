@@ -221,10 +221,17 @@ def case_b_model_call_shape_and_timeout():
     _, _, stub = run(edit("decisions/a.md"))
     kw = stub.kwargs[0] if stub.kwargs else {}
     check("b: shape is the ok/not-ok verdict", kw.get("shape") == {"ok": (True, False)}, kw)
-    # Ruling 86e: a fail-open judge's inner limit is the command-hook-timeout row, with no margin under the app's kill.
+    # The call ends before the app's cut: below the command-hook-timeout row by judge-margin-prose. The settings row stays
+    # the row (ruling 86e), checked below.
     want = limits.limit("command-hook-timeout")
-    check("b: timeout is the command-hook-timeout row (%r s)" % want,
-          getattr(pj, "MODEL_TIMEOUT", None) == want and kw.get("timeout") == want, (getattr(pj, "MODEL_TIMEOUT", None), kw))
+    timeout = kw.get("timeout")
+    check("b: timeout is below the command-hook-timeout row (%r s)" % want,
+          isinstance(timeout, (int, float)) and timeout < want, kw)
+    ids = [found["id"] for found in limits.rows()]
+    check("b: limits.json has the row judge-margin-prose", "judge-margin-prose" in ids, ids)
+    margin = limits.limit("judge-margin-prose") if "judge-margin-prose" in ids else 0
+    check("b: timeout is at most the row less judge-margin-prose (%r s)" % (want - margin),
+          isinstance(timeout, (int, float)) and timeout <= want - margin, kw)
     try:
         with open(SETTINGS, encoding="utf-8") as f:
             rows = [h for e in json.load(f)["hooks"]["PreToolUse"] for h in e["hooks"]
