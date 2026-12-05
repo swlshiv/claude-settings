@@ -131,10 +131,10 @@ def _load_guard() -> None:
 # ------------------------------------------------------------------ the watched set
 #
 # The project's own settings files, the pair `shared_names.PROJECT_FROZEN_FILES` names. The
-# config directory is NOT watched here. Rule 7 refuses a write there, and `~/.claude/settings.json`
-# is a symlink onto the clone of claude-settings, which is deliberately unfrozen so that the
-# repository can edit its own source. A hash watch that followed that symlink would revert the
-# repository's own work.
+# config directory is NOT watched here. Rule 7 refuses a write there. `~/.claude/settings.json` is a
+# regular file the install writes in place from the clone of claude-settings, and the clone's own
+# settings.json is deliberately unfrozen so that the repository can edit its own source. A hash watch
+# there would revert the install's own write.
 # `shared_names` is stdlib only, so the fast exit reads the names before the guard loads.
 WATCHED_NAMES = tuple(name.lstrip("/") for name in PROJECT_FROZEN_FILES)
 

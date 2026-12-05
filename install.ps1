@@ -196,33 +196,12 @@ function Set-UserBinPath([string]$KeyPath, [string]$Bin) {
 
 $PostMergeMarker = '# claude-settings post-merge hook'
 
-# Link mode needs no hook, and a stale one of ours would copy files over the links after a merge.
-# Removes only a hook that carries our marker; any other post-merge hook stays untouched.
-# Returns 'removed', 'not needed' or 'delete failed', for the install-log summary.
-function Remove-PostMergeHook {
-    $hookPath = Join-Path $CloneDir '.git\hooks\post-merge'
-    if (-not (Test-Path -LiteralPath $hookPath)) { return 'not needed' }
-    if (-not ((Get-Content -Raw -LiteralPath $hookPath) -match [regex]::Escape($PostMergeMarker))) { return 'not needed' }
-    try { Remove-Item -LiteralPath $hookPath -Force -ErrorAction Stop }
-    catch {
-        $why = "could not delete the post-merge hook at ${hookPath}: $($_.Exception.Message)"
-        Log $why
-        Add-InstallLogLine "$(Get-LogTime) install.ps1: $why"
-        return 'delete failed'
-    }
-    Log "symlinks work; removed the post-merge hook at $hookPath"
-    return 'removed'
-}
-
-# Both link-mode exits call this. A copied agent or skill still needs the hook, so it stays then.
-function Resolve-PostMergeHook {
-    if ($AgentCopied) { return Install-PostMergeHook }
-    return Remove-PostMergeHook
-}
-
-# Bandaid for machines without symlink rights: a git post-merge hook in this clone re-copies
-# settings.json into ~\.claude after every `git pull`, so pull stays the only update step.
-# Returns 'installed' or 'skipped', for the install-log summary.
+# The git post-merge hook in this clone refreshes ~\.claude after every `git pull` on main, in every mode: it
+# reruns install.ps1 when settings.json (written in place, never a link) or install.ps1 changed, and re-copies
+# agents and lint where symlinks are not permitted (owner go 02:05 CST Dec 4, fb-0205-1; it replaces the
+# 2026-10-22 ruling that removed the hook when links worked). A post-merge hook that is not ours stays untouched.
+# Returns 'installed', 'skipped' or 'kept', for the install-log summary. 'kept': our hook could not be
+# rewritten (a handle holds it open), so the old one stays and the run goes on.
 function Install-PostMergeHook {
     $hooksDir = Join-Path $CloneDir '.git\hooks'
     if (-not (Test-Path $hooksDir)) { Log "no .git\hooks directory found; skipping post-merge hook"; return 'skipped' }
@@ -386,8 +365,14 @@ exit "`$failed"
 "@
     $hook = $hook -replace "`r`n", "`n"
     $tmpPath = Join-Path $hooksDir 'post-merge.tmp'
-    [System.IO.File]::WriteAllText($tmpPath, $hook, (New-Object System.Text.UTF8Encoding $false))
-    Move-Item -Force $tmpPath $hookPath
+    try {
+        [System.IO.File]::WriteAllText($tmpPath, $hook, (New-Object System.Text.UTF8Encoding $false))
+        Move-Item -Force $tmpPath $hookPath
+    } catch {
+        Log "could not rewrite the post-merge hook at ${hookPath} ($($_.Exception.Message)); the old one stays"
+        try { Remove-Item -LiteralPath $tmpPath -Force -ErrorAction SilentlyContinue } catch { }
+        return 'kept'
+    }
     Log "installed git post-merge hook; 'git pull' on main now refreshes settings.json, agents, and lint, and reruns install.ps1 when it changed. Merges on other branches are skipped."
     return 'installed'
 }
@@ -1121,7 +1106,7 @@ if ($wrote) {
         [IO.File]::WriteAllText($SettingsShaFile, "$SrcSha`n")
     } catch { Log "WARNING: cannot write $SettingsShaFile ($($_.Exception.Message)); the next install backs up settings.json as if it were edited" }
 }
-Write-InstallLog -SettingsMode $(if ($wrote) { 'file' } else { 'kept' }) -AgentsMode $AgentsMode -HookMode (Resolve-PostMergeHook)
+Write-InstallLog -SettingsMode $(if ($wrote) { 'file' } else { 'kept' }) -AgentsMode $AgentsMode -HookMode (Install-PostMergeHook)
 Complete-Run ($AgentFailed -or -not $wrote)
 
 # ~\.claude\bin on the user PATH, so `merge` and `verdict` resolve in new sessions.

@@ -520,7 +520,7 @@ if [ -n "$d" ] && [ -e "$d/.git" ]; then
     elif [ "${CLAUDE_SETTINGS_REF:-stable}" != main ] && [ -n "$stable_head" ] && [ -n "$pin_head" ] \
          && (cd "$d" 2>/dev/null && git merge-base --is-ancestor "$pin_head" "$stable_head" 2>/dev/null); then
       # The designed pin state is origin/stable's tip, so an older commit is a stalled pin, not an off-main checkout. A
-      # settings.json the app rewrote is the usual cause, so the line names it.
+      # settings.json the app rewrote through an older install's link is the usual cause, so the line names it.
       stable_behind=$(cd "$d" 2>/dev/null && git rev-list --count "$pin_head..$stable_head" 2>/dev/null)
       pin_dirty=""
       pin_status=$(cd "$d" 2>/dev/null && git status --porcelain --untracked-files=no 2>/dev/null)

@@ -1279,14 +1279,14 @@ FIRES_JQ='def fires($s): (.matcher // "") as $m
 # before the refresh replaced them. The generated file therefore drops those entries, and the
 # install runs them itself once the hooks are linked (see "cloud startup entries" below).
 # The refresh hook hands its stdin to install.sh, which reads the session source from it.
-# Locals get no refresh hook: their settings.json is a symlink into the clone.
+# Locals get no refresh hook: the local install writes their settings.json in place, from the pin.
 # A file that cannot be written fails the stage: a generation with no settings.json never goes live.
 cloud_settings() {
   cs_out="$1"
   HOOK_CMD='i=$(cat); curl -fsSL '"${RAW}"'/install.sh | CS_HOOK_INPUT="$i" bash -s -- --cloud'
   SRC_SHA=$(git -C "$SRC" rev-parse --short HEAD 2>/dev/null) || SRC_SHA="no git"
   if command -v jq >/dev/null 2>&1; then
-    # merge/cloud_allow.json: the `merge --confirm` and `merge --role` allow rules only a cloud session gets (a local settings.json links to the repo's, which holds only read-only merge modes and no --confirm or --role rule).
+    # merge/cloud_allow.json: the `merge --confirm` and `merge --role` allow rules only a cloud session gets (a local settings.json is a copy of the repo's, which holds only read-only merge modes and no --confirm or --role rule).
     # Read from the source checkout, never from main: launch.py's fallback and --dev run the checkout's own merge.py, and
     # the file landed in the same commit as that merge.py's role check. A checkout without the file gets no rules.
     ALLOW_FILE="$SRC/merge/cloud_allow.json"
@@ -1413,18 +1413,17 @@ fi
 if [ "$CLOUD" != 1 ]; then
   # Local: a regular file, written in place (same file, same inode), never a link. A running session
   # re-reads an in-place edit within seconds but never sees a link swapped (owner go 02:05 CST Dec 4,
-  # fb-0205-1). A link an older install left is removed first, so the write never goes through it
-  # into the checkout. SETTINGS_SHA_FILE holds the hash of what this installer last wrote: a real file
+  # fb-0205-1). A link an older install left is backed up like a file when its target holds an edit, then
+  # removed first, so the write never goes through it into the checkout. SETTINGS_SHA_FILE holds the hash of what this installer last wrote: a real file
   # that differs from both that and the source was edited by a person or an app, so it is backed up
   # first. The first-ever backup is settings.json.orig, kept for good (never overwritten, never
   # pruned). Any other backup is settings.json.bak.<time>.<pid>, and only the newest stays. Skill and
   # agent copies are still replaced with no backup (D: copy-mode-overwrites-no-backup).
   SETTINGS_SHA_FILE="$CLAUDE_DIR/state/settings-last-write.sha256"
   src_sha=$(sha256_of < "$SRC/settings.json")
-  if [ -L "$TARGET_JSON" ]; then
-    rm -f "$TARGET_JSON" || { log "ERROR: cannot remove the old link $TARGET_JSON; nothing written"; exit 1; }
-    log "removed the old link at $TARGET_JSON"
-  elif [ -e "$TARGET_JSON" ]; then
+  # -f follows a link, so a link to a file is judged and backed up by its target's content: an app that wrote
+  # through the old link edited the target. A dangling link has nothing to back up.
+  if [ -f "$TARGET_JSON" ]; then
     cur_sha=$(sha256_of < "$TARGET_JSON")
     last_sha=$(cat "$SETTINGS_SHA_FILE" 2>/dev/null)
     if [ "$cur_sha" != "$last_sha" ] && [ "$cur_sha" != "$src_sha" ]; then
@@ -1436,6 +1435,10 @@ if [ "$CLOUD" != 1 ]; then
       fi
       log "existing $TARGET_JSON backed up to $BAK; merge any keys you want into $SRC/settings.json"
     fi
+  fi
+  if [ -L "$TARGET_JSON" ]; then
+    rm -f "$TARGET_JSON" || { log "ERROR: cannot remove the old link $TARGET_JSON; nothing written"; exit 1; }
+    log "removed the old link at $TARGET_JSON"
   fi
   if [ -f "$TARGET_JSON" ] && [ "$(sha256_of < "$TARGET_JSON")" = "$src_sha" ]; then
     log "$TARGET_JSON already holds $SRC/settings.json"
