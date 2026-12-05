@@ -104,7 +104,7 @@
     "roles-brief-contents": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Judged by the Agent prompt hook (model claude-sonnet-5-5, hooks/call_judge.py) for builder, reviewer and test-author briefs only. Decision lane-brief-from-step covers every role's brief; record-writer, designer, design reviewer, refuter, Plan and Explore briefs have no brief-contents check. It moves to a mechanism after the hook makes a real catch."
+        "reason": "Judged by hooks/call_judge.py, a command hook on the Agent matcher that asks a model (claude-sonnet-5-5), for builder, reviewer and test-author briefs only. It passes a non-Explore brief under 60 words without judging it. Decision lane-brief-from-step covers every role's brief; record-writer, designer, design reviewer, refuter, Plan and Explore briefs have no brief-contents check. It moves to a mechanism after the hook makes a real catch."
       }
     },
     "roles-third-round-steps-up": {
