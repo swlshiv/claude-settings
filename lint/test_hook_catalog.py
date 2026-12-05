@@ -1352,14 +1352,22 @@ class RecordsStale(Tree):
         self.assertIn("decisions/old.md:7", out + err)
         self.assertIn("debts/empty.md", out + err)
 
-    def test_b10_the_catalog_page_stays_strict_on_a_pull_request(self):
-        # The pull request waiver covers the records page only.
+    def test_b10_the_catalog_page_is_red_when_stale_on_a_pull_request_and_passes_when_missing(self):
+        # The pull request waiver covers the records page only, so a stale catalog stays red on a pull request.
         root = self.published()
         put(root, "hooks/ok.py", '"""Does another thing now."""\nprint("ok")\n')
         code, out, err = generator(root, "--check", env={"GITHUB_BASE_REF": "main"})
         self.assertEqual(code, 1, out + err)
         self.assertIn("docs/catalog.md", out + err)
         self.assertNotIn("docs/records.md", out + err)
+        # Owner ruling, 23:16 CST Dec 4, 2026 (option c, slice A): a missing catalog passes on every kind of run.
+        for name, env in self.ANY_RUN:
+            with self.subTest(name):
+                root = self.published()
+                os.remove(os.path.join(root, "docs", "catalog.md"))
+                code, out, err = generator(root, "--check", env=env)
+                self.assertEqual(code, 0, "a missing catalog page is red on %s:\n%s%s" % (name, out, err))
+                self.assertEqual(out + err, "", "a missing catalog page prints on %s: %s" % (name, out + err))
 
     # A dispatched run of a lane branch waives the records page as a pull request run does. A lane cannot
     # commit the page (the guard records-page refuses it), so its run would be red for a page only the merge writes.
