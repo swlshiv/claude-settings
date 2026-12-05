@@ -1455,31 +1455,38 @@ from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.
 from shared_names import opens_fence  # noqa: E402
 
 
-def owner_names_model(payload, model, role=None) -> bool:
-    """True when the session holds the floor's model for `role` (held_model: the owner's judged word for haiku, scoped to
-    the roles it names, hold_covers_role), or when the owner's last typed turn names the floor's model `model` (a Haiku
-    name) and no mention of it is negated. A hold that names other roles lifts no spawn of `role`, though the text match
-    below may. A hold the latest turn negates ("Do not use haiku") is no hold (override.model_override). The plain text match
-    stays beside the hold, so a judge that fails never refuses a Haiku spawn the text match lets through. The turn is
+def owner_names_family(payload, family, role=None, turn=None) -> bool:
+    """True when the session holds the model `family` (held_model, scoped to the roles it names, hold_covers_role), or when
+    the owner's last typed turn names `family` and no mention of it is negated. The one reader of an owner-typed model word,
+    for any family of shared_names.MODEL_FAMILIES: owner_names_model reads it for the floor's Haiku, hooks/start_check.py for
+    the model a started session runs. A hold that names other roles lifts no spawn of `role`, though the text match below
+    may. A hold the latest turn negates ("Do not use haiku") is no hold (override.model_override). The plain text match
+    stays beside the hold, so a judge that fails never refuses what the text match lets through. The turn is
     override.latest_owner_text, read from the payload's transcript_path on demand, and its mentions are read by
     override.model_mentions (pasted and machine blocks stripped: that text is not the owner's words; a mention is a word
-    that holds FLOOR_WORD, so `claude-haiku-4-5` and `haiku-4.5` count; one negated mention refuses the whole turn, "use
+    that holds the family word, so `claude-haiku-4-5` and `haiku-4.5` count; one negated mention refuses the whole turn, "use
     haiku. No, not haiku, use sonnet"; "Not sonnet but haiku" and "Instead use haiku" name it). No transcript_path, an
-    unreadable transcript, no mention or a model that is not Haiku is False, so the refusal stands."""
-    transcript = payload.get("transcript_path") if isinstance(payload, dict) else None
-    if not below_the_floor(model):
-        return False
+    unreadable transcript or no mention is False. `turn`, when it is a string, is the owner's words to read in place of the
+    transcript's last turn: a caller that judges an earlier turn (hooks/start_check.py reads the turn before a start_session
+    call) passes it, and "" is a turn with no words."""
     held = held_model(payload)
-    if held and held["model"] == FLOOR_WORD and hold_covers_role(held, role):
+    if held and held["model"] == family and hold_covers_role(held, role):
         return True
-    if not isinstance(transcript, str) or not transcript:
+    transcript = payload.get("transcript_path") if isinstance(payload, dict) else None
+    if not isinstance(turn, str) and (not isinstance(transcript, str) or not transcript):
         return False
     try:
         import override
-        named, negated = override.model_mentions(override.latest_owner_text(transcript), FLOOR_WORD)
+        named, negated = override.model_mentions(turn if isinstance(turn, str) else override.latest_owner_text(transcript), family)
     except Exception:
         return False
     return named and not negated
+
+
+def owner_names_model(payload, model, role=None) -> bool:
+    """True when the owner names the floor's model `model` (a Haiku name): owner_names_family for FLOOR_WORD. A model that
+    is not Haiku is False, so the refusal stands. The Opus ceiling (agent-model-cap) never reads it."""
+    return below_the_floor(model) and owner_names_family(payload, FLOOR_WORD, role)
 
 
 # The lane-start rules, judged together for one create_session that tags a lane. The order is the order the rules refused
