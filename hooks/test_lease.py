@@ -2749,6 +2749,30 @@ ACT_REFUSE_CHILD_HOOK = (
     "done\n"
     "exit 0\n"
 )
+# The remote's pre-receive hook for the window between a run's handler and its `go`. On a record that names a child it writes the child's pid
+# to the file in ACT_SIGNAL_MARK, sends the run a TERM (the run's pid is the record's pid line), and waits until the stand-in is a zombie, so
+# the stand-in is down before the push returns. Other pushes pass. The poll ends the moment the stand-in is down; 400 polls bound a case whose
+# TERM never lands.
+ACT_SIGNAL_CHILD_HOOK = (
+    "#!/bin/sh\n"
+    "while read old new ref; do\n"
+    "    record=$(git cat-file commit \"$new\")\n"
+    "    child=$(printf '%s\\n' \"$record\" | sed -n 's/^child: //p')\n"
+    "    if [ -n \"$child\" ]; then\n"
+    "        run=$(printf '%s\\n' \"$record\" | sed -n 's/^pid: //p')\n"
+    "        echo \"$child\" > \"$ACT_SIGNAL_MARK\"\n"
+    "        kill -TERM \"$run\"\n"
+    "        n=0\n"
+    "        while [ \"$n\" -lt 400 ]; do\n"
+    "            state=$(ps -o stat= -p \"$child\" 2>/dev/null)\n"
+    "            case \"$state\" in ''|Z*) break ;; esac\n"
+    "            n=$((n + 1))\n"
+    "            sleep 0.05\n"
+    "        done\n"
+    "    fi\n"
+    "done\n"
+    "exit 0\n"
+)
 # The act writes its pid where the case can read it, then sleeps until the case ends it. The 60 s only bounds a case whose kill never comes.
 ACT_SLEEP_CODE = (
     "import os, sys, time\n"
@@ -2825,13 +2849,17 @@ class LeaseActLeaseTest(LeaseCase):
                 self.fail("the lease record never named the act's pid %d as its child" % act_pid)
             time.sleep(0.05)  # time-pinned-ok: a poll of the remote's record; it ends the moment the child line lands, and HANG_S caps it
 
+    def install_pre_receive(self, text):
+        """Write `text` as this case's remote's pre-receive hook. A fixture: the hook runs on every push the case makes to the remote."""
+        hook = os.path.join(self.remote, "hooks", "pre-receive")
+        with open(hook, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+        os.chmod(hook, 0o755)
+
     def refuse_child_records(self):
         """Install ACT_REFUSE_CHILD_HOOK as this case's remote's pre-receive hook, and check it refuses a record that names a child and takes a
         plain one. A fixture."""
-        hook = os.path.join(self.remote, "hooks", "pre-receive")
-        with open(hook, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(ACT_REFUSE_CHILD_HOOK)
-        os.chmod(hook, 0o755)
+        self.install_pre_receive(ACT_REFUSE_CHILD_HOOK)
         self.assertIsNotNone(self.make_record("lease %s\nholder: %s" % (NAME, BETA)), "control: the hook refused a plain record")
         with self.assertRaises(subprocess.CalledProcessError, msg="control: the hook took a record that names a child"):
             self.make_record("lease %s\nholder: %s\nchild: 1" % (NAME, ALPHA))
@@ -3069,6 +3097,26 @@ class LeaseActLeaseTest(LeaseCase):
         self.assertTrue(os.path.isfile(term_mark), "the act did not get the TERM sent to its run")
         self.assertEqual(proc.returncode, 7, "the run did not exit with its act's code after a TERM: rc=%s" % proc.returncode)
         self.assertTrue(self.is_free(), "the lease was not given back after a TERM ended its act")
+
+    @unittest.skipIf(os.name == "nt", "the hook's TERM to the run is a POSIX signal: on Windows a signal to the run is a CTRL_BREAK to the "
+                                      "stand-in's group, so this window is not forced there")
+    def test_a_term_between_the_handler_and_go_gives_the_lease_back_and_the_command_never_runs(self):
+        """The TERM lands while the run pushes its child record: its handler is installed and `go` has not run. The pre-receive hook sends the
+        TERM when that record arrives, and waits for the stand-in to be down before it accepts the push, so the order is forced, not raced."""
+        self.need()
+        signal_mark = os.path.join(self.base, "signalled")
+        os.environ["ACT_SIGNAL_MARK"] = signal_mark
+        self.install_pre_receive(ACT_SIGNAL_CHILD_HOOK)
+        result = self.run_act(ALPHA, self.mark_cmd("never"))
+        self.assertTrue(os.path.isfile(signal_mark), "scope: no TERM landed while the child record was in flight, so the window was not reached: "
+                        + result.stderr)
+        self.assertEqual(result.returncode, 128 + signal.SIGTERM,
+                         "the run did not exit 128 plus SIGTERM after a TERM stopped it before its command started: rc=%s" % result.returncode)
+        self.assertIn("the command never ran", result.stderr,
+                      "the run did not say the command never ran after a TERM stopped it before the command started")
+        self.assertNotIn("Traceback", result.stderr, "the run died with a traceback when a TERM stopped it before its command started")
+        self.assertFalse(os.path.exists(self.marker("never")), "the command ran after a TERM that landed before it started")
+        self.assertTrue(self.is_free(), "the lease was not given back after a TERM stopped the run before its command started")
 
     def test_a_killed_act_gives_its_lease_back_when_the_run_ends(self):
         self.need()
