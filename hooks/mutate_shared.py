@@ -94,6 +94,13 @@ def module_files(folder: str):
                   if name.endswith(".py") and not name.startswith(("test_", "mutate_", "prove_")))
 
 
+def data_files(folder: str):
+    """Every JSON file directly in `folder`: the data a hook reads beside itself, such as limits.json (read by
+    limits.py), route_rows.json and ci_wait_cap.json. A copy takes this listing with its modules, so a new data file
+    cannot be missing from the copy and fail a read only in the mutation shards."""
+    return sorted(os.path.join(folder, name) for name in os.listdir(folder) if name.endswith(".json"))
+
+
 class MutantFileError(Exception):
     """A file in the mutant folder that cannot supply rows. Its message names the file, so a run that would drop rows ends."""
 
@@ -143,10 +150,11 @@ def assemble_mutations(table, folder: str):
 
 
 def guard_tree(dest: str) -> None:
-    """Copy every module in HOOKS_DIR (module_files) into `dest`, so a copied guard.py finds its
-    siblings beside it, never the real ones, and a module they import cannot be left out."""
+    """Copy every module in HOOKS_DIR (module_files) and every data file beside them (data_files) into `dest`, so a
+    copied guard.py finds its siblings beside it, never the real ones, and a module they import or a file they read
+    cannot be left out."""
     os.makedirs(dest, exist_ok=True)
-    for path in module_files(HOOKS_DIR):
+    for path in module_files(HOOKS_DIR) + data_files(HOOKS_DIR):
         shutil.copy(path, dest)
     # precompact_handoff reads its section names from this file; a copy without it makes no stand reads.
     prompt = os.path.join(HOOKS_DIR, "precompact_handoff_prompt.md")

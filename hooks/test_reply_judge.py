@@ -117,7 +117,7 @@ def _fake_run(argv, **kwargs):
         # when the prompt holds the marker id RJ_DOABLE_ID, else the judge answers ok.
         marker = os.environ.get("RJ_DOABLE_ID") or ""
         if marker and marker in (stdin or ""):
-            return subprocess.CompletedProcess(argv, 0, json.dumps({"result": os.environ.get("RJ_ANSWER", "")}), "")
+            return subprocess.CompletedProcess(argv, 0, json.dumps(dict(json.loads(os.environ.get("RJ_DURATIONS") or "{}"), result=os.environ.get("RJ_ANSWER", ""))), "")
         return subprocess.CompletedProcess(argv, 0, json.dumps({"result": json.dumps({"ok": True})}), "")
     if scenario == "timeout":
         raise subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
@@ -127,7 +127,7 @@ def _fake_run(argv, **kwargs):
         return subprocess.CompletedProcess(argv, 0, "this is not json", "")
     if scenario == "nojson_answer":
         return subprocess.CompletedProcess(argv, 0, json.dumps({"result": "Looks fine to me."}), "")
-    return subprocess.CompletedProcess(argv, 0, json.dumps({"result": os.environ.get("RJ_ANSWER", "")}), "")
+    return subprocess.CompletedProcess(argv, 0, json.dumps(dict(json.loads(os.environ.get("RJ_DURATIONS") or "{}"), result=os.environ.get("RJ_ANSWER", ""))), "")
 
 
 if os.environ.get("RJ_OPENS"):
@@ -269,6 +269,7 @@ def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, ses
         PYTHONPATH=STUB_DIR,
         RJ_SCENARIO=scenario,
         RJ_ANSWER=answer,
+        RJ_DURATIONS=json.dumps(cost_probe.ENVELOPE_DURATIONS),  # the envelope a model call returns, as the app writes it
         RJ_DOABLE_ID=doable,
         RJ_RECORD=os.path.join(base, "calls.jsonl"),
         RJ_LOADED=os.path.join(base, "loaded"),
@@ -1506,6 +1507,8 @@ def case_finding_writes_one_guard_log_line():
         check("guard.log: tool Stop, decision noted", parts[1:3] == ["Stop", "noted"], parts)
         check("guard.log: rule is the id the reason names", parts[3] == "output-never-hand-off-doable-step", parts)
         check("guard.log: matched carries the Stop number", "stop=2" in parts[4].split(), parts)
+        check("guard.log: matched opens with the envelope's durations (ruling 86e)",
+              parts[4].startswith(cost_probe.LINE_DURATIONS), parts)
         check("guard.log: session is the last field", parts[5] == "c45-session", parts)
     sys.path.insert(0, os.path.join(REPO_ROOT, "lint"))
     import guard_log_report
@@ -1515,6 +1518,22 @@ def case_finding_writes_one_guard_log_line():
           and row.rule == "output-never-hand-off-doable-step", row)
     check("guard.log: finding still goes out as additionalContext, exit 0",
           run.code == 0 and parse_stdout(run) is not None, (run.code, run.out))
+
+
+def case_finding_line_keeps_the_durations_under_the_log_cut():
+    # The log cuts matched at its end (guard_core LOG_MAX_MATCHED), so the durations sit at the front: a long reason still
+    # leaves them in the line (ruling 86e, the cost reader reads them there).
+    long_reason = "output-never-hand-off-doable-step: " + "name the reason and the check. " * 12
+    run, config = second_stop(IN_BOLD, answer=json.dumps({"ok": False, "reason": long_reason}), label="c45-cut")
+    parts = (guard_lines(config) or [""])[0].split("\t")
+    check("guard.log cut: one line for the long finding", len(parts) == 6, parts)
+    if len(parts) == 6:
+        check("guard.log cut: matched still opens with the envelope's durations",
+              parts[4].startswith(cost_probe.LINE_DURATIONS), parts)
+        import guard_core  # the one home of the matched field's limit (LOG_MAX_MATCHED)
+        check("guard.log cut: matched is cut to the log's limit",
+              0 < len(parts[4]) <= guard_core.LOG_MAX_MATCHED and len(long_reason) > guard_core.LOG_MAX_MATCHED,
+              (len(parts[4]), guard_core.LOG_MAX_MATCHED))
 
 
 def case_finding_without_known_rule_logs_the_judge_id():
@@ -2956,6 +2975,7 @@ CASES = (
     case_label_forms_judged_and_non_labels_not,
     case_prompt_asks_for_reason_and_check,
     case_finding_writes_one_guard_log_line,
+    case_finding_line_keeps_the_durations_under_the_log_cut,
     case_finding_without_known_rule_logs_the_judge_id,
     case_ok_verdict_writes_no_guard_log_line,
     case_guard_log_failure_fails_open,
@@ -3074,7 +3094,7 @@ class CostTests(unittest.TestCase):
     def setUpClass(cls):
         cls.base = os.path.join(ROOT, "cost")  # a subfolder of this run's ROOT: the run removes ROOT, not this
         os.makedirs(cls.base, exist_ok=True)
-        cls.model_timeout = limits.limit("reply-judge-model-seconds")  # the hook reads this row at call time
+        cls.model_timeout = limits.limit("command-hook-timeout")  # the hook reads this row at call time (ruling 86e)
 
     @classmethod
     def tearDownClass(cls):
@@ -3098,23 +3118,26 @@ class CostTests(unittest.TestCase):
         run = self.stop(self.folder(), stop_hook(), [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "Stop 1 is judged: one model call, got %r" % run["models"])
         self.assertEqual(run["models"][0]["timeout"], self.model_timeout,
-                         "the one call waits %r s, want the limit the limits file rules" % run["models"][0]["timeout"])
-        self.assertEqual(run["models"][0]["timeout"], 45,
-                         "the one call waits %r s, want the ruled 45 s (owner ruling 21:54 CST Dec 3, 2026)"
-                         % run["models"][0]["timeout"])
+                         "the one call waits %r s, want the command-hook-timeout row's %r s (ruling 86e)"
+                         % (run["models"][0]["timeout"], self.model_timeout))
         self.assertEqual(run["children"], [], "the judge starts no child of its own")
         self.assertEqual(run["out"].strip(), "", "an allow prints nothing")
         self.assertEqual(len(run["files"]), 1, "a judged allow writes the counter only; got %r" % run["files"])
         self.assertTrue(run["files"][0].startswith("state/reply-judge/"), run["files"])
 
-    def test_the_reply_judge_settings_row_allows_the_ruled_50_seconds(self):
+    def test_the_reply_judge_settings_row_allows_the_command_hook_timeout_row(self):
         row = cost_probe.settings_timeout("reply_judge.py", "Stop")
-        self.assertEqual(row, 50, "the reply judge's Stop row allows %r s, want the ruled 50 s" % row)
+        self.assertEqual(row, self.model_timeout,
+                         "the reply judge's Stop row allows %r s, want the command-hook-timeout row's %r s (ruling 86e)"
+                         % (row, self.model_timeout))
 
     def test_the_one_call_fits_the_reply_judge_settings_row_timeout(self):
         row = cost_probe.settings_timeout("reply_judge.py", "Stop")
         self.assertIsNotNone(row, "settings.json has a Stop row for reply_judge.py")
-        self.assertLess(self.model_timeout, row, "the model call's timeout must end before the row's hook timeout")
+        # The Stop entry is async: the app does not enforce its timeout (the hooks doc), so the call may equal the row.
+        self.assertLessEqual(self.model_timeout, row,
+                             "the model call's %r s outlasts the reply judge's Stop row, %r s (ruling 86e)"
+                             % (self.model_timeout, row))
 
     def test_a_missing_limit_row_fails_open_with_one_stderr_line(self):
         folder = self.folder()
@@ -3126,7 +3149,7 @@ class CostTests(unittest.TestCase):
         limits_file = os.path.join(hooks, "limits.json")
         with open(limits_file, encoding="utf-8") as handle:
             data = json.load(handle)
-        data["rows"] = [row for row in data["rows"] if row.get("id") != "reply-judge-model-seconds"]
+        data["rows"] = [row for row in data["rows"] if row.get("id") != "command-hook-timeout"]
         with open(limits_file, "w", encoding="utf-8") as handle:
             json.dump(data, handle)
         # COST_HOOKS names the copy, so the probe imports the copy's decision_watch and, through it, the copy's limits
@@ -3134,7 +3157,9 @@ class CostTests(unittest.TestCase):
                                   [[{"ok": True}, None]], env={"COST_HOOKS": hooks})
         self.assertEqual(run["code"], 0, "a missing limit row must fail open: want exit 0, got %r" % run["code"])
         lines = [line for line in run["err"].splitlines() if line.strip()]
-        self.assertEqual(len(lines), 1, "the fail-open path writes one stderr line, got %r" % lines)
+        self.assertEqual(len(lines), 1,
+                         "the reply judge reads the command-hook-timeout row (ruling 86e), so a copy without it fails open "
+                         "with one stderr line; got %r" % lines)
 
     def test_a_stop_the_older_rules_skip_costs_one_model_call_and_writes_only_the_counter(self):
         folder = self.folder()
@@ -3150,7 +3175,9 @@ class CostTests(unittest.TestCase):
 
     def test_a_new_rule_finding_appends_one_guard_line_and_prints_nothing(self):
         folder = self.folder()
-        answer = {"ok": True, "new_rules": [{"rule": NEW_FINDING_RULE, "reason": "no home."}]}
+        # The verdict carries the envelope's durations, as decision_watch.invoke_model returns them (ruling 86e).
+        answer = dict({"ok": True, "new_rules": [{"rule": NEW_FINDING_RULE, "reason": "no home."}]},
+                      **cost_probe.ENVELOPE_DURATIONS)
         run = self.stop(folder, stop_hook(), [[answer, None]])
         self.assertEqual(len(run["models"]), 1, "Stop 1 makes one model call")
         self.assertEqual(run["out"], "", "a new-rule finding prints no note")
@@ -3158,6 +3185,9 @@ class CostTests(unittest.TestCase):
         lines = guard_lines(os.path.join(folder, "config"))
         self.assertEqual(len(lines), 1, "one finding, one guard.log append; got %r" % lines)
         self.assertEqual(lines[0].split("\t")[3], NEW_FINDING_RULE, lines)
+        self.assertTrue(lines[0].split("\t")[4].startswith(cost_probe.LINE_DURATIONS),
+                        "the finding line's matched field opens with the durations %r: %r"
+                        % (cost_probe.LINE_DURATIONS, lines[0]))
 
     def test_a_judged_stop_with_a_finding_adds_the_guard_log_line(self):
         run = self.stop(self.folder(), stop_hook(), [[{"ok": False, "reason": JUDGED_REASON}, None]])

@@ -67,7 +67,7 @@ def setUpModule():
     _ISOLATION["env"] = {k: os.environ.get(k) for k in MODEL_ENV}
     os.environ["PYTHONPATH"] = os.pathsep.join(p for p in (stub, os.environ.get("PYTHONPATH")) if p)
     os.environ.update(CJ_LOADED_DIR=stub, CJ_RECORD=os.path.join(stub, "calls.jsonl"),
-                      CJ_ANSWER=tcj.ALLOW)
+                      CJ_ANSWER=tcj.ALLOW, CJ_DURATIONS=json.dumps(cost_probe.ENVELOPE_DURATIONS))
     os.environ.pop("CJ_MODEL_FAIL", None)
     # The route-rows seam points at a missing file, so no old case reads a real rows file.
     _ISOLATION["rows"] = os.environ.get(hook_base.ROUTE_ROWS_ENV)
@@ -6339,7 +6339,7 @@ class GuardLogAppendRaceTests(unittest.TestCase):
 # call (spec past-rulings, relayed questions). The model is the stub in hooks/test_call_judge.py, set up in setUpModule:
 # CJ_ANSWER is its answer, CJ_MODEL_FAIL makes it fail, and every call is recorded. A model error refuses once with the
 # Unvetted: remedy; an absent source allows with the stderr notice; question-keys refuses two questions on one key.
-MODEL_ENV = ("PYTHONPATH", "CJ_LOADED_DIR", "CJ_RECORD", "CJ_ANSWER", "CJ_MODEL_FAIL")
+MODEL_ENV = ("PYTHONPATH", "CJ_LOADED_DIR", "CJ_RECORD", "CJ_ANSWER", "CJ_MODEL_FAIL", "CJ_DURATIONS")
 RELAY = "> **Input Needed** Should the GitHub apps keep their access to claude-settings?"
 PROSE_Q = "Should the GitHub apps keep their access to claude-settings?"
 DONE_ONLY = "> **Done** OTHER read the audit\n> **Next** wait"
@@ -6693,6 +6693,8 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         self.assertEqual(len(lines), 1, "the refusal wrote %d guard.log lines, not one" % len(lines))
         self.assertEqual(lines[0].split("\t")[2:4], ["deny", "past-ruling"],
                          "the guard.log line is not a deny of past-ruling: %r" % lines[0])
+        self.assertTrue(lines[0].split("\t")[4].startswith(cost_probe.LINE_DURATIONS),
+                        "the past-ruling refusal's matched field opens with the durations (ruling 86e): %r" % lines[0])
 
     def test_remedy_line_from_the_refusal_passes_the_question_once_added(self):
         reason = self.verdict(RELAY, self.NO_DATE_REASON)
@@ -8072,7 +8074,8 @@ class CostTests(unittest.TestCase):
         self.assertEqual(run["files"], [], "an allow writes no file")
 
     def test_a_refused_relayed_question_blocks_once_and_appends_one_guard_log_line(self):
-        run = self.stop(self.decided, RELAY, [[json.loads(REFUSE_APPS), None]])
+        verdict = dict(json.loads(REFUSE_APPS), **cost_probe.ENVELOPE_DURATIONS)  # the envelope a model call returns
+        run = self.stop(self.decided, RELAY, [[verdict, None]])
         self.assertEqual(len(run["models"]), 1)
         self.assertEqual(json.loads(run["out"]).get("decision"), "block", "the ruling blocks the Stop once")
         self.assertEqual(run["files"], ["guard.log"],
@@ -8082,6 +8085,8 @@ class CostTests(unittest.TestCase):
         self.assertEqual(len(lines), 1, "the refusal appended %d guard.log lines, not one" % len(lines))
         self.assertEqual(lines[0].split("\t")[2:4], ["deny", "past-ruling"],
                          "the guard.log line is not a deny of past-ruling: %r" % lines[0])
+        self.assertTrue(lines[0].split("\t")[4].startswith(cost_probe.LINE_DURATIONS),
+                        "the past-ruling refusal's matched field opens with the durations (ruling 86e): %r" % lines[0])
 
     def test_a_question_in_an_earlier_reply_costs_one_model_call_and_two_git_reads(self):
         run = self.stop(self.ci, DONE_ONLY, [[{"ok": True}, None]], earlier=[RELAY])
