@@ -1,0 +1,1 @@
+- anchor-map-get-in-silent: AnchorMap in lint/stale_cites.py raises Unknown only for [], while .get and "in" return None and False for a missing slug. No current caller reads it unguarded; it is latent for the resolver in a later lane. From PR 4329 (brief pointer resolver), round 1 nit F4. Seen: 2026-12-05 x1

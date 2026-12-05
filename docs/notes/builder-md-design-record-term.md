@@ -1,0 +1,1 @@
+- builder-md-design-record-term: agents/builder.md line 21 says "design record" for ux-house-rules. That is a second name for the glossary term "record", which names one file in docs/decisions/. Say "record ux-house-rules". From PR 4328 (brief id lint), round 1 nit F1. Seen: 2026-12-05 x1

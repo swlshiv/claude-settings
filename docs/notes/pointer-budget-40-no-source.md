@@ -1,0 +1,1 @@
+- pointer-budget-40-no-source: the 40-word pointer budget (POINTER_WORDS in lint/stale_cites.py, BUDGET_WORDS in lint/test_stale_cites.py) cites no source. The test calls it "the test-author's pick", but the brief names 40. From PR 4329 (brief pointer resolver), round 1 nit F6. Seen: 2026-12-05 x1

@@ -1,0 +1,1 @@
+- red-run-copy-lacks-git: a red-run copy has no .git, so a case whose fixture needs git archive (the real install.sh payload) cannot be red-run there. The PR 4310 round-1 file row used a stub installer instead. Found in that red run; not re-measured on main. Seen: 2026-12-05 x1

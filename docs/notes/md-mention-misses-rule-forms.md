@@ -1,0 +1,1 @@
+- md-mention-misses-rule-forms: MD_MENTION in lint/check_prompt_rule_ids.py misses "rules `x`", a second id in "rule `a` and `b`", "rule **x**" and "rule:x". Probed on a scratch tree; none occurs on the real tree today. From PR 4328 (brief id lint), round 1 nit F3. Seen: 2026-12-05 x1
