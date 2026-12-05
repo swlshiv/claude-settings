@@ -310,8 +310,14 @@ def _refusal_rows(session_id, at):
         return []
     try:
         reader = _log_reader()
-    except Exception:
-        return []  # no reader, no refusal found: the typed word binds to nothing
+    except Exception as e:
+        # No reader, no refusal found: the typed word binds to nothing. The line tells the owner why. A stderr that cannot
+        # take it (closed, broken pipe) must not turn this read into a crash.
+        try:
+            print("override: refusal reader: %s: %s" % (type(e).__name__, " ".join(str(e).split())[:120]), file=sys.stderr)
+        except (OSError, ValueError):
+            pass
+        return []
     found = []
     for line in reversed(text.split("\n")):
         row = reader.parse_line(line)
