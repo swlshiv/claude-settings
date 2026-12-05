@@ -436,6 +436,9 @@ def _run(args, timeout=TOOL_TIMEOUT):
     return _nowindow.run_text(args, timeout)
 
 
+_REAL_RUN = _run
+
+
 class JobState(str):
     """The ps state of the job. `cpu` is {pid: CPU seconds} for every process under the job's shell,
     or None when ps gave no table (a read that could not run)."""
@@ -450,8 +453,10 @@ cpu_advanced = _nowindow.cpu_advanced
 
 
 def proc_table(timeout=TOOL_TIMEOUT):
-    """(rows, kids, note) from one ps call, read through this module's _run."""
-    return _nowindow.proc_table(timeout, _run)
+    """(rows, kids, note) from one ps call, read through this module's _run. A patched _run is a test's seam and keeps the ps path.
+    With the real _run on Windows no runner is passed, so _nowindow.proc_table reads the native table: the ps on a Windows PATH
+    (Git's) lists only its own shell's processes, so a native job is never in its table and reads as ended."""
+    return _nowindow.proc_table(timeout, None if _run is _REAL_RUN else _run)
 
 
 def tree_cpu(table, pid):
