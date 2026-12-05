@@ -12,6 +12,11 @@ target files, and empties the guard table, so only the sweep rows of the case ar
 
 Each fail case also holds a clean mutant in the same table, and checks that the clean one is absent before it checks the bad line,
 so a line that names the wrong mutant cannot pass.
+
+Required names: main() reads the test files under census.REPO_ROOT (hooks/test_*.py, tests/guard/*.py, janitor/test_*.py,
+lint/test_*.py, merge/test_*.py) and judges each row's required case name against their string literals. Each case patches
+REPO_ROOT to its own tree, so no case reads the real test files, except RealTableCensus. A name no test file holds is one FAIL line.
+A test file that cannot be read or parsed makes a name it does not hold an `unknown:` line, and the PASS line always counts them.
 """
 import contextlib
 import importlib.util
@@ -31,7 +36,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "janitor"))
 import mutate_sweep  # noqa: E402  the sweep MUTATIONS table and SOURCES (target name -> file); each sweep case patches them
 
 MODULE = os.environ.get("MUTANT_ANCHORS_UNDER_TEST") or os.path.join(HERE, "check_mutant_anchors.py")
-REQUIRED = "a case name"  # the census reads only the anchor, so the required field is any text
+REQUIRED = "a case name"  # the required name; setUp writes it into the fixture test file as a literal, so it resolves
 FULL_SIZE = 1000  # about the size of the real mutant table, so the loop runs over a table of that length
 RUN_FOLDER = None  # made in setUpModule, so an import leaks no folder
 
@@ -77,11 +82,13 @@ MALFORMED_SWEEP_LABEL = "sweep malformed: two fields"
 UNLABELLED_INDEX = 1  # the 0-based index of the empty row in its sweep table
 MALFORMED_GUARD_LABEL = "guard malformed: two fields"
 GUARD_TABLE_FILE = "hooks/mutate_guard.py"  # the file a guard finding names: the table the row sits in
+FIXTURE_TEST = "lint/test_census_fixture.py"  # setUp writes it: it holds REQUIRED as a literal
+PASS_LINE = "PASS mutant anchor census: %d mutants, %d unknown"  # the form main() prints on a pass, unknown count always included
 
 
-def sweep_row(label, old, target="sweep"):
+def sweep_row(label, old, target="sweep", required=REQUIRED):
     """One row of a sweep table, in mutate_sweep.mutation_parts' order: (label, target, old, new, required)."""
-    return (label, target, old, "", REQUIRED)
+    return (label, target, old, "", required)
 
 
 def setUpModule():
@@ -103,8 +110,8 @@ def load_module(path):
 census = load_module(MODULE)
 
 
-def mutant(label, old, target="guard"):
-    return (label, old, "", target, REQUIRED)
+def mutant(label, old, target="guard", required=REQUIRED):
+    return (label, old, "", target, required)
 
 
 class CensusFindings(unittest.TestCase):
@@ -122,9 +129,11 @@ class CensusFindings(unittest.TestCase):
         }
         # The guard table is empty and the sweep table holds no row unless a case sets one, so no case reads the real tables.
         self.sweep_file = self.put("janitor/sweep.py", SWEEP_TEXT)
+        self.put(FIXTURE_TEST, "CASE = %r\n" % REQUIRED)
         for patcher in (mock.patch.object(census.mutate_guard, "MUTATIONS", []),
                         mock.patch.object(mutate_sweep, "MUTATIONS", []),
-                        mock.patch.object(mutate_sweep, "SOURCES", dict(mutate_sweep.SOURCES, sweep=self.sweep_file))):
+                        mock.patch.object(mutate_sweep, "SOURCES", dict(mutate_sweep.SOURCES, sweep=self.sweep_file)),
+                        mock.patch.object(census, "REPO_ROOT", self.tree, create=True)):
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -318,17 +327,20 @@ class CensusFindings(unittest.TestCase):
         code, out = self.run_main(sweep_rows, guard_rows)
         self.assertEqual([line for line in out.splitlines() if line.startswith("FAIL")], [], out)
         self.assertEqual(code, 0, out)
-        self.assertIn("PASS mutant anchor census: 5 mutants", out.splitlines(), out)
+        self.assertIn(PASS_LINE % (5, 0), out.splitlines(), out)
 
     def test_a_malformed_sweep_row_fails_naming_its_label_and_the_table_with_no_traceback(self):
-        code, out = self.run_main([sweep_row(CLEAN_LABEL, CLEAN_OLD), (MALFORMED_SWEEP_LABEL, "sweep")])
-        self.assertEqual(self.lines_naming(out, CLEAN_LABEL), [], "a clean sweep row is reported: %s" % out)
-        lines = self.lines_naming(out, MALFORMED_SWEEP_LABEL)
-        self.assertEqual(len(lines), 1, "want one FAIL line for the malformed sweep row, got:\n%s" % out)
-        self.assertTrue(lines[0].startswith("FAIL "), lines[0])
-        self.assertIn(TABLE_FILE, lines[0], lines[0])
-        self.assertNotIn("Traceback", out, out)
-        self.assertEqual(code, 1, out)
+        # A sweep row needs five fields (label, target, old, new, required), so a two- or four-field row is malformed.
+        for row in [(MALFORMED_SWEEP_LABEL, "sweep"), (MALFORMED_SWEEP_LABEL, "sweep", CLEAN_OLD, "")]:
+            with self.subTest(fields=len(row)):
+                code, out = self.run_main([sweep_row(CLEAN_LABEL, CLEAN_OLD), row])
+                self.assertEqual(self.lines_naming(out, CLEAN_LABEL), [], "a clean sweep row is reported: %s" % out)
+                lines = self.lines_naming(out, MALFORMED_SWEEP_LABEL)
+                self.assertEqual(len(lines), 1, "want one FAIL line for the malformed sweep row, got:\n%s" % out)
+                self.assertTrue(lines[0].startswith("FAIL "), lines[0])
+                self.assertIn(TABLE_FILE, lines[0], lines[0])
+                self.assertNotIn("Traceback", out, out)
+                self.assertEqual(code, 1, out)
 
     def test_a_sweep_row_with_no_label_fails_naming_its_row_index(self):
         code, out = self.run_main([sweep_row(CLEAN_LABEL, CLEAN_OLD), ()])
@@ -341,15 +353,18 @@ class CensusFindings(unittest.TestCase):
         self.assertEqual(code, 1, out)
 
     def test_a_malformed_guard_row_fails_naming_its_label_and_the_table_with_no_traceback(self):
-        guard_rows = [mutant("guard clean: anchor present once", "return x > 1", "plain"), (MALFORMED_GUARD_LABEL, "return x > 1")]
-        code, out = self.run_main([], guard_rows)
-        self.assertEqual(self.lines_naming(out, "guard clean"), [], "a clean guard row is reported: %s" % out)
-        lines = self.lines_naming(out, MALFORMED_GUARD_LABEL)
-        self.assertEqual(len(lines), 1, "want one FAIL line for the malformed guard row, got:\n%s" % out)
-        self.assertTrue(lines[0].startswith("FAIL "), lines[0])
-        self.assertIn(GUARD_TABLE_FILE, lines[0], lines[0])
-        self.assertNotIn("Traceback", out, out)
-        self.assertEqual(code, 1, out)
+        # A guard row needs five fields, the fifth the required name, so a two- or four-field row is malformed.
+        for row in [(MALFORMED_GUARD_LABEL, "return x > 1"), (MALFORMED_GUARD_LABEL, "return x > 1", "", "plain")]:
+            with self.subTest(fields=len(row)):
+                guard_rows = [mutant("guard clean: anchor present once", "return x > 1", "plain"), row]
+                code, out = self.run_main([], guard_rows)
+                self.assertEqual(self.lines_naming(out, "guard clean"), [], "a clean guard row is reported: %s" % out)
+                lines = self.lines_naming(out, MALFORMED_GUARD_LABEL)
+                self.assertEqual(len(lines), 1, "want one FAIL line for the malformed guard row, got:\n%s" % out)
+                self.assertTrue(lines[0].startswith("FAIL "), lines[0])
+                self.assertIn(GUARD_TABLE_FILE, lines[0], lines[0])
+                self.assertNotIn("Traceback", out, out)
+                self.assertEqual(code, 1, out)
 
     def test_a_failing_run_closes_with_the_bad_count_and_the_total_mutants(self):
         guard_rows = [mutant("guard clean: anchor present once", "return x > 1", "plain"), (MALFORMED_GUARD_LABEL, "return x > 1")]
@@ -359,16 +374,157 @@ class CensusFindings(unittest.TestCase):
         self.assertEqual(out.splitlines()[-1:], ["mutant anchor census failed: 2 of 5 mutants have a bad row or anchor"], out)
         self.assertEqual(code, 1, out)
 
+    def name_rows(self, named):
+        """Guard rows, one per (label, required name), that all anchor on `return x > 1` in the plain target: only the name decides."""
+        return [mutant(label, "return x > 1", "plain", required=required) for label, required in named]
 
-def probe_rows(label, old):
-    """A folder file of one row, in the table's shape, whose anchor is `old` and whose target is a guard module."""
-    return "ROWS = [\n    (%r, %r, 'x', 'guard', 'a case name'),\n]\n" % (label, old)
+    def assert_no_line_naming(self, out, label):
+        self.assertEqual(self.lines_naming(out, label), [], "a row whose name resolves is reported: %s" % out)
+
+    def assert_fail_naming(self, out, label, required):
+        lines = self.lines_naming(out, label)
+        self.assertEqual(len(lines), 1, "want one FAIL line for %r, got:\n%s" % (label, out))
+        self.assertTrue(lines[0].startswith("FAIL "), lines[0])
+        self.assertIn(required, lines[0], lines[0])
+
+    def test_a_required_name_no_test_file_holds_fails_naming_the_label_and_the_name(self):
+        rows = self.name_rows([("name clean: a plain literal", REQUIRED), ("name missing: in no test file", "no such case name")])
+        code, out = self.run_main([], rows)
+        self.assert_no_line_naming(out, "name clean")
+        self.assert_fail_naming(out, "name missing", "no such case name")
+        self.assertEqual(code, 1, out)
+
+    def test_a_required_name_found_only_in_product_code_fails(self):
+        self.put("hooks/product_names.py", 'PRODUCT_NAME = "only in product code"\n')
+        rows = self.name_rows([("name clean: a plain literal", REQUIRED), ("name product: in product code only", "only in product code")])
+        code, out = self.run_main([], rows)
+        self.assert_no_line_naming(out, "name clean")
+        self.assert_fail_naming(out, "name product", "only in product code")
+        self.assertEqual(code, 1, out)
+
+    def test_a_percent_s_template_matches_its_name_and_a_near_miss_fails(self):
+        self.put("lint/test_templates.py", 'LINE = "agent: %s lifts the refusal of the case" % "judge"\n')
+        rows = self.name_rows([("pct clean: a %s template's name", "agent: judge lifts the refusal of the case"),
+                               ("pct near miss: one word differs", "agent: judge lifts a refusal of the case")])
+        code, out = self.run_main([], rows)
+        self.assert_no_line_naming(out, "pct clean")
+        self.assert_fail_naming(out, "pct near miss", "agent: judge lifts a refusal of the case")
+        self.assertEqual(code, 1, out)
+
+    def test_a_brace_template_matches_its_name_and_a_near_miss_fails(self):
+        self.put("lint/test_braces.py", 'LINE = "agent: {} lifts the refusal of the case".format("guard")\n')
+        rows = self.name_rows([("brace clean: a {} template's name", "agent: guard lifts the refusal of the case"),
+                               ("brace near miss: one word differs", "agent: guard lifts a refusal of the case")])
+        code, out = self.run_main([], rows)
+        self.assert_no_line_naming(out, "brace clean")
+        self.assert_fail_naming(out, "brace near miss", "agent: guard lifts a refusal of the case")
+        self.assertEqual(code, 1, out)
+
+    def test_an_f_string_matches_its_name_with_the_hole_filled(self):
+        self.put("lint/test_fstring.py", 'label = "judge"\nLINE = f"agent: {label} lifts the refusal of the case"\n')
+        rows = self.name_rows([("fstring clean: a filled hole", "agent: judge lifts the refusal of the case"),
+                               ("fstring near miss: one word differs", "agent: judge lifts a refusal of the case")])
+        code, out = self.run_main([], rows)
+        self.assert_no_line_naming(out, "fstring clean")
+        self.assert_fail_naming(out, "fstring near miss", "agent: judge lifts a refusal of the case")
+        self.assertEqual(code, 1, out)
+
+    def test_literal_pieces_joined_with_plus_match_their_joined_text(self):
+        self.put("lint/test_joined.py", 'JOINED = "agent: " + "joined case name"\n')
+        rows = self.name_rows([("joined clean: pieces joined with +", "agent: joined case name"),
+                               ("joined near miss: one word differs", "agent: joined case nomatch")])
+        code, out = self.run_main([], rows)
+        self.assert_no_line_naming(out, "joined clean")
+        self.assert_fail_naming(out, "joined near miss", "agent: joined case nomatch")
+        self.assertEqual(code, 1, out)
+
+    def test_a_template_of_holes_only_matches_no_name(self):
+        self.put("lint/test_holes.py", 'HOLE = "%s" % "x"\nBRACES = "{}".format("y")\ndef check(name):\n    return "FAIL " + name\n')
+        rows = self.name_rows([("holes clean: a plain literal", REQUIRED), ("holes miss: no literal holds it", "a missing case name")])
+        code, out = self.run_main([], rows)
+        self.assert_no_line_naming(out, "holes clean")
+        self.assert_fail_naming(out, "holes miss", "a missing case name")
+        self.assertEqual(code, 1, out)
+
+    def test_a_fragment_of_a_literal_or_of_a_template_resolves(self):
+        self.put("lint/test_templates.py", 'LINE = "agent: %s lifts the refusal of the case" % "judge"\n')
+        rows = self.name_rows([("fragment clean: a fragment of a literal", "case name"),
+                               ("fragment clean two: a fragment of a template", "lifts the refusal of the case"),
+                               ("fragment miss: a fragment of no literal", "case nomatch")])
+        code, out = self.run_main([], rows)
+        self.assert_no_line_naming(out, "fragment clean")
+        self.assert_fail_naming(out, "fragment miss", "case nomatch")
+        self.assertEqual(code, 1, out)
+
+    def test_a_comment_opener_inside_a_string_neither_hides_a_name_nor_invents_one(self):
+        self.put("lint/test_openers.py", 'URL = "http://x // the hidden case name"\nTAG = "# the tagged case name"\n'
+                                         "# the commented case name\n")
+        rows = self.name_rows([("opener clean: a name after // or # in a string", "the hidden case name"),
+                               ("opener clean two: a name after # in a string", "the tagged case name"),
+                               ("opener miss: a name only in a comment", "the commented case name")])
+        code, out = self.run_main([], rows)
+        self.assert_no_line_naming(out, "opener clean")
+        self.assert_fail_naming(out, "opener miss", "the commented case name")
+        self.assertEqual(code, 1, out)
+
+    def test_a_name_on_a_line_of_a_multi_line_string_resolves_and_a_comment_after_it_does_not(self):
+        self.put("lint/test_block.py", 'BLOCK = """\nfirst line of the block\nthe block case name\nlast line\n"""\n'
+                                       "# the block comment name\n")
+        rows = self.name_rows([("block clean: a name on a middle line", "the block case name"),
+                               ("block miss: a name only in a comment", "the block comment name")])
+        code, out = self.run_main([], rows)
+        self.assert_no_line_naming(out, "block clean")
+        self.assert_fail_naming(out, "block miss", "the block comment name")
+        self.assertEqual(code, 1, out)
+
+    def test_a_lone_quote_in_a_comment_neither_hides_the_next_literal_nor_invents_a_name(self):
+        self.put("lint/test_quotes.py", "# don't count this line\n"
+                                        'KEY = "the lone quote case name"\n'
+                                        "# it's the comment only name\n")
+        rows = self.name_rows([("quote clean: the literal after a lone quote", "the lone quote case name"),
+                               ("quote miss: a name only in a comment", "the comment only name")])
+        code, out = self.run_main([], rows)
+        self.assert_no_line_naming(out, "quote clean")
+        self.assert_fail_naming(out, "quote miss", "the comment only name")
+        self.assertEqual(code, 1, out)
+
+    def assert_unknown_for_a_name_no_parsed_file_holds(self):
+        rows = self.name_rows([("unknown clean: a name a parsed file holds", REQUIRED),
+                               ("unknown row: a name no parsed file holds", "no parsed file holds this name")])
+        code, out = self.run_main([], rows)
+        self.assert_no_line_naming(out, "unknown clean")
+        lines = self.lines_naming(out, "unknown row")
+        self.assertEqual(len(lines), 1, "want one unknown line for the row, got:\n%s" % out)
+        self.assertTrue(lines[0].startswith("unknown:"), lines[0])
+        self.assertEqual([line for line in out.splitlines() if line.startswith("FAIL")], [], out)
+        self.assertIn(PASS_LINE % (2, 1), out.splitlines(), out)
+        self.assertEqual(code, 0, out)
+
+    def test_a_test_file_that_will_not_parse_makes_a_name_it_does_not_hold_unknown(self):
+        self.put("lint/test_broken.py", "def broken(:\n    pass\n")
+        self.assert_unknown_for_a_name_no_parsed_file_holds()
+
+    def test_a_test_file_that_is_not_utf8_makes_a_name_it_does_not_hold_unknown(self):
+        with open(os.path.join(self.tree, "lint", "test_bytes.py"), "wb") as handle:
+            handle.write(b"\xff\xfe CASE = 'x'\n")
+        self.assert_unknown_for_a_name_no_parsed_file_holds()
+
+
+PROBE_NAME = "census probe case"  # a required name the copied tree's probe test file holds (FolderRowsAreCensused.tree)
+
+
+def probe_rows(label, old, required=PROBE_NAME):
+    """A folder file of one row, in the table's shape, whose anchor is `old`, whose target is a guard module and whose
+    required name is `required`."""
+    return "ROWS = [\n    (%r, %r, 'x', 'guard', %r),\n]\n" % (label, old, required)
 
 
 class FolderRowsAreCensused(unittest.TestCase):
     """The census reads the list the harness runs, folder rows included. Each case runs the real census script in a copy of
     the tree, under the run folder, with one probe file in hooks/mutants/. The copy holds hooks/, janitor/ and testing/ flat,
-    without test files, as the census reads them. The census imports janitor/mutate_sweep.py, so the copy needs janitor/."""
+    without product test files. The census imports janitor/mutate_sweep.py, so the copy needs janitor/. The copy also holds
+    the test files the census reads for required names (test_*.py of hooks, janitor, lint and merge, and tests/guard/*.py),
+    so the real table's names resolve as they do in the tree; the copy is removed at teardown and nothing commits it."""
 
     def tree(self, name):
         root = os.path.join(RUN_FOLDER, name)
@@ -383,6 +539,19 @@ class FolderRowsAreCensused(unittest.TestCase):
                 source = os.path.join(repo, folder, entry)
                 if entry.endswith(".py") and not entry.startswith("test_") and os.path.isfile(source):
                     shutil.copyfile(source, os.path.join(dest, entry))
+        for folder in ("hooks", "janitor", "lint", "merge"):
+            dest = os.path.join(root, folder)
+            os.makedirs(dest, exist_ok=True)
+            for entry in os.listdir(os.path.join(repo, folder)):
+                source = os.path.join(repo, folder, entry)
+                if entry.startswith("test_") and entry.endswith(".py") and os.path.isfile(source):
+                    shutil.copyfile(source, os.path.join(dest, entry))
+        os.makedirs(os.path.join(root, "tests", "guard"))
+        for entry in os.listdir(os.path.join(repo, "tests", "guard")):
+            if entry.endswith(".py"):
+                shutil.copyfile(os.path.join(repo, "tests", "guard", entry), os.path.join(root, "tests", "guard", entry))
+        with open(os.path.join(root, "lint", "test_census_probe.py"), "w", encoding="utf-8") as handle:
+            handle.write("CASE = %r\n" % PROBE_NAME)
         os.makedirs(os.path.join(root, "bin"))
         shutil.copyfile(os.path.join(repo, "bin", "sim-lease"), os.path.join(root, "bin", "sim-lease"))
         return root
@@ -421,6 +590,24 @@ class FolderRowsAreCensused(unittest.TestCase):
         proc = self.census(root)
         self.assertEqual(proc.returncode, 0, "the census failed a valid folder row:\n" + proc.stdout)
         self.assertIn("PASS mutant anchor census", proc.stdout)
+
+    def test_a_folder_row_whose_required_name_is_in_no_test_file_fails_the_census(self):
+        root = self.tree("unnamed")
+        self.probe(root, "aa-unnamed.py", probe_rows("census probe: unnamed case", "    question_form.use_hooks_home(_HERE)", "census probe case missing"))
+        proc = self.census(root)
+        self.assertEqual(proc.returncode, 1, "the census passed a folder row whose required name is in no test file:\n" + proc.stdout)
+        self.assertIn("census probe: unnamed case", proc.stdout)
+
+
+class RealTableCensus(unittest.TestCase):
+    """The one case that reads this repo's own tables and test files: the census passes on the tree it ships in, with no unknown
+    row. It stays red until every real required name resolves."""
+
+    def test_the_census_passes_on_this_repo_with_no_unknown_row(self):
+        proc = subprocess.run([sys.executable, MODULE], cwd=os.path.dirname(HERE), capture_output=True, text=True, timeout=600)
+        self.assertEqual(proc.returncode, 0, "the census fails this repo's tree:\n" + proc.stdout)
+        last = proc.stdout.splitlines()[-1:] or [""]
+        self.assertRegex(last[0], r"^PASS mutant anchor census: \d+ mutants, 0 unknown$", proc.stdout)
 
 
 if __name__ == "__main__":
