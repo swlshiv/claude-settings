@@ -1961,6 +1961,16 @@ def edit_line(text, marker, suffix=" # edited"):
     return "\n".join(lines)
 
 
+def delete_blank_after(text, marker):
+    """`text` with the one blank line that follows the line holding `marker` removed: a hunk that only deletes lines."""
+    lines = text.split("\n")
+    hits = [i for i, line in enumerate(lines) if marker in line]
+    if len(hits) != 1 or lines[hits[0] + 1] != "":
+        raise ValueError(f"marker {marker!r} is not on one line followed by a blank line")
+    del lines[hits[0] + 1]
+    return "\n".join(lines)
+
+
 class MergeClassUnits(SelectorBase):
     """The Linux leg's class units for a change to merge/test_merge.py. Each case edits one line of MERGE_CLASS_BASE."""
 
@@ -2018,6 +2028,13 @@ class MergeClassUnits(SelectorBase):
         self.assertEqual(windows, [], f"the Windows leg lists merge/test_merge.py, which is HEAVY: {outputs}")
         self.assertEqual(macos, [], f"the macOS leg lists merge/test_merge.py, which is HEAVY: {outputs}")
         self.assertTrue(named(stdout, MERGE, HEAVY_KEY), "the log does not name merge/test_merge.py with its HEAVY reason")
+
+    def test_a_hunk_that_only_deletes_lines_inside_a_class_lists_that_class_on_linux(self):
+        # The hunk adds no line, so only the deleted line's place in the new file says which class it sat in.
+        base = with_checks({MERGE: MERGE_CLASS_BASE}, MERGE_CHECKS)
+        outputs, _ = self.run_outputs(base, {MERGE: delete_blank_after(MERGE_CLASS_BASE, 'no use of it."""')})
+        self.assertEqual(self.linux_units(outputs), [UNIT + "Unrelated"],
+                         f"a hunk that only deletes lines inside Unrelated lists no unit for it: {outputs.get('matrix')}")
 
     def git_blob(self, sha):
         """merge/test_merge.py as it is at `sha`, read from this checkout. A missing commit skips the case by name."""
