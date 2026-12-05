@@ -1385,7 +1385,7 @@ class RecordsStale(Tree):
         self.assertIn("decisions/old.md:7", out + err)
         self.assertIn("debts/empty.md", out + err)
 
-    def test_b10_the_catalog_page_is_red_when_stale_on_a_pull_request_and_passes_when_missing(self):
+    def test_b10_the_catalog_page_is_red_when_stale_on_a_pull_request_or_missing_unless_listed(self):
         # The pull request waiver covers the records page only, so a stale catalog stays red on a pull request.
         root = self.published()
         put(root, "hooks/ok.py", '"""Does another thing now."""\nprint("ok")\n')
@@ -1393,14 +1393,27 @@ class RecordsStale(Tree):
         self.assertEqual(code, 1, out + err)
         self.assertIn("docs/catalog.md", out + err)
         self.assertNotIn("docs/records.md", out + err)
-        # A missing catalog passes on every kind of run, as a missing records page does (ruled 23:16 CST Dec 4, 2026, slice A).
+        # A missing catalog is red on every kind of run, since no waiver covers it, unless the tracked .gitignore lists it.
         for name, env in self.ANY_RUN:
-            with self.subTest(name):
+            with self.subTest("not listed, " + name):
                 root = self.published()
                 os.remove(os.path.join(root, "docs", "catalog.md"))
                 code, out, err = generator(root, "--check", env=env)
-                self.assertEqual(code, 0, "a missing catalog page is red on %s:\n%s%s" % (name, out, err))
-                self.assertEqual(out + err, "", "a missing catalog page prints on %s: %s" % (name, out + err))
+                self.assertEqual(code, 1, "an unlisted missing catalog page is not red on %s:\n%s%s" % (name, out, err))
+                self.assertIn("docs/catalog.md", out + err, name)
+            with self.subTest("a tracked .gitignore lists only the records page, and a commit deletes the catalog, " + name):
+                root = self.listed_tree("docs/records.md\n")
+                fixture_git(root, "rm", "-q", "docs/catalog.md")
+                fixture_git(root, "commit", "-q", "--no-verify", "-m", "catalog deleted")
+                code, out, err = generator(root, "--check", env=env)
+                self.assertEqual(code, 1, "a catalog page that a commit deletes is not red on %s:\n%s%s" % (name, out, err))
+                self.assertIn("docs/catalog.md", out + err, name)
+            with self.subTest("listed, " + name):
+                root = self.listed_tree("docs/catalog.md\n")
+                os.remove(os.path.join(root, "docs", "catalog.md"))
+                code, out, err = generator(root, "--check", env=env)
+                self.assertEqual(code, 0, "a listed missing catalog page is red on %s:\n%s%s" % (name, out, err))
+                self.assertEqual(out + err, "", "a listed missing catalog page prints on %s: %s" % (name, out + err))
 
     # A dispatched run of a lane branch waives the records page as a pull request run does. A lane cannot
     # commit the page (the guard records-page refuses it), so its run would be red for a page only the merge writes.
