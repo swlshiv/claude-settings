@@ -1198,6 +1198,56 @@ def case_bare_override_binds_to_the_most_recent_refusal():
           "lifted %r; reason %r" % (lifted, reason[-160:]))
 
 
+def case_refusal_reader_failure_prints_one_stderr_line():
+    # The refusal read takes its reader from guard_log_report (override._log_reader). When that reader cannot be imported,
+    # the read finds no refusal and prints one stderr line that names the error, so the owner can see why a bare override
+    # bound to nothing. A closed stderr never stops the read. Control: with the real reader, the seeded refusal is found
+    # and nothing prints.
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import override
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A)
+    quiet = io.StringIO()
+    with config_dir_env(cfg), local_now(OV_NOW), contextlib.redirect_stderr(quiet):
+        found = override._refusal_rows(OV_SESSION, OV_NOW)
+    check("refusal reader: control: the real reader finds the seeded refusal and prints nothing",
+          [rule for rule, _ in found] == [SCOPED_A] and quiet.getvalue() == "",
+          "rows %r; stderr %r" % (found, quiet.getvalue()[-160:]))
+    real, asked = override._log_reader, []
+
+    def broken_reader():
+        asked.append(True)
+        raise ImportError("guard_log_report is not on the path")
+
+    def read_with(stream):
+        override._log_reader = broken_reader
+        try:
+            with config_dir_env(cfg), local_now(OV_NOW), contextlib.redirect_stderr(stream):
+                return override._refusal_rows(OV_SESSION, OV_NOW)
+        finally:
+            override._log_reader = real
+
+    err = io.StringIO()
+    rows = read_with(err)
+    lines = err.getvalue().splitlines()
+    check("refusal reader: the read asks the reader, so the failure is the reader's",
+          len(asked) == 1, "reader asked %d times" % len(asked))
+    check("refusal reader: a reader that cannot be imported finds no refusal",
+          rows == [], "rows %r" % (rows,))
+    check("refusal reader: its failure prints one stderr line that names the error",
+          len(lines) == 1 and lines[0].startswith("override: refusal reader: ImportError: ")
+          and "guard_log_report is not on the path" in lines[0], "stderr %r" % err.getvalue()[-200:])
+    closed = io.StringIO()
+    closed.close()
+    try:
+        closed_rows = read_with(closed)
+    except Exception as exc:
+        closed_rows = "raised %s: %s" % (type(exc).__name__, exc)
+    check("refusal reader: a closed stderr does not stop the read", closed_rows == [],
+          "got %r" % (closed_rows,))
+
+
 def case_crlf_log_line_session_column_is_the_id():
     # guard.log is read on \n. A Windows line ends \r\n, so its session column reads "<id>\r" unless the reader strips the
     # carriage return, and then no line is this session's. The LF row is the control: the same refusal is read.
@@ -4799,6 +4849,7 @@ def suite_cases():
         case_scoped_one_act_lifts_its_rule_then_is_spent,
         case_scoped_grant_leaves_another_rule_unlifted_and_unspent,
         case_bare_override_binds_to_the_most_recent_refusal,
+        case_refusal_reader_failure_prints_one_stderr_line,
         case_crlf_log_line_session_column_is_the_id,
         case_crlf_log_lines_bind_scoped_grants,
         case_bare_override_binds_to_the_sessions_own_refusal,

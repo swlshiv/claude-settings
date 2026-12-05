@@ -2041,6 +2041,8 @@ def pr2015__build_push():
     run_vcs(PUSHOWNREF, "remote", "add", "origin", PUSHREMOTE)
     run_vcs(PUSHOWNREF, "update-ref", "refs/remotes/origin/batch-1", "HEAD")
     run_vcs(PUSHOWNREF, "update-ref", "refs/remotes/origin/lane-x", "HEAD")
+    # lane-x's head is also on an archive branch, so a delete of lane-x is covered (archive-push-gates-delete).
+    run_vcs(PUSHOWNREF, "update-ref", "refs/remotes/origin/archive/lane-x", "HEAD")
     run_vcs(PUSHOWNREF, "checkout", "-q", "-b", "lane-x")
     run_vcs(PUSHOWNREF, "branch", "--set-upstream-to=origin/batch-1", "lane-x")
 
@@ -2061,9 +2063,11 @@ def pr2015__build_push():
         sys.exit("fixture setup failed in build_fixtures: PUSHSTRAY needs remotes fork and origin "
                  "and push.default simple")
     # Scope before subject (P7). The stray controls need origin/mylocal absent in PUSHSTRAY, and the ruling 432 a
-    # red rows need origin/lane-x present in PUSHOWNREF. Each is read back, so no case judges a fixture without it.
+    # red rows need origin/lane-x present in PUSHOWNREF, and the lane-x delete row needs origin/archive/lane-x there.
+    # Each is read back, so no case judges a fixture without it.
     for where, ref, present in ((PUSHSTRAY, "refs/remotes/origin/mylocal", False),
-                                (PUSHOWNREF, "refs/remotes/origin/lane-x", True)):
+                                (PUSHOWNREF, "refs/remotes/origin/lane-x", True),
+                                (PUSHOWNREF, "refs/remotes/origin/archive/lane-x", True)):
         if (run_vcs(where, "rev-parse", "-q", "--verify", ref).returncode == 0) != present:
             sys.exit("fixture setup failed in build_fixtures: %r needs %s %s"
                      % (where, ref, "present" if present else "absent"))
@@ -2331,6 +2335,8 @@ def _build_push():
     run_vcs(PUSHOWNREF, "remote", "add", "origin", PUSHREMOTE)
     run_vcs(PUSHOWNREF, "update-ref", "refs/remotes/origin/batch-1", "HEAD")
     run_vcs(PUSHOWNREF, "update-ref", "refs/remotes/origin/lane-x", "HEAD")
+    # lane-x's head is also on an archive branch, so a delete of lane-x is covered (archive-push-gates-delete).
+    run_vcs(PUSHOWNREF, "update-ref", "refs/remotes/origin/archive/lane-x", "HEAD")
     run_vcs(PUSHOWNREF, "checkout", "-q", "-b", "lane-x")
     run_vcs(PUSHOWNREF, "branch", "--set-upstream-to=origin/batch-1", "lane-x")
 
@@ -2351,9 +2357,11 @@ def _build_push():
         sys.exit("fixture setup failed in build_fixtures: PUSHSTRAY needs remotes fork and origin "
                  "and push.default simple")
     # Scope before subject (P7). The stray controls need origin/mylocal absent in PUSHSTRAY, and the ruling 432 a
-    # red rows need origin/lane-x present in PUSHOWNREF. Each is read back, so no case judges a fixture without it.
+    # red rows need origin/lane-x present in PUSHOWNREF, and the lane-x delete row needs origin/archive/lane-x there.
+    # Each is read back, so no case judges a fixture without it.
     for where, ref, present in ((PUSHSTRAY, "refs/remotes/origin/mylocal", False),
-                                (PUSHOWNREF, "refs/remotes/origin/lane-x", True)):
+                                (PUSHOWNREF, "refs/remotes/origin/lane-x", True),
+                                (PUSHOWNREF, "refs/remotes/origin/archive/lane-x", True)):
         if (run_vcs(where, "rev-parse", "-q", "--verify", ref).returncode == 0) != present:
             sys.exit("fixture setup failed in build_fixtures: %r needs %s %s"
                      % (where, ref, "present" if present else "absent"))
