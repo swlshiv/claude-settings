@@ -6,10 +6,12 @@ Usage:
   lease give back NAME [--holder ID] [--repo-dir D] [--remote R]   (`give NAME` does the same; `give back` alone is a usage error)
   lease lift NAME [--repo-dir D] [--remote R]
   lease show NAME [--repo-dir D] [--remote R]
+  lease run NAME [--holder ID] [--roster TEXT] [--repo-dir D] [--remote R] -- CMD...   (an act's lease: held while CMD runs)
 
 A lease is the ref refs/heads/lease/NAME on the remote. Its record is a commit with an empty tree whose message lines are
-`lease NAME`, `holder:`, `repo:`, `taken:` and `roster:`. A lease has no expiry: it ends when the holder gives it back or
-the owner lifts it. A released record carries the line `expires: 0`. A give back and a lift push such a record and never
+`lease NAME`, `holder:`, `repo:`, `taken:` and `roster:`. A standing lease has no expiry: it ends when the holder gives it back or
+the owner lifts it. An act's lease (`run`, or `take` with a pid) also names `pid:` and `host:`: it ends when its act ends, and reads free once that pid
+is dead on this host. A pid on another host reads UNKNOWN, never free. A released record carries the line `expires: 0`. A give back and a lift push such a record and never
 delete the ref: the cloud git proxy refuses a ref delete and every push outside refs/heads. A ref the owner deleted by hand
 reads as free.
 
@@ -18,6 +20,7 @@ take    one force-with-lease push that names the sha it expects (empty when the 
 give back  the holder's release. `not-holder` for anyone else, `free` when no live lease is there.
 lift    the owner's release. It reads only the ref's sha, never the commit message, so a corrupt record can still be lifted.
 show    prints the state and the holder.
+run     takes the lease with this process's pid, runs CMD, gives back only a record it took itself, and exits with CMD's code (1 when held).
 
 Holder: --holder, else holder_id() of the caller's environment (`session_X` for the cloud id `cse_X`, else
 CLAUDE_CODE_SESSION_ID). A caller with no id cannot take or give back.
@@ -40,6 +43,8 @@ fails skips the clean-up. No timer, no process left running, no other file writt
 import argparse
 import os
 import re
+import signal
+import socket
 import subprocess
 import sys
 import time
@@ -62,7 +67,7 @@ GIT_ENV = {"GIT_TERMINAL_PROMPT": "0"}  # a credential prompt would hang until t
 GIT_IDENT = ["-c", "user.name=lease", "-c", "user.email=lease@localhost"]
 
 Record = namedtuple("Record", "sha fields released")
-Taken = namedtuple("Taken", "status holder output")  # status: taken, own or held
+Taken = namedtuple("Taken", "status holder output sha", defaults=("",))  # status: taken, own or held; sha: the record a `taken` pushed
 Given = namedtuple("Given", "status output")  # status: given, not-holder or free
 
 
@@ -206,10 +211,54 @@ def record_of(repo, remote, name, sha, budget_s=READ_BUDGET_S):
     return _parse(got, message)
 
 
+def _pid_alive(pid):
+    """False only when no process on this host has this pid. A pid that cannot be told reads alive: the safe side. (hooks/mail.py,
+    merge/merge.py and lint/_test_temp.py each keep a private copy for their own caller; none is importable from a hook without a heavy import.)"""
+    if os.name == "nt":  # os.kill(pid, 0) is CTRL_C_EVENT there
+        try:
+            import ctypes
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not handle:
+                return ctypes.get_last_error() == 5  # access denied: it exists
+            code = ctypes.c_ulong()
+            ok = kernel.GetExitCodeProcess(handle, ctypes.byref(code))
+            kernel.CloseHandle(handle)
+            return not ok or code.value == 259  # STILL_ACTIVE
+        except Exception:
+            return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except (OSError, OverflowError, ValueError):
+        return True
+    return True
+
+
+def live(record, name="?"):
+    """True when the record is a lease that still holds. A released record does not. An act's record names its run's `pid:` and `host:`: a pid
+    that no process on this host has reads free. A pid on another host cannot be read from here, so it raises Unknown (never free). A record with
+    no `pid:` line, or no `host:` line, is a standing lease: it holds until given back or lifted."""
+    if record.released:
+        return False
+    pid = record.fields.get("pid")
+    if pid is None:
+        return True
+    host = record.fields.get("host")
+    if host is not None and host != _host():
+        raise Unknown("lease %s is held by an act on host %s (pid %s); its pid cannot be read from here" % (name, host, pid))
+    return not pid.isdigit() or _pid_alive(int(pid))
+
+
+def _host():
+    return _line(socket.gethostname())
+
+
 def holds(repo, remote, name, holder, budget_s=READ_BUDGET_S):
     """True only when the lease is live and its holder line is `holder`. Raises Unknown on a failed read."""
     record = read(repo, remote, name, budget_s)
-    return bool(holder) and record is not None and not record.released and record.fields.get("holder") == holder
+    return bool(holder) and record is not None and live(record, name) and record.fields.get("holder") == holder
 
 
 def _line(text):
@@ -280,29 +329,32 @@ def _without_credential(url):
     return re.sub(r"^([A-Za-z][A-Za-z0-9+.-]*://)[^/]*@", r"\1", url)
 
 
-def _taken_message(repo, remote, name, holder, roster):
+def _taken_message(repo, remote, name, holder, roster, pid=None):
     code, url, _ = _git(repo, ["config", "--get", "remote.%s.url" % remote], PUSH_TIMEOUT_S)
     lines = ["lease " + name, "holder: " + _line(holder), "repo: " + _line(_without_credential(url if code == 0 and url else remote)),
              "taken: " + time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())]
     if roster:
         lines.append("roster: " + _line(roster))
+    if pid is not None:  # an act's lease: it ends with the process that named it
+        lines += ["pid: %d" % pid, "host: " + _host()]
     return "\n".join(lines)
 
 
-def take(repo, remote, name, holder, roster=None):
-    """Take the lease. -> Taken(status, holder, output): `taken`, `own` (the holder took it before; nothing pushed) or `held` (another holder's live lease).
+def take(repo, remote, name, holder, roster=None, pid=None):
+    """Take the lease. -> Taken(status, holder, output, sha): `taken`, `own` (the holder took it before; nothing pushed) or `held` (another holder's live lease).
+    `pid` makes it an act's lease: the record names the pid and this host, and it reads free once that pid is dead (see `live`). With no pid it never expires.
     The push names the sha it read, so of two takes at once one loses and reads held. Raises Unknown."""
     if not holder:
         raise Unknown("no holder id: the caller has no session id")
-    message = _taken_message(repo, remote, name, holder, roster)
+    message = _taken_message(repo, remote, name, holder, roster, pid)
     for _ in range(3):
         record = read(repo, remote, name)
-        if record is not None and not record.released:
+        if record is not None and live(record, name):
             who = record.fields.get("holder", "unknown")
             return Taken("own" if who == holder else "held", who, "")
-        code, out, _ = _push_record(repo, remote, name, record.sha if record else "", message)
+        code, out, sent = _push_record(repo, remote, name, record.sha if record else "", message)
         if not code:
-            return Taken("taken", holder, out)
+            return Taken("taken", holder, out, sent)
         now = read(repo, remote, name)  # a moved ref is another take; an unmoved ref is a push the remote refused
         if (now.sha if now else "") == (record.sha if record else ""):
             raise Unknown("the remote refused the push that takes lease %s: %s" % (name, out))
@@ -370,6 +422,33 @@ def lift(repo, remote, name):
     raise Unknown("lease %s kept changing while it was lifted" % name)
 
 
+def run_act(repo, remote, name, holder, cmd, roster=None):
+    """Hold lease NAME for the length of one act. Take it with this process's pid, run `cmd`, and give it back when `cmd` ends, whatever its code.
+    -> (exit code, message for stderr). A lease another live holder holds refuses with 1 and never runs `cmd`. A standing take by this same holder
+    (`own`) is kept: the act gives back only the record it pushed itself, and only while the ref still holds that record. A signal to this run goes to
+    `cmd`, so the run still gives back. A run killed outright leaves a record whose pid is dead, which reads free (see `live`). Raises Unknown."""
+    got = take(repo, remote, name, holder, roster, os.getpid())
+    if got.status == "held":
+        return 1, "lease %s is held by %s; ask the owner to lift it (lease lift %s)" % (name, got.holder, name)
+    try:
+        child = subprocess.Popen(cmd)
+    except OSError as err:
+        code, note = 127, "lease: cannot run %s: %s" % (cmd[0], err)
+    else:
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(sig, lambda number, _frame, child=child: child.send_signal(number))
+        code, note = child.wait(), ""
+        if code < 0:
+            code = 128 - code  # killed by a signal: the shell's reading of it
+    if got.status == "taken":
+        try:
+            if not release(repo, remote, name, got.sha, "run"):
+                note = (note + "\n" if note else "") + "lease %s moved while the act ran; not given back" % name
+        except Unknown as err:
+            note = (note + "\n" if note else "") + "lease: UNKNOWN: the lease %s was not given back: %s" % (name, err)
+    return code, note
+
+
 def _show(record, name):
     if record is None:
         return "lease %s is free" % name
@@ -384,12 +463,17 @@ class OneLineParser(argparse.ArgumentParser):
     """A bad argument prints one usage line on stderr and exits 2."""
 
     def error(self, message):
-        print("usage: lease take NAME [--holder ID] [--roster TEXT] | give back NAME [--holder ID] | lift NAME | show NAME [--repo-dir D] [--remote R]; "
+        print("usage: lease take NAME [--holder ID] [--roster TEXT] | give back NAME [--holder ID] | lift NAME | show NAME | run NAME [--holder ID] -- CMD [--repo-dir D] [--remote R]; "
               + message.replace("\n", " "), file=sys.stderr)
         sys.exit(2)
 
 
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    cmd = []
+    if "--" in argv:  # the act's command is everything after the first `--`: argparse never sees it
+        at = argv.index("--")
+        argv, cmd = argv[:at], argv[at + 1:]
     p = OneLineParser(prog="lease", description="The one lease: take, give back or lift a named lease held in git.")
     p.add_argument("words", nargs="+", metavar="VERB [back] NAME")
     p.add_argument("--holder")
@@ -400,9 +484,11 @@ def main(argv=None):
     words = args.words
     if words[:2] == ["give", "back"]:
         words = ["give", *words[2:]]  # `give back NAME` is `give NAME`; `give back` alone has no NAME
-    if len(words) != 2 or words[0] not in ("take", "give", "lift", "show"):
-        p.error("say take NAME, give back NAME, lift NAME or show NAME")
+    if len(words) != 2 or words[0] not in ("take", "give", "lift", "show", "run"):
+        p.error("say take NAME, give back NAME, lift NAME, show NAME or run NAME -- CMD")
     args.verb, args.name = words
+    if (args.verb == "run") != bool(cmd):
+        p.error("run NAME -- CMD takes a command after `--`, and no other verb does")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", args.name):
         p.error("NAME is letters, digits, dot, dash and underscore only")
     holder = args.holder or holder_id(os.environ)
@@ -416,6 +502,11 @@ def main(argv=None):
         if not holder:
             print("lease: UNKNOWN: no holder id; pass --holder, or run in a session that has CLAUDE_CODE_SESSION_ID", file=sys.stderr)
             return 2
+        if args.verb == "run":
+            code, note = run_act(args.repo_dir, args.remote, args.name, holder, cmd, args.roster)
+            if note:
+                print(note, file=sys.stderr)
+            return code
         if args.verb == "give":
             got = give_result(args.repo_dir, args.remote, args.name, holder)
             if got.output:
