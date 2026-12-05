@@ -2,7 +2,8 @@
 FAMILY = "push-delete"
 #
 # Step delete-needs-archive-copy: a push that deletes a remote branch X is refused when nothing keeps X's head at delete
-# time. Covered: the head is contained in refs/remotes/origin/<default> or in any refs/remotes/origin/archive/*. The same
+# time. Covered: the head is contained in refs/remotes/origin/<default> or in any refs/remotes/origin/archive/* ref other
+# than the one the delete removes, since that ref goes with the delete. The same
 # command may cover X by pushing X to archive/X joined by `&&` before the delete, since that archive ref does not exist
 # yet when the guard runs. A delete ahead of its archive push, or after an archive push of another branch, leaves X
 # uncovered, so it is refused. X with no local tracking ref is allowed: its head cannot be read, and the guard makes no
@@ -25,7 +26,9 @@ def build_delarc():
     """A bare remote and a checkout on main, pushed. open-work has one commit on no default and no archive ref.
     parked-work has one commit, on archive/shelved (a name other than its own). Then main moves past parked-work's base,
     and merged-work sits at main's new head: origin/main covers it, and no archive branch does, since archive/shelved
-    stops at parked-work. ghost-work has no ref at all, locally or on the remote."""
+    stops at parked-work. ghost-work has no ref at all, locally or on the remote. archive/merged-work holds merged-work's
+    head, which origin/main holds too. archive/shelved-copy holds parked-work's head, as archive/shelved does.
+    lone-archived's one commit goes to archive/lone-archived and to no other ref."""
     os.makedirs(DELARC_REMOTE, exist_ok=True)
     run_vcs(DELARC_REMOTE, "init", "-q", "--bare")
     make_repo(DELARC_REPO, {"base.txt": "base\n"})
@@ -53,18 +56,35 @@ def build_delarc():
     _delarc_git("checkout", "-q", "-b", "merged-work")
     _delarc_git("push", "-q", "origin", "merged-work")
     _delarc_git("checkout", "-q", "main")
-    # Read back what each case judges (P7): the four refs that exist, and no ref for ghost-work.
+    _delarc_git("push", "-q", "origin", "merged-work:refs/heads/archive/merged-work")
+    _delarc_git("push", "-q", "origin", "parked-work:refs/heads/archive/shelved-copy")
+    _delarc_git("checkout", "-q", "-b", "lone-archived")
+    write(os.path.join(DELARC_REPO, "lone.txt"), "kept on archive/lone-archived and nowhere else\n")
+    _delarc_git("add", "lone.txt")
+    _delarc_git(*IDENT, "commit", "-q", "-m", "lone-archived's only copy")
+    _delarc_git("push", "-q", "origin", "lone-archived:refs/heads/archive/lone-archived")
+    _delarc_git("checkout", "-q", "main")
+    # Read back what each case judges (P7): the refs that exist, and no ref for ghost-work.
     for ref in ("refs/remotes/origin/merged-work", "refs/remotes/origin/open-work",
-                "refs/remotes/origin/parked-work", "refs/remotes/origin/archive/shelved"):
+                "refs/remotes/origin/parked-work", "refs/remotes/origin/archive/shelved",
+                "refs/remotes/origin/archive/merged-work", "refs/remotes/origin/archive/shelved-copy",
+                "refs/remotes/origin/archive/lone-archived"):
         if run_vcs(DELARC_REPO, "rev-parse", "--verify", "-q", ref).returncode != 0:
             sys.exit("fixture setup failed in build_fixtures: %s must exist in the delete checkout" % ref)
     if run_vcs(DELARC_REPO, "rev-parse", "--verify", "-q", "refs/remotes/origin/ghost-work").returncode == 0:
         sys.exit("fixture setup failed in build_fixtures: ghost-work must have no ref in the delete checkout")
     # origin/main covers merged-work and archive/shelved does not, and origin/main does not cover open-work. A case
-    # judges the default arm and the archive arm apart only if these hold.
+    # judges the default arm and the archive arm apart only if these hold. lone-archived's head sits on no other ref,
+    # so its own archive ref is its only copy, and archive/shelved covers the head of archive/shelved-copy alone.
     for head, ancestor, holds in (("refs/remotes/origin/merged-work", "refs/remotes/origin/main", True),
                                   ("refs/remotes/origin/merged-work", "refs/remotes/origin/archive/shelved", False),
-                                  ("refs/remotes/origin/open-work", "refs/remotes/origin/main", False)):
+                                  ("refs/remotes/origin/open-work", "refs/remotes/origin/main", False),
+                                  ("refs/remotes/origin/archive/merged-work", "refs/remotes/origin/main", True),
+                                  ("refs/remotes/origin/archive/shelved", "refs/remotes/origin/archive/shelved-copy", True),
+                                  ("refs/remotes/origin/archive/lone-archived", "refs/remotes/origin/main", False),
+                                  ("refs/remotes/origin/archive/lone-archived", "refs/remotes/origin/archive/shelved", False),
+                                  ("refs/remotes/origin/archive/lone-archived", "refs/remotes/origin/archive/shelved-copy", False),
+                                  ("refs/remotes/origin/archive/lone-archived", "refs/remotes/origin/archive/merged-work", False)):
         if (run_vcs(DELARC_REPO, "merge-base", "--is-ancestor", head, ancestor).returncode == 0) != holds:
             sys.exit("fixture setup failed in build_fixtures: %s must %s %s in the delete checkout"
                      % (head, "be contained in" if holds else "not be contained in", ancestor))
@@ -73,11 +93,11 @@ def build_delarc():
 lazy_fixture([DELARC_REMOTE, DELARC_REPO], build_delarc)
 
 
-def delarc_refused(name, command, lacks=()):
+def delarc_refused(name, command, lacks=(), names=("open-work",)):
     """One refusal, judged on the rule, the remedy's `&&` and the uncovered branch's name. `lacks` names fragments the
-    reason must not carry."""
+    reason must not carry, and `names` the branches the reason must name."""
     sh("delete-archive: " + name, command, "deny", DELARC_RULE, cwd=DELARC_REPO,
-       carries=("open-work", DELARC_REMEDY), lacks=lacks)
+       carries=tuple(names) + (DELARC_REMEDY,), lacks=lacks)
 
 
 def delarc_allowed(name, command):
@@ -101,12 +121,22 @@ delarc_refused("several branches, merged-work first and open-work uncovered, nam
                VCS + " push --delete origin merged-work open-work", lacks=("merged-work",))
 delarc_refused("several branches, open-work uncovered first and merged-work second, names open-work only",
                VCS + " push --delete origin open-work merged-work", lacks=("merged-work",))
+# The deleted ref is no copy of its own head. archive/lone-archived holds the only copy of lone-archived's head, and the
+# delete removes that ref, so the deny holds although the ref itself sits under archive/.
+delarc_refused("--delete of archive/lone-archived, whose head is on no other ref, is denied",
+               VCS + " push origin --delete archive/lone-archived", names=("archive/lone-archived",))
 
 # ALLOWED. Each is a control that holds on main today and must hold after the rule lands.
 # merged-work's head is contained in origin/main.
 delarc_allowed("--delete of a head merged into the default branch is allowed", VCS + " push --delete origin merged-work")
 # parked-work's head is on origin/archive/shelved, an archive name other than its own.
 delarc_allowed("--delete of a head on origin/archive/<another name> is allowed", VCS + " push --delete origin parked-work")
+# archive/merged-work's head is on origin/main, which the delete leaves in place.
+delarc_allowed("--delete of archive/merged-work, whose head is on the default branch, is allowed",
+               VCS + " push origin --delete archive/merged-work")
+# archive/shelved's head is also on archive/shelved-copy, another archive ref that the delete leaves in place.
+delarc_allowed("--delete of archive/shelved, whose head is on another archive ref, is allowed",
+               VCS + " push origin --delete archive/shelved")
 # ghost-work has no local tracking ref, so its head cannot be read and the guard allows.
 delarc_allowed("--delete of a branch with no local tracking ref is allowed", VCS + " push --delete origin ghost-work")
 # The archive push of X joined by && before X's delete covers X, as archive-push-gates-delete already reads it.
