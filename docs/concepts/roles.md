@@ -72,9 +72,9 @@ Roles covers the session roles: coordinator, triage, batch runner, consultant, l
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit 3a5e010e4bb1f4b61e61112400938cb86ecb5897
 
-Built from records commit 17e44866f8d3f74fcbcd009915131af66640419b
+Built from records commit 38f08b1c2254c3e8d15efdb06fe86977f80e0a09
 
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
 - owner, 2026-11-16T12:58:00-06:00: `"No now everyone merges message consultant, ensure it gives you the shpeal, and then spread the message to your lanes"` — store own-everyone-merges, step rewrite-merge-decisions-for-lane-merge
@@ -166,6 +166,8 @@ Built from records commit 17e44866f8d3f74fcbcd009915131af66640419b
 - record, 2026-10-29: "Triage feeds the lanes" — session-tiers, no step
 - record, 2026-10-29: "No owner step for work he signed off" — session-tiers, no step
 - record, 2026-10-29: "Opus grants live on the roadmap step" — session-tiers, no step
+- record, no date: "Role lease for the cloud merge role, option 96b" — session-tiers, no step
+- record, no date: "Option 104b, the safety hole" — session-tiers, no step
 - record, 2026-10-29: "Coordinator or batch runner" — session-tiers, no step
 - record, 2026-10-30: "Trust card" — session-tiers, no step
 - record, 2026-11-02: "Lane closes after records" — session-tiers, no step
@@ -184,6 +186,7 @@ Built from records commit 17e44866f8d3f74fcbcd009915131af66640419b
 - record, no date: "One lease family" — lease, no step
 - record, no date: "Triage is a lease" — lease, no step
 - record, no date: "The triage lease has no expiry" — lease, no step
+- record, no date: "Act leases release" — lease, no step
 - record, no date: "The roster lists local sessions too" — lease, no step
 - record, no date: "The owner lifts any lease" — lease, no step
 - record, no date: "The lease replaces the tier file" — lease, no step
@@ -191,6 +194,6 @@ Built from records commit 17e44866f8d3f74fcbcd009915131af66640419b
 - record, no date: "The lost-work list skips lease branches" — lease, no step
 - record, no date: "Cost." — lease, no step
 - record, 2026-11-13: A brief names a slug or a role, never a session id; every session knows the right ids from the harness, ruling text: `` Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. `` — brief-ids-in-roster, no step
-- record, 2026-11-15: A build spawn names the prior work it searched, ruling text: `` Rule `spawn-searches-existing-builds` in `hooks/guard.py` refuses a build spawn whose brief has no `Prior work:` line with text after it. `` — spawn-searches-existing-builds, no step
+- record, no date: A build spawn names the prior work it searched, ruling text: `` Rule `spawn-searches-existing-builds` in `hooks/guard.py` refuses a build spawn whose brief has no `Prior work:` line that names something, or whose none rests … `` — spawn-searches-existing-builds, no step
 - unknown: record gripe-loop has no ruling section
 <!-- concept-rulings:end -->

@@ -117,6 +117,11 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   check-timeout        deny. A `merge --lane-lint` run in the foreground with a time limit set, or in the
                        background under a time limit below its bound. A run with no limit passes.
                        (background-check-through-verdict)
+  agent-full-lint      deny. A call from an agent that runs a full local check: `cheap-lints` with no `--diff`
+                       (also `.cmd`, `python bin/cheap-lints`, chained, in the background or inside `verdict`),
+                       `merge <N> --fast-checks`, or `ci-job ... --lint`. The session's own call passes, and so does
+                       text that only names a command (a quoted string, a heredoc body, a comment). The reason names
+                       the diff-scoped run and the PR's own base. (lanes-run-no-full-ci-job)
   fg-bash-while-bg     deny. A foreground call that can run long (a test, lint, merge, build or install, or a time
                        limit over 60000 ms), while this session has a background command or agent running, read from
                        the transcript. A call from an agent, a missing transcript and a failed read allow.
@@ -133,7 +138,10 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   rm-after-cd          deny. A recursive delete of a relative target after a cd.
                        (rm-after-cd-names-absolute-path)
   archive-push-gates-delete  deny. A remote branch delete after an archive push of the same branch, with
-                       anything but `&&` between them. (shared-trees-archive-then-delete)
+                       anything but `&&` between them. Also a delete of a branch whose local remote-tracking
+                       head is on neither the default branch nor an `archive/` branch, with no `&&`-joined
+                       archive push of it ahead in the same command; an unreadable head allows.
+                       (shared-trees-archive-then-delete)
   ln-over-directory    deny. See the comment at rule 3b in judge_shell.
   destructive-delete   deny. A recursive delete, forced or not, at a root, a home, a glob, `.`,
                        the working folder (`$(pwd)` too) or a folder above it, in either shell.
@@ -395,9 +403,12 @@ Other tools, in `judge` order:
   spawn-searches-existing-builds
                        deny. A builder or test-author Agent or Task spawn, a `create_session` tagged cs-build:lane and a
                        lane brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text
-                       has no `Prior work:` line with text after the colon, outside a fence. A bare line counts as none. A
-                       reviewer, an Explore and any other role pass. The text alone decides: nothing is read from GitHub.
-                       An override lifts it. (spawn-searches-existing-builds)
+                       has no `Prior work:` line that names something, outside a fence. An empty or placeholder line
+                       (nothing, `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and
+                       only when the session transcript shows a pull-request listing in every state and a branch or main
+                       search for those words; a test-author none needs a 0-hit item-search of the test suite instead. A
+                       named line passes with no read. A reviewer, an Explore and any other role pass. An override lifts it.
+                       (spawn-searches-existing-builds)
   agent-role-model     deny. A spawn whose model ranks above its role's row in the decision record
                        (haiku < sonnet < opus), or that names no model where the role has no `model:`
                        pin and no default model is set. An Explore whose brief's first line
@@ -711,7 +722,7 @@ while True:
             DELETE_REASON, DESTRUCTIVE_DELETE, LINKED_NM_REASON, PUSH_ASK_BRANCH_REASON, PUSH_ASK_REASON,
             PUSH_MAIN_BRANCH_REASON, PUSH_MAIN_REASON,
             PUSH_AGENT_REASON, PUSH_ALL_AGENT_REASON, PUSH_ALL_REASON, PUSH_REASON,
-            ARCHIVE_GUARD_REASON, archive_guard_hits,
+            ARCHIVE_COPY_REASON, ARCHIVE_GUARD_REASON, archive_copy_hits, archive_guard_hits,
             cmd_exe_delete_hit, delete_text, linked_nm_hit, parent_delete_hit, push_ask_hit, push_verdict,
             rm_delete_hit,
         )
@@ -723,7 +734,7 @@ while True:
             HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, _push_calls, gh_write_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
             records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit, self_role_child_hit, self_role_hit,
             settings_roots,  # noqa: F401  re-export: tests patch guard.settings_roots
-            DEFAULT_RECORD_BRANCH, record_reason, TRUST_REASON, archive_hit, brief_hit, brief_roster_hit, PRIOR_WORK_REASON, prior_work_lane_hit, prior_work_named, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
+            DEFAULT_RECORD_BRANCH, record_reason, TRUST_REASON, archive_hit, brief_hit, brief_roster_hit, prior_work_agent_hit, prior_work_lane_hit, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
             BRIEF_ID_REASON, BRIEF_TOPIC_REASON, STEP_DUP_REASON,
             undrafted_pr_create, uses_merge_tool, ready_page_hit, ready_mark_hit, ready_push_hit, create_pr_link_hit,
         )
@@ -753,9 +764,9 @@ while True:
         from guard_argv import PROCESS_ARGS_REASON, process_args_hit
         _loading = "guard_stream"
         from guard_stream import (
-            BACKGROUND_END_REASON, CHECK_TAIL_REASON, CHECK_TIMEOUT_TEMPLATE, FG_BACKGROUND_REASON, LIVE_STREAM_REASON, LN_DESCENDS_REASON,
+            AGENT_FULL_LINT_REASON, BACKGROUND_END_REASON, CHECK_TAIL_REASON, CHECK_TIMEOUT_TEMPLATE, FG_BACKGROUND_REASON, LIVE_STREAM_REASON, LN_DESCENDS_REASON,
             NARRATED_TAIL_REASON, PATTERN_POLLER_REASON, PIPE_HIDES_GIT_FAILURE_REASON, VERDICT_PIPE_REASON, WAITER_REASON,
-            background_end_hit, background_work_running, check_tail_hit, check_timeout_hit, check_timeout_limit_text, fg_long_hit,
+            agent_full_lint_hit, background_end_hit, background_work_running, check_tail_hit, check_timeout_hit, check_timeout_limit_text, fg_long_hit,
             live_stream_hit, ln_descends_hit,
             loop_condition_polls_a_pattern, narrated_tail_hit, pipe_hides_git_failure_hit, verdict_pipe_hit, waiter_verdict,
         )
@@ -1447,31 +1458,38 @@ from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.
 from shared_names import opens_fence  # noqa: E402
 
 
-def owner_names_model(payload, model, role=None) -> bool:
-    """True when the session holds the floor's model for `role` (held_model: the owner's judged word for haiku, scoped to
-    the roles it names, hold_covers_role), or when the owner's last typed turn names the floor's model `model` (a Haiku
-    name) and no mention of it is negated. A hold that names other roles lifts no spawn of `role`, though the text match
-    below may. A hold the latest turn negates ("Do not use haiku") is no hold (override.model_override). The plain text match
-    stays beside the hold, so a judge that fails never refuses a Haiku spawn the text match lets through. The turn is
+def owner_names_family(payload, family, role=None, turn=None) -> bool:
+    """True when the session holds the model `family` (held_model, scoped to the roles it names, hold_covers_role), or when
+    the owner's last typed turn names `family` and no mention of it is negated. The one reader of an owner-typed model word,
+    for any family of shared_names.MODEL_FAMILIES: owner_names_model reads it for the floor's Haiku, hooks/start_check.py for
+    the model a started session runs. A hold that names other roles lifts no spawn of `role`, though the text match below
+    may. A hold the latest turn negates ("Do not use haiku") is no hold (override.model_override). The plain text match
+    stays beside the hold, so a judge that fails never refuses what the text match lets through. The turn is
     override.latest_owner_text, read from the payload's transcript_path on demand, and its mentions are read by
     override.model_mentions (pasted and machine blocks stripped: that text is not the owner's words; a mention is a word
-    that holds FLOOR_WORD, so `claude-haiku-4-5` and `haiku-4.5` count; one negated mention refuses the whole turn, "use
+    that holds the family word, so `claude-haiku-4-5` and `haiku-4.5` count; one negated mention refuses the whole turn, "use
     haiku. No, not haiku, use sonnet"; "Not sonnet but haiku" and "Instead use haiku" name it). No transcript_path, an
-    unreadable transcript, no mention or a model that is not Haiku is False, so the refusal stands."""
-    transcript = payload.get("transcript_path") if isinstance(payload, dict) else None
-    if not below_the_floor(model):
-        return False
+    unreadable transcript or no mention is False. `turn`, when it is a string, is the owner's words to read in place of the
+    transcript's last turn: a caller that judges an earlier turn (hooks/start_check.py reads the turn before a start_session
+    call) passes it, and "" is a turn with no words."""
     held = held_model(payload)
-    if held and held["model"] == FLOOR_WORD and hold_covers_role(held, role):
+    if held and held["model"] == family and hold_covers_role(held, role):
         return True
-    if not isinstance(transcript, str) or not transcript:
+    transcript = payload.get("transcript_path") if isinstance(payload, dict) else None
+    if not isinstance(turn, str) and (not isinstance(transcript, str) or not transcript):
         return False
     try:
         import override
-        named, negated = override.model_mentions(override.latest_owner_text(transcript), FLOOR_WORD)
+        named, negated = override.model_mentions(turn if isinstance(turn, str) else override.latest_owner_text(transcript), family)
     except Exception:
         return False
     return named and not negated
+
+
+def owner_names_model(payload, model, role=None) -> bool:
+    """True when the owner names the floor's model `model` (a Haiku name): owner_names_family for FLOOR_WORD. A model that
+    is not Haiku is False, so the refusal stands. The Opus ceiling (agent-model-cap) never reads it."""
+    return below_the_floor(model) and owner_names_family(payload, FLOOR_WORD, role)
 
 
 # The lane-start rules, judged together for one create_session that tags a lane. The order is the order the rules refused
@@ -1860,13 +1878,6 @@ def brief_claim_hit(tool: str, tool_input) -> list:
     if tool not in SPAWN_TOOLS or role_key(tool_input.get("subagent_type")) not in BRIEF_CLAIM_ROLES:
         return []
     return brief_claim_gaps(tool_input.get("prompt"))
-
-
-def prior_work_agent_hit(tool: str, tool_input) -> bool:
-    """True when an Agent or Task brief to a builder or a test-author names no prior work (rule
-    spawn-searches-existing-builds; the reader and the lane forms are in guard_merge). Another role passes."""
-    return (tool in SPAWN_TOOLS and role_key(tool_input.get("subagent_type")) in BRIEF_CLAIM_ROLES
-            and not prior_work_named(tool_input.get("prompt")))
 
 
 # A BRIEF MUST NOT ORDER A DISCARD (rule brief-destructive-git, rule shared-trees-no-destructive-git). A brief that tells a
@@ -3119,6 +3130,10 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     matched = check_timeout_hit(stripped, background, timeout_ms)
     if matched:
         refuse(tool, "deny", "check-timeout", CHECK_TIMEOUT_TEMPLATE % check_timeout_limit_text(), matched)
+    # 3b'. An agent's full local check: cheap-lints with no --diff, merge --fast-checks, ci-job --lint (decision lanes-run-no-full-ci-job). The session's own call passes.
+    matched = agent_full_lint_hit(stripped) if agent else ""
+    if matched:
+        refuse(tool, "deny", "agent-full-lint", AGENT_FULL_LINT_REASON, matched)
     matched = background_end_hit(split_segments(stripped), background, description)
     if matched:
         refuse(tool, "deny", "background-end", BACKGROUND_END_REASON, matched)
@@ -3160,6 +3175,10 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         hits = archive_guard_hits(nm_segments, ends)
         if hits:
             refuse(tool, "deny", "archive-push-gates-delete", ARCHIVE_GUARD_REASON, "; ".join(hits))  # glossary-ok: the pinned rule id, the step slug
+    # The copy check needs no `&&`, so a PowerShell call gets it too.
+    hits = archive_copy_hits(nm_segments, ends, cwd)
+    if hits:
+        refuse(tool, "deny", "archive-push-gates-delete", ARCHIVE_COPY_REASON.format(names=", ".join(hits)), "; ".join(hits))  # glossary-ok: the pinned rule id, the step slug
 
     # 4. A wide delete refuses, and a force push is held to the end and then refuses (settle_ask).
     # Split before backslashes turn to slashes, so `it\'s` opens no quote that hides a delete.
@@ -3248,7 +3267,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
             ask_command("bare-merge", BARE_MERGE_REASON, "gh pr merge " + merging[0], "bare merge", "deny")
 
     # 6a. A merge-tool call with a role flag its own get_session record does not prove (rule merge-role-proof).
-    matched = role_proof_hit(stripped, transcript)
+    matched = role_proof_hit(stripped, transcript, cwd)
     if matched:
         refuse(tool, "deny", "merge-role-proof", ROLE_REASON, matched)
 
@@ -3965,8 +3984,9 @@ def judge(payload) -> None:
 
     # 9e1. A build spawn names the prior work it searched (rule spawn-searches-existing-builds): a builder or test-author
     # spawn, a lane start, a lane brief. An override lifts it: the owner may mean the spawn as it stands.
-    unsearched = ("build spawn with no Prior work line", PRIOR_WORK_REASON) if prior_work_agent_hit(tool, tool_input) \
-        else prior_work_lane_hit(tool, tool_input)
+    unsearched = prior_work_agent_hit(tool, tool_input, BRIEF_CLAIM_ROLES, trust_transcript)
+    if not unsearched:  # two plain bindings, so the refusal audit reads both reasons (an `or` it cannot read)
+        unsearched = prior_work_lane_hit(tool, tool_input, trust_transcript)
     if unsearched:
         refuse(tool, "deny", "spawn-searches-existing-builds", unsearched[1], unsearched[0])
 

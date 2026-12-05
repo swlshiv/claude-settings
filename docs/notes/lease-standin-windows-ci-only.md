@@ -1,0 +1,1 @@
+- lease-standin-windows-ci-only: PR 4340 (act-scoped lease, `hooks/lease.py`), review finding F17. The Windows branch of the stand-in that `_start_act` starts (the `nt` path of `STAND_IN_CODE`, run in its own process group) had its first runs in CI only, not on a local Windows machine. Unmeasured here: this session runs on macOS. Seen: 2026-12-05 x1

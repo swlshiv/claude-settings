@@ -1,0 +1,1 @@
+- lease-host-is-hostname: PR 4340 (act-scoped lease, `hooks/lease.py`), review finding F4. `_host` returns only `socket.gethostname()`. Two machines with one hostname count as one host, so `live` reads a remote act's `pid:` as a local pid. A pid dead here then reads the lease free while the act still runs there. Unmeasured: how often hostnames repeat. Seen: 2026-12-05 x1

@@ -8,6 +8,7 @@ never copy it into code. Standard library only.
 import json
 import os
 import re
+import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 COMMAND_HOOK_ROW = "command-hook-timeout"  # the app's own limit for a command hook: the one home of this id, read by each judge hook
@@ -160,3 +161,30 @@ def field_cap(field, path=None):
     caps = [row["value"] for row in rows(path)
             if row.get("enforced") is True and row.get("verified") is True and field in row.get("fields", ())]
     return min(caps) if caps else None
+
+
+def hook_budget(reserve_id):
+    """Seconds a command hook may use: the command-hook-timeout row less the row `reserve_id`, which holds what the hook still
+    needs after its last read. None when either row cannot be read (a missing id, a malformed row or file) or the result is
+    not above 0, so a caller that cannot read its budget refuses (decision guard-hooks-fail-closed)."""
+    try:
+        budget = float(limit(COMMAND_HOOK_ROW)) - float(limit(reserve_id))
+    except Exception:
+        return None
+    return budget if budget > 0 else None
+
+
+def seconds_left(budget, started, now=None):
+    """Seconds left of `budget` (hook_budget's answer) at `now`, a time.monotonic reading, for a hook that started at `started`.
+    A budget that cannot be read leaves nothing. `now` is a clock function: the caller's own `time.monotonic`, so a test that
+    replaces its clock sees the call; None reads the time module's."""
+    if budget is None:
+        return 0.0
+    return budget - ((now or time.monotonic)() - started)
+
+
+def judge_seconds_left(margin_id, started, now=None):
+    """The time a model-judge call may wait: seconds left of the command-hook-timeout row less the margin row `margin_id` (the
+    work after the call), counted from `started`, the hook's own time.monotonic reading at the start of its main(). Never
+    below 0. A row that cannot be read leaves 0, so a fail-closed judge ends in its own refusal, not the app's silent cut."""
+    return max(0.0, seconds_left(hook_budget(margin_id), started, now))

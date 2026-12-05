@@ -1,1 +1,0 @@
-- stall-watch-timing-flakes: hooks/test_stall_watch.py tests 23c and 25d flake on real elapsed time under load. Seen: 2026-11-29 x1

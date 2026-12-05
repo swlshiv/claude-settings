@@ -56,8 +56,10 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 from case_runner_test import Skip, run_cases
@@ -71,8 +73,9 @@ MODULE = os.environ.get("STALL_WATCH_MODULE") or os.path.join(HERE, "stall_watch
 PY = sys.executable
 VERDICT = os.path.join(os.path.dirname(HERE), "bin", "verdict")
 SCRATCH = _test_temp.run_folder()
-PIDS = set()
-MARKS = []  # tokens in job shells' argv that no other process carries, so reap() finds a stray job
+LOCK = threading.Lock()  # guards the job registries below: the workers of per_shell write them at once
+LOCAL = threading.local()  # one thread's job pids and marks, so reap() in one worker never ends another's job
+EVERY = {"pids": set(), "marks": []}  # every job this run started, from any thread: the exit cleanup ends them all
 CASES = []
 
 PID_RE = re.compile(r"\bpid\b\W{0,3}(\d+)")
@@ -180,20 +183,45 @@ def kill_all(pids):
             pass
 
 
-def reap():
+def own_jobs():
+    """This thread's job pids and marks. A mark is a token in a job shell's argv that no other process
+    carries, so reap() finds a stray job by it."""
+    if not hasattr(LOCAL, "pids"):
+        LOCAL.pids, LOCAL.marks = set(), []
+    return LOCAL.pids, LOCAL.marks
+
+
+def keep_pid(pid):
+    """Name a job pid for reap(): in this thread's set, and in the exit cleanup's."""
+    pids, _marks = own_jobs()
+    with LOCK:
+        pids.add(pid)
+        EVERY["pids"].add(pid)
+
+
+def reap(everything=False):
     """Kill the background jobs that reports named, with their descendants. Also kill each loop
     that carries a mark: a watcher that crashed names no pid, and its loop would spin on. Then
-    forget them."""
-    for root in list(PIDS):
+    forget the pids. Only this thread's jobs are reaped, so a worker never ends another's job;
+    everything=True (the exit cleanup) reaps every thread's."""
+    pids, marks = own_jobs()
+    with LOCK:
+        if everything:
+            pids, marks = set(EVERY["pids"]), list(EVERY["marks"])
+        else:
+            pids, marks = set(pids), list(marks)
+    for root in pids:
         kill_all(pid for pid, _args in tree(root))
     for pid, _ppid, args in process_table():
-        if any(mark in args for mark in MARKS):
+        if any(mark in args for mark in marks):
             kill_all(p for p, _a in tree(pid))
-    PIDS.clear()
+    with LOCK:
+        EVERY["pids"].difference_update(pids)
+        own_jobs()[0].difference_update(pids)
 
 
 def _cleanup():
-    reap()
+    reap(everything=True)
     shutil.rmtree(SCRATCH, ignore_errors=True)
 
 
@@ -202,7 +230,7 @@ atexit.register(_cleanup)
 
 def remember(text):
     for m in PID_RE.finditer(text):
-        PIDS.add(int(m.group(1)))
+        keep_pid(int(m.group(1)))
 
 
 def module_or_fail():
@@ -409,12 +437,12 @@ def zsh_glob_fails_as_zsh_does():
 @posix_case
 def quiet_sleep_stalls_and_exits_3():
     """3a. quiet sleep 30: STALL with a pid within about 4 s, exit 3, sleep still alive"""
-    problems = []
-    for shell in shells():
+    def shell_problems(shell):
         rc, text, secs, _cmd = run_rewritten("sleep 30", shell=shell)
-        problems += [f"{shell}: {p}" for p in stall_problems(rc, text, secs, sleep_args="sleep 30")]
+        found = [f"{shell}: {p}" for p in stall_problems(rc, text, secs, sleep_args="sleep 30")]
         reap()
-    return problems
+        return found
+    return [p for found in per_shell(shell_problems) for p in found]
 
 
 @posix_case
@@ -775,9 +803,23 @@ def crash_line(text):
 
 
 def new_mark():
-    """A token for a job's command line. The job's shell copies in ps carry it, and no other process does."""
-    MARKS.append("7772%d%d" % (os.getpid(), len(MARKS)))
-    return MARKS[-1]
+    """A token for a job's command line. The job's shell copies in ps carry it, and no other process does.
+    Every mark is the same width, so no mark is a substring of another (mark 1 is in mark 10 otherwise)."""
+    _pids, marks = own_jobs()
+    with LOCK:
+        mark = "7772%d%06d" % (os.getpid(), len(EVERY["marks"]))
+        EVERY["marks"].append(mark)
+    marks.append(mark)
+    return mark
+
+
+def per_shell(fn):
+    """Run fn(shell) for each installed shell at once, one worker per shell (at most three), and return the
+    results in shell order. A worker's exception or Skip is raised here, so a failed worker never reads as a pass."""
+    found = shells()
+    with ThreadPoolExecutor(max_workers=len(found)) as pool:
+        futures = [pool.submit(fn, shell) for shell in found]
+        return [f.result() for f in futures]
 
 
 def ppids():
@@ -881,57 +923,61 @@ def job_problems(shell, template, pidfiles=()):
 
 
 def shape_problems(shapes):
-    """Run each (label, template) shape through job_problems, in each shell that parses it."""
-    problems, ran = [], 0
-    for shell in shells():
+    """Run each (label, template) shape through job_problems, in each shell that parses it. The shells run at once."""
+    def shell_part(shell):
+        ran, found = 0, []
         for label, template in shapes:
             if not parses(shell, template):
                 continue
             ran += 1
-            problems += [f"{shell} {label}: {p}" for p in job_problems(shell, template)]
+            found += [f"{shell} {label}: {p}" for p in job_problems(shell, template)]
             reap()
-    if not ran:
+        return ran, found
+    parts = per_shell(shell_part)
+    if not sum(ran for ran, _found in parts):
         raise Skip("no installed shell parses these shapes")
-    return problems
+    return [p for _ran, found in parts for p in found]
 
 
 @posix_case
 def pipeline_line_lists_the_shell_then_every_member():
     """13. a stalled pipeline: the line lists the job's shell, then every member, parent first; stopping them ends the job"""
-    problems = []
-    for shell in shells():
+    def shell_problems(shell):
         d = new_dir()
         first, first_file = pidfile_job(d, "first")
         second, second_file = pidfile_job(d, "second")
-        problems += [f"{shell}: {p}" for p in job_problems(
+        found = [f"{shell}: {p}" for p in job_problems(
             shell, first + " | " + second, [first_file, second_file])]
         reap()
-    return problems
+        return found
+    return [p for found in per_shell(shell_problems) for p in found]
 
 
 @posix_case
 def sequence_subshell_exec_line_lists_the_running_command():
     """14. a sequence, a subshell and an exec each stall on one command: the line lists its pid, parent first"""
     shapes = (("sequence", "true; %s; true"), ("subshell", "( %s )"), ("exec", "exec %s"))
-    problems = []
-    for shell in shells():
+
+    def shell_problems(shell):
+        found = []
         for label, template in shapes:
             d = new_dir()
             word, pidfile = pidfile_job(d, "job")
             rc, text, _secs, _cmd = run_rewritten(template % word, shell=shell)
-            problems += [f"{shell} {label}: {p}" for p in expect(rc == 3, f"exit {rc}, want 3")]
+            found += [f"{shell} {label}: {p}" for p in expect(rc == 3, f"exit {rc}, want 3")]
             listed, job = stall_pids(text), read_pid(pidfile)
             if not listed or job is None:
-                problems.append(f"{shell} {label}: report pid or job pid file missing")
+                found.append(f"{shell} {label}: report pid or job pid file missing")
             else:
-                problems += [f"{shell} {label}: {p}" for p in expect(
+                found += [f"{shell} {label}: {p}" for p in expect(
                     job in listed, f"the line lists pids {listed}, but the running command is pid {job}")]
-                problems += [f"{shell} {label}: {p}" for p in order_problems(listed, ppids())]
+                found += [f"{shell} {label}: {p}" for p in order_problems(listed, ppids())]
                 if label == "exec":  # the shell is the command: nothing else to list
-                    problems += [f"{shell} {label}: {p}" for p in expect(
+                    found += [f"{shell} {label}: {p}" for p in expect(
                         listed == [job], f"the line lists pids {listed}, want only the exec'd command, pid {job}")]
             reap()
-    return problems
+        return found
+    return [p for found in per_shell(shell_problems) for p in found]
 
 
 @posix_case
@@ -950,15 +996,17 @@ def polling_loop_line_lists_the_loop_shell_then_its_sleep():
 def nested_pipeline_line_lists_every_member_and_inner_shell():
     """17. (a|b)|c and { a|b; }|c: the line lists the job's shell, every inner shell copy, and a, b and c, parent first"""
     shapes = (("subshell", "(%s | %s) | %s"), ("group", "{ %s | %s; } | %s"))
-    problems = []
-    for shell in shells():
+
+    def shell_problems(shell):
+        found = []
         for label, template in shapes:
             d = new_dir()
             words = [pidfile_job(d, tag) for tag in ("a", "b", "c")]
-            problems += [f"{shell} {label}: {p}" for p in job_problems(
+            found += [f"{shell} {label}: {p}" for p in job_problems(
                 shell, template % tuple(w for w, _f in words), [f for _w, f in words])]
             reap()
-    return problems
+        return found
+    return [p for found in per_shell(shell_problems) for p in found]
 
 
 @posix_case
@@ -1008,7 +1056,7 @@ def reap_ends_a_job_that_no_report_names():
     job = [pid for pid, _args in tree(int(m.group(1)))] if m else []
     try:
         problems += expect(m is not None, "report names no pid=")
-        PIDS.clear()  # as when a report names the wrong pid: only the mark is left to find the job
+        own_jobs()[0].clear()  # as when a report names the wrong pid: only the mark is left to find the job
         reap()
         wait_until(lambda: not alive(job), 2.5)
         problems += expect(not alive(job), f"reap() left the job running: pids {alive(job)}")
@@ -1108,19 +1156,43 @@ def load_module():
     return mod
 
 
-def simulated_watch(phase, ps_secs, tick_extra, quiet=2.0, period=1.7, writes=6):
+SIM_PATCHED = ("time", "os", "job_state", "log_marks", "report")  # the names simulated_watch patches, then puts back
+SIM_HOLD = []  # the one module simulated_watch reuses, see sim_module
+
+
+def sim_module():
+    """The module under test for the simulated runs, loaded once: a load costs about 6 ms, and case 23b2 makes
+    6,432 calls. Each call patches SIM_PATCHED and puts the originals back, so its answer depends on its
+    arguments only. Case 23b2 proves that against fresh loads."""
+    if not SIM_HOLD:
+        SIM_HOLD.append(load_module())
+    return SIM_HOLD[0]
+
+
+def simulated_watch(phase, ps_secs, tick_extra, quiet=2.0, period=1.7, writes=6, ends=True, reports=None, sw=None):
     """Run stall_watch.watch on a fake clock. The job writes a named log every `period` seconds from
-    `phase`, then ends 1 s after its last write. Each ps takes `ps_secs`, each sleep overshoots by
-    `tick_extra`, as on a loaded runner. Return watch's exit code."""
+    `phase`, then ends 1 s after its last write, or never when ends is False. Each ps takes `ps_secs`, each
+    sleep overshoots by `tick_extra`, as on a loaded runner. Return watch's exit code. reports, a list, gets
+    the fake time of each STALL report. sw is the module to run (default: sim_module())."""
     import builtins
-    sw = load_module()
+    sw = sw or sim_module()
     clock = [0.0]
-    stamps = [phase + period * i for i in range(writes)]
-    end = stamps[-1] + 1.0
+    write_times = [phase + period * i for i in range(writes)]
+    end = write_times[-1] + 1.0 if ends else float("inf")
+    cap = write_times[-1] + 121.0  # a watch that neither ends nor stalls fails here, not at a run's timeout
+
+    def tick(secs):
+        clock[0] += secs
+        if clock[0] > cap:
+            raise Fail("the fake clock passed %.0f s with no end and no STALL" % cap)
 
     def job_state(_pid):
-        clock[0] += ps_secs
+        tick(ps_secs)
         return "Z" if clock[0] >= end else "S"
+
+    def report(*_a):
+        if reports is not None:
+            reports.append(clock[0])
 
     class Empty:
         def __enter__(self):
@@ -1132,38 +1204,83 @@ def simulated_watch(phase, ps_secs, tick_extra, quiet=2.0, period=1.7, writes=6)
         def read(self):
             return b""
 
+    saved = {name: getattr(sw, name) for name in SIM_PATCHED}
     sw.time = type("Clock", (), {
         "monotonic": staticmethod(lambda: clock[0]),
-        "sleep": staticmethod(lambda secs: clock.__setitem__(0, clock[0] + secs + tick_extra))})
+        "sleep": staticmethod(lambda secs: tick(secs + tick_extra))})
     sw.os = type("Os", (), {"path": type("Path", (), {"exists": staticmethod(lambda _p: True)})})
     sw.job_state = job_state
-    sw.log_marks = lambda paths, base=None: {p: (sum(1 for w in stamps if w <= clock[0]), 0) for p in paths}
-    sw.report = lambda *_a: None
+    sw.log_marks = lambda paths, base=None: {p: (sum(1 for w in write_times if w <= clock[0]), 0) for p in paths}
+    sw.report = report
     real_open = builtins.open
     builtins.open = lambda *_a, **_k: Empty()
     try:
         return sw.watch(1, "log", quiet, ["named.log"])
     finally:
         builtins.open = real_open
+        for name, value in saved.items():
+            setattr(sw, name, value)
 
 
 @posix_case
 def named_log_written_slower_than_the_check_is_no_stall():
     """23b2. a named log written every 1.7 s under a 2 s quiet, with a slow ps and a late sleep, is no
     stall at any phase: the quiet test acts on a fresh sample, not the one from up to a second ago"""
+    # Control, before and after the grid: a stall that is due stalls and a quiet one does not, on the
+    # shared module and on a fresh load alike. Without it, the grid's zero count proves nothing.
+    fresh = control_answers(load_module())
+    problems = expect(fresh == SIM_CONTROL_WANT, f"control: a fresh module answers {fresh}, want {SIM_CONTROL_WANT}")
+    shared = sim_module()
+    before = control_answers(shared)
+    problems += expect(before == fresh, f"control: the shared module answers {before} before the grid, a fresh one {fresh}")
+    if problems:
+        return problems
     grid = [(ph, ps) for ps in range(0, 400, 3) for ph in range(0, 190, 4)]
     stalls = [(ph, ps) for ph, ps in grid if simulated_watch(ph / 100, ps / 1000, 0.005) == 3]
-    return expect(not stalls, f"{len(stalls)} of {len(grid)} runs reported a STALL, first (phase, ps ms): {stalls[:3]}")
+    problems += expect(not stalls, f"{len(stalls)} of {len(grid)} runs reported a STALL, first (phase, ps ms): {stalls[:3]}")
+    after = control_answers(shared)
+    return problems + expect(after == fresh, f"control: the shared module answers {after} after the grid, a fresh one {fresh}")
+
+
+# The control of case 23b2: a stall due (writes 3 s apart under a 2 s quiet), a quiet run, and a stall due again.
+SIM_CONTROL = (
+    dict(phase=0.0, ps_secs=0.0, tick_extra=0.005, period=3.0),
+    dict(phase=0.0, ps_secs=0.0, tick_extra=0.005),
+    dict(phase=0.0, ps_secs=0.0, tick_extra=0.005, period=3.0),
+)
+SIM_CONTROL_WANT = [3, 0, 3]
+
+
+def control_answers(sw):
+    return [simulated_watch(sw=sw, **cfg) for cfg in SIM_CONTROL]
+
+
+def stall_prompt_problems():
+    """Case 23c on the fake clock: the job's log stopped at its last write (phase 0, period 1.7, six writes), and
+    the job never ends, so the watch must stall. The report lands after quiet (2 s) from the first sample that sees
+    the last write, which is at most one check later, so it falls in [last + 2, last + 4] s."""
+    last = 1.7 * 5
+    reports = []
+    rc = simulated_watch(0.0, 0.0, 0.005, period=1.7, writes=6, ends=False, reports=reports)
+    problems = expect(rc == 3 and len(reports) == 1,
+                       f"fake clock: exit {rc} with {len(reports)} reports, want exit 3 with one report")
+    if problems:
+        return problems
+    lo, hi = last + 2.0, last + 4.0
+    return expect(lo <= reports[0] <= hi,
+                  f"fake clock: the STALL report came at {reports[0]:.2f} s, want {lo:.2f} to {hi:.2f} s "
+                  f"(quiet 2 s after the last write at {last:.2f} s, one check of slack)")
 
 
 @posix_case
 def named_log_that_stops_growing_stalls():
-    """23c. the same job whose log stops growing: STALL within about 4 s, exit 3, the job alive"""
+    """23c. the same job whose log stops growing: STALL within about 4 s, exit 3, the job alive. The fake clock
+    (stall_prompt_problems) gives the window the report must fall in, to the second"""
     log = shlex.quote(os.path.join(new_dir(), "merge.log"))
     rc, text, secs, _cmd = run_rewritten("echo once >> %s; sleep 30 >> %s 2>&1" % (log, log))
     problems = stall_problems(rc, text, secs, sleep_args="sleep 30")
     reap()
-    return problems
+    return problems + stall_prompt_problems()
 
 
 @posix_case
@@ -1621,28 +1738,26 @@ def stall_then_end_problems(shell):
 def stalled_job_leaves_no_files_when_it_ends():
     """A1. a job that stalls, then ends: the STALL report reaches stdout with the pre-stall line in its
     tail, and once the job ends neither LOG nor BEAT is left"""
-    problems = []
-    for shell in shells():
-        problems += ["%s: %s" % (shell, p) for p in stall_then_end_problems(shell)]
-    return problems
+    def shell_problems(shell):
+        return ["%s: %s" % (shell, p) for p in stall_then_end_problems(shell)]
+    return [p for found in per_shell(shell_problems) for p in found]
 
 
 @posix_case
 def exit_code_job_leaves_no_files():
     """A2. a job that exits 7 with no stall: the wrapper returns 7, and neither LOG nor BEAT is left"""
-    problems = []
-    for shell in shells():
+    def shell_problems(shell):
         rc, text, _secs, cmd = run_rewritten('echo out; echo x >> "$STALL_WATCH_BEAT"; exit 7', shell=shell)
         reap()
         log, beat = job_files(cmd)
         if log is None or beat is None:
-            return problems + ["the rewrite names no --log or no --beat"]
+            return ["%s: the rewrite names no --log or no --beat" % shell]
         found = expect(rc == 7, f"exit {rc}, want 7")
         found += expect("out" in text.splitlines(), f"the job's line is not relayed: {text!r}")
         found += expect(not os.path.exists(log), f"LOG {log} is left after the wrapper returned")
         found += expect(not os.path.exists(beat), f"BEAT {beat} is left after the wrapper returned")
-        problems += ["%s: %s" % (shell, p) for p in found]
-    return problems
+        return ["%s: %s" % (shell, p) for p in found]
+    return [p for found in per_shell(shell_problems) for p in found]
 
 
 @posix_case
@@ -1655,17 +1770,22 @@ def fast_job_output_is_relayed_on_every_run():
          "".join("l%d\n" % i for i in range(200))),
         ("true", ""),
     )
-    problems = []
-    for shell in shells():
+    want_runs = len(fast) * 20
+
+    def shell_problems(shell):
+        runs = 0
         for orig, want in fast:
             for n in range(20):
                 rc, text, _secs, _cmd = run_rewritten(orig, shell=shell)
                 reap()
+                runs += 1
                 found = expect(rc == 0, f"exit {rc}, want 0")
                 found += expect(text == want, f"output {text[:80]!r}, want {want[:80]!r}")
                 if found:  # the first bad run says enough; a long list hides it
-                    return problems + ["%s, %r, run %d: %s" % (shell, orig[:20], n + 1, p) for p in found]
-    return problems
+                    return ["%s, %r, run %d: %s" % (shell, orig[:20], n + 1, p) for p in found]
+        # Scope: every run of the table happened, so a worker that stopped early cannot pass.
+        return expect(runs == want_runs, f"{shell}: {runs} runs, want {want_runs}")
+    return [p for found in per_shell(shell_problems) for p in found]
 
 
 # Parity table. A row is one case body from above, and keeps its label. A failing row
@@ -1981,7 +2101,7 @@ def agent_foreground_child_holds_no_tag_on_linux():
             pid = int(f.read().strip())
     except (OSError, ValueError):
         return ["the original command wrote no child pid"]
-    PIDS.add(pid)
+    keep_pid(pid)
     problems = expect(pid_alive(pid), f"child pid {pid} is not alive")
     if problems:
         return problems

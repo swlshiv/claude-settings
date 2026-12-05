@@ -15,6 +15,7 @@ odd answer fails open: no output, exit 0, so a judge outage never stops an edit 
 import json
 import os
 import sys
+import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 if HERE not in sys.path:
@@ -31,21 +32,18 @@ def invoke_model(*args, **kwargs):
 RULE = "prose-judge"
 RULE_CITE = ("(decision rulings-declare-kind, each ruling in a decision record declares its kind) "
              "(rule speak-rewrite-superseded-in-place, superseded text is rewritten in place)")
-# The call's limit is the app's own limit for a command hook, the same row the settings.json entry takes (ruling 86e). This
-# judge fails open on a timeout, as it does on the app's kill, so it keeps no margin under the kill.
-# The row is read when the call runs, so a path the judge skips loads no module, and an unreadable limits file fails open
-# in main's try (the same path as a model error).
+# The call waits the command-hook-timeout row's time left: the row less limits row MARGIN_ROW less the time since main() started
+# (limits.judge_seconds_left), so its judge-call line is written before the app's cut (ruling 92). The judge fails open on a
+# timeout or an unreadable limits file, as it does on the app's kill. The row is read when the call runs, so a path the judge
+# skips loads no module, and an unreadable limits file fails open in main's try (the same path as a model error).
+MARGIN_ROW = "judge-margin-prose"
 
 
-def model_timeout():
+def model_timeout(started):
+    """The model call's limit: the row's time left after its margin row, counted from `started`, the time.monotonic reading
+    at the start of main()."""
     import limits  # the one reader of the fixed limits (hooks/limits.json)
-    return limits.limit(limits.COMMAND_HOOK_ROW)
-
-
-def __getattr__(name):  # PEP 562: pj.MODEL_TIMEOUT reads the row on demand
-    if name == "MODEL_TIMEOUT":
-        return model_timeout()
-    raise AttributeError("module %r has no attribute %r" % (__name__, name))
+    return limits.judge_seconds_left(MARGIN_ROW, started)
 
 
 OK_SHAPE = {"ok": (True, False)}
@@ -101,6 +99,7 @@ def refuse(payload, tool, reason, verdict=None):
 
 
 def main():
+    started = time.monotonic()
     try:
         hook = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
         tool, args = hook.get("tool_name"), hook.get("tool_input")
@@ -112,7 +111,7 @@ def main():
         else:
             change = "content: %s" % args.get("content")
         prompt = "Judge this edit to a file: %s\n%s\nfile_path: %s\n%s" % (tool, RULES[tool], path, change)
-        verdict, error = invoke_model(prompt, timeout=model_timeout(), shape=OK_SHAPE)
+        verdict, error = invoke_model(prompt, timeout=model_timeout(started), shape=OK_SHAPE, log_as=(tool, hook.get("session_id")))
     except Exception as exc:
         print("prose judge failed open: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
         return 0

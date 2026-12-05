@@ -523,32 +523,40 @@ _READY_BUDGET = []  # the budget read once per process: [seconds or None]
 
 
 def ready_hook_budget():
-    """Seconds the call's reads may take: limits row command-hook-timeout less limits row ready-hook-cleanup (ruling 59a), read once
-    per process. None when either row cannot be read (a missing id, a malformed row or file) or the result is not above 0: a read
-    that cannot run refuses (decision guard-hooks-fail-closed)."""
+    """Seconds the call's reads may take: limits.hook_budget with row ready-hook-cleanup as the reserve (ruling 59a), read once per
+    process. None when it cannot be read: a read that cannot run refuses (decision guard-hooks-fail-closed)."""
     if not _READY_BUDGET:
         try:
             import limits  # lazy: the one home of the fixed limits, read only by a ready mark
-            budget = float(limits.limit("command-hook-timeout")) - float(limits.limit("ready-hook-cleanup"))
+            budget = limits.hook_budget("ready-hook-cleanup")
         except Exception:
             budget = None
-        _READY_BUDGET.append(budget if budget is not None and budget > 0 else None)
+        _READY_BUDGET.append(budget)
     return _READY_BUDGET[0]
 
 
-def ready_elapsed() -> float:
-    """Seconds since the clock's start: the hook's load start when guard.py set it, else the call's first ready read."""
+def ready_start() -> float:
+    """The clock's start: the hook's load start when guard.py set it, else the call's first ready read."""
     if HOOK_START is not None:
-        return time.monotonic() - HOOK_START
+        return HOOK_START
     if not _READY_START:
         _READY_START.append(time.monotonic())
-    return time.monotonic() - _READY_START[0]
+    return _READY_START[0]
+
+
+def ready_elapsed() -> float:
+    """Seconds since the clock's start."""
+    return time.monotonic() - ready_start()
 
 
 def ready_budget_left() -> float:
-    """Seconds left of the call's budget. A budget that cannot be read leaves nothing."""
-    budget = ready_hook_budget()
-    return 0.0 if budget is None else budget - ready_elapsed()
+    """Seconds left of the call's budget (limits.seconds_left). A budget that cannot be read leaves nothing."""
+    started = ready_start()
+    try:
+        import limits
+    except Exception:
+        return 0.0
+    return limits.seconds_left(ready_hook_budget(), started, time.monotonic)
 
 
 def ready_head_reserve() -> float:
@@ -2118,6 +2126,7 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
 # ---- merge --role: the role is read from this session's own get_session record
 ROLE_TIERS = ("batch-runner", "lane", "standing")  # glossary-ok: ROLE_TIERS is the existing name; merge.py MERGE_ROLES names the same roles
 LOCAL_ROLE_TIERS = ("batch-runner",)  # glossary-ok: the name a test reads; the roles a local role file may name (merge.py LOCAL_MERGE_ROLES), the lane role is a cloud role only
+LEASE_BATCH = "batch-runner"  # the hat whose lease proves the batch merge (decision lease); the one lease the confirm arm reads
 ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by a cs-step tag of the own record
 STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges its own pull request
 STANDING_HOLDERS = ("coordinator", "triage", CONSULTANT_TAG.split(":", 1)[1])  # the cs-build tags that prove the standing session role (decision session-tiers)  # glossary-ok: session-tiers is the decision
@@ -2224,10 +2233,23 @@ def _tags_name_lane_merge_repo(tags) -> bool:
     return any(repo_tag_names(tag, LANE_MERGE_REPO) for tag in tags)
 
 
-def role_proof_hit(stripped: str, transcript: str) -> str:
+def _lease_names_for(role: str):
+    """The lease names whose live hold by this session proves the merge role `role`: the batch runner's lease alone for the batch role (the
+    one lease that proves the batch merge), any role lease for the standing role (the STANDING_HOLDERS leases and the batch runner's;
+    ruling 96b), none for any other role."""
+    if role == LEASE_BATCH:
+        return (LEASE_BATCH,)
+    return STANDING_HOLDERS + (LEASE_BATCH,) if role == STANDING_ROLE else ()
+
+
+def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
     """Return the matched call when a segment runs the merge tool with a role the own record does not
     prove, else ''. Fails closed inside the clause: any error in the reads is a refusal, because the
     allow rule has no classifier behind it and the guard-wide crash path fails open.
+    A cloud session's role is also proved by a live hat lease it holds on the origin of the checkout at `cwd` (_lease_proves; the batch
+    runner's lease for the batch role, the STANDING_HOLDERS leases or the batch runner's for the standing role), read last and only when no tag proved the role and
+    no set_session_tags call follows the record. The lease arm needs no get_session record. Cost: none unless the tag fails; then one
+    rev-parse and a lease read (at most 4 git starts for one lease; for the standing role 1 ls-remote plus 3 per present lease of its four, at most 13, one 10 s budget).
     A script a wrapper hands on (`bash -c`, `$(...)`: _nested_segments) is judged as a top-level call is; one nested deeper than
     MERGE_NEST_DEPTH that holds a role flag is refused."""
     if "--role" not in stripped:   # the cheap filter: every spelling of the flag holds this text, so no other call is cut or read
@@ -2243,18 +2265,19 @@ def role_proof_hit(stripped: str, transcript: str) -> str:
         try:  # cost: one transcript read, only on a role-flag call
             from override import remote_session_id
             own_id = remote_session_id()
-            if own_id and transcript:
-                if role == STANDING_ROLE:  # a tag set after the record may have changed the role, so that record proves nothing
-                    tags, tagged_after = _own_session_read(transcript, own_id)
-                    if tags is not None and not tagged_after and any(ROLE_TAG_PREFIX + r in tags for r in STANDING_HOLDERS):
-                        continue
-                    return "merge role " + role
-                tags = _own_get_session_tags(transcript, own_id)
-                if role in ROLE_TIERS and tags is not None and ROLE_TAG_PREFIX + role in tags:  # glossary-ok: ROLE_TIERS is the existing name
-                    step = role_step_of(segment)
-                    # a lane's step must be a cs-step tag of its own record, exactly, and its record must name the lane-merge repo
-                    if role != ROLE_WITH_STEP or (step and STEP_TAG + step in tags and _tags_name_lane_merge_repo(tags)):
-                        continue
+            tags, tagged_after = _own_session_read(transcript, own_id) if own_id and transcript else (None, False)
+            if role == STANDING_ROLE:  # a tag set after the record may have changed the role, so that record proves nothing
+                if tags is not None and not tagged_after and any(ROLE_TAG_PREFIX + r in tags for r in STANDING_HOLDERS):
+                    continue
+            elif role in ROLE_TIERS and tags is not None and ROLE_TAG_PREFIX + role in tags:  # glossary-ok: ROLE_TIERS is the existing name
+                step = role_step_of(segment)
+                # a lane's step must be a cs-step tag of its own record, exactly, and its record must name the lane-merge repo
+                if role != ROLE_WITH_STEP or (step and STEP_TAG + step in tags and _tags_name_lane_merge_repo(tags)):
+                    continue
+            # The lease arm: a cloud session only (a local session is judged by its role file), outside the record read, so a session with no record is judged.
+            names = _lease_names_for(role)
+            if names and is_cloud() and own_id and not tagged_after and _lease_proves(names, own_id, _checkout_top(cwd)):
+                continue
         except Exception:
             pass
         return "merge role " + role
@@ -2498,13 +2521,12 @@ def _merge_flags(rest):
             raise _FlagsUnreadable("the parser exited")
 
 
-def _merge_target_repo(segments, number: int, cwd: str, ends, repo_dir):
-    """The `owner/name` of the checkout the merge in `segments[number]` acts in, or None: the -C value (relative to the shell directory
+def _merge_target_dir(segments, number: int, cwd: str, ends, repo_dir):
+    """The directory of the checkout the merge in `segments[number]` acts in, or None: the -C value (relative to the shell directory
     in force where that segment runs), else that directory. The directory comes from `dir_before_segment`, which walks each earlier
     segment's `cd` in order, ignores `git -C` (it does not move the shell) and returns None for a move it cannot follow (a variable,
     `cd -` with no earlier directory, `popd`): None here is a refusal. `command_root` is not used: it reads the last `cd` of the whole
     command, and its other callers want that."""
-    import git_reads
     where = dir_before_segment(segments, number, cwd, ends)
     if repo_dir is not None:
         if not repo_dir:
@@ -2514,6 +2536,13 @@ def _merge_target_repo(segments, number: int, cwd: str, ends, repo_dir):
             where = repo_dir
         else:
             where = os.path.join(where, repo_dir) if where else None
+    return where
+
+
+def _merge_target_repo(segments, number: int, cwd: str, ends, repo_dir):
+    """The `owner/name` of the checkout `_merge_target_dir` names, or None."""
+    import git_reads
+    where = _merge_target_dir(segments, number, cwd, ends, repo_dir)
     return git_reads.github_repo(where) if where and os.path.isdir(where) else None
 
 
@@ -2616,10 +2645,14 @@ def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int, local_se
             from override import remote_session_id
             from shared_names import repo_tag_names
             own_id = remote_session_id()
-            if repo and own_id and transcript:
-                tags, tagged_after = _own_session_read(transcript, own_id)
-                if tags is not None and not tagged_after and any(repo_tag_names(tag, repo) for tag in tags):
-                    continue
+            tags, tagged_after = _own_session_read(transcript, own_id) if own_id and transcript else (None, False)
+            if repo and tags is not None and not tagged_after and any(repo_tag_names(tag, repo) for tag in tags):
+                continue
+            # The lease arm, read after the tag: a live lease/batch-runner this session holds on the origin of the target checkout proves the
+            # confirm. Only a cloud session reaches here (a local one returned above). No record is needed; a set_session_tags call voids the arm.
+            if own_id and not tagged_after and repo and _lease_proves((LEASE_BATCH,), own_id,
+                                                                       _checkout_top(_merge_target_dir(segments, number, cwd, ends, flags.repo_dir))):
+                continue
         except Exception:
             pass
         return True
@@ -3100,15 +3133,36 @@ def _own_proved_tags(transcript: str):
 LEASE_REMOTE = "origin"  # the remote a hat lease lives on, as `lease take` names it by default (hooks/lease.py)
 
 
-def _lease_proves(role: str, session_id: str, root) -> bool:
-    """True when lease/<role> on the checkout's origin is live and held by the hook payload's own session id. The payload's id, never the
-    guard process's environment id: a lease held under another id proves nothing for this call. Any failed read (lease.Unknown), no id
-    or no checkout is False. Cost: lease.holds, at most 4 git starts (ls-remote, fetch and its one retry, log) and a 10 s budget."""
-    if role != RECORD_WRITER_TIER or not session_id or not root or not os.path.isdir(root):  # glossary-ok: RECORD_WRITER_TIER is the existing name
+def _checkout_top(where):
+    """The top of the checkout that holds the directory `where`, else None (no directory, not a checkout, or git cannot be read)."""
+    if not where or not os.path.isdir(where):
+        return None
+    top = _git(where, "rev-parse", "--show-toplevel")
+    return top.stdout.strip() if top is not None and top.returncode == 0 and top.stdout.strip() else None
+
+
+def _lease_proves(names, holder: str, root) -> bool:
+    """True when one of the leases `names` (a name or a tuple of names) on the checkout's origin is live and held by `holder`. The caller
+    names the holder: the hook payload's id for the triage proof, the environment's cloud id for the merge role. A lease held under another
+    id proves nothing. Any failed read (lease.Unknown), no name, no id or no checkout is False. Cost: one name is lease.holds, at most 4 git
+    starts (ls-remote, fetch and its one retry, log); several names are one ls-remote plus at most 3 starts for each lease present, and the
+    whole read is inside one 10 s budget."""
+    names = (names,) if isinstance(names, str) else tuple(names)
+    if not names or not holder or not root or not os.path.isdir(root):
         return False
     try:
         import lease
-        return lease.holds(root, LEASE_REMOTE, role, session_id)
+        if len(names) == 1:
+            return lease.holds(root, LEASE_REMOTE, names[0], holder)
+        deadline = time.monotonic() + lease.READ_BUDGET_S
+        present = lease.tips(root, LEASE_REMOTE, "", deadline - time.monotonic())
+        for name in names:
+            if name not in present:
+                continue
+            record = lease.record_of(root, LEASE_REMOTE, name, present[name], max(deadline - time.monotonic(), 0))
+            if not record.released and record.fields.get("holder") == holder:
+                return True
+        return False
     except Exception:
         return False
 
@@ -3134,7 +3188,7 @@ def _own_role_proved(transcript: str, role: str, session_id: str = "", root=None
                 return True
     except Exception:
         pass
-    return _lease_proves(role, session_id, root)
+    return role == RECORD_WRITER_TIER and _lease_proves(role, session_id, root)  # glossary-ok: RECORD_WRITER_TIER is the existing name
 
 
 def _open_substitutions(text: str) -> int:
@@ -3970,45 +4024,139 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
 
 
 # ---- a build spawn names the prior work it searched (rule spawn-searches-existing-builds)
-# The line is `Prior work: #N (state) | <branch> | none found`, on a line of its own, with some text after the colon. The
-# text is not checked against GitHub: the guard reads the brief only. A line inside a ``` fence is a quoted example and
-# does not count. The marker matches without case, after optional markdown lead characters.
+# The line is `Prior work: #N (state) | <branch>` or `Prior work: none found for <words>`, on a line of its own, with some
+# text after the colon. A line that names something passes with no read: it is not checked against GitHub. A line that is
+# only `n/a`, a dash, `tbd` or a placeholder names nothing and is refused. A none passes only as `none found for <words>`
+# and only when the session's transcript (or its agents') shows the searches that back it (lint/search_claims.py): a
+# builder or a lane needs an every-state pull-request listing and one branch or main search of the words, a test-author an
+# item-search of a test suite with 0 hits. An unreadable or missing transcript lets the spawn through, as a hook timeout
+# does (decision guard-hooks-fail-closed). A line inside a ``` fence is a quoted example and does not count. The marker
+# matches without case, after optional markdown lead characters.
 PRIOR_WORK_LINE = "Prior work:"
 PRIOR_WORK_REASON = (
-    "this build spawn has no `Prior work:` line with text after it. Search the open and closed pull requests, the "
-    "branches and main for an existing build first, then add one line to the brief: `Prior work: #N (state) | <branch> "
-    "| none found`. A bare `Prior work:` line does not count. "
+    "this build spawn has no `Prior work:` line that names anything. Search the open and closed pull requests, the "
+    "branches and main for an existing build first, then add one line to the brief: `Prior work: #N (state) | <branch>`, "
+    "or `Prior work: none found for <words>`. A bare `Prior work:` line, a placeholder, `n/a`, a dash and `tbd` name "
+    "nothing. "
     "(decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
 )
+PRIOR_WORK_NONE_REASON = (
+    "this build spawn says `none found` for its prior work, and this session shows no search that backs it. Run an "
+    "every-state pull-request listing of the words (`gh pr list --state all --search \"<words>\"`) and one search of the "
+    "branches or main (`git branch -a`, `git log --all --grep \"<words>\"` or `git grep <words> origin/main`) in this "
+    "session, then write the line as `Prior work: none found for <words>`. A bare `none found` does not count. "
+    "(decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
+)
+PRIOR_WORK_NONE_TEST_REASON = (
+    "this test-author spawn says `none found` for its prior work, and this session shows no item-search of the test suite "
+    "with 0 hits that backs it. Run `bin/item-search --in <the test suite> <words>`, read its last line "
+    "(`0 hits in <suite> for <words>`), then write the line as `Prior work: none found for <words>`. A bare `none found` "
+    "does not count. (decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
+)
+TEST_AUTHOR_ROLE = "test-author"  # the role whose none means no covering case, so an item-search of the suite backs it
 # The colon may sit outside bold (`**Prior work**: x`), and a numbered-list lead (`1. `) may come before the marker.
 _PRIOR_WORK_LINE = re.compile(
     r"[-#*_>\s]*(?:\d+[.)]\s+)?[-#*_>\s]*" + re.escape(PRIOR_WORK_LINE[:-1]) + r"[*_]*:[ \t*_]*(?P<text>\S.*)?$",
     re.IGNORECASE)
 # An unfilled template placeholder (`<what you searched>`) names nothing.
 _PLACEHOLDER = re.compile(r"<[^<>]*>")
+# What a Prior work piece may say and still name nothing: `n/a`, a dash, `tbd`, a question mark.
+_PRIOR_WORK_NOTHING = re.compile(r"(?:|n/?a|-+|\u2013|\u2014|tbd|tba|todo|\?+)$")
+# A none: `none found ...` or the bare word. Another line that starts with a word of its own names something.
+_PRIOR_WORK_NONE = re.compile(r"none(?:\s+found\b|\s*[.!]?$)", re.IGNORECASE)
 
 
-def prior_work_named(text) -> bool:
-    """True when `text` has a Prior work line with text after the marker, outside a fence. Text that is only angle-bracket
-    placeholders does not count."""
+# A parenthesised qualifier (`n/a (new area)`, `none (checked open PRs)`) adds no name, so a line's kind is read without it.
+_PRIOR_WORK_QUALIFIER = re.compile(r"(?<=[^ (])[ ]*[(][^()]*(?:[)]|$)")  # follows a word: `(#3560)` alone names the number
+
+
+def prior_work_lines(text) -> list:
+    """The Prior work lines of `text` outside a fence, as (kind, text) pairs. `text` is what follows the marker, with the
+    angle-bracket placeholders cut. `kind` is "empty" (nothing, or only `n/a`, a dash, `tbd`), "none" (`none found ...`, or a
+    bare `none`) or "named" (anything else: it names something). No line, or a non-string, gives []."""
     if not isinstance(text, str):
-        return False
-    fenced = False
+        return []
+    lines, fenced = [], False
     for line in text.split("\n"):
         if opens_fence(line.strip()):
             fenced = not fenced
             continue
         found = None if fenced else _PRIOR_WORK_LINE.match(line.rstrip())
-        if found and found.group("text") and _PLACEHOLDER.sub("", found.group("text")).strip(" \t|,;"):
+        if not found:
+            continue
+        held = _PLACEHOLDER.sub("", found.group("text") or "").strip(" \t|,;")
+        bare = _PRIOR_WORK_QUALIFIER.sub(" ", held).strip(" \t|,;")
+        pieces = [piece.strip(" \t*_`.").lower() for piece in re.split(r"[|,;]", bare)]
+        if all(_PRIOR_WORK_NOTHING.match(piece) for piece in pieces):
+            lines.append(("empty", held))
+        elif _PRIOR_WORK_NONE.match(bare):
+            lines.append(("none", held))
+        else:
+            lines.append(("named", held))
+    return lines
+
+
+def _none_unbacked(held, transcript, test_author) -> bool:
+    """True when a none's line text `held` is unbacked: it names no words, or the session transcript (read once; the
+    agents' transcripts only when the session's own searches leave it unbacked) shows no search that backs it (see the
+    header above). An unreadable or missing transcript, or a failed read, is False: unknown is not a refusal."""
+    try:
+        lint = lint_dir()
+        if lint not in sys.path:
+            sys.path.insert(0, lint)
+        import search_claims
+        claim = search_claims.none_claim(held)
+        if claim is None:
             return True
-    return False
+        if not isinstance(transcript, str) or not os.path.isfile(transcript):
+            return False
+        from _transcript import read_transcript
+        backed = search_claims.suite_none_backed if test_author else search_claims.none_backed
+        found = search_claims.searches(read_transcript(transcript))
+        if backed(claim, found):
+            return False
+        return not backed(claim, found + search_claims.agent_searches(transcript))
+    except Exception as error:
+        print("prior-work none check failed open: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
+              file=sys.stderr)  # unknown is not clear
+        return False
 
 
-def prior_work_lane_hit(tool: str, tool_input):
-    """Return (matched, reason) when a lane start or a lane brief names no prior work, else None. A lane start is a
-    create_session that tags a lane (its prompt). A lane brief is a send_message whose first non-blank line after any
-    Grant line starts the Lane brief marker (its message), read as _step_call reads it. Pure text work: no read, no file.
-    The Agent side of the rule is guard.prior_work_agent_hit."""
+def _prior_work_verdict(text, what, transcript, test_author):
+    """(matched, reason) when the Prior work line(s) of `text` do not stand, else None. `what` names the call in the
+    matched text. A line that names something passes with no read of the transcript."""
+    lines = prior_work_lines(text)
+    if any(kind == "named" for kind, _ in lines):
+        return None
+    nones = [held for kind, held in lines if kind == "none"]
+    if not nones:
+        return what + " with no Prior work line that names anything", PRIOR_WORK_REASON
+    if any(not _none_unbacked(held, transcript, test_author) for held in nones):
+        return None
+    return (what + " whose none found rests on no search",
+            PRIOR_WORK_NONE_TEST_REASON if test_author else PRIOR_WORK_NONE_REASON)
+
+
+def prior_work_agent_hit(tool: str, tool_input, build_roles, transcript=""):
+    """Return (matched, reason) when an Agent or Task brief to a builder or a test-author names no prior work or rests a
+    none on no search (rule spawn-searches-existing-builds), else None. `build_roles` is guard.BRIEF_CLAIM_ROLES, the one
+    home of the roles judged, passed in because guard.py holds it. Another role passes. The lane forms are
+    prior_work_lane_hit."""
+    from guard_rule9 import SPAWN_TOOLS  # lazy: a later family
+    if tool not in SPAWN_TOOLS or not isinstance(tool_input, dict):
+        return None
+    role = str(tool_input.get("subagent_type") or "").strip().lower()
+    if role not in build_roles:
+        return None
+    return _prior_work_verdict(tool_input.get("prompt"), "build spawn", transcript,
+                               role == TEST_AUTHOR_ROLE)
+
+
+def prior_work_lane_hit(tool: str, tool_input, transcript=""):
+    """Return (matched, reason) when a lane start or a lane brief names no prior work or rests a none on no search, else
+    None. A lane start is a create_session that tags a lane (its prompt). A lane brief is a send_message whose first
+    non-blank line after any Grant line starts the Lane brief marker (its message), read as _step_call reads it. The
+    Agent side of the rule is prior_work_agent_hit."""
     if not isinstance(tool_input, dict):
         return None
     if tool == BRIEF_TOOL:
@@ -4018,12 +4166,12 @@ def prior_work_lane_hit(tool: str, tool_input):
             lines = lines[1:]
         if not (lines and _BRIEF_MARKER_LINE.match(lines[0])):
             return None
-        text, matched = message, "lane brief with no Prior work line"
+        text, what = message, "lane brief"
     elif is_lane_create_session(tool, tool_input):
-        text, matched = tool_input.get("prompt"), "lane start with no Prior work line"
+        text, what = tool_input.get("prompt"), "lane start"
     else:
         return None
-    return None if prior_work_named(text) else (matched, PRIOR_WORK_REASON)
+    return _prior_work_verdict(text, what, transcript, False)
 
 
 # ---- A lane brief names a slug or a role, never a session id (rule brief-ids-in-roster)

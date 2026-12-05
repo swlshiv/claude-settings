@@ -47,21 +47,33 @@ COMMAND_HOOK_ROW = "command-hook-timeout"
 
 
 def inner_limits():
-    """Each limit inside the call_judge hook, name -> seconds: a judge's model call (a None limit is the row that
-    spawn_timeout reads), and the past-ruling check's git read, which runs in the same hook process."""
+    """Each limit inside the call_judge hook, name -> seconds: a judge's model call, as call_timeout reads it at the hook's
+    start (a None limit in JUDGES is that read; the clock is pinned, so no time has elapsed), and the past-ruling check's
+    git read, which runs in the same hook process."""
     module = call_judge_module()
-    found = {tool: row[2] if row[2] is not None else module.spawn_timeout() for tool, row in module.JUDGES.items()}
+    with mock.patch("time.monotonic", return_value=0.0):
+        found = {tool: row[2] if row[2] is not None else module.call_timeout(tool, 0.0) for tool, row in module.JUDGES.items()}
     found["past-ruling git read"] = hooks_module("question_form").STEP_GIT_TIMEOUT
     return found
 
 
-def fail_closed_limits():
-    """The limits whose timeout refuses a question (call_judge.unvetted), name -> seconds: each question judge's model
-    call, and the past-ruling git read. A spawn judge fails open on a timeout, so its limit is not here."""
+def fail_closed_tools():
+    """The tools whose model call refuses a question on a timeout (call_judge.unvetted): the question and page judges.
+    A spawn judge fails open on a timeout, so it is not here."""
     module = call_judge_module()
-    closed = {tool: row[2] for tool, row in module.JUDGES.items() if row[3] == module.QUESTION_RULE}
-    closed["past-ruling git read"] = hooks_module("question_form").STEP_GIT_TIMEOUT
-    return closed
+    return sorted(tool for tool, row in module.JUDGES.items() if row[3] == module.QUESTION_RULE)
+
+
+def fail_closed_limit_at(tool, started, now):
+    """The seconds one fail-closed judge may wait, its hook started at `started` and it is now `now` (time.monotonic
+    readings). A judge that waits the row's time left gives call_timeout's answer. A judge that still carries a fixed
+    number keeps that number at every moment, which the caller shows outliving the hook's cut."""
+    module = call_judge_module()
+    fixed = module.JUDGES[tool][2]
+    if fixed is not None:
+        return fixed
+    with mock.patch("time.monotonic", return_value=now):
+        return module.call_timeout(tool, started)
 
 
 def call_judge_entries():
@@ -783,16 +795,23 @@ class QuestionReviewer(unittest.TestCase):
         self.assertEqual(extra, [], "keys outside the command-hook schema: %s" % extra)
 
     def test_a_judge_with_no_limit_of_its_own_reads_the_command_hook_row(self):
-        # Ruling 86e (owner, 01:38 CST Dec 4, 2026): every judge hook goes to the app's 600 s, and a judge with no limit
-        # of its own reads that row through spawn_timeout(). The spy names the row id asked, since two rows can share a value.
-        limits, module = hooks_module("limits"), call_judge_module()
-        expected = limits.limit(COMMAND_HOOK_ROW)
-        with mock.patch.object(limits, "limit", wraps=limits.limit) as spy:
-            value = module.spawn_timeout()
-        self.assertEqual([c.args for c in spy.call_args_list], [(COMMAND_HOOK_ROW,)],
-                         "spawn_timeout asked limits for %r, want only the %s row"
-                         % ([c.args for c in spy.call_args_list], COMMAND_HOOK_ROW))
-        self.assertEqual(value, expected, "spawn_timeout is %r, the %s row is %r" % (value, COMMAND_HOOK_ROW, expected))
+        # Ruling 86e (owner, 01:38 CST Dec 4, 2026): every judge hook goes to the app's 600 s row. A judge with no limit of its
+        # own reads that row less its margin row, the time its work after the call takes (ruling 92): the spawn check through
+        # spawn_timeout(started), the prose judge through model_timeout(started). The spy names each row id asked, since two
+        # rows can share a value, and the clock is pinned so no time has elapsed.
+        limits, module, prose = hooks_module("limits"), call_judge_module(), hooks_module("prose_judge")
+        started = 1000.0
+        for name, judge, margin in (("spawn_timeout", module.spawn_timeout, module.SPAWN_MARGIN_ROW),
+                                    ("model_timeout", prose.model_timeout, prose.MARGIN_ROW)):
+            expected = float(limits.limit(COMMAND_HOOK_ROW)) - float(limits.limit(margin))
+            with self.subTest(judge=name), mock.patch("time.monotonic", return_value=started):
+                with mock.patch.object(limits, "limit", wraps=limits.limit) as spy:
+                    value = judge(started)
+            self.assertEqual([c.args for c in spy.call_args_list], [(COMMAND_HOOK_ROW,), (margin,)],
+                             "%s asked limits for %r, want the %s row, then the %s row"
+                             % (name, [c.args for c in spy.call_args_list], COMMAND_HOOK_ROW, margin))
+            self.assertEqual(value, expected, "%s is %r, the %s row less the %s row is %r"
+                             % (name, value, COMMAND_HOOK_ROW, margin, expected))
 
     def test_the_hook_limit_covers_every_inner_limit(self):
         # Ruling 86e: the hook's limit is at least each limit inside it (>=, not >). The spawn judge's limit equals the hook's.
@@ -804,17 +823,31 @@ class QuestionReviewer(unittest.TestCase):
                                         % (hook.get("timeout"), name, seconds))
 
     def test_each_fail_closed_limit_sits_strictly_below_the_hook_limit(self):
-        # A timeout in a question judge or in the past-ruling git read refuses the question (call_judge.unvetted). That
-        # refusal must run before the app kills the hook, so each such limit ends strictly before the hook's. The spawn
-        # judge fails open and is not checked here.
+        # A timeout in a question judge refuses the question (call_judge.unvetted), and that refusal must run before the app
+        # kills the hook. A question or page judge waits the row's time left (call_timeout): the row less its margin row
+        # less the time already spent. At every moment of the hook's run, the time spent plus that wait must end strictly
+        # before the hook's limit. The spawn judge fails open and is not checked here.
         (_, hook), = call_judge_entries()
-        closed = fail_closed_limits()
-        self.assertTrue(closed, "no fail-closed limit found: the check would pass on nothing")
-        for name, seconds in sorted(closed.items()):
-            with self.subTest(limit=name):
-                self.assertLess(seconds, hook.get("timeout", 0),
-                                "the fail-closed limit %s is %r, not strictly below the hook timeout %r"
-                                % (name, seconds, hook.get("timeout")))
+        hook_limit = hook.get("timeout", 0)
+        module, limits = call_judge_module(), hooks_module("limits")
+        tools = fail_closed_tools()
+        self.assertTrue(tools, "no fail-closed judge found: the check would pass on nothing")
+        started = 1000.0
+        for tool in tools:
+            if module.JUDGES[tool][2] is None:
+                margin = limits.limit(module.QUESTION_MARGIN_ROW)
+                self.assertGreater(margin, 0, "the margin row %s is %r, not above 0: the %s refusal has no room to print"
+                                   % (module.QUESTION_MARGIN_ROW, margin, tool))
+            for spent in sorted({0, 1, hook_limit // 2, hook_limit - 1}):
+                with self.subTest(tool=tool, spent=spent):
+                    wait = fail_closed_limit_at(tool, started, started + spent)
+                    self.assertLess(spent + wait, hook_limit,
+                                    "%s waits %r s after %r s spent, so it ends at %r s, not before the hook's %r s"
+                                    % (tool, wait, spent, spent + wait, hook_limit))
+        question_form = hooks_module("question_form")
+        self.assertLess(question_form.STEP_GIT_TIMEOUT, hook_limit,
+                        "the past-ruling git read is %r s, not below the hook's %r s"
+                        % (question_form.STEP_GIT_TIMEOUT, hook_limit))
 
     def test_the_reviewer_prompt_names_every_rubric_item(self):
         gaps = rubric_gaps(self.question_prompt())
@@ -870,6 +903,25 @@ class QuestionReviewer(unittest.TestCase):
         for rel in ("hooks/question_outcome.py", "lint/ste_gate.py", "lint/md_sweep.py"):
             with self.subTest(script=rel):
                 self.assertFalse(os.path.exists(os.path.join(root, rel)), "%s is back" % rel)
+
+
+class RepeatCheckMargin(unittest.TestCase):
+    def test_the_repeat_check_margin_covers_the_reads_after_its_call(self):
+        # The Stop runs judge_stop, then problems(), and problems() prefetches git: the fast read, the for-each-ref and the
+        # slow read, each at its own limit (ruling_home.GIT_TIMEOUT, and the slow read's cap SLOW_BATCH_TIMEOUT_CAP). The
+        # Stop then writes its log lines, each waiting at most guard_core.LOG_LOCK_WAIT. The margin must hold all of it, or
+        # the app's cut lands before the Stop's blocks. One repo root only: the prefetch loops over each root, and this pin
+        # does not bound a second root's reads.
+        ruling_home, guard_core, limits = hooks_module("ruling_home"), hooks_module("guard_core"), hooks_module("limits")
+        after_call = ruling_home.GIT_TIMEOUT + ruling_home.GIT_TIMEOUT + ruling_home.SLOW_BATCH_TIMEOUT_CAP
+        need = after_call + 2 * guard_core.LOG_LOCK_WAIT
+        self.assertIn("judge-margin-repeat-check", [row["id"] for row in limits.rows()],
+                      "limits.json has no row judge-margin-repeat-check")
+        margin = limits.limit("judge-margin-repeat-check")
+        self.assertGreaterEqual(margin, need,
+                                "judge-margin-repeat-check is %r s, but the Stop reads git for up to %r s after the call and "
+                                "writes its log lines (%r s of lock wait): the app's cut can come before the Stop's blocks"
+                                % (margin, after_call, 2 * guard_core.LOG_LOCK_WAIT))
 
 
 # The STE write guard and the markdown sweep are not wired in settings.json.

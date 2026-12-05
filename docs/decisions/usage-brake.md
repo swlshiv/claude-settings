@@ -2,7 +2,7 @@
 
 ## The ruling
 
-Owner, 2026-11-26 13:57 CST, the newest words. Quoted exactly:
+Owner, 2026-11-26 13:57 CST, the newest words on the thresholds. Quoted exactly:
 
 > "ya make it basically 90% is cautious, 93% is the wind down beginning, 97% hard stop"
 
@@ -10,7 +10,7 @@ On close items the owner said: "This should be resumed to land". On the new-work
 
 Far work: owner, 2026-11-26 13:47 CST: "those that are far get their stuff saved/committed and marked as a handoff part of their agenda". Its 94% start is replaced by the 13:57 words.
 
-It replaces R43 (restart-plan item R43, owner 2026-11-11 13:48 CST) and the earlier numbers.
+It replaces the earlier numbers.
 
 ## The rule
 
@@ -26,45 +26,79 @@ The gap from 93% to 97% leaves room to land close work and save far work before 
 
 Unmeasured: how often an account runs out mid-work, and how much unsaved work each time is lost.
 
-## Account scope: unconfirmed
+## Where the brake lives
 
-The owner's words give no account scope. The retrospective's reading, for the owner to correct: the brake applies to an account with a 5-hour or weekly limit. An account with no limit never brakes.
+Question 14.Q2 (where the brake lives) is closed. It was put to the owner at 22:49 CST Dec 4. Its option (a) read "Session-board mod only". Option (c) was mod plus guard.
 
-The retrospective reads this against the owner's 2026-11-01 17:56 CST ruling, "There is no usage limit" (decision `session-tiers`, the session roles). It reads that ruling as being about session length. That reading is the retrospective's, not the owner's.
+Owner, 2026-12-04 22:59 CST, quoted exactly:
 
-Open question for the owner: does the no-limit ruling conflict with the brake reading? Open as owner page item 540 (usage-brake).
+> "approved that for the mac the mod is the way to go"
 
-## Open question 14.Q2
+The owner chose "Session-board mod only". On the Mac, the brake lives in `mods/session-board`. It does not live in the guard (`hooks/guard.py`).
 
-Question 14.Q2, still open with the owner: where the brake lives. The two options are a statusline mod or `hooks/guard.py`.
+## Scope
 
-## Before any build
+Owner, 2026-12-04 23:13 CST, answers owner page item 540 (usage-brake). Quoted exactly:
 
-The first step is a lane measurement: can a hook read the usage percentages? Unmeasured on most surfaces.
+> "i had said alrdy on this some accounts have no usage limits as they pay by token others are subscription based thats all"
 
-What main has. Measured on origin/main 7639443c62, all tracked files, for `rateLimits`, `percentUsed`, `five_hour` and `seven_day`:
+The brake applies to subscription accounts only. Token-billed accounts have no limit and never brake.
 
-- One reader: the desktop status line mod, `mods/desktop-statusline/hooks/register.tsx`. Its `refresh` reads `$.session.usage()` (line 113) and maps `usage.rateLimits` to `percentUsed` (lines 144 to 146). If `isOnDesktop` does not hold, it returns early (line 110). It reads on the desktop surface only.
-- Its warnings fire at 80% and 95% (`WARN_AT`, line 16). They do not fire at 90%, 93% or 97%.
-- Two other mods call `$.session.usage()` for context fill, not rate limits: `mods/session-board/hooks/register.mjs` (line 358) and `mods/token-weather/hooks/token-weather.mjs` (line 60).
+## Build (not ruled, unmeasured)
+
+Built in `mods/session-board`. These are design picks, not owner rulings. Each one agrees with the ruled thresholds above. The type file read for the picks is `mods/types/claude-code.d.ts` of the claude-code-plugins marketplace (not tracked in this repo).
+
+- Read: the `session.measure` event. Its `rateLimits` list holds windows `{ kind, percentUsed, resetsAt }`. The level is the higher of `five_hour` and `seven_day`. `spend_limit` is ignored. An empty list, or no reading yet, means no brake: a token-billed account never brakes, and a subscription account is free until its first reading.
+- At 90%: start no new work. `tool.call` returns `{ deny }` for `Workflow`, the two session starts (`SESSION_START_TOOLS`) and each `Agent` or `Task` spawn. A spawn passes when its `subagent_type` is `reviewer`, `refuter` or `Explore`, or its brief's first non-blank line begins `Round 2 of 3`, `Round 3 of 3` or `Fix check`, so open work can land.
+- At 93%: wind-down. The mod sends the session one queued prompt, the `/safe-stop` text (`safeStop` in `mods/session-board/hooks/register.mjs`), once per crossing. Close work lands. Far work is saved, committed and marked in the handoff. The store key `brake:<id>` marks the crossing, so a mod reload inside it sends nothing. A reading under 93% removes the marker.
+- At 97%: all agents stop. `tool.call` returns `{ deny }` for every call, the main session's and each agent's, except, in the main session only, one `git push`, `git status`, `git add` or `git commit` line and a write to the session's own `handoffs/<id>.md`. Every agent call is refused, `git push` included. The command must not chain a second command. `chainsCommands` in `mods/session-board/hooks/lib.mjs` reads a command as chaining when:
+  - Outside quotes: `;`, `|`, `&`, a backtick, `$(`, a line break (`\n` or `\r`), or a `<` or `>` redirect. A fd duplicate does not chain: `>&N`, `<&N` or `>&-`, such as `2>&1` or `>&2`.
+  - Inside double quotes: a backtick or `$(`. Nothing else.
+  - Inside single quotes: nothing.
+  - A `#` that opens a word starts a comment. The comment hides the rest of its line. The line break that ends it still chains.
+  - An unclosed single or double quote.
+  - A backslash makes the next character plain, outside quotes and inside double quotes.
+  `(`, `)`, `{` and `}` are not in the list.
+  So at 97%, a `$(` or a backtick inside double quotes, a line break outside quotes, and a file redirect each make the command chain, so it is refused. A heredoc commit message (`git commit -m "$(cat <<'EOF' ... EOF)"`) is refused. Commit with a plain `-m` instead. A session pick, not an owner ruling: the owner's words are "97% hard stop".
+- Where it refuses: `tool.call`, not `tool.check`, because only `tool.call` carries `agentId` (type file, `AgentLoop`). The refusal names rule `usage-brake`.
+- Override: `hooks/override.py` `take` is the one home. A refusal runs one python start that calls `take`, writes the `guard.log` line and prints the override offer. A timed override or a scoped one lifts; a one-act blanket override never reaches an agent's call (`_take_override`). A python that cannot start leaves the refusal standing.
+- Platform: no switch. Python finds the config folder itself when the mod has none.
+- Cost: no process start while nothing refuses and no 93% crossing happens. A refusal starts python once, and a second time with `python` when `python3` fails (unmeasured); the same start writes its `guard.log` line. Each 93% crossing starts python for the handoff paths, as `/safe-stop` does, with nothing refused (unmeasured; two starts when `python3` fails), and writes one store key (unmeasured). It deletes the key at the first reading under 93% (unmeasured). No timer. `mods/session-board/session-board.test.mjs` (the "usage brake" cases) pins the zero starts while nothing refuses, at most one start per refusal when `python3` runs, and one store write per crossing.
+
+Departs from: the earlier build note read the override file directly and claimed zero process starts. The build asks `hooks/override.py` instead, so the override rules stay in one home, and pays one python start per refusal. It also sends the 93% prompt to every session, update-ready ones too, where the note said non-update-ready only: the session cannot know that a reload left its handoff current, and the prompt is cheap. It reads `session.measure` only, not `$.session.usage()` on the 30-second beat, and it refuses in `tool.call`, where the note said `tool.check`.
+
+Open points:
+
+- Whether a mod's `deny` reaches calls inside agents. Unmeasured. The type file says `tool.call` carries `agentId` for an agent's loop, and the probes that tested the refusal hung. Until a probe returns, the 97% hard stop is certain for the main session only.
+  Probe: a test `tool.call` returns `{ deny }` for one tool name. An Agent then calls that tool. The probe records whether the inner call is refused.
+- Whether a workflow's agents and the engine's own forks pass through `tool.call` at all. The type file says they carry ids no agent list names. Unmeasured.
+
+Clash, settled at build: decision `session-board-mod-limits` (the mod's limits record) said session-board's other hooks only observe. It now names `usage-brake` as the second guard. The figure from `$.session.usage()` is not read for this; the `session.measure` event is.
+
+## Unmeasured
+
+- Whether a cloud session or a terminal hook can read the percentages. Unmeasured.
+- Where the host gets the percentages. The value comes through the engine's `$.session.usage()`. This repo does not show its source. Unmeasured.
+
+## Measured on main
+
+Measured at main commit `7639443c62`, all tracked files, for `rateLimits`, `percentUsed`, `five_hour` and `seven_day`:
+
+- One reader: the desktop status line mod, `mods/desktop-statusline/hooks/register.tsx`. Its `refresh` reads `$.session.usage()` and maps `usage.rateLimits` to `percentUsed`. If `isOnDesktop` does not hold, it returns early. It reads on the desktop surface only.
+- Its warnings fire at 80% and 95% (`WARN_AT`). They do not fire at 90%, 93% or 97%.
+- Two other mods call `$.session.usage()` for context fill, not rate limits: `mods/session-board/hooks/register.mjs` and `mods/token-weather/hooks/token-weather.mjs`.
 - `mods/desktop-statusline/desktop-statusline.test.mjs` mocks an empty `rateLimits` list. It reads no percentage.
-
-Unmeasured: whether a cloud session or a terminal hook can read the percentages.
-
-Unmeasured: where the host gets the percentages. The value comes through the engine's `$.session.usage()`. This repo does not show its source.
-
-The code home is open with question 14.Q2. The first lane names it after the measurement.
 
 ## Handoff case
 
-Rulings go to a tracked home at once (decision `precompact-handoff`, item 5). This record is the tracked home for the usage brake ruling.
+Rulings go to a tracked home at once (decision `precompact-handoff`, the precompact handoff decision, item 5). This record is the tracked home for the usage brake ruling.
 
-At Stop, `hooks/feedback_guard.py` refuses a ruling homed only in the handoff (test `case_guard_ruling_homed_to_handoff_blocks`, `hooks/test_feedback_inbox.py`). The guards `handoff-sections` and `handoff-checked-stamp` in `hooks/guard.py` check handoff section names and premise stamps, not a ruling's home. <!-- glossary-ok: the guard's fixed rule id, as hooks/guard.py names it -->
+At Stop, the Stop guard `hooks/feedback_guard.py` refuses a ruling homed only in the handoff (test `case_guard_ruling_homed_to_handoff_blocks`, `hooks/test_feedback_inbox.py`). The guard rules `handoff-sections` and `handoff-checked-stamp` in `hooks/guard.py` check handoff section names and premise stamps, not a ruling's home. <!-- glossary-ok: the guard's fixed rule id, as hooks/guard.py names it -->
 
 ## When this record changes
 
-This record changes when the first lane measures whether a hook can read the usage percentages on each surface. It also changes when the owner corrects the scope reading or answers question 14.Q2.
+This record changes when a probe in the open points returns a result. It also changes when the owner rules on a build pick.
 
 Kind: build
 Plan: docs/decisions/usage-brake.md#the-ruling (all)
-Home: not set (question 14.Q2)
+Home: mods/session-board

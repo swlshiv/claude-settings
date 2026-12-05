@@ -70,7 +70,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "testing"))
 import tracked_tree  # noqa: E402  git's tracked files under a folder, suites left out (testing/tracked_tree.py)
 GUARD = os.path.join(HERE, "guard.py")
 SUITE = os.path.join(HERE, "test_guard.py")
@@ -3215,10 +3215,10 @@ MUTATIONS = [
     ("call judge: the agent id is not passed, so a one-act override lifts an agent's call",
      'guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"))',
      'guard_core.set_override_context(payload.get("session_id"), None)',
-     "calljudge", "agent: one-act override, an agent's call leaves the deny"),
+     "calljudge", "agent: one blanket one-act override, an agent's call leaves the deny"),
     ("call judge: the question judge runs on Sonnet",
-     'QUESTION_MODEL, QUESTION_TIMEOUT = "claude-opus-5-5", 60',
-     'QUESTION_MODEL, QUESTION_TIMEOUT = "claude-sonnet-5-5", 60',
+     'QUESTION_MODEL = "claude-opus-5-5"  # at the model\'s default effort',
+     'QUESTION_MODEL = "claude-sonnet-5-5"  # at the model\'s default effort',
      "calljudge", 'question: one model call, claude-opus-5-5'),
 
     # ---- lane-repo-tag. Each mutant breaks one clause of the lane repo tag check, or of git_reads.github_repo and
@@ -5290,6 +5290,72 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
                     or (extension == ".py" and stem in reached_stems.get(item, ())):
                 names.add(item)
     return names
+
+
+def reached_test_classes(src: str, changed_lines: set) -> set:
+    """The names of the top-level test classes of the test file text `src` that a diff reaches. `changed_lines` is the set of
+    1-based lines of `src` that the diff adds or edits. A module-level name (a def, a class or an assignment) is changed when a
+    changed line lies inside it, or when it names a changed name; the closure runs to a fixed point, so a chain of helpers and a
+    chain of base classes both reach. A test class is listed when it derives from unittest.TestCase, directly or through a
+    module-level base, and has a test* method of its own or inherited. A helper class, or a TestCase with no test method, is never
+    listed. Names come from `ast`, so a name in a string or a docstring is no use. Raises SyntaxError when `src` does not parse:
+    the caller decides what an unread file means."""
+    import ast
+    tree = ast.parse(src)
+
+    def span(node):
+        first = min([node.lineno] + [d.lineno for d in getattr(node, "decorator_list", [])])
+        return range(first, (node.end_lineno or node.lineno) + 1)
+
+    def holds_change(node):
+        return any(line in changed_lines for line in span(node))
+
+    def names_in(node):
+        return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+
+    bound = []  # (name, the module-level node that binds it)
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound.append((node.name, node))
+        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                bound.extend((n.id, node) for n in ast.walk(target) if isinstance(n, ast.Name))
+    classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
+
+    changed = {name for name, node in bound if holds_change(node)}
+    grew = True
+    while grew:
+        grew = False
+        for name, node in bound:
+            if name not in changed and names_in(node) & changed:
+                changed.add(name)
+                grew = True
+
+    def base_names(cls):
+        out = []
+        for base in cls.bases:
+            if isinstance(base, ast.Name):
+                out.append(base.id)
+            elif isinstance(base, ast.Attribute):
+                out.append(base.attr)
+        return out
+
+    def derives_testcase(name, seen=frozenset()):
+        if name not in classes or name in seen:
+            return False
+        bases = base_names(classes[name])
+        return "TestCase" in bases or any(derives_testcase(b, seen | {name}) for b in bases)
+
+    def has_test_method(name, seen=frozenset()):
+        if name not in classes or name in seen:
+            return False
+        cls = classes[name]
+        own = any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("test") for n in cls.body)
+        return own or any(has_test_method(b, seen | {name}) for b in base_names(cls))
+
+    return {name for name in changed
+            if name in classes and derives_testcase(name) and has_test_method(name)}
 
 
 def suites_for_paths(paths, tracked, union: bool, chain: bool = False, cache=None) -> set:
