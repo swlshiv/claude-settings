@@ -508,8 +508,8 @@ def pass_result(*names):
 
 
 JOIN_WAIT = 0.5  # a call waits this long for a second call to join it, so overlap shows without a fixed sleep
-RELEASE_WAIT = 1.0  # a held control waits this long for the mutant it is held on, so no case hangs
-RUN_LIMIT = 4.0  # main must return within this long, or the case reads a stall, not a hang
+RELEASE_WAIT = 30.0  # a held control waits this long for the mutant it is held on, so no case hangs; a guard mutant's copy outlasts 1 s here
+RUN_LIMIT = 30.0  # main must return within this long, or the case reads a stall, not a hang; a run lays out real copies, which outlast 4 s here
 
 
 def run_main_outcome_on(module, folder, entries, suite, env=None, limit=RUN_LIMIT):
@@ -522,7 +522,9 @@ def run_main_outcome_on(module, folder, entries, suite, env=None, limit=RUN_LIMI
     outcome = {}
 
     def mkdtemp_in_run(suffix=None, prefix=None, dir=None):
-        return real_mkdtemp(suffix=suffix, prefix=prefix, dir=folder)
+        # main names its folder mutate_guard_<pid>-, 26 characters before the random part. Under the run folder that
+        # folder pushes a guard root past the Windows path limit, so the folder takes a one-character prefix here.
+        return real_mkdtemp(suffix=suffix, prefix="w", dir=folder)
 
     def call_main():
         try:
@@ -793,9 +795,12 @@ class CleanLayoutControlTests(unittest.TestCase):
         def laid_out(sources, work, target, name, old, new):
             return os.path.join(self.run, mutate_shared.safe_name(name))
 
+        # A target whose every mutation is skipped on this platform has no control, as run_controls leaves it out:
+        # simlease's mutations are posix only, so a Windows run has none to ask about.
+        runnable = [e for e in mutate_guard.MUTATIONS if not mutate_shared.skip_reason(mutate_guard.mutation_parts(e)[5])]
         bad = []
-        for target in sorted({mutate_guard.mutation_parts(e)[3] for e in mutate_guard.MUTATIONS}):
-            fragments = [mutate_guard.mutation_parts(e)[4] for e in mutate_guard.MUTATIONS
+        for target in sorted({mutate_guard.mutation_parts(e)[3] for e in runnable}):
+            fragments = [mutate_guard.mutation_parts(e)[4] for e in runnable
                          if mutate_guard.mutation_parts(e)[3] == target]
             self.assertTrue(fragments, "no mutation entry names target %s" % target)
             del asked[:]
