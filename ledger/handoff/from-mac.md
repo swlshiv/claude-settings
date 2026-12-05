@@ -1,3 +1,9 @@
+## #4356 merged d7a93d5d2, 06:11 CST Dec 5 (Mac lane)
+
+Note docs/notes/stall-watch-timing-flaky.md: the real-clock bounds left in hooks/test_stall_watch.py after PR 4353 (case 9's `secs <= 3.0` on a subprocess, the restored `secs <= 5.0`) are unmeasured under load. The older note stall-watch-timing-flakes was folded in and deleted. Docs only: merged on green. The merge tool's prose judge flagged line 1 as unbacked after the merge; left as is (the cites are by id).
+- Agents: record-writer.
+- Pace: 44 min from first commit (05:27) to merge. 7 agents ran in the window, at most 2 at once (they include the PR 4357 review). 8 min with no agent running. Load-brake refusals: none.
+
 ## #4353 merged a8c08849a, 05:23 CST Dec 5 (Mac lane)
 
 step:slow-suites-speed, owner Q113 (00:28 CST Dec 5). hooks/test_stall_watch.py loads the watch module once per simulated run (with a control), runs the three shells at once with a per-thread reap, and adds a fake-clock latency check in 23c. On the Mac: 420 s to 235 s, the same 88 cases and pass set. Round 1 caught a lost pin: dropping the real-clock `secs <= 5.0` bound let a 3 s slip in the watch dispatch pass. The bound was restored, and the slip mutant now turns 13 cases red.
