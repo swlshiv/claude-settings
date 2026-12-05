@@ -1699,7 +1699,7 @@ def write_pw_transcripts():
     for name, lines in PW_LINES.items():
         with open(pw_path(name), "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
-    agent_dir = os.path.join(PW_DIR, "agent", "subagents")  # agent_transcript_dir: the session's path minus .jsonl, then subagents
+    agent_dir = os.path.join(PW_DIR, "agent", "subagents")  # agent_transcript_dir: the session's path minus .jsonl, then the subagents/ folder
     os.makedirs(agent_dir, exist_ok=True)
     with open(os.path.join(agent_dir, "agent-a1.jsonl"), "w", encoding="utf-8") as handle:
         handle.write("\n".join(pw_session(PW_SEARCH_LINES)) + "\n")
