@@ -151,7 +151,7 @@ judge-call line (note `judge-line-raise-path`).
 
 Reader: step `judge-limits-drawn-down-to-measure`, through `lint/guard_log_report.py --between START END --rule judge-call`.
 
-Cost: one appended guard.log line per judge call, two for a refused call. No new file, process or timer. Pinned by `hooks/test_decision_watch.py`, case `case_judge_call_line_per_call_after_the_verdict`, and `hooks/test_call_judge.py`, test `test_a_refused_page_write_adds_the_guard_log_line_and_no_other_file`. The 107a words name the test change: about ten tests change what they pin.
+Cost: one appended guard.log line per judge call (`hooks/test_decision_watch.py`, case `case_judge_call_line_per_call_after_the_verdict`). Two lines for a refused call (`hooks/test_call_judge.py`, test `test_a_refused_page_write_adds_the_guard_log_line_and_no_other_file`). No new file, process or timer. The 107a words name the test change: about ten tests change what they pin.
 
 Deleted note: `sendmessage-wording-judge-unrun` leaves `docs/debts/notes.md`. Ruling 107a answers its question in form. Each SendMessage wording call writes its judge-call line with the call's real duration and outcome (`hooks/sendmessage_state.py`, `log_as`), so a logged call can show whether it answered inside its limit. No such line is logged yet, and the note's 30 s limit no longer applies.
 
