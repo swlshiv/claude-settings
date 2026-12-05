@@ -121,6 +121,9 @@ Draw with native controls and native proportions:
 - Safe areas. Pad each frame with `env(safe-area-inset-top)` and the other insets, and keep content and
   controls out of the status bar and the home indicator areas.
 - Targets. Make each tap target at least 44x44 pt.
+- Dynamic Island slots. The compact leading and trailing slots and the minimal slot are narrow and fixed
+  width. Size each view in them to its widest value, such as the longest countdown it can show. Prefer short
+  forms there, such as `1h 27m` or `h:mm`, over `h:mm:ss`. This covers those slots only, not the expanded view.
 
 Draw the Duo first. Draw the folded pose, then the unfolded pose. Each pose is its own layout, by the
 layout page's size-class rule: the unfolded pose uses its width, for example a list beside its detail. It
@@ -149,6 +152,8 @@ Pick the shape by what the test proves. Extends decision `test-practices` (P1: a
 - Every UI tap goes through one helper in the UI test target. The helper taps at the centre of the drawn shape's frame, never at a guessed offset. On the Duo, the helper anchors on the window, as in "Folding the iPhone Duo simulator".
 - A UI test waits on state: `waitForExistence`, or a predicate on an element's value. It never sleeps and never reads a clock (P5).
 - A bug a press or gesture lets through gets a smoke case on its screen. A bug a rule lets through gets a Kit test.
+- A compact or minimal Dynamic Island view gets a render test at its widest value (the Mockups section sizes
+  it). The render shows that whole value, with no truncated digits.
 
 ## A new app
 
