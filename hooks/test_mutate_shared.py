@@ -558,8 +558,8 @@ def pass_result(*names):
 
 
 JOIN_WAIT = 0.5  # a call waits this long for a second call to join it, so overlap shows without a fixed sleep
-RELEASE_WAIT = 30.0  # a held control waits this long for the mutant it is held on, so no case hangs; a guard mutant's copy outlasts 1 s here
-RUN_LIMIT = 30.0  # main must return within this long, or the case reads a stall, not a hang; a run lays out real copies, which outlast 4 s here
+RELEASE_WAIT = 30.0  # a held control waits this long for the mutant it is held on, so no case hangs. A guard copy takes 0.9 s to lay out here once warm and 4.6 s on the first call (mutate_guard.lay_out, measured 2026-12-05), so the wait outlasts the copy the held mutant lays out
+RUN_LIMIT = 30.0  # main must return within this long, or the case reads a stall, not a hang. Each mutant and each control lays out a real copy, at 0.9 s warm here (measured as above): five warm copies take 4.5 s, so 4 s was too short
 
 
 def run_main_outcome_on(module, folder, entries, suite, env=None, limit=RUN_LIMIT):
@@ -751,6 +751,9 @@ class CleanLayoutControlTests(unittest.TestCase):
         released = threading.Event()
 
         def slow_control():
+            # With one worker, the held control keeps the only slot, so `other` cannot start until RELEASE_WAIT ends.
+            # That lands after RUN_LIMIT (both 30 s, and the copies add to the control's wait), so main's run reads
+            # TimeoutError, not the ordering assert below. Still red, for the same cause: a control that holds the slot.
             released.wait(RELEASE_WAIT)  # bounded, and the case reads only the order the calls end in
             return pass_result()
 
@@ -846,7 +849,9 @@ class CleanLayoutControlTests(unittest.TestCase):
             return os.path.join(self.run, mutate_shared.safe_name(name))
 
         # A target whose every mutation is skipped on this platform has no control, as run_controls leaves it out:
-        # simlease's mutations are posix only, so a Windows run has none to ask about.
+        # simlease's mutations are posix only, so a Windows run has none to ask about. Without this filter, Windows
+        # reaches control_case for simlease, which raises ValueError at hooks/mutate_guard.py:5698 (no simlease
+        # mutation runs there), and this case errors instead of asserting.
         runnable = [e for e in mutate_guard.MUTATIONS if not mutate_shared.skip_reason(mutate_guard.mutation_parts(e)[5])]
         bad = []
         for target in sorted({mutate_guard.mutation_parts(e)[3] for e in runnable}):
