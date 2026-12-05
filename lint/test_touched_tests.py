@@ -1917,6 +1917,9 @@ MERGE_CLASS_BASE = "\n".join([
     "    def test_env(self):",
     "        put_lf('a', FAKE_RECORDS)",
     "",
+    "    def tearDown(self):",
+    "        self.assertTrue(True)",
+    "",
     "",
     "class RecordsRebuild(RecordsEnv):",
     "    def test_rebuild(self):",
@@ -1968,6 +1971,16 @@ def delete_blank_after(text, marker):
     if len(hits) != 1 or lines[hits[0] + 1] != "":
         raise ValueError(f"marker {marker!r} is not on one line followed by a blank line")
     del lines[hits[0] + 1]
+    return "\n".join(lines)
+
+
+def delete_def_and_body(text, def_line):
+    """`text` with the one `def` line `def_line` and the line after it removed: a method at the end of a class, its blank lines kept."""
+    lines = text.split("\n")
+    hits = [i for i, line in enumerate(lines) if line == def_line]
+    if len(hits) != 1:
+        raise ValueError(f"line {def_line!r} is on {len(hits)} lines of the fixture, not one")
+    del lines[hits[0]:hits[0] + 2]
     return "\n".join(lines)
 
 
@@ -2035,6 +2048,16 @@ class MergeClassUnits(SelectorBase):
         outputs, _ = self.run_outputs(base, {MERGE: delete_blank_after(MERGE_CLASS_BASE, 'no use of it."""')})
         self.assertEqual(self.linux_units(outputs), [UNIT + "Unrelated"],
                          f"a hunk that only deletes lines inside Unrelated lists no unit for it: {outputs.get('matrix')}")
+
+    def test_a_hunk_that_deletes_a_base_class_last_method_lists_the_base_and_its_subclasses_on_linux(self):
+        # Git puts the hunk at the blank line before the deleted method. With the method gone, that blank lies after
+        # RecordsEnv's last statement, outside its span, so the class and its subclasses are listed only if the blank counts.
+        base = with_checks({MERGE: MERGE_CLASS_BASE}, MERGE_CHECKS)
+        outputs, _ = self.run_outputs(base, {MERGE: delete_def_and_body(MERGE_CLASS_BASE, "    def tearDown(self):")})
+        units = self.linux_units(outputs)
+        want = sorted(UNIT + name for name in ("RecordsEnv", "RecordsRebuild", "RecordsGrand"))
+        self.assertEqual(units, want,
+                         f"deleting RecordsEnv's last method lists {units}, not the base and its subclasses {want}: {outputs.get('matrix')}")
 
     def git_blob(self, sha):
         """merge/test_merge.py as it is at `sha`, read from this checkout. A missing commit skips the case by name."""
