@@ -422,8 +422,9 @@ def deleted_old_lines(base, path):
 
 def old_side_classes(reach, base, path, source):
     """The test classes the lines the change deletes reach, read on the old file at the merge base: the names `reach` gives for the
-    old text that still exist as classes in the new `source`, plus the new-side closure of those names (their new spans passed as
-    changed lines), so a subclass added or kept in the new file is reached too. An old file that cannot be read or parsed (a new
+    old text that still exist as classes in the new `source`, as the new-side closure of those names (their new spans passed as
+    changed lines), so a subclass added or kept in the new file is reached too. The old names are not listed themselves: only
+    `reach` on the new file lists a class, so a class that lost its last test method has no unit. An old file that cannot be read or parsed (a new
     file, say) gives no classes: the caller's `deleted_points` mapping is the fallback."""
     r = subprocess.run(["git", "merge-base", base, "HEAD"], capture_output=True)
     if r.returncode:
@@ -442,7 +443,7 @@ def old_side_classes(reach, base, path, source):
         if isinstance(node, ast.ClassDef) and node.name in kept_names:
             first = min([node.lineno] + [d.lineno for d in node.decorator_list])
             spans.update(range(first, (node.end_lineno or node.lineno) + 1))
-    return (kept_names | reach(source, spans)) & {n.name for n in tree.body if isinstance(n, ast.ClassDef)}
+    return reach(source, spans)
 
 
 # The one HEAVY suite whose touched classes the Linux leg runs, one unit `<path>::<Class>` each (reached_test_classes in the home).
