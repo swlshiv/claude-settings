@@ -1,0 +1,1 @@
+- sweep-junction-husk-windows: From PR 4325 (janitor sweep outside-link rule; decision `when-a-worktree-may-be-removed`, on when a worktree may be removed). The code names the queued step sweep-unlinks-junction-husk (janitor/sweep.py, `_links_outside_tree`). On Windows, unlinking a junction can leave an empty folder (a husk) that the sweep does not remove. Seen: 2026-12-05 x1
