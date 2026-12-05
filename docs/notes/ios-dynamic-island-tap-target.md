@@ -1,0 +1,1 @@
+- ios-dynamic-island-tap-target: From PR 4331 (skills/ios-apps/SKILL.md, Dynamic Island bullets). The island slots (minimal view 36.67 to 45 pt wide, 28 pt circle) sit under the Targets bullet's 44x44 pt rule without saying the rule is waived. Seen: 2026-12-05 x1

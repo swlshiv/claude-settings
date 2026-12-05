@@ -329,7 +329,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `sim-test-stops-a-crash-loop` | sim-test stops a simulator that crash-loops | [`docs/decisions/sim-test-stops-a-crash-loop.md`](../docs/decisions/sim-test-stops-a-crash-loop.md) |
 | `skill-edits-follow-work` | A held skill edit never holds up real work. | [`docs/decisions/skill-edits-follow-work.md`](../docs/decisions/skill-edits-follow-work.md) |
 | `source-prose-lint-ships-dark` | The comment-and-docstring mode of `ste_lint.py` stays off by default (`--source-prose` and `check_source`). | [`docs/decisions/source-prose-lint-ships-dark.md`](../docs/decisions/source-prose-lint-ships-dark.md) |
-| `spawn-searches-existing-builds` | Rule `spawn-searches-existing-builds` in `hooks/guard.py` refuses a build spawn whose brief has no `Prior work:` line with text after it. | [`docs/decisions/spawn-searches-existing-builds.md`](../docs/decisions/spawn-searches-existing-builds.md) |
+| `spawn-searches-existing-builds` | Rule `spawn-searches-existing-builds` in `hooks/guard.py` refuses a build spawn whose brief has no `Prior work:` line that names something, or whose none rests on no search. | [`docs/decisions/spawn-searches-existing-builds.md`](../docs/decisions/spawn-searches-existing-builds.md) |
 | `spawns-use-no-window` | Owner, 2026-10-19 16:20 CDT: helper programs that hooks, mods and tools start use the "no window" option. | [`docs/decisions/spawns-use-no-window.md`](../docs/decisions/spawns-use-no-window.md) |
 | `speak-rule-reads-one-way` | Write each rule sentence to read one way, so a first read needs no other context. | [`docs/decisions/speak-rule-reads-one-way.md`](../docs/decisions/speak-rule-reads-one-way.md) |
 | `stable-branch` | Sessions and installers run from a branch named `stable` on origin. | [`docs/decisions/stable-branch.md`](../docs/decisions/stable-branch.md) |
@@ -413,10 +413,10 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `stale-cites-at-merge` | The ste-lint CI step refuses a pull request that leaves stale prose of one kind. | [`docs/decisions/stale-cites-at-merge.md`](../docs/decisions/stale-cites-at-merge.md) |
 | `stale-cites-whole-tree` | `lint/stale_cites.py --tree [REV]` reads every tracked Markdown file at REV. | [`docs/decisions/stale-cites-whole-tree.md`](../docs/decisions/stale-cites-whole-tree.md) |
 | `stalled-steps` | Nobody types a step's `doing` status. | [`docs/decisions/stalled-steps.md`](../docs/decisions/stalled-steps.md) |
-| `start-checks-after-call` | Every session that starts from source `startup` gets one check at its own start. | [`docs/decisions/start-checks-after-call.md`](../docs/decisions/start-checks-after-call.md) |
+| `start-checks-after-call` | Every started session runs two checks on itself. | [`docs/decisions/start-checks-after-call.md`](../docs/decisions/start-checks-after-call.md) |
 | `start-session-not-pretooluse` | Owner, typed in the triage chat 00:12 CST Nov 14, 2026 (ruling `own-809-reopen-hook-card`, item 809 reopened): "Reopen 809." No PreToolUse matcher in `settings.json` lists `mcp__ccd_session__start_session`, and none is a regex or `*` that matches it. | [`docs/decisions/start-session-not-pretooluse.md`](../docs/decisions/start-session-not-pretooluse.md) |
 | `two-worktrees-one-branch` | Coordinator, 2026-11-07 14:29 CST, under lane override-plain-ask: the incident below gets its guard now. | [`docs/decisions/two-worktrees-one-branch.md`](../docs/decisions/two-worktrees-one-branch.md) |
-| `usage-brake` | Owner, 2026-11-26 13:57 CST, the newest words. | [`docs/decisions/usage-brake.md`](../docs/decisions/usage-brake.md) |
+| `usage-brake` | Owner, 2026-11-26 13:57 CST, the newest words on the thresholds. | [`docs/decisions/usage-brake.md`](../docs/decisions/usage-brake.md) |
 | `windows-shell-job-keeper` | Lane pick, step stop-kills-child-tree, 04:36 CST Dec 4, 2026. | [`docs/decisions/windows-shell-job-keeper.md`](../docs/decisions/windows-shell-job-keeper.md) |
 
 ## Debts
@@ -696,6 +696,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `time-pinned-new-test-old-sleep` | `--check --base` fails only on a finding whose own line the branch adds. | [`docs/debts/time-pinned-new-test-old-sleep.md`](../docs/debts/time-pinned-new-test-old-sleep.md) |
 | `time-pinned-offset-clock-input` | `self.assertIsNone(f(1, time.monotonic() - 1))` reads a clock difference inside an assert call's arguments, so the finder lists it as an elapsed-assert. | [`docs/debts/time-pinned-offset-clock-input.md`](../docs/debts/time-pinned-offset-clock-input.md) |
 | `time-pinned-test-git-env` | `GIT_ENV` in `lint/test_find_time_pinned.py` sets `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` to the null device and keeps every other variable from the caller. | [`docs/debts/time-pinned-test-git-env.md`](../docs/debts/time-pinned-test-git-env.md) |
+| `touched-unit-arm-untested` | The `*.py::*` arm of the Linux run step, which PR 4324 adds and main does not yet hold, passes `"$cls"` to narrow each unit to its test class. | [`docs/debts/touched-unit-arm-untested.md`](../docs/debts/touched-unit-arm-untested.md) |
 | `trash-nested-clone-never-reaped` | A leftover trash folder that holds a clean nested clone (a Swift package or Xcode checkout) is never reaped. | [`docs/debts/trash-nested-clone-never-reaped.md`](../docs/debts/trash-nested-clone-never-reaped.md) |
 | `tree-switch-gh-pr-checkout` | `gh pr checkout N` switches the tree to another pull request's head, the same act as the Dec 1, 2026 09:43 CST incident. | [`docs/debts/tree-switch-gh-pr-checkout.md`](../docs/debts/tree-switch-gh-pr-checkout.md) |
 | `triage-pr-step-unverified` | Triage attached a coordinator note about PR #1634 to step review-record-provenance, the only step that named #1634. | [`docs/debts/triage-pr-step-unverified.md`](../docs/debts/triage-pr-step-unverified.md) |
