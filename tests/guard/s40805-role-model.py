@@ -1610,6 +1610,20 @@ PW_LOG = 'git log --all --grep="prior work"'                   # one branch or m
 PW_ITEM = 'bin/item-search --in tests/guard "prior work"'       # the item-search of the suite
 PW_ZERO = "0 hits in tests/guard for prior work"
 PW_HITS = "tests/guard/s40805-role-model.py:1600: prior work\n2 hits in tests/guard for prior work"
+# A parenthesised qualifier after n/a or a bare none names nothing; one after a pull-request number names that pull request.
+PW_NA_QUALIFIED = "Prior work: n/a (new area)"
+PW_BARE_QUALIFIED = "Prior work: none (checked open PRs)"
+PW_NAMED_PAREN = "Prior work: #3560 (merged) reused"
+# The none for `prune`: its words end at a parenthesis or an em dash, so a qualifier after them is no word the searches hold.
+PW_NONE_PRUNE = "Prior work: none found for prune"
+PW_NONE_PRUNE_PAREN = "Prior work: none found for prune (checked open PRs)"
+PW_NONE_PRUNE_DASH = "Prior work: none found for prune — checked open PRs"
+PW_PRUNE_ALL = "gh pr list --state all --search prune"
+PW_PRUNE_OPEN = "gh pr list --state open --search prune"
+PW_PRUNE_CLOSED = "gh pr list --state closed --search prune"
+PW_OTHER_OPEN = 'gh pr list --state open --search "merge queue"'
+PW_OTHER_CLOSED = 'gh pr list --state closed --search "merge queue"'
+PW_BRANCH_LIST = "git branch -a"
 
 
 def pw_path(name):
@@ -1664,6 +1678,12 @@ PW_LINES = {
     "test-other": pw_session(pw_bash("pw19", 'bin/item-search --in tests/guard "merge queue"',
                                      "0 hits in tests/guard for merge queue")),
     "test-stores": pw_session(pw_bash("pw20", 'bin/item-search "prior work"', "0 hits in docs/decisions, docs/debts for prior work")),
+    "prune-all-branch": pw_session(pw_bash("pw25", PW_PRUNE_ALL, "[]"), pw_bash("pw26", PW_BRANCH_LIST, "  main")),
+    "prune-open-closed": pw_session(pw_bash("pw27", PW_PRUNE_OPEN, "[]"), pw_bash("pw28", PW_PRUNE_CLOSED, "[]"),
+                                    pw_bash("pw29", PW_BRANCH_LIST, "  main")),
+    "prune-open-branch": pw_session(pw_bash("pw30", PW_PRUNE_OPEN, "[]"), pw_bash("pw31", PW_BRANCH_LIST, "  main")),
+    "prune-open-closed-other": pw_session(pw_bash("pw32", PW_OTHER_OPEN, "[]"), pw_bash("pw33", PW_OTHER_CLOSED, "[]"),
+                                          pw_bash("pw34", PW_BRANCH_LIST, "  main")),
 }
 
 
@@ -1737,6 +1757,15 @@ add("prior-work: a builder spawn whose Prior work line is a placeholder beside n
 add("prior-work: a builder spawn whose Prior work line names a path is allowed with no search in its transcript", "allow",
     config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
     **role_input("builder", "sonnet", PW_BUILD + "\nPrior work: docs/decisions/spawn-searches-existing-builds.md"))
+# A parenthesised qualifier after n/a, or after a bare none, names nothing. The same qualifier after a pull-request number names
+# that pull request, so it passes: the control below holds the parser to the words before the parenthesis.
+add("prior-work: a builder spawn whose Prior work line is n/a with a parenthesised qualifier is refused", "deny", PW_RULE,
+    carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NA_QUALIFIED))
+add("prior-work: a builder spawn whose Prior work line is a bare none with a parenthesised qualifier is refused with no search in its transcript",
+    "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
+    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_BARE_QUALIFIED))
+add("prior-work: a builder spawn whose Prior work line names a pull request with a parenthesised state is allowed", "allow",
+    config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NAMED_PAREN))
 
 # A none names the two searches a builder runs. Without both, the none is refused and the refusal names them.
 add("prior-work: a builder spawn whose none found for its words is refused with no search in its transcript", "deny", PW_RULE,
@@ -1781,6 +1810,28 @@ add("prior-work: a builder spawn whose none found for its words is refused when 
 add("prior-work: a builder spawn whose none found for its words is allowed when its transcript cannot be read", "allow",
     config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unreadable"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
+# The words of a none end at a parenthesis or an em dash. A qualifier after them is no word that the searches must hold, so a
+# none for `prune` is backed by an every-state listing of `prune` and one branch search, with or without the qualifier.
+add("prior-work: a builder spawn whose none found for prune, with a parenthesised qualifier, is allowed when an every-state listing and a branch search ran",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch"),
+    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_PAREN))
+add("prior-work: a builder spawn whose none found for prune, with an em dash before its qualifier, is allowed when an every-state listing and a branch search ran",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch"),
+    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_DASH))
+add("prior-work: a builder spawn whose none found for prune, with a parenthesised qualifier, is refused with no search in its transcript",
+    "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
+    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_PAREN))
+# Two pull-request listings, open and closed as separate calls, are every state together. Either one alone is not, and a
+# listing of other words is not either.
+add("prior-work: a builder spawn whose none found for prune is allowed when the open and closed pull-request listings and a branch search ran",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-open-closed"),
+    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE))
+add("prior-work: a builder spawn whose none found for prune is refused when only the open pull-request listing and a branch search ran",
+    "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-open-branch"),
+    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE))
+add("prior-work: a builder spawn whose none found for prune is refused when the open and closed pull-request listings hold other words",
+    "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-open-closed-other"),
+    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE))
 
 # The forms of the Prior work line that the none cases above re-point, each with a backed none: the parser reads each form.
 add("prior-work: a builder spawn whose Prior work line has its colon outside the bold is allowed when a search backs its none",
