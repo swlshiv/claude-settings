@@ -1287,11 +1287,12 @@ class RecordsStale(Tree):
         self.assertIn("docs/records.md", out + err)
 
     def test_b4_the_check_reads_both_pages(self):
+        # A stale copy of either page is refused on a plain run. A missing copy passes: b7 and b10 pin that.
         for rel in ("docs/catalog.md", "docs/records.md"):
             with self.subTest(rel):
                 root = self.published()
                 self.assertTrue(os.path.exists(os.path.join(root, *rel.split("/"))), "%s was not written" % rel)
-                os.remove(os.path.join(root, *rel.split("/")))
+                put(root, rel, "# stale copy\n")
                 code, out, err = generator(root, "--check")
                 self.assertEqual(code, 1, out + err)
                 self.assertIn(rel, out + err)
