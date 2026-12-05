@@ -171,15 +171,24 @@ def _config_names_other_layout(common: str, git_dir: str) -> bool:
     return False
 
 
+def _is_git_dir(path: str) -> bool:
+    """True when PATH holds what makes a folder a git directory: a HEAD file, an `objects` folder and a `refs` folder.
+    A stub `.git` folder with only a config is not one."""
+    return (os.path.isfile(os.path.join(path, "HEAD")) and os.path.isdir(os.path.join(path, "objects"))
+            and os.path.isdir(os.path.join(path, "refs")))
+
+
 def _common_dir_from_files(where: str):
     """The realpath'd git common directory of the checkout that holds `where`, read from files alone, or None when the
     files do not answer and git must be asked (the caller falls back; None here is never "no repo"). No git is spawned.
 
     The checkout top is the nearest folder at or above `where` with a `.git` entry. A `.git` folder is the git
     directory; a `.git` file names it as `gitdir: <path>` (relative to the top, or a drive form), and that directory's
-    `commondir` file names the common one, relative to it (no file: the git directory is its own common one). Kept
-    apart from guard_checkout._git_common_dir, which does the same file read for the guard: that module imports
-    guard_core, which imports this one, and this file imports no guard module."""
+    `commondir` file names the common one, relative to it (no file: the git directory is its own common one). The
+    common directory must be a real git directory (`_is_git_dir`). A stub `.git` folder, a folder that is itself a git
+    directory (a bare repository) and any layout the files do not give fall back to git. Kept apart from
+    guard_checkout._git_common_dir: that one reads a known checkout root for the guard, checks no config, and answers ''
+    where this answers None. It predates this reader and stays."""
     if any(os.environ.get(name) for name in _GIT_LOCATION_ENV) or not os.path.isdir(where):
         return None
     try:
@@ -187,6 +196,8 @@ def _common_dir_from_files(where: str):
         if ".git" in folder.replace("\\", "/").split("/"):
             return None  # inside a git directory: git has no toplevel there
         while not os.path.exists(os.path.join(folder, ".git")):
+            if _is_git_dir(folder):
+                return None  # a bare repository, or inside one: the outer .git is not its answer
             parent = os.path.dirname(folder)
             if parent == folder:
                 return None  # no checkout above: a bare repository or no repository, git tells which
@@ -196,18 +207,20 @@ def _common_dir_from_files(where: str):
             git_dir = dot
         else:
             first = _first_line(dot)
-            if not first.startswith("gitdir:"):
-                return None
-            git_dir = os.path.join(folder, first[len("gitdir:"):].strip())
+            if not first.startswith("gitdir: "):
+                return None  # git wants `gitdir:` and a space; `gitdir:<path>` is not a gitfile
+            git_dir = os.path.join(folder, first[len("gitdir: "):].strip())
         if not os.path.isdir(git_dir):
             return None
         common = git_dir
         try:
             common = os.path.join(git_dir, _first_line(os.path.join(git_dir, "commondir")))
-        except OSError:
+        except FileNotFoundError:
             pass  # no commondir: the git directory is its own common one
+        except OSError:
+            return None  # a commondir that cannot be read (a folder, no access): git decides
         common = os.path.realpath(common)
-        if not os.path.isdir(common) or _config_names_other_layout(common, os.path.realpath(git_dir)):
+        if not _is_git_dir(common) or _config_names_other_layout(common, os.path.realpath(git_dir)):
             return None
         return common
     except (OSError, UnicodeDecodeError, ValueError):
