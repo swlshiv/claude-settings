@@ -19,6 +19,17 @@ The two sentences below came from decision `shared-resource-owner` (owner, 2026-
 - A user repo owns its own deploy and restart scripts.
 - The owning repo of a shared machine owns only the shared health check (preflight) and the hold record.
 
+## Queue order is judgment, not code
+
+Owner, 22:21 CST Dec 4, 2026, word for word: "I thought we agreed the point of resource manager is it can help manage the queue as in it can use the power of AI to decide which will be closer to land its changes/is more blocking to merge hence why it's a adhoc thing not always necessary but should i want that prioritization it should be available ?"
+
+Owner, 22:33 CST Dec 4, 2026, word for word. Asked to choose between a reservation that makes others wait and one that refuses them: "neither of these, the resource manager would be tasked verbally like it's whole gig/job will be to know which session is needing priority when/why so why would it be like a reservation system that is mechanized it would intentionally be more semantic"
+
+- Priority is ad hoc. It is not always needed. When the owner starts a resource manager and asks for priority, it decides by judgment which session goes first: the one closer to landing its changes, or the one more blocking a merge.
+- It tells each session in words when to run. It is not a mechanized reservation system.
+- No reservation is built into sim-lease (`bin/sim-lease`, the Mac simulator queue and lease). It stays first come first served (decision `sim-lease-tool`) when no resource manager is directing.
+- Three times a session started sim-test (`bin/sim-test`, the simulator test script) on a device promised to another session: 07:52 Nov 29, 03:41 Dec 4, ~16:26 Dec 4. Those incidents led to step `sim-test-refuses-when-queued`, now closed as no build.
+
 ## The owner's question
 
 The owner's question on filing it now (08:52 CST Dec 2, 2026, relayed by the coordinator): "why would it be that just cuz it's not on main it may not be right if it were on the "future" plans?"
