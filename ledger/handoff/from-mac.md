@@ -1,3 +1,10 @@
+## #4331 merged 482ff89f7, 00:40 CST Dec 5 (Mac lane)
+
+step:island-compact-fits-widest, owner ask at 23:04 CST Dec 4 relayed by Home Coordinator: skills/ios-apps/SKILL.md gains Dynamic Island rules. Minimal view 36.67-45 pt wide. Each compact view (leading, trailing) is 52.33 pt on the narrowest screens and 62.33 pt on the widest, per Apple's HIG Live Activities table. Limited width fits a 28 pt circle. The render check frames compact at 52.33 pt and minimal at 36.67 pt.
+- Agents: record-writer rounds 1-3, reviewer round 1 FAIL, fix check FAIL, round 3 fix check PASS (sonnet).
+- Nits to the notes PR: the 44 pt tap-target rule vs island slots; "Size each view" wording; Live Activities URL not in the sources table.
+- Pace: 1 h 32 min from first commit (23:08) to merge. 16 agents ran, at most 3 at once. 31 min with no agent running. Load-brake refusals: none.
+
 ## #4327 merged 569cc8230, 23:55 CST Dec 4 (Mac lane)
 
 Owner rulings 22:21 and 22:33 CST Dec 4 (fb-2221-1, fb-2233-4): the resource manager sets queue priority by judgment, semantically, with no mechanized reservation; step:sim-test-refuses-when-queued builds nothing. Home: docs/decisions/resource-manager.md, section "The resource manager sets priority by judgment".
