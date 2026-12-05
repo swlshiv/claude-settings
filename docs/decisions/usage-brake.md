@@ -10,7 +10,7 @@ On close items the owner said: "This should be resumed to land". On the new-work
 
 Far work: owner, 2026-11-26 13:47 CST: "those that are far get their stuff saved/committed and marked as a handoff part of their agenda". Its 94% start is replaced by the 13:57 words.
 
-It replaces R43 (restart-plan item R43, owner 2026-11-11 13:48 CST) and the earlier numbers.
+It replaces the earlier numbers.
 
 ## The rule
 
@@ -36,11 +36,11 @@ On the Mac, the brake lives in the session-board mod (`mods/session-board`), opt
 
 ## Scope
 
-Owner, 2026-12-04 22:36 CST, quoted exactly:
+Owner, 2026-12-04 23:13 CST, answers owner page item 540 (usage-brake). Quoted exactly:
 
-> "accounts that have usage limits (aka the accounts on this mac and not on windows atm)"
+> "i had said alrdy on this some accounts have no usage limits as they pay by token others are subscription based thats all"
 
-This answers owner page item 540 (usage-brake). The brake acts only where the account has a limit. An empty `rateLimits` means no brake. Windows is out of scope for now.
+The brake applies to subscription accounts. Token-billed accounts have no limit and never brake. An empty `rateLimits` means no brake.
 
 ## Design: session-board on the Mac
 
