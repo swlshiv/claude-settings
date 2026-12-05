@@ -1,0 +1,1 @@
+- ios-dynamic-island-size-wording: From PR 4331 (skills/ios-apps/SKILL.md, Dynamic Island bullets). "Size each view in these slots to its widest value" can read as setting the frame. "Fit each view's content to its widest value" reads one way. Seen: 2026-12-05 x1
