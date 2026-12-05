@@ -901,19 +901,22 @@ class FullLog(unittest.TestCase):
     no log. Unset or any other value keeps the excerpt."""
     EARLY_PLAIN ="print('EARLY-PLAIN-MARK')\nfor i in range(35): print(f'ValueError: later {i}')\nraise SystemExit(1)\n"  # no hot word on the first line
 
-    def run_logged(self, code, extra=None):
+    def run_logged(self, code, extra=None, timeout=None):
         """Runs code under verdict with its log in this run's folder. -> (verdict's run, the log's lines)."""
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
             log = os.path.join(d, "v.log")
-            r = run(code, log, extra)
+            r = run(code, log, extra, timeout=timeout)
             with open(log, encoding="utf-8") as h: full = h.read().splitlines()
         return r, full
 
     def test_full_log_fail_prints_a_plain_line_more_than_30_before_the_end(self):
         # The excerpt keeps the last 30 hot lines, so the plain first line, 35 hot lines before the end, is dropped without the switch.
-        r, _ = self.run_logged(self.EARLY_PLAIN, {"VERDICT_FULL_LOG": "1"})
-        self.assertTrue(r.stdout.startswith("FAIL "), r.stdout[:300])
+        # The CI wrap sets VERDICT_HANG_SECONDS as well, and a child may exit with any non-zero code: verdict must exit with that code.
+        code = self.EARLY_PLAIN.replace("raise SystemExit(1)", "raise SystemExit(7)")
+        r, _ = self.run_logged(code, {"VERDICT_FULL_LOG": "1", "VERDICT_HANG_SECONDS": "600"}, timeout=HANG_CAP)
+        self.assertTrue(r.stdout.startswith("FAIL ") and " rc=7 " in r.stdout.splitlines()[0], r.stdout[:300])
         self.assertIn("EARLY-PLAIN-MARK", r.stdout.splitlines(), "the FAIL output with VERDICT_FULL_LOG=1 drops a plain line 35 hot lines before the end")
+        self.assertEqual(r.returncode, 7, "verdict exits %s for a child that exits 7, with VERDICT_FULL_LOG=1 and VERDICT_HANG_SECONDS=600" % r.returncode)
 
     def test_full_log_fail_prints_the_verdict_line_then_the_whole_log_in_order(self):
         code = ("print('EARLY-PLAIN-MARK')\n"
