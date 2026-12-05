@@ -441,7 +441,7 @@ class Selector(SelectorBase):
                         f"the selector does not read {GUARD_SUITE} for a change to {GUARD_TRIGGERS[0]}, so this case probes nothing")
         self.assertNotIn(GUARD_SUITE, windows, f"{GUARD_SUITE} is listed for Windows, which is HEAVY: {windows}")
         self.assertNotIn(GUARD_SUITE, macos, f"{GUARD_SUITE} is listed for macOS, which is HEAVY: {macos}")
-        self.assertTrue(named(stdout, GUARD_SUITE, HEAVY_KEY), f"the log does not name {GUARD_SUITE} with its HEAVY reason")
+        self.assertTrue(skipped_on(stdout, GUARD_SUITE, HEAVY_KEY), f"the log has no skip line for {GUARD_SUITE} with its HEAVY reason")
 
     def test_a_change_to_another_hook_lists_no_whole_guard_suite_on_linux(self):  # control: green on the old code
         for module in ("hooks/guard_stream.py", "hooks/ci_wake.py"):
