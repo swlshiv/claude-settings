@@ -1,1 +1,0 @@
-- rm-shim-exit-cleanup-refused: on one host the rm shim (bin/rm) refuses the EXIT cleanup in hooks/test_install_src.sh (trap cleanup runs rm -rf on the run folder), on every run, so the run folder stays. Same cause as debt duo-fold-test-trips-rm-shim (the duo-fold suite's rm shim debt), in another suite. It predates the commits that found it; no fix chosen. Seen: 2026-12-05 x1
