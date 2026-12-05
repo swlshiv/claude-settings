@@ -1,0 +1,1 @@
+- prior-work-heredoc-counts-run: F2. `_shell_searches` in lint/search_claims.py cuts a command at each line end, so a line inside a heredoc body counts as a search run. Probe at a29a664ee: a grep line inside `cat <<EOF ... EOF` backs a search, and the same text inside `echo` does not. Fix: skip heredoc bodies in the cut and pin it with a case. Seen: 2026-12-05 x1
