@@ -26,7 +26,7 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 <!-- concept-rulings:begin -->
 Built from store commit 3a5e010e4bb1f4b61e61112400938cb86ecb5897
 
-Built from records commit f1a87e0bd5bebb7f14990392029cf9fabd91cc4e
+Built from records commit ca53347148f5ad024c01a16c09926a199ee04bce
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -60,6 +60,7 @@ Built from records commit f1a87e0bd5bebb7f14990392029cf9fabd91cc4e
 - record, no date: "One lease family" — lease, no step
 - record, no date: "Triage is a lease" — lease, no step
 - record, no date: "The triage lease has no expiry" — lease, no step
+- record, no date: "Act leases release" — lease, no step
 - record, no date: "The roster lists local sessions too" — lease, no step
 - record, no date: "The owner lifts any lease" — lease, no step
 - record, no date: "The lease replaces the tier file" — lease, no step
