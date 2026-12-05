@@ -73,8 +73,8 @@ def _cdf_build():
         return _CDF
     base = os.path.join(ROOT, "cdf")
     primary = os.path.join(base, "primary")
-    make_repo(primary, {"f.txt": "one\n"})
-    layouts = {"primary": primary}
+    make_repo(primary, {"f.txt": "one\n", "sub/deeper/a.txt": "a\n"})  # the subfolder rows read sub/deeper
+    layouts = {"primary": primary, "sub-primary": os.path.join(primary, "sub", "deeper")}
     layouts["linked"] = _cdf_checkout(primary, os.path.join(base, "linked"), "cdf-linked")
     relative = _cdf_checkout(primary, os.path.join(base, "relative"), "cdf-relative")
     rel_gitdir = os.path.relpath(_cdf_gitdir(relative), relative).replace("\\", "/")
@@ -110,6 +110,31 @@ def _cdf_build():
     norepo = os.path.join(base, "norepo")
     os.makedirs(norepo, exist_ok=True)
     layouts["norepo"] = norepo
+    layouts["sub-linked"] = os.path.join(layouts["linked"], "sub", "deeper")
+    stub_outer = os.path.join(base, "stub-outer")  # a `.git` folder that holds only a config: no HEAD, objects or refs
+    make_repo(stub_outer, {"f.txt": "one\n"})
+    stub = os.path.join(stub_outer, "inner")
+    write(os.path.join(stub, "x.txt"), "x\n")
+    write(os.path.join(stub, ".git", "config"), "[core]\n")
+    layouts["stub"] = stub
+    nested_outer = os.path.join(base, "bare-nested-outer")
+    make_repo(nested_outer, {"f.txt": "one\n"})
+    nested_bare = os.path.join(nested_outer, "side.git")
+    os.makedirs(nested_bare, exist_ok=True)
+    made = run_vcs(nested_bare, "init", "-q", "--bare", ".")
+    if made.returncode != 0:
+        sys.exit("fixture setup failed in build_fixtures: git init --bare failed in %r. stderr: %s"
+                 % (nested_bare, made.stderr.strip()))
+    layouts["bare-nested"] = nested_bare
+    commondir_linked = _cdf_checkout(primary, os.path.join(base, "commondir-folder"), "cdf-commondir")
+    nospace = _cdf_checkout(primary, os.path.join(base, "gitfile-nospace"), "cdf-nospace")
+    _cdf_rewrite(os.path.join(nospace, ".git"), "gitdir:%s\n" % _cdf_gitdir(nospace))  # no space after the colon: git refuses it
+    layouts["gitfile-nospace"] = nospace
+    # Last: a commondir folder breaks every later `git worktree` of this primary, so no other worktree is added after it.
+    commondir_file = os.path.join(_cdf_gitdir(commondir_linked), "commondir")
+    os.remove(commondir_file)  # git writes it as a file; this row makes it a folder, which git cannot read
+    os.makedirs(commondir_file)
+    layouts["commondir-folder"] = commondir_linked
     _CDF.update(layouts)
     return _CDF
 
@@ -277,6 +302,62 @@ def cdf_wtc_core_case():
     return _cdf_fallback("worktreeConfig set, config.worktree sets core.worktree", _cdf_wtc_build()["wtc-core"])
 
 
+def _cdf_answer(row, where):
+    """A row the reader may answer from the files or from git: its answer is git's common directory, and the git reads
+    it makes are not counted, so a files answer and a fallback both pass."""
+    with _cdf_env():
+        want = _cdf_git_common(where)
+        if want is None:
+            return False, "%s: scope: git names no common directory for %r, so the row proves nothing" % (row, where)
+        got, argvs = _cdf_read(where)
+    if not _cdf_same(got, want):
+        return False, "%s: the reader gave %r, git gives %r" % (row, got, want)
+    return True, "%s: the reader gives git's common directory, with %d git read(s)" % (row, len(argvs))
+
+
+def cdf_stub_git_dir_case():
+    """A `.git` folder that is not a git directory, nested in an outer repository: the reader gives the outer repository's
+    common directory, which is git's answer, and not the stub folder."""
+    return _cdf_answer("a .git folder that is not a git dir, nested in an outer repo", _cdf_build()["stub"])
+
+
+def cdf_bare_nested_case():
+    """A bare repository inside an outer checkout: git's toplevel fails there, and its common directory is the bare
+    repository itself. The reader gives that path or None, and never the outer checkout's .git."""
+    where = _cdf_build()["bare-nested"]
+    with _cdf_env():
+        common = run_vcs(where, "rev-parse", "--git-common-dir")
+        got, argvs = _cdf_read(where)
+    if common.returncode != 0:
+        return False, "scope: git names no common directory for the bare repository at %r" % where
+    own = os.path.normcase(os.path.realpath(where))
+    if got is None or _cdf_same(got, own):
+        return True, "bare repository inside an outer checkout: the reader gives %r, with %d git read(s)" % (got, len(argvs))
+    return False, "bare repository inside an outer checkout: the reader gave %r, want the bare repository %r or None" % (got, own)
+
+
+def cdf_sub_primary_case():
+    """The reader gives git's common directory for a subfolder of a primary checkout, with no git read."""
+    return _cdf_differential("primary checkout, a subfolder", _cdf_build()["sub-primary"])
+
+
+def cdf_sub_linked_case():
+    """The reader gives git's common directory for a subfolder of a linked worktree, with no git read."""
+    return _cdf_differential("linked worktree, a subfolder", _cdf_build()["sub-linked"])
+
+
+def cdf_commondir_folder_case():
+    """A linked worktree whose gitdir's `commondir` is a folder: git cannot read it and fails, so the reader falls back to
+    git, which is counted, and gives git's answer, and not a path from the files."""
+    return _cdf_fallback("linked worktree, commondir is a folder", _cdf_build()["commondir-folder"])
+
+
+def cdf_gitfile_nospace_case():
+    """A linked worktree whose `.git` file reads `gitdir:<path>` with no space after the colon: git refuses it, so the reader
+    falls back to git, which is counted, and gives git's answer."""
+    return _cdf_fallback("linked worktree, .git reads gitdir:<path> with no space", _cdf_build()["gitfile-nospace"])
+
+
 # LOG_CHECKS_EXTRA was joined in section 40805, so a row registers into LOG_CHECKS with its family, as the later sections
 # do. Each row is FIXTURELESS: it builds its own folders and reads no lazy fixture.
 CDF_LOG_CHECKS = (
@@ -300,6 +381,18 @@ CDF_LOG_CHECKS = (
      "the reader gives git's answer with no git read", cdf_wtc_plain_case),
     ("common-dir-by-file: worktreeConfig set, a linked worktree whose config.worktree sets core.worktree falls back to git, "
      "the git read is counted and the answer is git's", cdf_wtc_core_case),
+    ("common-dir-by-file: a .git folder that is not a git dir, nested in an outer repo, the reader gives git's common directory",
+     cdf_stub_git_dir_case),
+    ("common-dir-by-file: bare repo inside an outer checkout, the reader gives the bare repo or None, never the outer .git",
+     cdf_bare_nested_case),
+    ("common-dir-by-file: primary checkout subfolder, the reader gives git's common directory with no git read",
+     cdf_sub_primary_case),
+    ("common-dir-by-file: linked worktree subfolder, the reader gives git's common directory with no git read",
+     cdf_sub_linked_case),
+    ("common-dir-by-file: linked worktree whose commondir is a folder falls back to git, the git read is counted",
+     cdf_commondir_folder_case),
+    ("common-dir-by-file: linked worktree whose .git reads gitdir: with no space falls back to git, the git read is counted",
+     cdf_gitfile_nospace_case),
 )
 LOG_CHECKS = LOG_CHECKS + CDF_LOG_CHECKS
 for _cdf_label, _cdf_check in CDF_LOG_CHECKS:
