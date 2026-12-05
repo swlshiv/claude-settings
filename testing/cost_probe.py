@@ -228,12 +228,22 @@ def note(kind, value):
 
 
 real_popen = subprocess.Popen
+# A synthetic clock, when COST_CLOCK names a start time: time.monotonic reads CLOCK[0] and moves COST_CLOCK_STEP
+# seconds at each child start, so the run's elapsed time is the child starts before a call, read from the clock.
+CLOCK = None
+if os.environ.get("COST_CLOCK"):
+    import time as real_time
+    CLOCK = [float(os.environ["COST_CLOCK"])]
+    STEP = float(os.environ.get("COST_CLOCK_STEP") or 0)
+    real_time.monotonic = lambda: CLOCK[0]
 
 
 class CountedPopen(real_popen):
     def __init__(self, args, *rest, **kwargs):
         argv = args if isinstance(args, (list, tuple)) else [args]
         note("child", [str(part) for part in argv])
+        if CLOCK is not None:
+            CLOCK[0] += STEP
         real_popen.__init__(self, args, *rest, **kwargs)
 
 
@@ -246,10 +256,17 @@ calls = [0]
 
 
 def stub(prompt, *args, **kwargs):
-    note("model", {"model": kwargs.get("model"), "timeout": kwargs.get("timeout"), "effort": kwargs.get("effort")})
+    entry = {"model": kwargs.get("model"), "timeout": kwargs.get("timeout"), "effort": kwargs.get("effort"),
+             "log_as": kwargs.get("log_as")}
+    if CLOCK is not None:
+        entry["now"] = CLOCK[0]  # the clock at the call: the call's time left is its timeout, read from this
+    note("model", entry)
     answer = ANSWERS[min(calls[0], len(ANSWERS) - 1)]
     calls[0] += 1
-    return tuple(answer)
+    verdict, error = tuple(answer)
+    if kwargs.get("log_as") is not None:  # the real invoke_model writes this line on every return path (the stub replaces it)
+        decision_watch.log_judge_call(kwargs["log_as"], verdict, error, kwargs.get("timeout"), kwargs.get("model"))
+    return verdict, error
 
 
 decision_watch.invoke_model = stub
@@ -269,7 +286,9 @@ def run_hook(hook, stdin_text, folder, answers=None, env=None):
     the config dir is folder/config, and the event log is folder/events.log. `answers` is a list of
     (verdict, error) pairs, the model's answers in call order, the last one repeated. `env` adds variables.
     Returns a dict: code, out, err, children (argv lists), models (kwargs of each call), files (relative
-    paths the run created or changed under the config dir)."""
+    paths the run created or changed under the config dir), log (the lines of the config dir's guard.log, [] when none).
+    `env` may hold COST_CLOCK (a start time) and COST_CLOCK_STEP (seconds moved per child start): the models then carry
+    `now`, the clock at each call."""
     config = os.path.join(folder, "config")
     os.makedirs(config, exist_ok=True)
     log = os.path.join(folder, "events.log")
@@ -285,6 +304,11 @@ def run_hook(hook, stdin_text, folder, answers=None, env=None):
     if os.path.exists(log):
         with open(log, encoding="utf-8") as f:
             events = [json.loads(line) for line in f if line.strip()]
+    guard_log = os.path.join(config, "guard.log")
+    lines = []
+    if os.path.exists(guard_log):
+        with open(guard_log, encoding="utf-8") as f:
+            lines = [line.rstrip("\n") for line in f if line.strip()]
     return {
         "code": run.returncode,
         "out": run.stdout,
@@ -292,6 +316,7 @@ def run_hook(hook, stdin_text, folder, answers=None, env=None):
         "children": [value for kind, value in events if kind == "child"],
         "models": [value for kind, value in events if kind == "model"],
         "files": written(before, snapshot(config)),
+        "log": lines,
     }
 
 

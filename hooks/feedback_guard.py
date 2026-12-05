@@ -152,7 +152,7 @@ Repeats (decision owner-feedback-inbox, "Repeats"): on every Stop, `stop_hook_ac
 guard judges the well-formed, open items, except `[repo]` items (feedback for another repo), whose ids
 the turn state's `judged` list does not hold. A
 state file that predates the key counts every item there as judged. One model call per Stop covers
-all new items (`invoke_model`, model REPEAT_MODEL, REPEAT_TIMEOUT seconds, no effort). The model
+all new items (`invoke_model`, model REPEAT_MODEL, the command-hook-timeout row's time left less limits row judge-margin-repeat-check, no effort). The model
 compares each item's owner message by meaning with at most REPEAT_MAX candidates (REPEAT_SHARES per
 source) of REPEAT_CUT
 characters: roadmap steps at the local ref (one `git grep`, never fetched), the layout's backlog files
@@ -174,6 +174,7 @@ import os
 import posixpath
 import re
 import sys
+import time
 from datetime import datetime
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -1229,7 +1230,8 @@ def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", sessio
 
 # ---------------------------------------------------------------------------- repeats
 REPEAT_MODEL = "claude-haiku-5-5"
-REPEAT_TIMEOUT = 45  # time-pinned-ok: interim, until PR 2 of step judge-hooks-app-limit derives it from the command-hook-timeout row (ruling 86e)
+REPEAT_MARGIN_ROW = "judge-margin-repeat-check"
+HOOK_STARTED = []  # [the hook's time.monotonic reading at the start of main()]: the repeat check waits the time left after it
 REPEAT_CUT = 300  # characters of one candidate in the prompt
 REPEAT_MAX = 400  # candidates in the prompt: roadmap, backlog, inbox blocks; open steps and newest first
 REPEAT_SHARES = {"roadmap": 200, "backlog": 100, "inbox": 100}  # per source, so one cannot crowd out the rest
@@ -1487,8 +1489,10 @@ def judge(homes, inbox, blocks, new):
                                          "  never for this item: %s\n" % ", ".join(drop) if drop else "")
                         for i, n, drop in asked)
               + "\nCANDIDATES\n" + "".join("[%s] %s\n" % (ref, text) for ref, _, text in found if ref in used))
-    answer, err = invoke_model(prompt, model=REPEAT_MODEL, timeout=REPEAT_TIMEOUT, shape=REPEAT_SHAPE,
-                               effort=None)
+    import limits  # the one home of the judge's time left
+    started = HOOK_STARTED[0] if HOOK_STARTED else time.monotonic()
+    answer, err = invoke_model(prompt, model=REPEAT_MODEL, timeout=limits.judge_seconds_left(REPEAT_MARGIN_ROW, started),
+                               shape=REPEAT_SHAPE, effort=None, log_as=("Stop", sid))
     if err is not None or not isinstance(answer, dict) or not isinstance(answer.get("repeats"), list):
         return [], " ".join(str(err or "odd answer").split())
     hits = {}
@@ -1797,6 +1801,14 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
 
 
 def main():
+    HOOK_STARTED[:] = [time.monotonic()]
+    try:
+        return _stop_hook()
+    finally:
+        HOOK_STARTED.clear()  # a later call in the same process (a test) counts from its own start
+
+
+def _stop_hook():
     try:
         hook = json.load(sys.stdin)
         try:  # before the inbox read, so a session with no inbox file is checked too
