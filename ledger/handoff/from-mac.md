@@ -1,3 +1,11 @@
+## #4325 merged 077a4d097, 01:27 CST Dec 5 (Mac lane)
+
+step:sweep-outside-link-throwaway, owner Q106a "approved" (17:02 CST Dec 4). The janitor sweep treats an ignored link that points outside the tree (e.g. `harness/images`) as throwaway by its target, so the tree can be removed; a link inside the tree is judged by its name. Home: docs/decisions/when-a-worktree-may-be-removed.md. Banchi PR 1191 may now drop harness/images from buildDirs.
+- Windows CI first went red on the case-insensitive fixture (os.path.realpath returns on-disk case; os.readlink returns a `\\?\` prefix). Fixed in the test fixture only; checks-windows-sweep green, mutation step included.
+- Agents: builder, reviewer round 1 FAIL, fix check PASS (sonnet); test-author fixture fix, fix check FAIL then PASS (sonnet).
+- To the notes PR: F2 git-quoted non-ASCII link names; the deleted real-folder test; step:sweep-unlinks-junction-husk; UNC-prefix nit in the fixture.
+- Pace: 3 h 19 min from first commit (22:09) to merge. 25 agents ran, at most 3 at once. 48 min with no agent running. Load-brake refusals: none.
+
 ## #4331 merged 482ff89f7, 00:40 CST Dec 5 (Mac lane)
 
 step:island-compact-fits-widest, owner ask at 23:04 CST Dec 4 relayed by Home Coordinator: skills/ios-apps/SKILL.md gains Dynamic Island rules. Minimal view 36.67-45 pt wide. Each compact view (leading, trailing) is 52.33 pt on the narrowest screens and 62.33 pt on the widest, per Apple's HIG Live Activities table. Limited width fits a 28 pt circle. The render check frames compact at 52.33 pt and minimal at 36.67 pt.
