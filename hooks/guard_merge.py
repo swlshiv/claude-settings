@@ -77,6 +77,15 @@ def _gh_root_repo_flag(tokens, index):
     return 0
 
 
+def gh_root_repo_value(tokens, index, taken):
+    """The repo a gh root repo flag at `index` names, given the `taken` count of _gh_root_repo_flag: the next token for
+    `-R o/r` and `--repo o/r` ("" when none follows), else the text after `--repo=` or `-R`."""
+    token = tokens[index]
+    if taken == 2:
+        return tokens[index + 1] if index + 1 < len(tokens) else ""
+    return token.split("=", 1)[1] if token.startswith("--repo=") else token[2:].removeprefix("=")
+
+
 def gh_call_of(segment: str):
     """Return the tokens after `gh` when the segment's COMMAND WORD is gh, else None.
 
@@ -143,7 +152,7 @@ MERGE_VALUE_FLAGS = {"-R", "--repo", "-b", "--body", "-F", "--body-file", "-t", 
 # deadline (merge.py's shared_deadline), each getting whatever of it the earlier calls left. The shared deadline bounds a
 # hung `gh` to this one budget (pinned in test_guard.py), so a merge with a dead `gh` is refused fast instead of waiting out
 # each call. From a Linux cloud session, REST calls take 0.3-0.7 s. Windows REST is unmeasured, so the
-# budget covers 5 calls at the 3.5 s a GraphQL call took there under load (17.5 s). The guard hook's own timeout is 60 s.
+# budget covers 5 calls at the 3.5 s a GraphQL call took there under load (17.5 s). The guard hook's own timeout is the `command-hook-timeout` row in hooks/limits.json.
 MERGE_READ_TIMEOUT = 25
 MERGE_TOOL_REL = os.path.join("merge", "merge.py")
 
@@ -418,13 +427,28 @@ GH_API_VALUE_FLAGS = {"-H", "--header", "-q", "--jq", "-t", "--template", "--cac
                       "--hostname", "-R", "--repo"}
 
 
-def _gh_api_write(args) -> str:
-    """The label of a `gh api` call that writes, else "". The last method flag wins, as gh reads it; an
-    explicit method alone decides, and with none a field or input flag makes it a POST."""
-    method, fields, index = "", False, 0
+# `gh api` flags that add a field or a request body, so a call with no method is a POST. The long forms and the short
+# forms with a separate value take the next token; `-fname=x` and `--field=x` carry it.
+GH_API_FIELD_FLAGS = ("-f", "-F", "--field", "--raw-field", "--input")
+
+
+def gh_api_parts(args):
+    """(method, fields, route, repo) of a `gh api` call's tokens after `api`, or None for help. `method` is the last method
+    flag, upper case, "" when none; `fields` is True when a field or input flag is present; `route` is the first token that
+    is no flag and no flag's value, else None; `repo` is the -R or --repo value, else "". gh reads a call with fields and no
+    method as a POST, so a caller that needs the effective method reads `method or ("POST" if fields else "GET")`. Every flag
+    that takes a separate value is skipped with it, so a header, a jq filter or a field never reads as the route."""
+    method, fields, route, repo, index = "", False, None, "", 0
     while index < len(args):
         arg = args[index]
+        taken = _gh_root_repo_flag(args, index)
+        if taken:
+            repo = gh_root_repo_value(args, index, taken)
+            index += taken
+            continue
         index += 1
+        if arg in ("-h", "--help"):
+            return None   # help writes and cancels nothing
         if arg in ("-X", "--method"):
             method = (args[index] if index < len(args) else "").upper()
             index += 1
@@ -434,11 +458,23 @@ def _gh_api_write(args) -> str:
             method = arg[2:].lstrip("=").upper()
         elif arg in GH_API_VALUE_FLAGS:
             index += 1
-        elif arg in ("-h", "--help"):
-            return ""   # help writes nothing
-        elif arg.startswith(("-f", "-F")) and not arg.startswith("--") or arg in ("--field", "--raw-field", "--input") \
-                or arg.startswith(("--field=", "--raw-field=", "--input=")):
+        elif arg in GH_API_FIELD_FLAGS:
             fields = True
+            index += 1
+        elif arg.startswith(("-f", "-F")) and not arg.startswith("--") or arg.startswith(("--field=", "--raw-field=", "--input=")):
+            fields = True
+        elif route is None and not arg.startswith("-"):
+            route = arg
+    return method, fields, route, repo
+
+
+def _gh_api_write(args) -> str:
+    """The label of a `gh api` call that writes, else "". The last method flag wins, as gh reads it; an
+    explicit method alone decides, and with none a field or input flag makes it a POST."""
+    parts = gh_api_parts(args)
+    if parts is None:
+        return ""
+    method, fields = parts[0], parts[1]
     if method:
         return "api " + method if method in GH_API_WRITE_METHODS else ""
     return "api with fields" if fields else ""
@@ -472,28 +508,47 @@ def gh_write_of(segment: str) -> str:
 # Cost: only a call that marks a pull request ready starts anything. Per such call: the pull request's REST reads, one git fetch of the
 # base and one of the head, a temporary worktree, one run of the generator and the worktree's removal. No file stays and no
 # process outlives the call. One call's ready reads (the transcript read and agent scan and the head read of rule ready-mcp-mark-guard,
-# the page read and the worktree's removal) share READY_HOOK_BUDGET, counted from the first read, so a passing call ends well under the hook's
-# 60 s timeout, which a guard that runs past lets the call through. A page read keeps READY_PAGE_CLEANUP_SECONDS back for the removal.
+# the page read and the worktree's removal) share ready_hook_budget(), counted from the hook's load start (HOOK_START, set by guard.py), else from the first read, so a passing call ends
+# under the hook's kill, which a guard that runs past lets the call through. A page read keeps READY_PAGE_CLEANUP_SECONDS back for the removal.
 # A read that cannot run, or runs out of time, refuses as unknown (decision guard-hooks-fail-closed).
 # Rule ready-mcp-mark-guard runs first. It judges a call whose transcript it can read, and that call makes no page read (the pass line names the head
 # after the page commit). A call it cannot judge (no transcript, an unreadable one, no merge tool, an MCP selector that is no number) is handed to this
 # rule, which reads its page live (ready_mark_hit's `unjudged` out-list, ready_page_hit's `unjudged`).
 READY_PAGE_CLEANUP_SECONDS = 10  # merge.py's own removal budget (READY_PAGE_CLEANUP_SECONDS there), kept back here
-READY_HOOK_BUDGET = 50
-READY_BUDGET_OUT_CAUSE = "the call's read budget of %d s ran out"
+READY_BUDGET_OUT_CAUSE = "the call's read budget of %g s ran out"
+READY_BUDGET_UNREAD_CAUSE = "the call's read budget could not be read from the limits file"
 _READY_START = []  # the monotonic time of the first ready read in this hook process: one call per process
+HOOK_START = None  # the monotonic time guard.py started loading, set by guard.py after its load loop; None when this module is loaded on its own
+_READY_BUDGET = []  # the budget read once per process: [seconds or None]
+
+
+def ready_hook_budget():
+    """Seconds the call's reads may take: limits row command-hook-timeout less limits row ready-hook-cleanup (ruling 59a), read once
+    per process. None when either row cannot be read (a missing id, a malformed row or file) or the result is not above 0: a read
+    that cannot run refuses (decision guard-hooks-fail-closed)."""
+    if not _READY_BUDGET:
+        try:
+            import limits  # lazy: the one home of the fixed limits, read only by a ready mark
+            budget = float(limits.limit("command-hook-timeout")) - float(limits.limit("ready-hook-cleanup"))
+        except Exception:
+            budget = None
+        _READY_BUDGET.append(budget if budget is not None and budget > 0 else None)
+    return _READY_BUDGET[0]
 
 
 def ready_elapsed() -> float:
-    """Seconds since the call's first ready read. The clock starts at the first call."""
+    """Seconds since the clock's start: the hook's load start when guard.py set it, else the call's first ready read."""
+    if HOOK_START is not None:
+        return time.monotonic() - HOOK_START
     if not _READY_START:
         _READY_START.append(time.monotonic())
     return time.monotonic() - _READY_START[0]
 
 
 def ready_budget_left() -> float:
-    """Seconds left of READY_HOOK_BUDGET."""
-    return READY_HOOK_BUDGET - ready_elapsed()
+    """Seconds left of the call's budget. A budget that cannot be read leaves nothing."""
+    budget = ready_hook_budget()
+    return 0.0 if budget is None else budget - ready_elapsed()
 
 
 def ready_head_reserve() -> float:
@@ -503,7 +558,7 @@ def ready_head_reserve() -> float:
         import limits  # lazy: the one home of the fixed limits, read only by a ready mark's scan
         return float(limits.limit("ready-mark-head-read"))
     except Exception:  # a missing or malformed row, or a malformed file
-        return float(READY_HOOK_BUDGET)
+        return ready_hook_budget() or 0.0
 
 
 def ready_read_cause(error: Exception, seconds: float) -> str:
@@ -577,9 +632,12 @@ def ready_page_read(selector: str, repo: str, where: str):
     if module is None:
         return "unknown", "the merge tool could not be loaded"
     selector = selector[1:] if selector[:1] == "#" and selector[1:].isdigit() else selector
+    budget = ready_hook_budget()
+    if budget is None:
+        return "unknown", READY_BUDGET_UNREAD_CAUSE
     seconds = ready_budget_left() - READY_PAGE_CLEANUP_SECONDS
     if seconds < 1:
-        return "unknown", READY_BUDGET_OUT_CAUSE % READY_HOOK_BUDGET
+        return "unknown", READY_BUDGET_OUT_CAUSE % budget
     try:
         with module.shared_deadline(seconds):
             host = module.Host(repo=repo or None, cwd=where)
@@ -2832,7 +2890,7 @@ def _ready_pass_shas(transcript: str, merge, unread=None):
     if unread is not None:
         unread.update((path, command) for path, command in outputs.items() if path not in read_paths)
     from guard_checkout import AGENT_ID  # lazy: guard_checkout imports this module
-    scan_ends = READY_HOOK_BUDGET - ready_head_reserve()  # elapsed seconds at which the budget left is the reserve: the stop is compared on the elapsed clock, in the terms the clock counts
+    scan_ends = (ready_hook_budget() or 0.0) - ready_head_reserve()  # elapsed seconds at which the budget left is the reserve: the stop is compared on the elapsed clock, in the terms the clock counts
     for agent in reversed(list(spawned)):  # the newest agent first: it is the likeliest to hold the pass
         if ready_elapsed() >= scan_ends:  # keep back the head read's share: a call that runs past the hook's timeout is let through
             break
@@ -2894,7 +2952,11 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
     if module is None:
         not_judged("no merge tool")
         return None
-    ready_budget_left()  # starts the call's clock before the transcript read, so that read counts against the budget
+    budget = ready_hook_budget()  # before the transcript read: a budget that cannot be read refuses the mark
+    if budget is None:
+        number = calls[0][0][1:] if calls[0][0][:1] == "#" else calls[0][0]
+        return _ready_mark_unknown(number if number.isdigit() else "<pr>", READY_BUDGET_UNREAD_CAUSE)
+    ready_budget_left()  # starts the call's clock (when guard.py set none) before the transcript read, so that read counts against the budget
     unread = {}
     shas = _ready_pass_shas(transcript, module, unread)
     if shas is None:
@@ -2910,7 +2972,7 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
         if shas:  # no stood sha at all refuses without a head read
             seconds = ready_budget_left()
             if seconds < 1:
-                return _ready_mark_unknown(number, READY_BUDGET_OUT_CAUSE % READY_HOOK_BUDGET)
+                return _ready_mark_unknown(number, READY_BUDGET_OUT_CAUSE % budget)
             try:
                 with module.shared_deadline(seconds):
                     host = module.Host(repo=repo or None, cwd=where)

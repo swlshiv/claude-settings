@@ -92,7 +92,7 @@ GHCWD = os.path.join(ROOT, "ghcwd")        # green, but only for a call run insi
 WFREPO = os.path.join(ROOT, "wfrepo")      # a folder that holds one workflow file
 GHSLOW = os.path.join(ROOT, "ghslow")      # green, but every call takes longer than the guard waits
 HANG_MARGIN_S = 3      # what a read may run past MERGE_READ_TIMEOUT: process start and the kill landing
-HANG_CEILING_S = 45    # the most MERGE_READ_TIMEOUT plus its margin may be: well inside the hook's 60s
+HANG_CEILING_S = 45    # the most MERGE_READ_TIMEOUT plus its margin may be: well inside the guard hook's timeout
 HOOK_BUDGET_S = 60     # the hook's own time budget
 GHWARM = os.path.join(ROOT, "ghwarm")      # green, each call as slow as a real gh measured locally
 GHHANG = os.path.join(ROOT, "ghhang")      # green, but every call never answers at all
@@ -981,6 +981,8 @@ else:
         prefix = rel[len("git/matching-refs/heads/"):]
         print(json.dumps([{"ref": "refs/heads/" + name, "object": {"sha": state["tips"].get(name, "f" * 40), "type": "commit"}}
                           for name in state["refs"] if name.startswith(prefix)]))
+    elif re.fullmatch(r"actions/runs/\d+/jobs", rel) and state.get("jobs") is not None:  # a run's jobs, each with its steps: one read answers both
+        print(listing(state["jobs"], "jobs", fields, flags, {"total_count": len(state["jobs"])}, rel=rel))
     elif re.fullmatch(r"branches/.+", rel):  # a branch's tip: its commit sha, at f * 40 unless the fixture names one
         name = rel[len("branches/"):]
         print(json.dumps({"name": name, "commit": {"sha": state["tips"].get(name, "f" * 40)}}))
@@ -992,8 +994,11 @@ else:
 def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broken=False, need=(),
                  cwd_name="", statuses=None, page_cap=100, others=(), required=("checks",), protection=None,
                  count_file=None, compares=None, repos=None, refs=(), tips=None, head_sha=None, head_ref=None,
-                 draft=False, repo_name=None):
+                 draft=False, repo_name=None, jobs=None):
     """Put a stand-in for the pull request tool in its own folder on PATH.
+
+    `jobs`, when given, is the list of a run's jobs (each with its `steps`) that `actions/runs/<id>/jobs` answers, in the REST
+    form GitHub sends. Unnamed, that route answers 404 as before, so no other case sees it.
 
     `count_file`, when given, is a path the stand-in appends one line to per call (the call's argv as
     JSON), before it answers. Only a case that counts calls names one; every other fake writes nothing.
@@ -1074,6 +1079,7 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
         "repos": None if repos is None else dict(repos),  # None: one repo, the top-level answers; a map: see the docstring
         "refs": list(refs),  # branch names the repo holds: the matching-refs read answers the ones under its prefix
         "tips": dict(tips or {}),  # branch name -> the sha of its tip; a branch not listed is at f * 40
+        "jobs": None if jobs is None else [dict(job) for job in jobs],  # the run's jobs; None: the jobs route answers 404
     }
     if head_sha:  # the pull request's own head, when a case names a real commit (records-page-ready); its draft flag too
         state["pr"]["head"] = {"ref": head_ref or "feat", "sha": head_sha}

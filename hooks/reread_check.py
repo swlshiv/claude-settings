@@ -767,23 +767,24 @@ def write_proofs(sid, tokens):
     os.replace(tmp, path)
 
 
-def read_pr_states(numbers, cwd):
+def read_pr_states(numbers, cwd, max_ids=PROOF_MAX_IDS, budget=PROOF_BUDGET, repo=None):
     """{number: OPEN, CLOSED, MERGED, NOTPR or None (unknown)} from one REST read of each number, run PROOF_WORKERS at a
-    time and within PROOF_BUDGET seconds, by precompact_handoff's one PR read with a cache of its own (no state file). A
-    number past PROOF_MAX_IDS is None. Never raises."""
+    time and within `budget` seconds, by precompact_handoff's one PR read with a cache of its own (no state file). A
+    number past `max_ids` is None. `repo` ("OWNER/NAME") names the repo to read; with none, gh fills it from GH_REPO or the
+    checkout. Never raises."""
     numbers = list(dict.fromkeys(numbers))
     out = {n: None for n in numbers}
-    todo = numbers[:PROOF_MAX_IDS]
+    todo = numbers[:max_ids]
     if not todo:
         return out
     try:
         importlib.import_module("ci_wake")   # by name, and before the threads: one import, no race
         from concurrent.futures import ThreadPoolExecutor
-        cache, now, deadline = {}, time.time(), time.monotonic() + PROOF_BUDGET
+        cache, now, deadline = {}, time.time(), time.monotonic() + budget
 
         def read(number):
             try:
-                return number, ph._goal_pr_state(number, cwd, cache, now, deadline)
+                return number, ph._goal_pr_state(number, cwd, cache, now, deadline, repo)
             except Exception:
                 return number, None
 

@@ -445,10 +445,10 @@ def make_repo(name, tracked=(), untracked=(), extras=None, unreadable=False, sid
     return root
 
 
-def lane_file(root, rel):
-    """Commits `rel` on a lane branch only, then checks main out again: a branch's tree holds the file,
-    main's work tree does not. Returns the file's absolute path."""
-    git(root, "checkout", "-q", "-b", "lane")
+def lane_file(root, rel, branch="lane"):
+    """Commits `rel` on `branch` (a lane branch by default) only, then checks main out again: a branch's tree
+    holds the file, main's work tree does not. Returns the file's absolute path."""
+    git(root, "checkout", "-q", "-b", branch)
     path = os.path.join(root, *rel.split("/"))
     write_file(path, "x\n")
     git(root, "add", "-A")
@@ -2634,6 +2634,16 @@ def step_repo(debts=True):
     return shared_repo(key, build)
 
 
+def ledger_repo():
+    """A repo whose one file sits on the Sim Manager's ledger branch only. A ledger ref is no home, so a
+    home that names the file must refuse."""
+    def build():
+        root = make_repo("ledger-homes", tracked=("decisions/a-ruling.md",))
+        lane_file(root, "decisions/ledger-only.md", branch="ledger/sim-manager")
+        return root
+    return shared_repo("ledger-homes", build)
+
+
 def names_number(reason, n):
     """True when n is in reason as a whole number: 143 is not 1430, and not the 143 of case-143."""
     return re.search(r"(?<![A-Za-z0-9-])%s(?![A-Za-z0-9-])" % re.escape(n), reason) is not None
@@ -2936,9 +2946,31 @@ def case_closed_note_without_a_home_blocks():
         expect_block("close home: %r blocks" % item, p, named=("fb-0958-4",))
 
 
+# A refusal's clauses are cut at a sentence stop, a semicolon, a colon or a line end. A clause that names the ledger
+# is the one a reader takes as the rule for the ledger.
+LEDGER_CLAUSE_END = re.compile(r"[.;:!]\s|\n")
+LEDGER_SENDS = re.compile(r"\b(push|pushed|commit|put|write|save|copy|move)\b", re.IGNORECASE)
+
+
+def ledger_clauses(reason):
+    return [c for c in LEDGER_CLAUSE_END.split(reason) if "ledger" in c.lower()]
+
+
+def says_ledger_sheet_is_no_home(reason):
+    """True when a clause that names the ledger also says it is no home."""
+    return any(re.search(r"\b(not|no|never)\b|n't\b", c, re.IGNORECASE) and re.search(r"\bhomes?\b", c, re.IGNORECASE)
+               for c in ledger_clauses(reason))
+
+
+def sends_a_note_to_ledger(reason):
+    """True when the reason names `push-ledger`, or a clause that names the ledger tells the reader to put content
+    there."""
+    return "push-ledger" in reason or any(LEDGER_SENDS.search(c) for c in ledger_clauses(reason))
+
+
 def case_closed_note_with_a_home_passes():
     """A closed note with a tracked file, a step on a lane branch, or a page passes. So do a closed question
-    and an open note. Each passes today too."""
+    and an open note. A file that exists only on the ledger branch is no home: a closed note homed to it blocks."""
     p = homed(new_cfg(), "close-file", ("- fb-0958-4 [note] -> decisions/a-ruling.md [closed]",))
     expect_silent("close home: a closed note homed to a tracked file passes", p)
     p = homed(new_cfg(), "close-step", ("- fb-0958-4 [note] -> step:%s [closed]" % STEP_SLUG,), cwd=step_repo())
@@ -2951,6 +2983,17 @@ def case_closed_note_with_a_home_passes():
     expect_silent("close home: a closed question homed to answered stays green", p)
     p = homed(new_cfg(), "open-note", ("- fb-0958-4 [note] -> noted",))
     expect_silent("close home: an open note homed to noted stays green", p)
+    p = homed(new_cfg(), "close-ledger", ("- fb-0958-4 [note] -> decisions/ledger-only.md [closed]",),
+              cwd=ledger_repo())
+    expect_block("close home: a closed note homed to a file only on a ledger branch blocks", p,
+                 named=("fb-0958-4",))
+    reason = block_reason(p) or ""
+    check("close home: the ledger refusal says a ledger sheet is not a home",
+          says_ledger_sheet_is_no_home(reason), reason)
+    check("close home: the ledger refusal still names the homes that are: a tracked file, a step, a page",
+          all(word in reason.lower() for word in ("tracked", "step", "page")), reason)
+    check("close home: the ledger refusal names no ledger write as its remedy",
+          not sends_a_note_to_ledger(reason), reason)
 
 
 # Task homes: a task may name a step, as a closed note may. A ruling may not: steps hold tasks, not rulings.
@@ -5678,7 +5721,16 @@ def case_fixture_git_has_no_wall_clock_bound():
     check(name + ": no call times out", not timed_out, "; ".join(timed_out))
 
 
+def case_repeat_check_keeps_its_inner_limit():
+    """Control (ruling 86e). The repeat check is fail-closed: a timeout leaves a note that repeats are not checked. Ruling
+    86e moves the fail-open judges only, so this limit keeps its value until the owner's margin answer (PR 2)."""
+    import feedback_guard
+    check("repeat check: REPEAT_TIMEOUT keeps its 45 s inner limit", feedback_guard.REPEAT_TIMEOUT == 45,
+          "REPEAT_TIMEOUT is %r" % (feedback_guard.REPEAT_TIMEOUT,))
+
+
 CASES = (
+    case_repeat_check_keeps_its_inner_limit,
     case_every_owner_message_is_captured,
     case_notices_are_never_captured,
     case_agent_hand_back_is_never_captured,

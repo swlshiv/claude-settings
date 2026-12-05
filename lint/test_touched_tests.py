@@ -15,7 +15,7 @@ Output names pinned (the selector writes them to $GITHUB_OUTPUT):
   files_windows  a JSON list of the test files the Windows job runs
   files_macos    a JSON list of the test files the macOS job runs
   matrix         {"include": [{"os", "files": [path]}]}, one entry per OS with files
-  commands_windows, commands_macos   {path: cmd} over that OS's files; cmd is the interpreter the run line names
+  commands_windows, commands_macos, commands_linux   {path: cmd} over that OS's files; cmd is the interpreter the run line names
 
 Run with:  python3 lint/test_touched_tests.py -v
 """
@@ -45,6 +45,15 @@ MACOS_KEY = re.compile(r"macos", re.IGNORECASE)
 NO_JOB_KEY = re.compile(r"\bno\b.*\bjob runs it", re.IGNORECASE)  # "no CI job runs it", or a worded "no Windows or macOS job runs it"
 # The per-OS output names: one JSON list for the Windows job and one for the macOS job.
 OS_KEYS = ("files_windows", "files_macos")
+# The suites a Linux job runs after setup the draft Linux leg does not do, each with the word its skip line must name for that setup.
+LINUX_SETUP_SUITES = {
+    "actions/code-check/test_action.py": "pinned tools",
+    "hooks/test_mutate_replay.py": "npm ci",
+    "hooks/test_mutate_js.py": "npm ci",
+    "lint/test_zero_case_runs.py": "tsc",
+    "lint/test_retired_names.py": "history",
+    "lint/test_check_comment_narration.py": "tsc",
+}
 CI_PATH = ".github/workflows/checks.yml"
 # The checks.yml the derivation cases commit in place of the real one. Each runner names one test: the Windows job
 # test_a, the Linux job test_b, the macOS job test_c. A test named by none of them is in no job.
@@ -100,6 +109,12 @@ def ci_for(paths):
     """A checks.yml whose windows-latest job runs each of `paths`, so the derivation selects them on Windows."""
     steps = "".join(f"      - run: python3 {p}\n" for p in paths)
     return "name: fixture checks\non: pull_request\njobs:\n  windows:\n    runs-on: windows-latest\n    steps:\n" + steps
+
+
+def linux_checks(paths):
+    """A checks.yml whose ubuntu-latest job runs each of `paths`, in the order given, so the derivation selects them on the Linux leg."""
+    steps = "".join(f"      - run: python3 {p}\n" for p in paths)
+    return "name: fixture checks\non: pull_request\njobs:\n  linux:\n    runs-on: ubuntu-latest\n    steps:\n" + steps
 
 
 def with_checks(base, text):
@@ -790,6 +805,66 @@ class Selector(SelectorBase):
         self.assertIn(f"line {self.line_of(text, 'PYTHONPATH')}", stderr,
                       f"the exit does not name the env-prefixed python3 run line: {stderr}")
 
+    # A Linux job's line with a leading VAR=value needs its job's setup, as NEEDS_SETUP's suites do: the job sets up what the
+    # line uses, and the draft leg does not. The leg skips the line with its reason, the full checks job runs it, and the
+    # selector does not exit 1 on it.
+    def assert_linux_leg_skips(self, outputs, stdout, path):
+        """The Linux leg lists no `path`, and the log skips `path` on Linux with a reason that names what it needs (NEEDS_SETUP_KEY)."""
+        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
+        entries = {e["os"]: e["files"] for e in self.include_entries(outputs["matrix"])}
+        self.assertNotIn(path, entries.get("ubuntu-latest", []),
+                         f"the Linux leg lists {path}, though its run line needs setup the leg lacks: {outputs['matrix']}")
+        self.assertTrue(skipped_on(stdout, path, NEEDS_SETUP_KEY),
+                        f"the log does not skip {path} on Linux with a reason that names what it needs: {stdout}")
+
+    def test_a_linux_env_prefix_before_node_is_skipped_on_the_leg_with_its_reason(self):
+        a = "lint/test_x.mjs"
+        text = dedent("""\
+            name: fixture checks
+            on: pull_request
+            jobs:
+              linux:
+                runs-on: ubuntu-latest
+                steps:
+                  - run: NODE_PATH="$PWD/x" node lint/test_x.mjs
+            """)
+        outputs, stdout = self.run_outputs(with_checks({a: "old\n"}, text), {a: "new\n"})
+        self.assert_linux_leg_skips(outputs, stdout, a)
+
+    def test_each_known_setup_suite_is_skipped_on_the_leg_naming_its_setup(self):
+        # Each suite needs setup its checks job gives it and the draft leg does not. The leg skips it, and the skip line names that
+        # setup. hooks/test_mutate_ci.py is not listed: its profiles install nothing, and no case in it runs a typescript suite.
+        for suite, word in LINUX_SETUP_SUITES.items():
+            with self.subTest(suite=suite):
+                text = dedent(f"""\
+                    name: fixture checks
+                    on: pull_request
+                    jobs:
+                      checks:
+                        runs-on: ubuntu-latest
+                        steps:
+                          - run: python3 {suite}
+                    """)
+                outputs, stdout = self.run_outputs(with_checks({suite: "old\n"}, text), {suite: "new\n"})
+                self.assert_linux_leg_skips(outputs, stdout, suite)
+                self.assertTrue(skipped_on(stdout, suite, re.compile(re.escape(word))),
+                                f"the Linux skip of {suite} does not name its setup ({word!r}): {stdout}")
+
+    def test_a_linux_env_prefix_with_no_interpreter_exits_1_naming_its_line(self):  # control: green on the old code, which exits 1 on any env word
+        a = "lint/test_x.mjs"
+        text = dedent("""\
+            name: fixture checks
+            on: pull_request
+            jobs:
+              linux:
+                runs-on: ubuntu-latest
+                steps:
+                  - run: FOO=1 ./run lint/test_x.mjs
+            """)
+        stderr = self.exits_1(with_checks({a: "old\n"}, text), {a: "new\n"})
+        self.assertIn(f"line {self.line_of(text, 'FOO=1')}", stderr,
+                      f"the exit does not name the Linux run line that has no interpreter: {stderr}")
+
     def test_a_cd_prefix_before_node_exits_1_naming_its_line(self):
         a = "lint/test_z.mjs"
         text = dedent("""\
@@ -843,6 +918,58 @@ class Selector(SelectorBase):
                          "commands_windows does not name the Windows job's interpreter")
         self.assertEqual(self.commands_of(outputs, "commands_macos"), {a: "python3"},
                          "commands_macos does not name the macOS job's interpreter")
+
+    # The draft run's Linux leg runs the narrow pick. A test the ubuntu-latest job runs gets a matrix entry for that OS and a
+    # commands_linux line with the command its run line names. The Windows entry is the control.
+    def test_a_test_the_ubuntu_job_runs_gets_an_ubuntu_matrix_entry_and_a_linux_command(self):
+        a, b = "lint/test_a.py", "lint/test_b.py"  # FIXTURE_CI: the windows job runs a, the linux job runs b
+        outputs, _ = self.run_outputs(with_ci({a: "old\n", b: "old\n"}), {a: "new\n", b: "new\n"})
+        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
+        entries = {e["os"]: e["files"] for e in self.include_entries(outputs["matrix"])}
+        self.assertEqual(entries.get("windows-latest"), [a], f"the windows matrix entry is not the Windows job's test: {outputs['matrix']}")
+        self.assertEqual(entries.get("ubuntu-latest"), [b],
+                         f"the matrix has no ubuntu-latest entry for the test the Linux job runs: {outputs['matrix']}")
+        self.assertEqual(self.commands_of(outputs, "commands_linux"), {b: "python3"},
+                         "commands_linux does not name the Linux job's test with the command its run line names")
+
+    # The Linux leg is sharded: its pick is sorted by path, and suite i (0-based) goes to shard i mod 3, so each shard is one matrix
+    # entry. A sharded entry's job name carries the ubuntu token and its shard, and the entry has its own commands map.
+    def linux_entries(self, outputs):
+        """The ubuntu-latest entries of the matrix. Each entry's files and commands are JSON text."""
+        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
+        include = json.loads(outputs["matrix"])["include"]
+        return [e for e in include if e.get("os") == "ubuntu-latest"]
+
+    def test_the_linux_leg_has_one_named_shard_count_of_three(self):
+        value = getattr(self.selector_module(), "LINUX_SHARDS", None)
+        self.assertEqual(value, 3, f"the selector's LINUX_SHARDS is {value!r}, not the three shards the Linux leg is sharded into")
+
+    def test_a_linux_pick_of_five_splits_into_three_shards_by_sorted_path(self):
+        paths = ["lint/test_a.py", "lint/test_b.py", "lint/test_c.py", "lint/test_d.py", "lint/test_e.py"]
+        shuffled = [paths[i] for i in (3, 0, 4, 1, 2)]  # the checks.yml order is not the path order, so the sort is probed
+        outputs, _ = self.run_outputs(with_checks({p: "old\n" for p in paths}, linux_checks(shuffled)), {p: "new\n" for p in paths})
+        entries = {e.get("name"): e for e in self.linux_entries(outputs)}
+        self.assertEqual(sorted(entries), ["ubuntu-latest, shard 1 of 3", "ubuntu-latest, shard 2 of 3", "ubuntu-latest, shard 3 of 3"],
+                         f"the Linux pick of five is not three named shards: {outputs['matrix']}")
+        placed = sorted(f for entry in entries.values() for f in json.loads(entry["files"]))
+        self.assertEqual(placed, paths, f"the shards hold {placed}, not each suite of the pick on exactly one shard")
+        self.assertEqual(json.loads(entries["ubuntu-latest, shard 1 of 3"]["files"]), [paths[0], paths[3]],
+                         "shard 1 of 3 is not the sorted suites at positions 0 and 3")
+        self.assertEqual(json.loads(entries["ubuntu-latest, shard 2 of 3"]["files"]), [paths[1], paths[4]],
+                         "shard 2 of 3 is not the sorted suites at positions 1 and 4")
+        self.assertEqual(json.loads(entries["ubuntu-latest, shard 3 of 3"]["files"]), [paths[2]],
+                         "shard 3 of 3 is not the sorted suite at position 2")
+        for name, entry in entries.items():
+            files = json.loads(entry["files"])
+            self.assertEqual(json.loads(entry["commands"]), {f: "python3" for f in files},
+                             f"{name} does not carry a commands map for its own files: {entry}")
+
+    def test_a_linux_pick_of_one_gives_exactly_one_linux_entry(self):  # control: green on the old code
+        a = "lint/test_a.py"
+        outputs, _ = self.run_outputs(with_checks({a: "old\n"}, linux_checks([a])), {a: "new\n"})
+        entries = self.linux_entries(outputs)
+        self.assertEqual(len(entries), 1, f"a Linux pick of one gave {len(entries)} Linux entries: {outputs['matrix']}")
+        self.assertEqual(json.loads(entries[0]["files"]), [a], f"the one Linux entry does not hold the picked suite: {outputs['matrix']}")
 
     # F4: a mod source with no sibling test lists the mod's tests by the lint form, mods/<mod>/**/*.test.mjs.
     def test_a_mod_source_with_no_sibling_test_lists_the_mods_tests(self):

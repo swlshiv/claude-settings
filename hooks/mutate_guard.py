@@ -4212,6 +4212,9 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_search_claim.py holds the send-time Sheet check rule and the gripe check rule. Its mutants meet the
     # search-claim-matches-search and check-before-add sections.
     "hooks/guard_search_claim.py": ["search-claim-matches-search", "check-before-add"],
+    # hooks/guard_run_cancel.py holds the run-cancel rule: a cancel of a CI run is refused while its jobs show it moving,
+    # finished, or on the default branch. Its mutants meet that family's section.
+    "hooks/guard_run_cancel.py": ["run-cancel"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
 }

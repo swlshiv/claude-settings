@@ -132,7 +132,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/stall_watch.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\" --stop; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/stall_watch.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\" --stop; done; exit 0",
             "timeout": 10
           }
         ]
@@ -141,8 +141,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/lint/report_guard.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
-            "timeout": 80
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/lint/report_guard.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
+            "timeout": 600
           }
         ]
       },
@@ -150,7 +150,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/config_watch.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/config_watch.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
             "timeout": 20
           }
         ]
@@ -159,7 +159,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/ruling_home.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/ruling_home.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
             "timeout": 20
           }
         ]
@@ -168,7 +168,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/precompact_handoff.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\" --nudge; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/precompact_handoff.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\" --nudge; done; exit 0",
             "timeout": 30
           }
         ]
@@ -177,8 +177,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/reply_judge.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
-            "timeout": 50,
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/reply_judge.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
+            "timeout": 600,
             "async": true
           }
         ]
@@ -187,8 +187,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/feedback_guard.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
-            "timeout": 60
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/feedback_guard.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
+            "timeout": 600
           }
         ]
       },
@@ -196,7 +196,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/reread_check.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\" --stop; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/reread_check.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\" --stop; done; exit 0",
             "timeout": 10
           }
         ]
@@ -207,7 +207,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/precompact_handoff.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/precompact_handoff.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
             "timeout": 30
           }
         ]
@@ -219,7 +219,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/precompact_handoff.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\" --reorient; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/precompact_handoff.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\" --reorient; done; exit 0",
             "timeout": 10
           }
         ]
@@ -229,7 +229,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/precompact_handoff.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\" --reorient; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/precompact_handoff.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\" --reorient; done; exit 0",
             "timeout": 10
           }
         ]
@@ -259,7 +259,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/daily_note.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/daily_note.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
             "timeout": 10
           }
         ]
@@ -269,7 +269,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/start_check.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/start_check.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
             "timeout": 10
           }
         ]
@@ -280,7 +280,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/janitor/session_end_sweep.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/janitor/session_end_sweep.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
             "timeout": 55
           }
         ]
@@ -290,7 +290,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/precompact_handoff.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\" --session-end; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/precompact_handoff.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\" --session-end; done; exit 0",
             "timeout": 10
           }
         ]
@@ -301,7 +301,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/janitor/agent_end_reap.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/janitor/agent_end_reap.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
             "timeout": 60
           }
         ]
@@ -310,7 +310,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/guard.py\"; [ -f \"$g\" ] || exit 0; l=\"${g%guard.py}launch_guard.py\"; [ -f \"$l\" ] && g=\"$l\"; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/guard.py\"; [ -f \"$g\" ] || exit 0; l=\"${g%guard.py}launch_guard.py\"; [ -f \"$l\" ] && g=\"$l\"; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
             "timeout": 20
           }
         ]
@@ -318,11 +318,11 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Agent|Task|Workflow|Skill|mcp__claude-code-remote__create_session|mcp__Claude_Code_iOS_Simulator__control|Artifact|ArtifactData|ArtifactComments|ExitWorktree|mcp__claude-code-remote__confirm_repository_trust|mcp__claude-code-remote__request_computer_folder|mcp__claude-code-remote__archive_session|mcp__claude-code-remote__send_message|mcp__claude-code-remote__unarchive_session|mcp__claude-code-remote__interrupt_session|mcp__claude-code-remote__set_session_tags|mcp__claude-code-remote__set_session_title|mcp__claude-code-remote__create_trigger|mcp__claude-code-remote__update_trigger|mcp__claude-code-remote__delete_trigger|mcp__claude-code-remote__fire_trigger|mcp__claude-code-remote__send_later|mcp__claude-code-remote__watch_url|mcp__claude-code-remote__unwatch_url|mcp__claude-code-remote__subscribe_pr_activity|mcp__claude-code-remote__unsubscribe_pr_activity|mcp__claude-code-remote__add_repo|mcp__claude-code-remote__register_repo_root|SendMessage|mcp__github__merge_pull_request|mcp__github__enable_pr_auto_merge|mcp__ccd_pr__set_auto_merge|mcp__github__create_pull_request|mcp__github__push_files|mcp__github__create_or_update_file|mcp__github__delete_file|mcp__github__update_pull_request|mcp__github__add_issue_comment|mcp__github__update_issue_comment|mcp__ccd_session_mgmt__send_message|mcp__github__issue_write|mcp__github__pull_request_review_write|mcp__Claude_Browser__navigate|mcp__Claude_Browser__preview_start|mcp__Claude_Browser__browser_batch|mcp__remote-devices__Claude_Browser__navigate|mcp__remote-devices__Claude_Browser__preview_start|mcp__remote-devices__Claude_Browser__browser_batch",
+        "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Agent|Task|Workflow|Skill|mcp__claude-code-remote__create_session|mcp__Claude_Code_iOS_Simulator__control|Artifact|ArtifactData|ArtifactComments|ExitWorktree|mcp__claude-code-remote__confirm_repository_trust|mcp__claude-code-remote__request_computer_folder|mcp__claude-code-remote__archive_session|mcp__claude-code-remote__send_message|mcp__claude-code-remote__unarchive_session|mcp__claude-code-remote__interrupt_session|mcp__claude-code-remote__set_session_tags|mcp__claude-code-remote__set_session_title|mcp__claude-code-remote__create_trigger|mcp__claude-code-remote__update_trigger|mcp__claude-code-remote__delete_trigger|mcp__claude-code-remote__fire_trigger|mcp__claude-code-remote__send_later|mcp__claude-code-remote__watch_url|mcp__claude-code-remote__unwatch_url|mcp__claude-code-remote__subscribe_pr_activity|mcp__claude-code-remote__unsubscribe_pr_activity|mcp__claude-code-remote__add_repo|mcp__claude-code-remote__register_repo_root|SendMessage|mcp__github__merge_pull_request|mcp__github__enable_pr_auto_merge|mcp__ccd_pr__set_auto_merge|mcp__github__create_pull_request|mcp__github__push_files|mcp__github__create_or_update_file|mcp__github__delete_file|mcp__github__update_pull_request|mcp__github__add_issue_comment|mcp__github__update_issue_comment|mcp__ccd_session_mgmt__send_message|mcp__github__issue_write|mcp__github__pull_request_review_write|mcp__Claude_Browser__navigate|mcp__Claude_Browser__preview_start|mcp__Claude_Browser__browser_batch|mcp__remote-devices__Claude_Browser__navigate|mcp__remote-devices__Claude_Browser__preview_start|mcp__remote-devices__Claude_Browser__browser_batch|mcp__github__actions_run_trigger",
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/guard.py\"; [ -f \"$g\" ] || { echo \"claude-settings guard not runnable (script missing). From the claude-settings checkout run: sh install.sh (Windows: powershell -ExecutionPolicy Bypass -File ./install.ps1)\" >&2; exit 2; }; l=\"${g%guard.py}launch_guard.py\"; [ -f \"$l\" ] && g=\"$l\"; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; echo \"claude-settings guard not runnable (no python). Install Python 3, then from the claude-settings checkout run: sh install.sh (Windows: powershell -ExecutionPolicy Bypass -File ./install.ps1)\" >&2; exit 2",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/guard.py\"; [ -f \"$g\" ] || { echo \"claude-settings guard not runnable (script missing). From the claude-settings checkout run: sh install.sh (Windows: powershell -ExecutionPolicy Bypass -File ./install.ps1)\" >&2; exit 2; }; l=\"${g%guard.py}launch_guard.py\"; [ -f \"$l\" ] && g=\"$l\"; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; echo \"claude-settings guard not runnable (no python). Install Python 3, then from the claude-settings checkout run: sh install.sh (Windows: powershell -ExecutionPolicy Bypass -File ./install.ps1)\" >&2; exit 2",
             "timeout": 600
           }
         ]
@@ -332,7 +332,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "case \"${MSYSTEM:-}\" in MINGW*) exit 0;; \"\") case \"$(uname -s 2>/dev/null)\" in MINGW*) exit 0;; esac;; esac; g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/stall_watch.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\" --hook; done; exit 0",
+            "command": "w=; case \"${MSYSTEM:-}\" in MINGW*) w=1;; \"\") case \"$(uname -s 2>/dev/null)\" in MINGW*) w=1;; esac;; esac; if [ -n \"$w\" ]; then if [ -n \"$BASH_VERSION\" ]; then IFS= read -r -d '' i; else i=$(cat); fi; case $i in *'\"run_in_background\":true'*|*'\"run_in_background\": true'*) ;; *) exit 0;; esac; fi; g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/stall_watch.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; if [ -n \"$w\" ]; then printf %s \"$i\" | \"$c\" \"$g\" --hook; exit $?; fi; exec \"$c\" \"$g\" --hook; done; exit 0",
             "timeout": 10
           }
         ]
@@ -342,8 +342,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/call_judge.py\"; [ -f \"$g\" ] || { echo \"call judge failed open: no script\" >&2; exit 0; }; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; echo \"call judge failed open: no python\" >&2; exit 0",
-            "timeout": 70
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/call_judge.py\"; [ -f \"$g\" ] || { echo \"call judge failed open: no script\" >&2; exit 0; }; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; echo \"call judge failed open: no python\" >&2; exit 0",
+            "timeout": 600
           }
         ]
       },
@@ -352,7 +352,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/blind_brief.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/blind_brief.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
             "timeout": 10
           }
         ]
@@ -362,8 +362,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/prose_judge.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
-            "timeout": 45
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/prose_judge.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
+            "timeout": 600
           }
         ]
       },
@@ -372,8 +372,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/sendmessage_state.py\"; [ -f \"$g\" ] || { echo \"sendmessage state judge failed open: no script\" >&2; exit 0; }; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; echo \"sendmessage state judge failed open: no python\" >&2; exit 0",
-            "timeout": 50
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/sendmessage_state.py\"; [ -f \"$g\" ] || { echo \"sendmessage state judge failed open: no script\" >&2; exit 0; }; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; echo \"sendmessage state judge failed open: no python\" >&2; exit 0",
+            "timeout": 600
           }
         ]
       },
@@ -382,7 +382,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v xcrun >/dev/null 2>&1 || exit 0; g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/sim_boot_record.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
+            "command": "command -v xcrun >/dev/null 2>&1 || exit 0; g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/sim_boot_record.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
             "timeout": 20
           }
         ]
@@ -392,7 +392,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/reread_check.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\" --pre-read; done; exit 0",
+            "if": "Read(*.md)",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/reread_check.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\" --pre-read; done; exit 0",
             "timeout": 10
           }
         ]
@@ -404,7 +405,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/rm_prompt_answer.py\"; [ -f \"$g\" ] || { echo \"claude-settings guard not runnable (script missing). From the claude-settings checkout run: sh install.sh (Windows: powershell -ExecutionPolicy Bypass -File ./install.ps1)\" >&2; exit 2; }; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; echo \"claude-settings guard not runnable (no python). Install Python 3, then from the claude-settings checkout run: sh install.sh (Windows: powershell -ExecutionPolicy Bypass -File ./install.ps1)\" >&2; exit 2",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/rm_prompt_answer.py\"; [ -f \"$g\" ] || { echo \"claude-settings guard not runnable (script missing). From the claude-settings checkout run: sh install.sh (Windows: powershell -ExecutionPolicy Bypass -File ./install.ps1)\" >&2; exit 2; }; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; echo \"claude-settings guard not runnable (no python). Install Python 3, then from the claude-settings checkout run: sh install.sh (Windows: powershell -ExecutionPolicy Bypass -File ./install.ps1)\" >&2; exit 2",
             "timeout": 20
           }
         ]
@@ -414,7 +415,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/rm_prompt_answer.py\"; [ -f \"$g\" ] || { echo \"claude-settings guard not runnable (script missing). From the claude-settings checkout run: sh install.sh (Windows: powershell -ExecutionPolicy Bypass -File ./install.ps1)\" >&2; exit 2; }; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; echo \"claude-settings guard not runnable (no python). Install Python 3, then from the claude-settings checkout run: sh install.sh (Windows: powershell -ExecutionPolicy Bypass -File ./install.ps1)\" >&2; exit 2",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/rm_prompt_answer.py\"; [ -f \"$g\" ] || { echo \"claude-settings guard not runnable (script missing). From the claude-settings checkout run: sh install.sh (Windows: powershell -ExecutionPolicy Bypass -File ./install.ps1)\" >&2; exit 2; }; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; echo \"claude-settings guard not runnable (no python). Install Python 3, then from the claude-settings checkout run: sh install.sh (Windows: powershell -ExecutionPolicy Bypass -File ./install.ps1)\" >&2; exit 2",
             "timeout": 20
           }
         ]
@@ -425,7 +426,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/agent_brief.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/agent_brief.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
             "timeout": 20
           }
         ]
@@ -434,7 +435,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/local_time.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\" --agent; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/local_time.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\" --agent; done; exit 0",
             "timeout": 10
           }
         ]
@@ -445,12 +446,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/local_time.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/local_time.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
             "timeout": 30
           },
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/stale_install.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/stale_install.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
             "timeout": 120
           }
         ]
@@ -462,7 +463,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/start_session_audit.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/start_session_audit.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
             "timeout": 10
           }
         ]
@@ -472,27 +473,85 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/local_time.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\" --page-note; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/local_time.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\" --page-note; done; exit 0",
             "timeout": 10
           }
         ]
       },
       {
-        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit",
+        "matcher": "Bash|PowerShell|MultiEdit",
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/config_watch.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/config_watch.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
             "timeout": 20
           }
         ]
       },
       {
-        "matcher": "Bash|PowerShell|mcp__github__update_pull_request",
+        "matcher": "^Edit$",
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/ci_wake.py\"; [ -f \"$g\" ] || exit 0; if [ -n \"$BASH_VERSION\" ]; then IFS= read -r -d '' i; n=$'\\n'; i=${i%\"${i##*[!$n]}\"}; else i=$(cat); fi; j=${i#*'\"tool_input\":'}; [ \"$j\" = \"$i\" ] || { j=${j%%'\"tool_response\":'*}; p='\"draft\": *false'; case $i in *'\"tool_name\":\"Bash\"'*|*'\"tool_name\": \"Bash\"'*|*'\"tool_name\":\"PowerShell\"'*|*'\"tool_name\": \"PowerShell\"'*) p='[gG][hH].{0,16}pr.{0,16}ready';; esac; if [ -n \"$BASH_VERSION\" ]; then [[ $j =~ $p ]]; else printf %s \"$j\" | grep -Eq \"$p\"; fi; [ $? -ne 1 ] || exit 0; }; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; printf %s \"$i\" | \"$c\" \"$g\"; exit $?; done; exit 0",
+            "if": "Edit(*.json)",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/config_watch.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\" --ext json; done; exit 0",
+            "timeout": 20
+          },
+          {
+            "type": "command",
+            "if": "Edit(*.JSON)",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/config_watch.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\" --ext JSON; done; exit 0",
+            "timeout": 20
+          }
+        ]
+      },
+      {
+        "matcher": "^Write$",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Write(*.json)",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/config_watch.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\" --ext json; done; exit 0",
+            "timeout": 20
+          },
+          {
+            "type": "command",
+            "if": "Write(*.JSON)",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/config_watch.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\" --ext JSON; done; exit 0",
+            "timeout": 20
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(*ready*)",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/ci_wake.py\"; [ -f \"$g\" ] || exit 0; if [ -n \"$BASH_VERSION\" ]; then IFS= read -r -d '' i; n=$'\\n'; i=${i%\"${i##*[!$n]}\"}; else i=$(cat); fi; j=${i#*'\"tool_input\":'}; [ \"$j\" = \"$i\" ] || { j=${j%%'\"tool_response\":'*}; p='\"draft\": *false'; case $i in *'\"tool_name\":\"Bash\"'*|*'\"tool_name\": \"Bash\"'*|*'\"tool_name\":\"PowerShell\"'*|*'\"tool_name\": \"PowerShell\"'*) p='[gG][hH].{0,16}pr.{0,16}ready';; esac; if [ -n \"$BASH_VERSION\" ]; then [[ $j =~ $p ]]; else printf %s \"$j\" | grep -Eq \"$p\"; fi; [ $? -ne 1 ] || exit 0; }; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; printf %s \"$i\" | \"$c\" \"$g\"; exit $?; done; exit 0",
+            "timeout": 3600,
+            "asyncRewake": true
+          }
+        ]
+      },
+      {
+        "matcher": "PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "PowerShell(*ready*)",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/ci_wake.py\"; [ -f \"$g\" ] || exit 0; if [ -n \"$BASH_VERSION\" ]; then IFS= read -r -d '' i; n=$'\\n'; i=${i%\"${i##*[!$n]}\"}; else i=$(cat); fi; j=${i#*'\"tool_input\":'}; [ \"$j\" = \"$i\" ] || { j=${j%%'\"tool_response\":'*}; p='\"draft\": *false'; case $i in *'\"tool_name\":\"Bash\"'*|*'\"tool_name\": \"Bash\"'*|*'\"tool_name\":\"PowerShell\"'*|*'\"tool_name\": \"PowerShell\"'*) p='[gG][hH].{0,16}pr.{0,16}ready';; esac; if [ -n \"$BASH_VERSION\" ]; then [[ $j =~ $p ]]; else printf %s \"$j\" | grep -Eq \"$p\"; fi; [ $? -ne 1 ] || exit 0; }; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; printf %s \"$i\" | \"$c\" \"$g\"; exit $?; done; exit 0",
+            "timeout": 3600,
+            "asyncRewake": true
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__github__update_pull_request",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/ci_wake.py\"; [ -f \"$g\" ] || exit 0; if [ -n \"$BASH_VERSION\" ]; then IFS= read -r -d '' i; n=$'\\n'; i=${i%\"${i##*[!$n]}\"}; else i=$(cat); fi; j=${i#*'\"tool_input\":'}; [ \"$j\" = \"$i\" ] || { j=${j%%'\"tool_response\":'*}; p='\"draft\": *false'; case $i in *'\"tool_name\":\"Bash\"'*|*'\"tool_name\": \"Bash\"'*|*'\"tool_name\":\"PowerShell\"'*|*'\"tool_name\": \"PowerShell\"'*) p='[gG][hH].{0,16}pr.{0,16}ready';; esac; if [ -n \"$BASH_VERSION\" ]; then [[ $j =~ $p ]]; else printf %s \"$j\" | grep -Eq \"$p\"; fi; [ $? -ne 1 ] || exit 0; }; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; printf %s \"$i\" | \"$c\" \"$g\"; exit $?; done; exit 0",
             "timeout": 3600,
             "asyncRewake": true
           }
@@ -503,7 +562,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v xcrun >/dev/null 2>&1 || exit 0; g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/sim_boot_record.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
+            "command": "command -v xcrun >/dev/null 2>&1 || exit 0; g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/sim_boot_record.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
             "timeout": 600
           }
         ]
@@ -514,7 +573,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/refusal_note.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/refusal_note.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\"; done; exit 0",
             "timeout": 10
           }
         ]
@@ -525,7 +584,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/reread_check.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\" --post-compact; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/reread_check.py\"; [ -f \"$g\" ] || exit 0; q=$PATH:; for p in python3 python; do if [ -z \"${PATH+x}\" ]; then c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; else c=; o=$IFS; IFS=:; set -f; for d in $q; do d=${d:-.}; [ -f \"$d/$p\" ] && [ -x \"$d/$p\" ] && { case \"$d/$p\" in */WindowsApps/*) ;; *) c=\"$d/$p\";; esac; break; }; done; IFS=$o; set +f; [ -n \"$c\" ] || continue; fi; exec \"$c\" \"$g\" --post-compact; done; exit 0",
             "timeout": 10
           }
         ]

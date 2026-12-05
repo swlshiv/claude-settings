@@ -62,11 +62,14 @@ def _flags(kwargs):
     return kwargs
 
 
+_REAL_RUN = subprocess.run
+
+
 def run(*args, tree=False, **kwargs):
     """subprocess.run through the wrappers. `tree=True`, on Windows and with a timeout, ends the child's whole process tree when the timeout
     fires: subprocess.run kills the child alone, and its own children then point at a dead parent that taskkill /T can no longer walk from.
-    Elsewhere, and with no timeout, `tree` changes nothing."""
-    if tree and os.name == "nt" and kwargs.get("timeout") is not None:
+    Elsewhere, with no timeout, and while `subprocess.run` is patched, `tree` changes nothing: a faked run sees every call."""
+    if tree and os.name == "nt" and kwargs.get("timeout") is not None and subprocess.run is _REAL_RUN:
         return _run_tree(*args, **kwargs)
     return subprocess.run(*args, **_flags(kwargs))
 
@@ -245,6 +248,12 @@ def _win_api():
         k.CloseHandle.restype, k.CloseHandle.argtypes = wintypes.BOOL, [h]
         k.CreateJobObjectW.restype, k.CreateJobObjectW.argtypes = h, [h, wintypes.LPCWSTR]
         k.AssignProcessToJobObject.restype, k.AssignProcessToJobObject.argtypes = wintypes.BOOL, [h, h]
+        k.TerminateJobObject.restype, k.TerminateJobObject.argtypes = wintypes.BOOL, [h, wintypes.UINT]
+        k.WaitForSingleObject.restype, k.WaitForSingleObject.argtypes = wintypes.DWORD, [h, wintypes.DWORD]
+        k.WaitForMultipleObjects.restype = wintypes.DWORD
+        k.WaitForMultipleObjects.argtypes = [wintypes.DWORD, ctypes.POINTER(h), wintypes.BOOL, wintypes.DWORD]
+        k.PeekNamedPipe.restype = wintypes.BOOL
+        k.PeekNamedPipe.argtypes = [h, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
         k.QueryInformationJobObject.restype = wintypes.BOOL
         k.QueryInformationJobObject.argtypes = [h, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p]
         _WIN.update(k=k, Entry=Entry, Accounting=Accounting)
@@ -314,6 +323,18 @@ def warm_job_api():
             pass
 
 
+def _new_job_holding(k, handle):
+    """The one home of making a Job Object: a new job, with no limit, that holds the process `handle`. -> the job handle, or None when the job
+    could not be made or the process not assigned (a job that cannot nest). Cost: two kernel calls."""
+    job = k.CreateJobObjectW(None, None)
+    if not job:
+        return None
+    if not k.AssignProcessToJobObject(job, handle):
+        k.CloseHandle(job)
+        return None
+    return job
+
+
 def put_in_job(proc):
     """Windows: puts the Popen `proc` in a new Job Object, so job_cpu can read the CPU of its whole tree, the processes that have ended
     and those whose parent ended included. It sets no limit (no kill-on-close): the job ends nothing, and a process that outlives the
@@ -324,17 +345,113 @@ def put_in_job(proc):
     if os.name != "nt":
         return False
     try:
-        k = _win_api()[0]
-        job = k.CreateJobObjectW(None, None)
-        if not job:
-            return False
-        if not k.AssignProcessToJobObject(job, int(proc._handle)):
-            k.CloseHandle(job)
-            return False
+        job = _new_job_holding(_win_api()[0], int(proc._handle))
         proc.job = job
-        return True
+        return job is not None
     except (OSError, AttributeError, ValueError, TypeError):
         return False
+
+
+WIN_SHELL_ACCESS = 0x0100 | 0x0001 | 0x00100000 | WIN_QUERY_LIMITED  # PROCESS_SET_QUOTA | PROCESS_TERMINATE | SYNCHRONIZE, and the time read: join a job, end it, wait on it
+WIN_WAIT_ONLY = 0x00100000 | WIN_QUERY_LIMITED  # SYNCHRONIZE and the time read: enough to wait on the launcher
+WIN_LAUNCHERS = ("bash.exe", "sh.exe")  # Git for Windows' bin\ launchers: each starts the real shell as its child, and ending one leaves that shell running
+WIN_INFINITE = 0xFFFFFFFF
+SHELL_JOB_READY = "ready"  # the first word of the keeper's one line on its stdout: the shell is in the job
+SHELL_JOB_RELEASE = b"release"  # what the shell writes to the keeper's stdin when the original ended on its own
+
+
+def _release_waiting(stdin_fd=0):
+    """True when the keeper's stdin pipe holds the release word. A peek: it consumes nothing and needs no reader thread. Written before
+    the shell ended, the bytes stay in the pipe, so the keeper reads them after the shell's death."""
+    import ctypes
+    import msvcrt
+    k = _win_api()[0]
+    buf = ctypes.create_string_buffer(len(SHELL_JOB_RELEASE))
+    got = ctypes.c_uint32(0)
+    if not k.PeekNamedPipe(msvcrt.get_osfhandle(stdin_fd), buf, len(buf), ctypes.byref(got), None, None):
+        return False
+    return buf.raw[:got.value] == SHELL_JOB_RELEASE
+
+
+def _creation_time(k, handle):
+    """The process's creation time (a FILETIME as one int), or None when it cannot be read."""
+    from ctypes import wintypes
+    made, gone, kernel, user = (wintypes.FILETIME() for _ in range(4))
+    if not k.GetProcessTimes(handle, made, gone, kernel, user):
+        return None
+    return (made.dwHighDateTime << 32) | made.dwLowDateTime
+
+
+def _launcher_of(k, shell, winpid):
+    """A handle (wait and time read) on the Git launcher that started the shell `winpid`, or None. The launcher is the shell's parent
+    when its image is one of WIN_LAUNCHERS and it is older than the shell (a younger one holds a reused pid). The harness ends the shell
+    by ending that launcher, and the launcher's end leaves the shell running, so the keeper waits on both."""
+    import ctypes
+    Entry = _win_api()[1]
+    snap = k.CreateToolhelp32Snapshot(WIN_PROCESS_SNAPSHOT, 0)
+    if snap is None or snap == ctypes.c_void_p(-1).value:
+        return None
+    try:
+        entry = Entry()
+        entry.dwSize = ctypes.sizeof(Entry)
+        found, names = None, {}
+        ok = k.Process32FirstW(snap, ctypes.byref(entry))
+        while ok:
+            names[entry.th32ProcessID] = entry.szExeFile.lower()
+            if entry.th32ProcessID == winpid:
+                found = entry.th32ParentProcessID
+            ok = k.Process32NextW(snap, ctypes.byref(entry))
+    finally:
+        k.CloseHandle(snap)
+    if found is None or names.get(found) not in WIN_LAUNCHERS:
+        return None
+    parent = k.OpenProcess(WIN_WAIT_ONLY, False, found)
+    if not parent:
+        return None
+    born, shell_born = _creation_time(k, parent), _creation_time(k, shell)
+    if born is None or shell_born is None or born > shell_born:
+        k.CloseHandle(parent)
+        return None
+    return parent
+
+
+def keep_shell_job(winpid, stdin_fd=0, out=None):
+    """Windows: the shell-job keeper (decision windows-shell-job-keeper). Puts the shell `winpid` in a new job with no limit, prints one line that starts
+    with SHELL_JOB_READY, then waits until the shell ends, or the Git launcher that started it ends (_launcher_of). If the shell wrote
+    SHELL_JOB_RELEASE to stdin first (the original ended on its own), it exits and kills nothing: a daemon the original started runs on.
+    Otherwise the shell was ended from outside, and it ends the job, so each child and grandchild of the shell ends with it. The shell
+    starts the keeper before it joins the job, so the keeper is not in it; a keeper that dies early kills nothing. -> 0 once the shell
+    ended; 1 with an `error` line when the job could not be made, and the shell then runs the original unchanged. Cost: one process for
+    the life of the shell, a process snapshot at its start, a few kernel calls, no file, no thread."""
+    out = out or sys.stdout
+    launcher = None
+    try:
+        import ctypes
+        k = _win_api()[0]
+        shell = k.OpenProcess(WIN_SHELL_ACCESS, False, int(winpid))
+        job = _new_job_holding(k, shell) if shell else None
+        if job:
+            try:
+                launcher = _launcher_of(k, shell, int(winpid))
+            except (OSError, AttributeError, ValueError, TypeError):
+                launcher = None  # the keeper then watches the shell alone
+    except (OSError, AttributeError, ValueError, TypeError, ImportError) as exc:
+        job, shell = None, None
+        reason = type(exc).__name__
+    else:
+        reason = "no process" if not shell else "no job"
+    if not job:
+        print("error " + reason, file=out, flush=True)
+        return 1
+    print(SHELL_JOB_READY, file=out, flush=True)
+    if launcher:
+        handles = (ctypes.c_void_p * 2)(shell, launcher)
+        k.WaitForMultipleObjects(2, handles, False, WIN_INFINITE)
+    else:
+        k.WaitForSingleObject(shell, WIN_INFINITE)
+    if not _release_waiting(stdin_fd):
+        k.TerminateJobObject(job, 1)
+    return 0
 
 
 def job_cpu(proc):
@@ -486,3 +603,9 @@ def forward_signals(proc, names=("SIGTERM", "SIGHUP"), grace=5):
             signal.signal(n, handler)
         for timer in timers:
             timer.cancel()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--shell-job" and os.name == "nt":
+        sys.exit(keep_shell_job(sys.argv[2]))
+    sys.exit(2)

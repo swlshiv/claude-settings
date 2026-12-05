@@ -250,7 +250,8 @@ FAMILIES = {
     "pipe-hides-git-failure": "a git write (switch, checkout, merge, rebase, cherry-pick, revert, tag, branch, stash and the other write verbs) whose output is piped, with a later command after that pipeline in the same call (;, &&, a newline, || ): refused, since the pipeline's status is the filter's, unless covered; covered is pipefail set earlier with every join to the end of the call &&, or -e and pipefail both set earlier with no || right after the pipeline (set -euo pipefail, set -e -o pipefail, set -o errexit -o pipefail); pipefail or -e alone joined by ; is refused; a bare stash is a write, while stash list and show are reads; a piped git read, a piped write that is last in the call, a write that is not piped, and the form only mentioned in quoted, heredoc or multi-line text pass",
     "search-claim-matches-search": "a Sheet check line in an outgoing message (SendMessage, mcp__ccd_session_mgmt__send_message, mcp__claude-code-remote__send_message) is refused at send time unless a search of the open sheet ran earlier in the session; a quoted, blockquoted or template line is no claim; a send with no Sheet check line opens no transcript",
     "check-before-add": "an Edit that adds a top-level gripe under the open sheet's Open gripes heading states Check: new, Check: fits <id> or Check: changes <id>, after an item-search whose stores line names the sheet; the guard never judges whether the gripe is new",
-    "hook-timeout": "the PreToolUse guard.py hook's timeout in settings.json equals the command-hook-timeout row in hooks/limits.json (ruling 58b); the SubagentStop entry is not judged",
+    "hook-timeout": "the PreToolUse guard.py hook's timeout, and each judge hook's (the command hooks the model table names, except local_time on UserPromptSubmit), equal the command-hook-timeout row in hooks/limits.json (rulings 58b, 86e); the SubagentStop entry is not judged",
+    "run-cancel": "a cancel of a CI run (gh run cancel, gh api POST to .../cancel or .../force-cancel, or the MCP cancel_workflow_run call) is refused while the run's jobs show it moving: a job in progress whose step finished within the last few minutes, a run on the default branch, or a run whose jobs are all completed; a job in progress whose last step finished 2 h before passes; a failed jobs read passes (rests on owner question 95); quoted or heredoc text passes; a cancel makes exactly one gh call",
     "misc": "anything outside a tagged section",
 }
 GUARD_FAMILY = os.environ.get("GUARD_FAMILY", "")
@@ -1086,6 +1087,31 @@ for _prefix, _family_name in LOG_RULE_FAMILY:
         sys.exit("fixture setup failed: log family prefix %r matches %d log checks, want 1"
                  % (_prefix, len(_hits)))
     LOG_FAMILY[_hits[0]] = _family_name
+
+
+# B4, ruling 59a: the clock the ready budget counts from is the guard's load start. guard.py sets guard_merge's HOOK_START to its own
+# _load_start after its load loop. Both names are read with getattr, so a name that is absent is an assert, not a crash.
+RB_B4_LABEL = "ready-budget: guard_merge counts its budget from the guard's load start, _load_start (ruling 59a)"
+
+
+def rb_case_guard_hands_its_load_start_to_guard_merge():
+    guard = _load_guard_module()  # the guard under test, loaded in this process; its load loop runs at import
+    merge = sys.modules.get("guard_merge")
+    if merge is None:
+        return False, "scope: guard.py loaded no guard_merge module, so no clock is handed over"
+    hook_start = getattr(merge, "HOOK_START", None)
+    load_start = getattr(guard, "_load_start", None)
+    if not isinstance(hook_start, (int, float)) or isinstance(hook_start, bool):
+        return False, "guard_merge.HOOK_START is %r, want guard's load start: the ready budget counts from the first read" % (hook_start,)
+    if not isinstance(load_start, (int, float)) or isinstance(load_start, bool):
+        return False, "guard.py holds no load start (_load_start) to hand guard_merge"
+    if hook_start != load_start:
+        return False, "guard_merge.HOOK_START is %r, want guard's _load_start %r" % (hook_start, load_start)
+    return True, "guard_merge counts its budget from guard's load start, %r" % (load_start,)
+
+
+LOG_FAMILY[RB_B4_LABEL] = "ready-mcp-mark-guard"
+LOG_CHECKS = LOG_CHECKS + ((RB_B4_LABEL, rb_case_guard_hands_its_load_start_to_guard_merge),)
 
 # A case or log check with a family that FAMILIES does not name would hide from GUARD_FAMILY.
 _UNNAMED = sorted({c["family"] for c in CASES} - set(FAMILIES))

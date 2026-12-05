@@ -870,7 +870,8 @@ def latin1_name_refusal(make=make_file):
     ValueError that is not a codec error, raises."""
     with scratch("latin1-probe") as d:
         try:
-            make(os.path.join(os.fsencode(d), LATIN1_BYTES))
+            # os.path.join decodes bytes as UTF-8 on Windows, so it raises on the 0xE9 byte before make runs. Join by hand.
+            make(os.fsencode(d) + os.fsencode(os.sep) + LATIN1_BYTES)
             names = os.listdir(os.fsencode(d))
         except OSError as e:
             if e.errno != errno.EILSEQ:

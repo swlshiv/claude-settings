@@ -27,7 +27,17 @@ atexit.register(shutil.rmtree, RUN, True)
 
 ENV = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, GIT_AUTHOR_NAME="t",
            GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+# Fixture-only git config. The workflow's gc.auto=0 and maintenance.auto=false (checks.yml:34-39) never reach this suite:
+# bin/ci-job gives a step its own env only. Without these keys every commit, merge, fetch and revert starts a background
+# `git maintenance run --auto`. Appended after the signing opt-out's entries (lint/_test_git.py), which stay.
+GIT_FIXTURE_CONFIG = (("gc.auto", "0"), ("maintenance.auto", "false"), ("receive.autogc", "false"))
+_first = int(ENV.get("GIT_CONFIG_COUNT") or 0)
+for _index, (_key, _value) in enumerate(GIT_FIXTURE_CONFIG, start=_first):
+    ENV["GIT_CONFIG_KEY_%d" % _index] = _key
+    ENV["GIT_CONFIG_VALUE_%d" % _index] = _value
+ENV["GIT_CONFIG_COUNT"] = str(_first + len(GIT_FIXTURE_CONFIG))
 os.environ.update({k: ENV[k] for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL")})
+os.environ.update({k: v for k, v in ENV.items() if k.startswith(("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))})
 
 BODY = "".join("line %d\n" % i for i in range(1, 21))
 
@@ -522,6 +532,16 @@ class PrBodyEscape(unittest.TestCase):
         L, A, S = self.LINE, self.ATTR, self.SESSION
         ok, why = self.excused("Summary.\n\n%s\n%s\n%s\n" % (L, A, S))
         self.assertTrue(ok, "a key line in the attribution's paragraph with the URL stopped excusing: %r" % (why,))
+
+    def test_one_check_starts_at_most_fourteen_git_processes(self):
+        """One check() on this fixture, with no excuse, starts at most 14 git processes. A count of spawns, never a clock.
+        The long-lived cat-file --batch counts once. The fixture's own git calls run before the count is armed."""
+        spawns = SpawnCount()
+        with spawns.armed():
+            got, _ = C.check(self.r.dir, "origin/main", "HEAD")
+        self.assertTrue(any("app.txt" in p and "undoing" in p for p in got), "premise: the check did not reach its verdict: %r" % (got,))
+        self.assertGreater(spawns.n, 0, "premise: SpawnCount saw no git spawn")
+        self.assertLessEqual(spawns.n, 14, "git spawns for one check() on the PrBodyEscape fixture: %d, at most 14" % spawns.n)
 
 
 BLOCK = "alpha one\nbeta two\ngamma three\ndelta four\nepsilon five\nzeta six\n"
@@ -1602,7 +1622,8 @@ class ShallowDeepen(unittest.TestCase):
         sh = r.shallow_clone("lane")
         self.assert_shallow_clone(r, sh, "lane")
         if how == "remote_gone":
-            shutil.rmtree(r.origin)
+            _test_temp.rmtree_quiet(r.origin)  # swallows its errors, so the premise below checks the remote is gone
+            self.assertFalse(os.path.exists(r.origin), "premise: the fixture remote survived its removal, so the deepen would not fail")
         else:
             r.sh("remote", "set-url", "origin", "file://" + os.path.join(r.tmp.name, "absent.git"), cwd=sh)
         return sh
@@ -2049,10 +2070,11 @@ class RawBytes(unittest.TestCase):
 class FailReads:
     """Every read of `rev:path` fails while the block is armed, as a read fails mid-scan: `git show`
     exits 128, and cat-file answers `missing` for a blob it holds. Other reads are real. main reads with
-    `git show`; the Blobs reader reads with cat-file, so both are patched. `hits` counts the failed reads."""
+    `git show`; the Blobs reader reads with cat-file, so both are patched. `hits` counts the failed reads.
+    With no path, the spec is `rev` as it is, such as `origin/main^{commit}`, which Blobs.commit asks cat-file for."""
 
-    def __init__(self, rev, path):
-        self.want, self.hits = "%s:%s" % (rev, path), 0
+    def __init__(self, rev, path=None):
+        self.want, self.hits = (rev if path is None else "%s:%s" % (rev, path)), 0
         self.real_run, self.real_popen = subprocess.run, subprocess.Popen
 
     def run(self, args, *a, **k):
@@ -4117,25 +4139,33 @@ class OctopusCommonBase(MainLineDrop, unittest.TestCase):
         self.assert_drops(self.r.verdict(head), origin, head)
 
     def test_a_failed_read_of_upstream_inside_check_is_unknown(self):
-        """check() reads upstream's commit once more, after resolve_upstream has named it. The fault fails that one read, the
-        call with no ok=. resolve_upstream and the default-ref reads pass ok=, so the fault does not reach them. A failed git
-        read is UNKNOWN (silent-undo-check-design), so check() raises it and does not go on with no upstream sha."""
+        """check() reads upstream's commit twice. resolve_upstream reads it through C.git (`rev-parse --verify`, with ok=), and
+        check_run reads it again as up_sha through Blobs.commit (cat-file). Each leg fails one of those reads. A failed git read
+        is UNKNOWN (silent-undo-check-design), so check() raises it and does not go on with no upstream sha."""
         self.upstream_two_ahead_of_local_main()
         head = self.merge_upstream_into("clean")
         self.assertEqual(self.r.verdict(head), [], "premise: with no fault, check() gives no finding for the clean merge")
-        real, hits = C.git, []
+        with self.subTest(read="resolve_upstream's C.git read"):
+            real, hits = C.git, []
 
-        def faulty(cwd, *a, **k):
-            if a == ("rev-parse", "--verify", "-q", "origin/main^{commit}") and "ok" not in k:
-                hits.append(a)
-                raise C.Unknown("git rev-parse failed: injected read failure")
-            return real(cwd, *a, **k)
+            def faulty(cwd, *a, **k):
+                if a == ("rev-parse", "--verify", "-q", "origin/main^{commit}") and "ok" in k and sys._getframe(1).f_code.co_name == "resolve_upstream":
+                    hits.append(a)
+                    raise C.Unknown("git rev-parse failed: injected read failure")
+                return real(cwd, *a, **k)
 
-        with unittest.mock.patch.object(C, "git", faulty):
-            with self.assertRaises(C.Unknown, msg="check() went on after the read of upstream's commit failed") as cm:
-                C.check(self.r.dir, "origin/main", head)
-        self.assertEqual(len(hits), 1, "premise: the fault fired %d times, not once at check()'s read of upstream" % len(hits))
-        self.assertIn("injected", str(cm.exception), "check() raised an Unknown that is not the failed read: %r" % str(cm.exception))
+            with unittest.mock.patch.object(C, "git", faulty):
+                with self.assertRaises(C.Unknown, msg="check() went on after resolve_upstream's read of upstream failed") as cm:
+                    C.check(self.r.dir, "origin/main", head)
+            self.assertEqual(len(hits), 1, "premise: the fault fired %d times, not once at resolve_upstream's read of upstream" % len(hits))
+            self.assertIn("injected", str(cm.exception), "check() raised an Unknown that is not the failed read: %r" % str(cm.exception))
+        with self.subTest(read="check_run's Blobs.commit read of up_sha"):
+            fault = FailReads("origin/main^{commit}")  # cat-file answers `missing` for the commit read: Blobs.commit gives None
+            with fault.armed():
+                with self.assertRaises(C.Unknown, msg="check() went on after Blobs.commit's read of upstream's commit failed") as cm:
+                    C.check(self.r.dir, "origin/main", head)
+            self.assertEqual(fault.hits, 1, "premise: the fault fired %d times, not once at check_run's read of up_sha" % fault.hits)
+            self.assertIn("origin/main names no commit", str(cm.exception), "check() raised an Unknown that is not the failed read: %r" % str(cm.exception))
 
 
 class DefaultBase(unittest.TestCase):
