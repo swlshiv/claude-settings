@@ -25,6 +25,7 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+GUARD = os.path.join(HERE, "guard.py")
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 from git_bash import find_git_bash, to_python_literal_path  # noqa: E402  the one home of the Git Bash lookup and of the python literal path
@@ -72,11 +73,12 @@ def to_bash_path(path):
 # second copy of this file, so the cases cannot drift from the cases that pass.
 WATCH = os.environ.get("WATCH_UNDER_TEST") or os.path.join(HERE, "config_watch.py")
 
-# The guard child, run as `python3 -c`: the real guard from HERE, with the host's load pinned to a neutral reading.
-# The load brake (rule load-brake) reads the host's live load on every start call, so an unpinned run flakes at a busy
-# host. guard_load_brake's read_load is the one reader the brake calls, so the pin covers every start path.
-GUARD_LAUNCH = ("import sys; sys.path.insert(0, %r); import guard, guard_load_brake; "
-                "guard_load_brake.read_load = lambda: {}; guard.main()" % HERE)
+# The guard child, run as `python3 -c`: guard.py itself, run as __main__ so its fail-closed handler answers an import
+# failure, with the host's load pinned to a neutral reading. The load brake (rule load-brake) reads the host's live load on
+# every start call, so an unpinned run flakes at a busy host. The pin sits on guard_load_brake, the one reader the brake
+# calls, and is set before guard.py's own import of it, so the pin covers every start path.
+GUARD_LAUNCH = ("import runpy, sys; sys.path.insert(0, %r); import guard_load_brake; "
+                "guard_load_brake.read_load = lambda: {}; runpy.run_path(%r, run_name='__main__')" % (HERE, GUARD))
 
 # Assembled from parts, so this file never holds the cap variable whole and cannot trip the guard
 # that reads it.
@@ -214,7 +216,10 @@ class Project(object):
     def judge(self, tool, tool_input):
         """Run the PreToolUse guard. Return (decision, rule): the decision is allow, ask or deny, and the rule is the
         guard rule that named the call, which opens its permissionDecisionReason, or "" when it allowed."""
-        out = run([sys.executable, "-c", GUARD_LAUNCH], self.payload(tool, tool_input), self.env())
+        done = run([sys.executable, "-c", GUARD_LAUNCH], self.payload(tool, tool_input), self.env())
+        if done.returncode != 0:
+            return "crash", ""  # a guard that exits with a traceback judged nothing: it is never an allow
+        out = done.stdout
         if not out.strip():
             return "allow", ""
         try:
@@ -222,7 +227,8 @@ class Project(object):
             decision = hook["permissionDecision"]
         except Exception:
             return "allow", ""
-        return decision, str(hook.get("permissionDecisionReason", "")).partition(": ")[0]
+        rule = str(hook.get("permissionDecisionReason", "")).partition(": ")[0]
+        return ("crash", rule) if rule == "guard-crash" else (decision, rule)  # the fail-closed refusal judged nothing
 
     def post(self, tool, tool_input, clock=None, args=()) -> str:
         """Run the PostToolUse watch and return its systemMessage, or ''.
@@ -234,7 +240,7 @@ class Project(object):
         env = self.env()
         if clock is not None:
             env[TEST_CLOCK_ENV] = clock
-        out = run([sys.executable, WATCH] + list(args), self.payload(tool, tool_input), env)
+        out = run([sys.executable, WATCH] + list(args), self.payload(tool, tool_input), env).stdout
         if not out.strip():
             return ""
         try:
@@ -259,9 +265,9 @@ def write(path, text):
         handle.write(text)
 
 
-def run(argv, payload, env) -> str:
-    done = subprocess.run(argv, input=json.dumps(payload), capture_output=True, text=True, env=env)
-    return done.stdout
+def run(argv, payload, env):
+    """The finished child: its exit code, its stdout and its stderr."""
+    return subprocess.run(argv, input=json.dumps(payload), capture_output=True, text=True, env=env)
 
 
 def shell(project, command):
@@ -704,6 +710,8 @@ def named_by_model_cap(result, what):
 
 def expectation(entry, result):
     """Return (ok, note) for one finished case."""
+    if result.get("pre") == "crash":
+        return (False, "the guard child failed (an exit with an error, or the fail-closed refusal), so it judged nothing")
     group = entry["group"]
     lifted = result.get("lifted")
     message = result.get("message")
