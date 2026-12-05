@@ -1,0 +1,1 @@
+- same-path-normcase-untested: hooks/mutate_shared.py _same_path (:1294-1300). Its case fold and separator step, os.path.normcase on both sides (:1300), is unpinned. The round 1 review found no test for it, and no test names _same_path (grep of origin/main). From PR 4321 (mutate-ci-windows-fix) round 1 review. Seen: 2026-12-04 x1

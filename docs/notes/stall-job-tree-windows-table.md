@@ -1,0 +1,1 @@
+- stall-job-tree-windows-table: hooks/stall_watch.py job_tree (:545; its ps call is at :550) reads ps through _run (:444-445, which is _nowindow.run_text) and has no Windows branch. proc_table (:464) takes the native Windows table on Windows, so job_tree does not. On Windows the stall report lists no processes. From PR 4318 (merge-beat-windows) round 1 review. Seen: 2026-12-04 x1
