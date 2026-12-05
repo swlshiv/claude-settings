@@ -6,7 +6,7 @@
 
 1. It reads each non-merge commit in `<base>..HEAD`. A commit that adds lines to a test path needs a trailer in its message: `Red-run: <command> -> <N> failed on <sha>` (N is 1 or more, sha is 7 or more hex digits), or `Red-run: none: <reason>`.
 2. A test path is what `is_test_rel` in `hooks/guard.py` judges. The check imports it and keeps no copy.
-3. `Red-run: none: <reason>` is for a change that adds no new claim, such as a re-pointed fixture. A reviewer reads each reason, because a junk reason passes. A pin of behaviour that main already has records its deliberate-break (mutant) run in the real form, `Red-run: bin/red-run <main sha> --replace <file> "<old>" "<mutant>" -- <cmd> -> N failed on <main sha>`, never a free-text `none` reason.
+3. `Red-run: none: <reason>` is for a change that adds no new claim, such as a re-pointed fixture. A reviewer reads each reason, because a junk reason passes. A pin of behaviour that main already has puts its mutant red run in the real form, `Red-run: ~/.claude/bin/red-run <main sha> --replace <file> "<old>" "<mutant>" -- <cmd> -> N failed on <main sha>`, not in a `none` reason.
 4. A commit that only deletes test lines needs no trailer. A merge is not judged; the commits it brings in are.
 5. Rollout: when the tree at HEAD holds `lint/check_red_run.py`, a commit whose parent tree has no such file is not judged. The commits from before the check landed stay as they are. The check reads this with `git ls-tree HEAD`, never from disk. In a repo whose HEAD has no such file, each non-merge, non-revert commit in the range is judged.
 6. The check reads the repo it runs in: the current directory, or the folder `--root <dir>` names. It imports `is_test_rel` from its own install (`../hooks/guard.py` beside the script), never from the repo it reads. Other repos get the check from the installed copy at `~/.claude/lint/check_red_run.py` now. Their CI runs it later, through a separate lane. This repo's CI step stays as it is.
@@ -19,7 +19,7 @@
 
 Why: the plan found 17 red runs recorded for 29 test changes (`docs/plans/test-ci-standard.md`, standard S5, step 2). A test that was never seen red on the old code may not be able to fail. `agents/test-author.md` names the trailer as the record of the run.
 
-Pick: the check and item 10 stay. Item 3 gains the mutant-form sentence. Source: Mac lane pick, 21:46 CST Dec 4 2026, after a plan and a refuter (the owner asked for both at 17:07 CST). Options weighed: delete the rule, drop the item-10 refusal, this wording. Measures from the plan and refuter, not re-run: about 75% of test-commit trailers since Nov 2 carry a real red; 80 already use the mutant form; item 10 fired once, on pull request 4309, a form miss.
+Pick: the check and item 10 stay. Item 3 gains the mutant red run sentence. Source: Mac lane pick, 21:46 CST Dec 4 2026, after a plan and a refuter (the owner asked for both at 17:07 CST). Options weighed: delete the rule, drop the item-10 refusal, this wording. Measures from the Mac lane's plan and refuter, Dec 4 (not on main), not re-run: about 75% of test-commit trailers since Nov 2 carry a real red; about 80 (79 strict, 83 loose) already use the mutant red run form; item 10 fired once, on pull request 4309, a form miss.
 
 Known limits:
 
