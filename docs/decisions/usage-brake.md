@@ -54,7 +54,7 @@ Not built.
 - At 93%: it sends each non-update-ready session one queued prompt. The prompt reuses the text `safeStop` sends in `mods/session-board/hooks/register.mjs`, the text of `/safe-stop`. Update-ready is defined in `mods/session-board/README.md`.
 - At 97%: its `tool.check` returns `deny` for the main session's tools, except push and handoff writes.
 - Owner override: read from `<config>/state/override/<session>.json`, the path `hooks/override.py` names for a once or timed override.
-- Cost: zero process starts. One store write per threshold crossing. Zero model calls.
+- Cost: zero process starts (unmeasured). One store write per threshold crossing (unmeasured). Zero model calls (unmeasured).
 
 ## Unmeasured
 
