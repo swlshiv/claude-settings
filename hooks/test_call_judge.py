@@ -2334,11 +2334,18 @@ class CostTests(unittest.TestCase):
         spawn = {"session_id": SID_A, "cwd": CI_REPO, "tool_name": "Agent",
                  "tool_input": {"subagent_type": "builder", "model": "sonnet", "description": "build",
                                 "prompt": "Build the parser."}}
-        run = self.fire(json.dumps(spawn), [[json.loads(ALLOW), None]])
+        run = self.clocked(json.dumps(spawn), 0)  # the call ends before the row: the row less judge-margin-spawn-check (ruling 92)
         self.assertEqual((run["code"], len(run["models"])), (0, 1), "one spawn, one model call; got %r" % run["models"])
-        row = limits.limit("command-hook-timeout")  # ruling 86e: the spawn judge fails open, so its call takes the row whole
-        self.assertEqual(run["models"][0]["timeout"], row,
-                         "the spawn call waits %r s, want the command-hook-timeout row's %r s" % (run["models"][0]["timeout"], row))
+        row = limits.limit("command-hook-timeout")
+        self.assertLess(run["models"][0]["timeout"], row,
+                        "the spawn call waits %r s, the whole command-hook-timeout row, so the app's cut can come first"
+                        % run["models"][0]["timeout"])
+        self.assertIn("judge-margin-spawn-check", [found["id"] for found in limits.rows()],
+                      "limits.json has no row judge-margin-spawn-check for the spawn check's margin")
+        margin, spent = limits.limit("judge-margin-spawn-check"), run["models"][0]["now"] - 1000.0
+        self.assertEqual(run["models"][0]["timeout"], row - margin - spent,
+                         "the spawn call waits %r s, want the row %r s less the margin %r s less the time spent %r s"
+                         % (run["models"][0]["timeout"], row, margin, spent))
         self.assertEqual(run["children"], [], "an Agent spawn starts no child, so no git read; got %r" % run["children"])
         # Pick 94b: the spawn check is a judge call like the others, so its one judge-call line is written after the verdict,
         # labelled by its tool (Agent), decision noted, rule judge-call, with the session of the spawn.
