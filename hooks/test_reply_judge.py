@@ -1359,7 +1359,7 @@ def probe_ignored_stop(payload, config=None, starts=None, answer=FINDING_ANSWER)
     The model is the stub, so a Stop that is wrongly judged reaches no real claude. A shared
     `config` carries the sampling counter from an earlier Stop. A list passed as `starts` is filled
     with one entry per process start in the hook process (the stub's spy); None leaves the spy off.
-    `answer` is the stub's answer, so a judged Stop with an ok answer writes no guard.log line."""
+    `answer` is the stub's answer. A judged Stop writes its judge-call line to guard.log whatever the answer (ruling 107a)."""
     RUNS[0] += 1
     base = os.path.join(ROOT, "probe-%03d" % RUNS[0])
     config = config or os.path.join(base, "config")
