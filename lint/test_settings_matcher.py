@@ -47,10 +47,12 @@ COMMAND_HOOK_ROW = "command-hook-timeout"
 
 
 def inner_limits():
-    """Each limit inside the call_judge hook, name -> seconds: a judge's model call (a None limit is the row that
-    spawn_timeout reads), and the past-ruling check's git read, which runs in the same hook process."""
+    """Each limit inside the call_judge hook, name -> seconds: a judge's model call, as call_timeout reads it at the hook's
+    start (a None limit in JUDGES is that read; the clock is pinned, so no time has elapsed), and the past-ruling check's
+    git read, which runs in the same hook process."""
     module = call_judge_module()
-    found = {tool: row[2] if row[2] is not None else module.spawn_timeout() for tool, row in module.JUDGES.items()}
+    with mock.patch("time.monotonic", return_value=0.0):
+        found = {tool: row[2] if row[2] is not None else module.call_timeout(tool, 0.0) for tool, row in module.JUDGES.items()}
     found["past-ruling git read"] = hooks_module("question_form").STEP_GIT_TIMEOUT
     return found
 
