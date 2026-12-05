@@ -12,6 +12,7 @@ case spawns a real `claude` subprocess; one case asserts it is never even called
 """
 import contextlib
 import importlib.util
+import inspect
 import io
 import json
 import os
@@ -726,23 +727,85 @@ def case_judge_isolation_copies_credentials():
         shutil.rmtree(judge_cwd, ignore_errors=True)
 
 
-def _capture_invoke(fake_run):
+def _invoke_with_log(prompt, log_as=None, **kwargs):
+    """invoke_model, with log_as when a log is named and the build takes it. A build that does not take log_as still runs the
+    call, so a case fails on the line it lacks, not on a TypeError."""
+    if log_as is not None and "log_as" in inspect.signature(dw.invoke_model).parameters:
+        kwargs["log_as"] = log_as
+    return dw.invoke_model(prompt, **kwargs)
+
+
+def _capture_invoke(fake_run, log_as=None, **kwargs):
     real = dw.subprocess.run
     dw.subprocess.run = fake_run
     try:
-        return dw.invoke_model("P")
+        return _invoke_with_log("P", log_as, **kwargs)
     finally:
         dw.subprocess.run = real
 
 
-# A timeout is an error (UNKNOWN upstream), never an ALLOW verdict.
+def _judge_lines(cfg):
+    """The guard.log lines of config folder `cfg`, each split on its tabs. [] when the log is absent."""
+    path = os.path.join(cfg, "guard.log")
+    if not os.path.isfile(path):
+        return []
+    with open(path, encoding="utf-8") as handle:
+        return [line.split("\t") for line in handle.read().split("\n") if line]
+
+
+# A timeout is an error (UNKNOWN upstream), never an ALLOW verdict. A call that names its log (log_as) writes one judge-call
+# line for the timeout, with outcome=timeout and no durations: a timed-out call has no envelope (pick 94b).
 def case_invoke_model_timeout_is_error():
     def fake_run(argv, **kwargs):
         raise subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
 
-    verdict, error = _capture_invoke(fake_run)
+    with scratch_config("timeout-line") as cfg:
+        verdict, error = _capture_invoke(fake_run, timeout=60, model="haiku", log_as=("Stop", "sid-timeout"))
+        lines = _judge_lines(cfg)
     check("timeout: no verdict", verdict is None, verdict)
     check("timeout: error names the failure", bool(error), error)
+    check("timeout: one judge-call line, tool Stop, decision noted, session the Stop's",
+          len(lines) == 1 and lines[0][1:3] == ["Stop", "noted"] and lines[0][3] == "judge-call" and lines[0][5:] == ["sid-timeout"],
+          lines)
+    check("timeout: the line names the limit, the outcome and the model, with no durations",
+          len(lines) == 1 and lines[0][4] == "limit=60 outcome=timeout model=haiku", lines)
+
+
+# One judge-call line per call that names its log (pick 94b), written after the verdict is parsed. A verdict's line opens
+# with its envelope's durations; an error's line carries outcome=error alone; a call with no log_as writes no line.
+def case_judge_call_line_per_call_after_the_verdict():
+    envelope = json.dumps({"result": json.dumps({"ok": True}), "duration_ms": 1234, "duration_api_ms": 987})
+    seen = []
+    real_parse = dw.parse_verdict
+
+    def spy(text, shape=dw.VERDICT_SHAPE):
+        seen.append(os.path.exists(os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "guard.log")))  # the log, before this verdict
+        return real_parse(text, shape)
+
+    with scratch_config("judge-line") as cfg:
+        real = dw.subprocess.run
+        try:
+            dw.subprocess.run = lambda argv, **kwargs: _FakeCompletedProcess(0, envelope, "")
+            with mock.patch.object(dw, "parse_verdict", spy):
+                verdict, error = _invoke_with_log("P", ("Stop", "sid-verdict"), timeout=60, shape={"ok": (True, False)},
+                                                  effort=None, model="haiku")
+            after_verdict = _judge_lines(cfg)
+            dw.subprocess.run = lambda argv, **kwargs: _FakeCompletedProcess(3, "", "boom")
+            _, failed = _invoke_with_log("P", ("Stop", "sid-error"), timeout=60, model="haiku")
+            lines = _judge_lines(cfg)
+            dw.invoke_model("P", timeout=60, model="haiku")  # no log_as: a caller that is not a hook writes nothing
+            after_plain = _judge_lines(cfg)
+        finally:
+            dw.subprocess.run = real
+    check("judge-call: the verdict is ok true with no error", verdict == {"ok": True, "duration_ms": 1234, "duration_api_ms": 987}
+          and error is None, (verdict, error))
+    check("judge-call: the log is not written before the verdict is parsed", seen == [False], seen)
+    check("judge-call: one line after a verdict, whose matched field opens with its durations",
+          len(after_verdict) == 1 and after_verdict[0][4] == "duration_ms=1234 duration_api_ms=987 limit=60 outcome=verdict model=haiku"
+          and after_verdict[0][5] == "sid-verdict", after_verdict)
+    check("judge-call: an error writes one line with outcome=error and no durations", bool(failed) and len(lines) == 2
+          and lines[1][4] == "limit=60 outcome=error model=haiku" and lines[1][5] == "sid-error", (failed, lines))
+    check("judge-call: a call with no log_as writes no line", after_plain == lines, after_plain)
 
 
 # The one home for the child's isolation flags. Decision reply-judge-samples-never-refuses (the
@@ -2220,6 +2283,7 @@ def main():
     case_judge_isolation_copies_credentials()
     case_invoke_model_argv()
     case_invoke_model_timeout_is_error()
+    case_judge_call_line_per_call_after_the_verdict()
     case_e1_model_output_is_read_as_utf8()
     case_token_t1_file_reaches_child_env()
     case_token_t3_parent_env_not_passed_through()
