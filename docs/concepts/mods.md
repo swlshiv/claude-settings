@@ -20,7 +20,7 @@ Mods covers the mods and plugins that change Claude's interface or behaviour. A 
 <!-- concept-rulings:begin -->
 Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 
-Built from records commit 72dd67bbf37c62cad28f8867ff9e7db68afc9801
+Built from records commit 5ec8a2963bb105f4d0fb7884046e336d8b149ff7
 
 - owner, 2026-11-11T13:36:00-06:00: `"r41 yes on all; tell me how my mods and skills work ... are they even good to keep around anymore, are they under the right folders/locations; no transcript; i also frankly dont see some mods that i do see on local claude like the weather context thing"` — store r41, step decision-watch-finds-transcript
 - record, 2026-10-14: decision-watch runs as a mod, on the app's own login, ruling text: `The decision watch runs as a mod on the app's own login, so an expired CLI login no longer silences it.` — decision-watch-mod-limits, no step
@@ -30,6 +30,6 @@ Built from records commit 72dd67bbf37c62cad28f8867ff9e7db68afc9801
 - record, no date: Mods install from the claude-settings GitHub marketplace, with no installer step, ruling text: `` The shared `settings.json` declares one marketplace, `claude-settings`, from the GitHub repo `swlshiv/claude-settings`, with `autoUpdate` set to true. `` — mods-install-via-marketplace, no step
 - record, no date: Mods make model calls with `$.model.complete`, with no CLI key, ruling text: `No CLI API key for headless runs.` — mods-no-cli-key-headless, no step
 - record, no date: /safe-stop queues one prompt, ruling text: `` `/safe-stop` is a command of the session-board mod (`session-board-mod-limits`, session-board keeps small records). `` — safe-stop-queues-one-prompt, no step
-- record, 2026-11-26: Usage at 90% is cautious, 93% starts wind-down, 97% is a hard stop, ruling text: `Owner, 2026-11-26 13:57 CST, the newest words.` — usage-brake, no step
+- record, 2026-11-26: Usage at 90% is cautious, 93% starts wind-down, 97% is a hard stop, ruling text: `Owner, 2026-11-26 13:57 CST, the newest words on the thresholds.` — usage-brake, no step
 - record, no date: Adoptions declined on 2026-09-28, ruling text: `The owner declined each candidate below.` — adoptions-declined-2026-09-28, no step
 <!-- concept-rulings:end -->
