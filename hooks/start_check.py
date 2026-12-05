@@ -1,26 +1,43 @@
 #!/usr/bin/env python3
-"""At a startup, flags the session in its context when the machine is full. Prints nothing otherwise.
+"""The checks a started session runs on itself: the load flag at its startup, and the model check on its first prompt.
 
-A SessionStart hook for source `startup` only (decision machine-load-brake). It never stops a
-session: its one line is SessionStart additionalContext, with no `continue` and no `stopReason`. A session start
-cannot be refused here (the app card, anthropics/claude-code#103832), and the hook cannot tell a lane from an owner
-session, so it flags the start and addresses a session whose own get_session record (no session_id) carries the tag
-cs-build:lane. A parent_session_id alone makes no lane: triage and the batch runner carry one (decision
-machine-load-brake). The text names the readings and the decision, and tells the session what to do. A
-session with the tag does no work and tells its parent (send_message @parent) what it started in. A session without the
-tag (the owner's own, the coordinator, triage, the batch runner) goes on.
+One hook file for two events (decision start-checks-after-call: this file is the one home of the checks run in a started
+session; a start_session call cannot be checked before it, the app card, anthropics/claude-code#103832).
 
-It reads no model. A Haiku start is not flagged: the spawn guard already checked the owner's model name
-(guard.owner_names_model), and the started session cannot read that word (decision start-checks-after-call). In a local
-session it reads the load once (guard.read_load) and asks guard.load_full for the readings over the full point. A cloud
-session is never load-flagged.
+Modes:
+- SessionStart: At a startup, flags the session when the machine is full, and records a started session's model.
+- UserPromptSubmit: Blocks a started session's first prompt when it runs above Sonnet and no one named that model.
 
-Fail-open: a failed import of guard, bad JSON, a payload that is not an object, or any error prints nothing and exits
-0. It never exits 2, starts no process and writes no file.
+SessionStart, source `startup` (decision machine-load-brake). It never stops a session: its one line is SessionStart
+additionalContext, with no `continue` and no `stopReason`. The hook cannot tell a lane from an owner session, so it flags
+the start and addresses a session whose own get_session record (no session_id) carries the tag cs-build:lane. A
+parent_session_id alone makes no lane: triage and the batch runner carry one (decision machine-load-brake). The text names
+the readings and the decision, and tells the session what to do. A session with the tag does no work and tells its parent
+(send_message @parent) what it started in. A session without the tag (the owner's own, the coordinator, triage, the batch
+runner) goes on. A Haiku start is not flagged: the spawn guard already checked the owner's model name
+(guard.owner_names_model). In a local session it reads the load once (guard.read_load) and asks guard.load_full for the
+readings over the full point. A cloud session is never load-flagged.
+
+A started session also records its own model there (the hook input's optional `model`) and its caller, in one state file
+of its own under the config folder's state folder. A started session is one whose transcript's line 1 is a `derived-from`
+record with a source whose `via` is "launch"; that source's `id` is the caller's session id. An owner session has no such
+line and records nothing. A missing model logs one unknown line and records nothing.
+
+UserPromptSubmit (rule roles-sonnet-is-the-ceiling; decision agent-model-cap). The started session's first prompt reads and
+deletes that file, so no later prompt is judged. When the recorded model is above Sonnet (Opus, Fable) the hook prints
+{"decision": "block", "reason": ...} unless the caller's start_session call named that model's family (read from the
+caller's transcript), or the owner's typed words in the caller name it (guard.owner_names_family, the one reader of an
+owner-typed model word). A named Sonnet does not lift an Opus run. With no state file (an owner session, or a start that
+recorded none) the prompt passes.
+
+Fail-open: a failed import of guard, bad JSON, a payload that is not an object, or any error prints nothing and exits 0. It
+never exits 2 and starts no process. It writes one file at a started session's start and deletes it at its first prompt.
 """
 import json
 import os
+import re
 import sys
+import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 
@@ -29,6 +46,18 @@ LANE_AND_OWNER = (
     "Read this session's own record with get_session, passing no session_id. If its tags include %s, it is a lane "
     "and does no work: it tells its parent (send_message to @parent) what it started in, and waits. A session "
     "without the tag (the owner's own, the coordinator, triage, the batch runner) goes on." % LANE_TAG
+)
+
+STATE_FOLDER = "start-check"  # under <config dir>/state: one file per started session, named for its id
+STATE_MAX_AGE = 2 * 24 * 3600  # time-pinned-ok: our own prune age for a file whose session never prompted, no outside system sets it
+LINE_ONE_MAX = 65536  # time-pinned-ok: our own read bound on a transcript's line 1, no outside system sets it
+START_TOOL_SUFFIX = "start_session"  # the tool a caller starts a session with (mcp__ccd_session__start_session)
+START_CALLS_READ = 20  # the most start_session calls read back in a caller's transcript
+BLOCK_REASON = (
+    "This session runs on %s, above Sonnet. Its caller's start_session call did not name that model, and the owner's "
+    "typed words did not name it, so its first prompt is refused (rule roles-sonnet-is-the-ceiling, decision "
+    "agent-model-cap). Do no work here. Tell the caller to stop this session and restart it with start_session `model` "
+    "set to sonnet, or to %s only when the owner named it."
 )
 
 
@@ -55,11 +84,138 @@ def fit_text(remedy, readings) -> str:
         return "\n".join([remedy] + list(readings))
 
 
+def state_folder() -> str:
+    from shared_names import STATE_DIR_NAME, config_dir
+    return os.path.join(config_dir(), STATE_DIR_NAME, STATE_FOLDER)
+
+
+def state_path(session_id):
+    """The state file of a session, or None for an id that is not a plain name. One file a session, so two sessions that
+    start together never overwrite each other's record."""
+    if not isinstance(session_id, str) or not re.fullmatch(r"[\w.-]+", session_id) or session_id.startswith("."):
+        return None
+    return os.path.join(state_folder(), session_id + ".json")
+
+
+def caller_of(transcript):
+    """The id of the session that started the session whose transcript is at path `transcript`, or None. Line 1 of a started
+    session's transcript is a `derived-from` record whose source with `via` "launch" holds the caller's id. An owner
+    session has no such line, and an unreadable transcript has no caller."""
+    if not isinstance(transcript, str) or not transcript:
+        return None
+    try:
+        with open(transcript, "rb") as handle:
+            first = json.loads(handle.readline(LINE_ONE_MAX))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(first, dict) or first.get("type") != "derived-from" or not isinstance(first.get("sessions"), list):
+        return None
+    for source in first["sessions"]:
+        if isinstance(source, dict) and source.get("via") == "launch" and isinstance(source.get("id"), str):
+            return source["id"]
+    return None
+
+
+def log_unknown(session_id, what):
+    """One guard.log line that says what could not be read. An unknown is logged, never taken for clear."""
+    import guard_core
+    guard_core.record("SessionStart", "noted", "started-model-unknown", "unknown: %s (session %s)" % (what, session_id))
+
+
+def record_model(payload) -> None:
+    """A started session's SessionStart: write its model and its caller to its own state file. An owner session writes
+    nothing. Files older than STATE_MAX_AGE are dropped here, so the folder stays small."""
+    if payload.get("source") != "startup":
+        return
+    caller = caller_of(payload.get("transcript_path"))
+    path = state_path(payload.get("session_id"))
+    if caller is None or path is None:
+        return
+    model = payload.get("model")
+    if not isinstance(model, str) or not model.strip():
+        log_unknown(payload.get("session_id"), "the started session's SessionStart carries no model")
+        return
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    now = time.time()
+    for name in os.listdir(folder):
+        old = os.path.join(folder, name)
+        if now - os.path.getmtime(old) > STATE_MAX_AGE:
+            os.remove(old)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump({"model": model, "caller": caller}, handle)
+    os.replace(tmp, path)
+
+
+def named_in_start_call(caller_transcript, started_id, family) -> bool:
+    """True when the caller's start_session call that started `started_id` set a model of `family`. Read back from the end of
+    the caller's transcript. A call whose result names the started id is that call; with none such (the result is not
+    written yet) the latest call is read. A named model of another family lifts nothing."""
+    import override
+    only = re.compile(re.escape(started_id.encode("utf-8")) + b"|" + START_TOOL_SUFFIX.encode("ascii"))
+    results, latest, seen = set(), None, 0
+    for record in override._records_backward(caller_transcript, only=only):
+        content = (record.get("message") or {}).get("content") if isinstance(record, dict) else None
+        for item in content if isinstance(content, list) else ():
+            if not isinstance(item, dict):
+                continue
+            if item.get("type") == "tool_result" and started_id in json.dumps(item):
+                results.add(item.get("tool_use_id"))
+            elif item.get("type") == "tool_use" and str(item.get("name", "")).endswith(START_TOOL_SUFFIX):
+                seen += 1
+                call = item.get("input") if isinstance(item.get("input"), dict) else {}
+                latest = latest if latest is not None else call
+                if item.get("id") in results:
+                    return override._family(call.get("model")) == family
+        if seen >= START_CALLS_READ:
+            break
+    return latest is not None and override._family(latest.get("model")) == family
+
+
+def first_prompt_block(payload):
+    """The reason to block this prompt, or "". Reads and deletes the session's state file: only its first prompt is judged."""
+    import guard
+    import override
+    session_id = payload.get("session_id")
+    path = state_path(session_id)
+    if path is None or not os.path.isfile(path):
+        return ""
+    with open(path, encoding="utf-8") as handle:
+        entry = json.load(handle)
+    os.remove(path)
+    model, caller = entry.get("model"), entry.get("caller")
+    family = override._family(model)
+    if family not in override.ABOVE_SONNET:
+        if family is None:
+            log_unknown(session_id, "the model %r names no known family" % (model,))
+        return ""
+    from precompact_handoff import find_transcript
+    caller_transcript = find_transcript(caller)
+    if caller_transcript and named_in_start_call(caller_transcript, session_id, family):
+        return ""
+    if caller_transcript and guard.owner_names_family({"session_id": caller, "transcript_path": caller_transcript}, family):
+        return ""
+    return BLOCK_REASON % (family, family)
+
+
 def main() -> int:
     try:
         if HERE not in sys.path:
             sys.path.insert(0, HERE)
-        text = flag_text(json.loads(sys.stdin.read()))
+        payload = json.loads(sys.stdin.read())
+        if not isinstance(payload, dict):
+            return 0
+        if payload.get("hook_event_name") == "UserPromptSubmit":
+            reason = first_prompt_block(payload)
+            if reason:
+                print(json.dumps({"decision": "block", "reason": reason}))
+            return 0
+        try:
+            record_model(payload)
+        except Exception:  # a failed record must not silence the load flag
+            pass
+        text = flag_text(payload)
         if text:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}))
     except Exception:
