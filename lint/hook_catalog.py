@@ -1069,6 +1069,12 @@ def concept_block_span(page_text):
     return begin, end
 
 
+def text_outside_block(page_text):
+    """`page_text` without its generated block, markers included: the hand-kept text of a concept page. Raises ConceptError as concept_block_span does."""
+    begin, end = concept_block_span(page_text)
+    return page_text[:begin] + page_text[end + len(CONCEPT_END):]
+
+
 def recorded_commit(page_text):
     """The store commit a page records on its `Built from store commit <40-hex>` line inside the block, or None."""
     begin, end = concept_block_span(page_text)
@@ -1129,6 +1135,15 @@ def is_concept_page(rel):
     """True for a concept page: a .md file directly under CONCEPTS_DIR, but not its README.md. `rel` is a repo-relative path."""
     folder, _, name = rel.replace("\\", "/").rpartition("/")
     return folder == CONCEPTS_DIR and name.endswith(".md") and name != "README.md"
+
+
+GENERATED_PAGES = (RECORDS_PAGE, PAGE)  # the pages the generator writes whole; a concept page holds hand text outside its block, so is_generated_page asks is_concept_page for those
+
+
+def is_generated_page(rel):
+    """True for a page the generator writes: a path in GENERATED_PAGES, or a concept page (is_concept_page). The one list the merge tool's
+    page-only commit reads (decision records-index-at-merge). `docs/concepts/README.md` is hand-written, so it is none. `rel` is a repo-relative path."""
+    return rel.replace("\\", "/") in GENERATED_PAGES or is_concept_page(rel)
 
 
 def concept_pages():

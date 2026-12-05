@@ -219,13 +219,21 @@ def exported_repo(tokens):
     return None
 
 
+def prefix_repo(tokens, exported=""):
+    """The GH_REPO a gh call's own `GH_REPO=o/r` prefix sets (the last one wins), else `exported`, the GH_REPO an earlier
+    segment set. `tokens` is the whole segment, prefix and command word included."""
+    from guard_core import resolve_command
+    env = [t[8:] for t in tokens[:resolve_command(tokens) or 0] if t.startswith("GH_REPO=")]
+    return env[-1] if env else exported
+
+
 def triggers(command, powershell):
     """-> [(selector, repo)], one per `gh pr ready` in the command. Reads the text only. A heredoc
     body, quoted text and text after `#` is no command (split_segments drops comments and keeps
     quotes whole); a lone apostrophe in a word opens no quote. A lone `&` ends a command too
     (guard_env's quote-aware split); the `&` of `2>&1` leaves the call whole."""
     import guard_core
-    from guard_core import resolve_command, segment_tokens
+    from guard_core import segment_tokens
     from guard_env import _ampersand_split
     from guard_merge import gh_call_of
     guard_core.POWERSHELL_CALL[0] = powershell
@@ -237,8 +245,7 @@ def triggers(command, powershell):
         tokens = segment_tokens(segment) or []
         call = None
         if rest is not None:
-            env = [t[8:] for t in tokens[:resolve_command(tokens) or 0] if t.startswith("GH_REPO=")]
-            call = ready_call(rest, env[-1] if env else exported)
+            call = ready_call(rest, prefix_repo(tokens, exported))
         else:
             new = exported_repo(tokens)
             exported = exported if new is None else new
