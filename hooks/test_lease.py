@@ -2903,6 +2903,27 @@ class LeaseActLeaseTest(LeaseCase):
         self.assertEqual(done.returncode, 0, "lease run refused a lease whose recorded pid is dead: " + done.stdout + done.stderr)
         self.assertTrue(os.path.isfile(self.marker("dead-pid")), "the command did not run over a lease whose recorded pid is dead")
 
+    def test_show_reads_free_for_an_act_lease_whose_pid_is_dead(self):
+        self.need()
+        self.put_act_record(ALPHA, os.getpid())
+        live = self.command("show", NAME)
+        self.assertEqual(live.returncode, 0, "control: show did not exit 0 for a live act lease: " + live.stdout + live.stderr)
+        self.assertIn("held by " + ALPHA, live.stdout, "control: show did not name the holder of a live act lease: " + live.stdout)
+        self.put_act_record(ALPHA, self.dead_pid())
+        done = self.command("show", NAME)
+        self.assertEqual(done.returncode, 0, "show on a dead act lease did not exit 0: " + done.stdout + done.stderr)
+        self.assertNotIn("held", done.stdout, "show reads a dead act lease as held, where take reads it free: " + done.stdout)
+        self.assertIn("free", done.stdout, "show does not say a dead act lease is free: " + done.stdout)
+
+    def test_give_by_another_holder_on_a_dead_act_lease_reads_free_and_changes_nothing(self):
+        self.need()
+        self.put_act_record(ALPHA, self.dead_pid())
+        before = self.ref_sha()
+        done = self.command("give", "back", NAME, "--holder", BETA)
+        self.assertEqual(done.returncode, 0, "give by another holder on a dead act lease was refused, where take reads it free: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
+        self.assertIn("free", done.stdout, "give did not read the dead act lease as free: " + done.stdout)
+        self.assertEqual(self.ref_sha(), before, "a give on a dead act lease moved its record")
+
     def test_a_killed_run_keeps_its_lease_while_its_act_lives_and_frees_it_once_both_are_dead(self):
         self.need()
         proc, act_pid = self.start_sleeping_act()
