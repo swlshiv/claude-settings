@@ -48,13 +48,17 @@ def pid_alive(pid):
     return True
 
 
-MERGE_TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "merge", "merge.py")
+# realpath, not abspath: the installer lands this file as a link under ~/.claude/lint, where merge/ is not landed or a stale copy sits.
+# realpath follows the link into the pinned checkout, which holds the current merge tool.
+MERGE_TOOL = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "merge", "merge.py")
 _MERGE = []  # [the merge tool's module, or None when it did not load]: loaded once, at the first folder the sweep would remove
 
 
 def held(path):
     """True when a live process holds `path` (merge.py held_by_live_process, the one reader of that hold), and when that cannot be read:
-    the merge tool did not load, or the read raised. Unknown keeps the folder: the safe side, since a removed copy kills a running red-run.
+    the merge tool did not load (an import error, or a SystemExit), or its call raised an OSError. Unknown keeps the folder: the safe side,
+    since a removed copy kills a running red-run. Any other error from the call (a TypeError from a stale signature, a bug in the tool) is
+    raised, so a broken tool fails the sweep loudly and does not keep every folder without a word.
     One exception: on Windows an unreadable pid whose chain stays unsettled holds nothing here (windows_settled_only), or no stale folder would ever go."""
     if not _MERGE:
         try:
@@ -68,7 +72,7 @@ def held(path):
         return True
     try:
         return bool(_MERGE[0].held_by_live_process(path, windows_settled_only=True))
-    except Exception:
+    except OSError:
         return True
 
 
