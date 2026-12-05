@@ -368,9 +368,9 @@ case7() {
   fi
 }
 
-# ---- Case 8: a branch switch in the clone does not change what the links point at ---------
+# ---- Case 8: a branch switch in the clone does not change the config's settings.json --------
 case8() {
-  name="case8: a branch switch in the clone does not change what the links point at"
+  name="case8: a branch switch in the clone does not change the config's settings.json, which is a regular file equal to the pin's"
   if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the link check cannot run"; return; fi
   d="$work/case8"; h="$d/home"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
   live_clone "$d/clone" payload
@@ -389,7 +389,6 @@ case8() {
   git -C "$d/linked" commit -q -am main
   c1=$(git -C "$d/linked" rev-parse HEAD)
   git -C "$d/clone" branch -f main "$c1"
-  git -C "$d/clone" show "$c1:settings.json" > "$work/case8.want"
   # The real install.sh takes the install lock too. A helper that holds the lock while it runs
   # install.sh makes install.sh wait on it and fail, so the short wait turns that into a visible red.
   export CLAUDE_SETTINGS_LOCK_WAIT=5
@@ -409,10 +408,10 @@ case8() {
     bad "$name" "pinned checkout is on a branch, expected a detached HEAD"
   elif [ "$(git -C "$d/clone" symbolic-ref -q HEAD)" != refs/heads/lane ]; then
     bad "$name" "the helper changed the clone's branch"
-  elif [ ! -L "$cfg/settings.json" ]; then
-    bad "$name" "settings.json in CLAUDE_CONFIG_DIR is not a link: $out"
-  elif ! cmp -s "$cfg/settings.json" "$work/case8.want"; then
-    bad "$name" "the link does not read main's settings.json, so it follows the clone's branch"
+  elif [ -L "$cfg/settings.json" ] || [ ! -f "$cfg/settings.json" ]; then
+    bad "$name" "settings.json in CLAUDE_CONFIG_DIR is not a regular file, so the install did not write it in place: $out"
+  elif ! cmp -s "$cfg/settings.json" "$d/clone-live/settings.json"; then
+    bad "$name" "the config's settings.json is not a copy of the pin's settings.json, so it may follow the clone's branch"
   else
     ok "$name"
   fi
@@ -1919,7 +1918,7 @@ case57() {
 # The pin sits at the stale copy of stable (c0). Origin has no stable branch, so the helper pins local main (m1)
 # and prints one WARN line. Its install.sh is the real one, so it must read the commit the helper pinned, not the stale copy.
 case58() {
-  name="case58: the helper with origin's stable deleted and the clone's copy stale runs the real install.sh, which exits 0, links the config and prints one WARN naming stable"
+  name="case58: the helper with origin's stable deleted and the clone's copy stale runs the real install.sh, which exits 0, writes the config's settings.json in place and prints one WARN naming stable"
   if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the link check cannot run"; return; fi
   d="$work/case58"; h="$d/home"; SHIM="$d/shim"
   hook_fixture "$d" trunk ahead payload
@@ -1941,8 +1940,8 @@ case58() {
     bad "$name" "install.sh refused the pin: it read the stale origin/stable copy, not the commit the helper pinned: $out"
   elif [ "$rc" -ne 0 ]; then bad "$name" "helper exited $rc: $out"
   elif grep -q 'exit=[1-9]' "$cfg/claude-settings-install.log" 2>/dev/null; then bad "$name" "an install log end line exited non-zero: $(cat "$cfg/claude-settings-install.log")"
-  elif [ ! -L "$cfg/settings.json" ]; then bad "$name" "settings.json in CLAUDE_CONFIG_DIR is not a link, so the install wrote no config link: $out"
-  elif ! cmp -s "$cfg/settings.json" "$d/clone-live/settings.json"; then bad "$name" "the settings.json link does not read the pinned checkout's file"
+  elif [ -L "$cfg/settings.json" ] || [ ! -f "$cfg/settings.json" ]; then bad "$name" "settings.json in CLAUDE_CONFIG_DIR is not a regular file, so the install did not write it in place: $out"
+  elif ! cmp -s "$cfg/settings.json" "$d/clone-live/settings.json"; then bad "$name" "the config's settings.json is not a copy of the pinned checkout's file"
   elif [ "$(git -C "$d/clone-live" rev-parse HEAD)" != "$m1" ]; then bad "$name" "the pinned checkout is at $(git -C "$d/clone-live" rev-parse HEAD), want local main $m1 once origin's stable is gone"
   elif [ "$warns" -ne 1 ]; then bad "$name" "want one WARN line in the run's output, got $warns: $out"
   elif ! printf '%s\n' "$out" | grep -q 'WARN.*stable'; then bad "$name" "the one WARN line does not name stable: $out"
