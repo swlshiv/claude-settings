@@ -10,8 +10,8 @@ Usage:
 
 A lease is the ref refs/heads/lease/NAME on the remote. Its record is a commit with an empty tree whose message lines are
 `lease NAME`, `holder:`, `repo:`, `taken:` and `roster:`. A standing lease has no expiry: it ends when the holder gives it back or
-the owner lifts it. An act's lease (`run`, or `take` with a pid) also names `pid:` and `host:`: it ends when its act ends, and reads free once that pid
-is dead on this host. A pid on another host reads UNKNOWN, never free. A released record carries the line `expires: 0`. A give back and a lift push such a record and never
+the owner lifts it. An act's lease (`run`, or `take` with a pid) also names `pid:`, `host:` and, once `run` has started its command, `child:`: it ends when its act ends, and reads free once
+both pids are dead on this host. A run killed outright keeps the lease while its command lives. A pid on another host reads UNKNOWN, never free. A released record carries the line `expires: 0`. A give back and a lift push such a record and never
 delete the ref: the cloud git proxy refuses a ref delete and every push outside refs/heads. A ref the owner deleted by hand
 reads as free.
 
@@ -20,7 +20,7 @@ take    one force-with-lease push that names the sha it expects (empty when the 
 give back  the holder's release. `not-holder` for anyone else, `free` when no live lease is there.
 lift    the owner's release. It reads only the ref's sha, never the commit message, so a corrupt record can still be lifted.
 show    prints the state and the holder.
-run     takes the lease with this process's pid, runs CMD, gives back only a record it took itself, and exits with CMD's code (1 when held).
+run     takes the lease with this process's pid, records CMD's pid, runs CMD, gives back only a record it took itself, and exits with CMD's code (1 when held, even by the same holder).
 
 Holder: --holder, else holder_id() of the caller's environment (`session_X` for the cloud id `cse_X`, else
 CLAUDE_CODE_SESSION_ID). A caller with no id cannot take or give back.
@@ -213,7 +213,8 @@ def record_of(repo, remote, name, sha, budget_s=READ_BUDGET_S):
 
 def _pid_alive(pid):
     """False only when no process on this host has this pid. A pid that cannot be told reads alive: the safe side. (hooks/mail.py,
-    merge/merge.py and lint/_test_temp.py each keep a private copy for their own caller; none is importable from a hook without a heavy import.)"""
+    merge/merge.py and lint/_test_temp.py each keep a private copy for their own caller. They differ from this one on an access-denied or other
+    OS error, so one shared home would change a caller's verdict.)"""
     if os.name == "nt":  # os.kill(pid, 0) is CTRL_C_EVENT there
         try:
             import ctypes
@@ -237,18 +238,20 @@ def _pid_alive(pid):
 
 
 def live(record, name="?"):
-    """True when the record is a lease that still holds. A released record does not. An act's record names its run's `pid:` and `host:`: a pid
-    that no process on this host has reads free. A pid on another host cannot be read from here, so it raises Unknown (never free). A record with
-    no `pid:` line, or no `host:` line, is a standing lease: it holds until given back or lifted."""
+    """True when the record is a lease that still holds. A released record does not. An act's record names its run's `pid:`, the command's
+    `child:` once the run has started it, and `host:`: it holds while either pid lives on this host, so a killed run whose command lives still
+    holds. A record whose pids are all dead reads free. A pid on another host cannot be read from here, so it raises Unknown (never free). A
+    record with no `pid:` and no `child:` line is a standing lease: it holds until given back or lifted. A pid with no `host:` line reads as
+    this host's."""
     if record.released:
         return False
-    pid = record.fields.get("pid")
-    if pid is None:
+    pids = [record.fields[key] for key in ("pid", "child") if key in record.fields]
+    if not pids:
         return True
     host = record.fields.get("host")
     if host is not None and host != _host():
-        raise Unknown("lease %s is held by an act on host %s (pid %s); its pid cannot be read from here" % (name, host, pid))
-    return not pid.isdigit() or _pid_alive(int(pid))
+        raise Unknown("lease %s is held by an act on host %s (pid %s); its pid cannot be read from here" % (name, host, pids[0]))
+    return any(not pid.isdigit() or _pid_alive(int(pid)) for pid in pids)
 
 
 def _host():
@@ -329,7 +332,7 @@ def _without_credential(url):
     return re.sub(r"^([A-Za-z][A-Za-z0-9+.-]*://)[^/]*@", r"\1", url)
 
 
-def _taken_message(repo, remote, name, holder, roster, pid=None):
+def _taken_message(repo, remote, name, holder, roster, pid=None, child=None):
     code, url, _ = _git(repo, ["config", "--get", "remote.%s.url" % remote], PUSH_TIMEOUT_S)
     lines = ["lease " + name, "holder: " + _line(holder), "repo: " + _line(_without_credential(url if code == 0 and url else remote)),
              "taken: " + time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())]
@@ -337,12 +340,15 @@ def _taken_message(repo, remote, name, holder, roster, pid=None):
         lines.append("roster: " + _line(roster))
     if pid is not None:  # an act's lease: it ends with the process that named it
         lines += ["pid: %d" % pid, "host: " + _host()]
+        if child is not None:  # the command the run started: it keeps the lease when the run is killed
+            lines.append("child: %d" % child)
     return "\n".join(lines)
 
 
 def take(repo, remote, name, holder, roster=None, pid=None):
     """Take the lease. -> Taken(status, holder, output, sha): `taken`, `own` (the holder took it before; nothing pushed) or `held` (another holder's live lease).
-    `pid` makes it an act's lease: the record names the pid and this host, and it reads free once that pid is dead (see `live`). With no pid it never expires.
+    `pid` makes it an act's lease: the record names the pid and this host, and it reads free once that pid is dead (see `live`). With no pid it never expires:
+    a plain take by the holder of a live act lease replaces that record with a standing one, so the lease outlives its act.
     The push names the sha it read, so of two takes at once one loses and reads held. Raises Unknown."""
     if not holder:
         raise Unknown("no holder id: the caller has no session id")
@@ -351,7 +357,9 @@ def take(repo, remote, name, holder, roster=None, pid=None):
         record = read(repo, remote, name)
         if record is not None and live(record, name):
             who = record.fields.get("holder", "unknown")
-            return Taken("own" if who == holder else "held", who, "")
+            makes_standing = who == holder and pid is None and ("pid" in record.fields or "child" in record.fields)
+            if not makes_standing:
+                return Taken("own" if who == holder else "held", who, "")
         code, out, sent = _push_record(repo, remote, name, record.sha if record else "", message)
         if not code:
             return Taken("taken", holder, out, sent)
@@ -385,9 +393,9 @@ def release(repo, remote, name, expected, how="give"):
 
 def give_result(repo, remote, name, holder):
     """The holder gives the lease back. -> Given(status, output): `given`, `not-holder` or `free` (no live lease); the output is the push's.
-    A push that reports failure after its release landed still reads `given`. Raises Unknown."""
+    A push that reports failure after its release landed still reads `given`. A released or dead act lease reads `free`. Raises Unknown."""
     record = read(repo, remote, name)
-    if record is None or record.released:
+    if record is None or not live(record, name):  # a dead act lease reads free, as `take` reads it: nothing to give back
         return Given("free", "")
     if not holder or record.fields.get("holder") != holder:
         return Given("not-holder", "")
@@ -422,30 +430,81 @@ def lift(repo, remote, name):
     raise Unknown("lease %s kept changing while it was lifted" % name)
 
 
+# The held-back start: this Python waits for the byte on its wait fd, then becomes CMD with the same pid (os.execvp keeps it on POSIX). A wait that
+# ends with no byte (the run died or stopped it) exits 1 and CMD never runs.
+STAND_IN_CODE = (
+    "import os, sys\n"
+    "wait_fd = int(sys.argv[1])\n"
+    "if os.read(wait_fd, 1) != b'g':\n"
+    "    os._exit(1)\n"
+    "os.close(wait_fd)\n"
+    "try:\n"
+    "    os.execvp(sys.argv[2], sys.argv[2:])\n"
+    "except OSError as err:\n"
+    "    sys.stderr.write('lease: cannot run %s: %s\\n' % (sys.argv[2], err))\n"
+    "    os._exit(127)\n"
+)
+
+
+def _start_act(cmd):
+    """Start `cmd`, held back where the platform allows. -> (child, go, stop). On POSIX the child is a stand-in that waits for `go()` and then
+    becomes `cmd` with the same pid, so the run can write that pid into the lease record before `cmd` does anything. `stop()` (or this process
+    dying) ends the stand-in without running `cmd`. Windows has no same-pid exec: `cmd` starts at once, `go` does nothing and `stop` ends it."""
+    if os.name == "nt":
+        child = subprocess.Popen(cmd)
+        return child, lambda: None, child.terminate
+    wait_read, wait_write = os.pipe()
+    try:
+        child = subprocess.Popen([sys.executable, "-I", "-S", "-c", STAND_IN_CODE, str(wait_read), *cmd], pass_fds=(wait_read,))
+    except BaseException:
+        os.close(wait_write)
+        raise
+    finally:
+        os.close(wait_read)
+
+    def go():
+        os.write(wait_write, b"g")
+        os.close(wait_write)
+
+    return child, go, lambda: os.close(wait_write)
+
+
 def run_act(repo, remote, name, holder, cmd, roster=None):
     """Hold lease NAME for the length of one act. Take it with this process's pid, run `cmd`, and give it back when `cmd` ends, whatever its code.
-    -> (exit code, message for stderr). A lease another live holder holds refuses with 1 and never runs `cmd`. A standing take by this same holder
-    (`own`) is kept: the act gives back only the record it pushed itself, and only while the ref still holds that record. A signal to this run goes to
-    `cmd`, so the run still gives back. A run killed outright leaves a record whose pid is dead, which reads free (see `live`). Raises Unknown."""
+    -> (exit code, message for stderr). A lease that is held refuses with 1 and never runs `cmd`, whoever holds it: a second run under the holder of a
+    live act or of a standing take refuses too. Before `cmd` execs, the record also names `cmd`'s pid (`child:`), so the lease stays held while `cmd`
+    lives even if this run is killed, and reads free once both are dead (see `live`). A record that cannot be updated stops `cmd` and exits 2.
+    A signal to this run goes to `cmd`, so the run still gives back. Gives back only the record it wrote itself. Raises Unknown."""
     got = take(repo, remote, name, holder, roster, os.getpid())
-    if got.status == "held":
+    if got.status != "taken":
         return 1, "lease %s is held by %s; ask the owner to lift it (lease lift %s)" % (name, got.holder, name)
+    sha = got.sha
     try:
-        child = subprocess.Popen(cmd)
+        child, go, stop = _start_act(cmd)
     except OSError as err:
         code, note = 127, "lease: cannot run %s: %s" % (cmd[0], err)
     else:
         for sig in (signal.SIGINT, signal.SIGTERM):
             signal.signal(sig, lambda number, _frame, child=child: child.send_signal(number))
-        code, note = child.wait(), ""
-        if code < 0:
-            code = 128 - code  # killed by a signal: the shell's reading of it
-    if got.status == "taken":
         try:
-            if not release(repo, remote, name, got.sha, "run"):
-                note = (note + "\n" if note else "") + "lease %s moved while the act ran; not given back" % name
+            sha = put(repo, remote, name, sha, _taken_message(repo, remote, name, holder, roster, os.getpid(), child.pid))
+            if sha is None:
+                raise Unknown("lease %s moved before the act started" % name)
         except Unknown as err:
-            note = (note + "\n" if note else "") + "lease: UNKNOWN: the lease %s was not given back: %s" % (name, err)
+            stop()
+            child.wait()
+            code, note = 2, "lease: UNKNOWN: the act's pid was not recorded, so its command was stopped: %s" % err
+            sha = got.sha
+        else:
+            go()
+            code, note = child.wait(), ""
+            if code < 0:
+                code = 128 - code  # killed by a signal: the shell's reading of it
+    try:
+        if not release(repo, remote, name, sha, "run"):
+            note = (note + "\n" if note else "") + "lease %s moved while the act ran; not given back" % name
+    except Unknown as err:
+        note = (note + "\n" if note else "") + "lease: UNKNOWN: the lease %s was not given back: %s" % (name, err)
     return code, note
 
 
@@ -454,6 +513,8 @@ def _show(record, name):
         return "lease %s is free" % name
     if record.released:
         return "lease %s is free (given back or lifted)" % name
+    if not live(record, name):
+        return "lease %s is free (its act ended)" % name
     f = record.fields
     return "lease %s is held by %s (taken %s, repo %s%s)" % (name, f.get("holder", "unknown"), f.get("taken", "?"), f.get("repo", "?"),
                                                             ", roster " + f["roster"] if "roster" in f else "")
