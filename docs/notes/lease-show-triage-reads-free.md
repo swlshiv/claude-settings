@@ -1,0 +1,1 @@
+- lease-show-triage-reads-free: From PR 4256. The record-branch refusal tells a session to run `lease take triage`, then `lease show triage` to find the holder (`RECORD_LEASE_STEP`, hooks/guard_merge.py). A triage session that its role file or its tag proves holds no lease, so `lease show triage` reads the hat as free. Decision `lease` holds the lease rules. Seen: 2026-12-04 x1

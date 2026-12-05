@@ -1,0 +1,1 @@
+- mutate-anchor-cites-old-name: From PR 4256. The comment above the `roadmap-one-writer` mutant in hooks/mutate_guard.py cites `_own_proved_tags` as the proof. The mutant's line sits in `_own_role_proved`, which is the proof now. Seen: 2026-12-04 x1
