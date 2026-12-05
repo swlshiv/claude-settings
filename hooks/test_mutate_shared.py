@@ -37,6 +37,7 @@ MUTATE_VERDICT_DIR names, and a rerun skips each mutant judged at the same key (
 file and the tool version). The cases drive `mutate_guard.main()` over a fixture target, so the key reads real files.
 The ninth part pins the saved-verdict key (`mutate_guard.verdict_digest`): an edit to any file a copied guard reads, testing/ included, changes it.
 """
+import ast
 import contextlib
 import functools
 import io
@@ -2150,6 +2151,71 @@ class VerdictKeyTests(unittest.TestCase):
                          "scope: the edit did not land in settings.json")
         self.assertNotEqual(self.key(), before,
                             "an edit to settings.json left the saved-verdict key unchanged, so a saved verdict would be reused")
+
+
+VERDICT_PREFIXES = {"PASS", "FAIL", "ok "}  # the case-line prefixes the run keeps from a suite's stdout
+
+
+def line_filter_functions(tree):
+    """Names of the functions that call `.startswith` on a tuple holding the three verdict prefixes. Read from the ast."""
+    names = set()
+    for fn in ast.walk(tree):
+        if not isinstance(fn, ast.FunctionDef):
+            continue
+        for node in ast.walk(fn):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "startswith"
+                    and node.args and isinstance(node.args[0], ast.Tuple)):
+                prefixes = {e.value for e in node.args[0].elts if isinstance(e, ast.Constant)}
+                if VERDICT_PREFIXES <= prefixes:
+                    names.add(fn.name)
+    return names
+
+
+def calls_any(tree, names):
+    """True when the tree calls one of `names`, bare or as an attribute such as mutate_shared.name."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            f = node.func
+            if (isinstance(f, ast.Name) and f.id in names) or (isinstance(f, ast.Attribute) and f.attr in names):
+                return True
+    return False
+
+
+class LineFilterHome(unittest.TestCase):
+    """The run keeps a suite's case lines (those that start PASS, FAIL or `ok `) with one filter, and it has one home:
+    hooks/mutate_shared.py, beside names_required. hooks/mutate_guard.py calls that home and keeps no copy. Both modules
+    are read with the ast module, never imported, so the cases read the source the runner ships."""
+
+    @staticmethod
+    def tree_of(rel):
+        with open(os.path.join(HOOKS, rel), encoding="utf-8") as f:
+            return ast.parse(f.read(), filename=rel)
+
+    def test_the_reader_finds_a_filter_inside_a_function_and_not_a_bare_tuple(self):  # control: green on the old code
+        """The reader itself. A tuple of the three prefixes inside a function is a filter; the same tuple with no startswith call is not."""
+        inside = ast.parse('def run_suite(lines):\n    return [x for x in lines if x.startswith(("PASS", "FAIL", "ok "))]\n')
+        self.assertEqual(line_filter_functions(inside), {"run_suite"},
+                         "the reader misses a filter inside a function, so the cases below probe nothing")
+        bare = ast.parse('PREFIXES = ("PASS", "FAIL", "ok ")\n')
+        self.assertEqual(line_filter_functions(bare), set(), "the reader counts a tuple that no startswith call uses")
+
+    def test_names_required_is_in_mutate_shared(self):  # control: green on the old code
+        """The home the filter sits beside. names_required is defined in hooks/mutate_shared.py, so the case below can hold the filter there."""
+        defined = {n.name for n in self.tree_of("mutate_shared.py").body if isinstance(n, ast.FunctionDef)}
+        self.assertIn("names_required", defined, "hooks/mutate_shared.py no longer defines names_required, the home the line filter sits beside")
+
+    def test_mutate_shared_holds_the_verdict_line_filter(self):
+        filters = line_filter_functions(self.tree_of("mutate_shared.py"))
+        self.assertTrue(filters, "hooks/mutate_shared.py holds no function that keeps the PASS, FAIL and `ok ` case lines, "
+                                 "so the run's line filter has no shared home")
+
+    def test_mutate_guard_keeps_no_copy_of_the_filter_and_calls_the_shared_one(self):
+        guard = self.tree_of("mutate_guard.py")
+        copies = line_filter_functions(guard)
+        self.assertFalse(copies, "hooks/mutate_guard.py keeps its own copy of the verdict-line filter in %s, not the shared one"
+                         % sorted(copies))
+        shared = line_filter_functions(self.tree_of("mutate_shared.py"))
+        self.assertTrue(calls_any(guard, shared), "hooks/mutate_guard.py calls no function of hooks/mutate_shared.py that holds the filter")
 
 
 if __name__ == "__main__":
