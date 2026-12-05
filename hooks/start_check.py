@@ -24,7 +24,8 @@ record with a source whose `via` is "launch"; that source's `id` is the caller's
 line and records nothing. A missing model logs one unknown line and records nothing.
 
 UserPromptSubmit (rule roles-sonnet-is-the-ceiling; decision agent-model-cap). The started session's first prompt is
-matched to the caller's start_session call whose `prompt` equals it (read from the caller's transcript). When the recorded
+matched to the caller's start_session call whose trimmed `prompt` is contained in it (read from the caller's transcript;
+the host wraps the seed message, so equality never matches). When the recorded
 model is above Sonnet (Opus, Fable) the hook prints {"decision": "block", "reason": ...} unless that call named that
 model's family, or the owner's last typed turn before that call names it (guard.owner_names_family, the one reader of an
 owner-typed model word). A named Sonnet does not lift an Opus run. A blocked session stays blocked: its state file is kept
@@ -160,7 +161,8 @@ def content_items(record):
 
 
 def find_start_call(caller_transcript, started_id, prompt):
-    """The caller's start_session tool_use item whose `prompt` is `prompt`, or None. Read back from the end of the caller's
+    """The caller's start_session tool_use item whose trimmed `prompt` is contained in `prompt` (the started session's first
+    prompt, which the host wraps in its own text), or None. Read back from the end of the caller's
     transcript, at most START_CALLS_READ calls. Of calls with the same prompt, one whose result names the started id wins;
     with none such (the result is not written yet) the latest is taken."""
     import override
@@ -174,7 +176,7 @@ def find_start_call(caller_transcript, started_id, prompt):
                 seen += 1
                 call = item.get("input") if isinstance(item.get("input"), dict) else {}
                 said = call.get("prompt")
-                if isinstance(said, str) and said.strip() == prompt.strip():
+                if isinstance(said, str) and said.strip() and said.strip() in prompt:
                     if item.get("id") in results:
                         return item
                     first = first or item
@@ -247,10 +249,11 @@ def first_prompt_block(payload):
     if guard.owner_names_family({"session_id": caller, "transcript_path": caller_transcript}, family, turn=turn):
         os.remove(path)
         return ""
-    if override_lifts(session_id):
-        return ""
+    # Marked before the lift: a one-act override lifts this prompt only, and a later prompt must still block.
     entry["blocked"] = True
     write_state(path, entry)
+    if override_lifts(session_id):
+        return ""
     return BLOCK_REASON % (family, family)
 
 
