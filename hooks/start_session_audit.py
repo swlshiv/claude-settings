@@ -5,8 +5,8 @@ After a start_session call, flags a start that earns any of four reasons: the ca
 (reread_check.unread_handoff, the guard's own read); a start that names no model, whatever its prompt opens with (the
 started session refuses its first prompt above Sonnet, hooks/start_check.py, so the caller restarts it with `model`);
 a lane start (a prompt whose first line after the Grant line is the Lane brief line, as guard_merge reads it) that
-names Opus when the calling session holds no Opus override (override._take_opus) and no live timed override (override.timed_live), both read only, so
-nothing is spent; and a top-level `env` that carries a session role key, since only bin/claude-role sets a role and a
+names Opus when the calling session holds no Opus override (override._take_opus) and no live timed override (override.timed_live, which counts a timed grant
+scoped to the Opus rule), both read only, so nothing is spent; and a top-level `env` that carries a session role key, since only bin/claude-role sets a role and a
 start never claims one. A lane's own Grant line is not an owner grant for Opus. An Opus override file that cannot be
 read adds no flag. It does not flag a Haiku start: the owner's model name lifts the floor, and a started session
 cannot read that word (decision start-checks-after-call). A flagged start prints
