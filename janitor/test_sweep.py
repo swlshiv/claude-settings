@@ -12220,6 +12220,9 @@ class _IgnoredKeptRun:
                 # differ from the tree's, or the case tests nothing, and the same folder must still lie inside the
                 # tree once case is ignored.
                 recorded = os.readlink(link)
+                for prefix in ("\\\\?\\", "\\??\\"):  # Windows may add a namespace prefix to a link's target
+                    if recorded.startswith(prefix):
+                        recorded = recorded[len(prefix):]
                 require(recorded != os.path.join(tree, "shared", "images"),
                         "fixture: the %s link is spelled like its tree" % label)
                 require(recorded.casefold().startswith(tree.casefold() + os.sep),
