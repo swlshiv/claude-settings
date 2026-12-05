@@ -2895,7 +2895,14 @@ settings_repeat_case3() {
   rm -rf "$h"
 }
 
+# Two rows, one per link target. The unedited row: the target is the checkout's own settings.json, so nothing is backed
+# up. The edited row (settings_repeat4_edited below): the target holds an app edit, so the edit is backed up first.
 settings_repeat_case4() {
+  settings_repeat4_unedited
+  settings_repeat4_edited
+}
+
+settings_repeat4_unedited() {
   name="settings_repeat4: an old installer's link to the checkout is replaced by a regular copy, with no backup, the checkout's settings.json untouched, and old settings.json.bak.* stay"
   if [ "$SYMLINK_CAPABLE" != 1 ]; then
     skip "$name" "$NO_SYMLINK_REASON"
@@ -2930,6 +2937,48 @@ settings_repeat_case4() {
     bad "$name" "settings.json is not a copy of the checkout's settings.json"
   elif ! cmp -s "$co/settings.json" "$saved"; then
     bad "$name" "the checkout's settings.json changed: the install wrote through the old link"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# settings_repeat4_edited: an old installer's link whose target holds an app edit. The edit differs from the source and
+# from the hash of the last write, so the repeat run backs it up to a settings.json.bak.* before it writes settings.json
+# in place. The target is a file of its own, not the checkout's, and must be left as it was.
+settings_repeat4_edited() {
+  name="settings_repeat4 (edited target): an old installer's link whose target holds an app edit is replaced by a regular copy, the edit is saved to settings.json.bak.* first, and the link's target is left as it was"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/settings_repeat4e-checkout"
+  make_checkout "$co" "# settings_repeat4 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+
+  out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
+  tgt="$work/settings_repeat4e-app-target.json"
+  printf '{"app": "edit"}\n' > "$tgt"
+  rm -f "$cfg/settings.json"
+  ln -s "$tgt" "$cfg/settings.json"
+  out2=$(run_local_install "$co" "$h" "$cfg"); rc2=$?
+  edit_bak=""
+  for f in "$cfg"/settings.json.bak.*; do
+    if [ -e "$f" ] && [ "$(cat "$f")" = '{"app": "edit"}' ]; then edit_bak="$f"; fi
+  done
+
+  if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
+    bad "$name" "install.sh exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
+  elif [ ! -e "$cfg/.claude-settings-installed" ]; then
+    bad "$name" "setup error: the first-run marker is missing, so run 2 was not a repeat run"
+  elif [ -z "$edit_bak" ]; then
+    bad "$name" "no settings.json.bak.* holds the app's edit: the link's target was replaced with no backup"
+  elif [ -L "$cfg/settings.json" ]; then
+    bad "$name" "settings.json is still a symlink after the repeat run, not a regular file"
+  elif ! cmp -s "$cfg/settings.json" "$co/settings.json"; then
+    bad "$name" "settings.json is not a copy of the checkout's settings.json"
+  elif [ "$(cat "$tgt")" != '{"app": "edit"}' ]; then
+    bad "$name" "the link's target changed: the install wrote through the old link"
   else
     ok "$name"
   fi
