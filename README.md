@@ -228,10 +228,12 @@ A flag prefix is an error, not the flag it starts (`merge 5 --conf` fails; write
   16:56 CST in a cloud auto-mode session: the foreground call matched the allow rule and ran. The
   same call in the background went to the auto-mode classifier, which refused it. In a cloud
   session the guard reads the checkout from the flag, else the `cd`, else the working directory
-  (read `hooks/guard_merge.py` `_merge_target_repo`). It allows `--confirm` only when a `cs-repo`
+  (read `hooks/guard_merge.py` `_merge_target_repo`). It allows `--confirm` when a `cs-repo`
   tag of the session's own newest `get_session` record names that checkout's repo, and no
   `set_session_tags` call follows that record (read `hooks/guard_merge.py` `repo_proof_hit`; its
-  tag reader is `hooks/shared_names.py` `repo_tag_names`). Guard rule `merge-confirm-repo` (read
+  tag reader is `hooks/shared_names.py` `repo_tag_names`). In a cloud session it also allows
+  `--confirm` when the session holds `lease/batch-runner` on that checkout's origin (read
+  `hooks/guard_merge.py` `_unproved_confirm`, its lease arm). Guard rule `merge-confirm-repo` (read
   `hooks/guard.py` `judge_shell`) refuses a merge that fails the check. Decision
   `merge-confirm-repo`: a cloud merge confirm acts only in a repo its own record names. A `-C`
   value that names no folder stops the merge tool before any read. A `-C` value that is no git
