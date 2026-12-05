@@ -1,3 +1,9 @@
+## #4358 merged c9f7213da, 06:37 CST Dec 5 (Mac lane)
+
+Note docs/notes/ci-job-selector-limit-env-nits.md: three round-1 review nits on PR 4357 (bin/ci-job reads CI_JOB_SELECTOR_LIMIT). A huge value crashes ci-job (fails closed). No case proves the VOLATILE_ENV entry. Real runs read the test knob, and decision lanes-run-no-full-ci-job omits it. Each fails closed, so they are notes, not debts. Docs only: merged on green.
+- Agents: record-writer.
+- Pace: 33 min from first commit (06:04) to merge. 1 agent ran, at most 1 at once. 31 min with no agent running (CI wait). Load-brake refusals: none.
+
 ## #4356 merged d7a93d5d2, 06:11 CST Dec 5 (Mac lane)
 
 Note docs/notes/stall-watch-timing-flaky.md: the real-clock bounds left in hooks/test_stall_watch.py after PR 4353 (case 9's `secs <= 3.0` on a subprocess, the restored `secs <= 5.0`) are unmeasured under load. The older note stall-watch-timing-flakes was folded in and deleted. Docs only: merged on green. The merge tool's prose judge flagged line 1 as unbacked after the merge; left as is (the cites are by id).
