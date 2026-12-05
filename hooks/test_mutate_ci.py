@@ -2780,7 +2780,9 @@ REACH_FN = "reached_test_classes"
 REACH_SRC = "\n".join([
     "import unittest",
     "",
-    "FAKE = '''class Fake(object):",
+    "FAKE = '''class Fake(unittest.TestCase):",
+    "    def test_fake(self):",
+    "        pass",
     "'''",
     "",
     "",
@@ -2883,6 +2885,14 @@ class ReachedTestClasses(unittest.TestCase):
         self.assertEqual(self.reached_in(REACH_CHAIN_SRC, "self.assertTrue(True)"), {"Plain"},
                          "a change inside Plain reaches a class other than Plain")
 
+    def test_a_change_to_a_helper_defined_after_its_caller_reaches_the_class_through_both(self):
+        self.assertEqual(self.reached_in(REACH_LATE_SRC, "return 1"), {"Chain"},
+                         "a change to leaf_value, defined after middle, does not reach Chain: the closure stops after one pass")
+
+    def test_a_change_to_a_class_decorator_line_reaches_that_class(self):
+        self.assertEqual(self.reached_in(REACH_DECORATOR_SRC, "@unittest.skipIf"), {"Dec"},
+                         "a change to the decorator line of Dec does not reach Dec: the class span drops its decorators")
+
 
 # A non-test helper class (FakeHost, no TestCase base) and a TestCase with no test method (Env, Scratch) are helpers: a change
 # inside one lists the test classes that name it, never the helper itself. Lane derives from Env, so it is listed through Env.
@@ -2935,6 +2945,42 @@ REACH_CHAIN_SRC = "\n".join([
     "class Chain(unittest.TestCase):",
     "    def test_chain(self):",
     "        middle()",
+    "",
+    "",
+    "class Plain(unittest.TestCase):",
+    "    def test_plain(self):",
+    "        self.assertTrue(True)",
+    "",
+])
+
+# A callee defined after its caller, with the test class before both: a closure that runs one pass misses Chain.
+REACH_LATE_SRC = "\n".join([
+    "import unittest",
+    "",
+    "",
+    "class Chain(unittest.TestCase):",
+    "    def test_chain(self):",
+    "        middle()",
+    "",
+    "",
+    "def middle():",
+    "    return leaf_value()",
+    "",
+    "",
+    "def leaf_value():",
+    "    return 1",
+    "",
+])
+
+# A class whose decorator line is the changed line: the decorator sits above the class line.
+REACH_DECORATOR_SRC = "\n".join([
+    "import unittest",
+    "",
+    "",
+    "@unittest.skipIf(False, 'decorated')",
+    "class Dec(unittest.TestCase):",
+    "    def test_dec(self):",
+    "        self.assertTrue(True)",
     "",
     "",
     "class Plain(unittest.TestCase):",
