@@ -1988,6 +1988,24 @@ class ReportTests(StaleCase):
                          "the anchor line gives a touched or untouched verdict\n" + out)
         self.assertEqual(rc, 0, out)
 
+    def test_an_edit_past_word_forty_of_a_long_anchor_is_still_reported(self):
+        # The anchor's prose is over forty words, and the edit sits past word forty: the report compares whole sentences.
+        filler = " ".join(["Each check-in waits on the run and reads its status."] * 5)  # fifty words
+        base_claude = filler + " Main moves only by pull request. <!-- rule:git-main-only-by-pr -->\n"
+        head_claude = filler + " Main moves only by a reviewed pull request. <!-- rule:git-main-only-by-pr -->\n"
+        mech = mechanisms({"git-main-only-by-pr": {"kind": "guard", "ref": "main-moves-by-pull-request"}})
+
+        def change(repo):
+            write(repo, CLAUDE, head_claude)
+            commit(repo)
+        rng = self.make_range(base_files(extra={CLAUDE: base_claude, MECH: mech}), change)
+        self.assertEqual(touched(rng), {CLAUDE}, "scope: only CLAUDE.md changed")
+        self.assertGreater(len(filler.split()), 40, "scope: the edit must sit past word 40 of the anchor's prose")
+        rc, out = self.run_check(rng)
+        self.assertTrue(slug_lines(out, "git-main-only-by-pr"),
+                        "an edit past word 40 of a long anchor is not reported\n" + out)
+        self.assertEqual(rc, 0, out)
+
     def test_code_change_lists_each_decision_whose_home_names_the_file(self):
         extra = decisions(("guard-home-first", "hooks/guard.py"), ("guard-home-second", "hooks/guard.py"))
 
