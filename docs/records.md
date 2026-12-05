@@ -224,7 +224,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `lane-by-slug` | Owner, 2026-10-13 14:13 CDT, relayed by the oversight session: the guard refuses a session number that names a lane, such as `N20` or `(N16)`. | [`docs/decisions/lane-by-slug.md`](../docs/decisions/lane-by-slug.md) |
 | `lanes-run-no-full-ci-job` | Owner, 2026-10-27 (waiting page item 27, option a): a lane runs only the suites its change touches. | [`docs/decisions/lanes-run-no-full-ci-job.md`](../docs/decisions/lanes-run-no-full-ci-job.md) |
 | `lanes-start-as-agents` | Owner, 2026-11-04 07:56 CST, waiting-page item 168 (what a lane is), pick a: a lane is a session everywhere. | [`docs/decisions/lanes-start-as-agents.md`](../docs/decisions/lanes-start-as-agents.md) |
-| `lease` | Owner rulings, 2026-11-24 US Central. | [`docs/decisions/lease.md`](../docs/decisions/lease.md) |
+| `lease` | Owner rulings, 2026-11-24 and 2026-12-05 US Central. | [`docs/decisions/lease.md`](../docs/decisions/lease.md) |
 | `leftover-temp-reap` | Leftover temp folders of dead test runs are reaped after an hour | [`docs/decisions/leftover-temp-reap.md`](../docs/decisions/leftover-temp-reap.md) |
 | `list-form-subprocess-ignores-a-path-shim-on-windows` | A blind-command fixture cannot shadow a real executable for a list-form subprocess call on Windows. | [`docs/decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md`](../docs/decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md) |
 | `lists-one-line-per-item` | The owner's words are quoted below. | [`docs/decisions/lists-one-line-per-item.md`](../docs/decisions/lists-one-line-per-item.md) |
