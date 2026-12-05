@@ -241,7 +241,8 @@ class RecordSlugsTests(unittest.TestCase):
         os.rename(os.path.join(self.tree, *old.split("/")), dest)
 
     def loose_blob(self, ref_path):
-        """The loose object file of the blob at `ref_path` on origin/main. Removing it makes git show fail."""
+        """The loose object file of the blob at `ref_path` on origin/main. Removing it makes git show fail.
+        Remove it with tracked_tree.clear_readonly(os.remove, loose, None): git makes objects read-only, and Windows will not delete one."""
         sha = subprocess.run(["git", "-C", self.tree, "rev-parse", "origin/main:" + ref_path],
                              capture_output=True, text=True, check=True).stdout.strip()
         return os.path.join(self.tree, ".git", "objects", sha[:2], sha[2:])
@@ -430,7 +431,7 @@ class RecordSlugsTests(unittest.TestCase):
         loose = self.loose_blob(FEEL_DEBT)
         # A packed blob would survive the removal, and git show would not fail, so the case would prove nothing.
         self.assertTrue(os.path.isfile(loose), loose)
-        os.remove(loose)
+        tracked_tree.clear_readonly(os.remove, loose, None)
         self.delete(FEEL_DEBT)
         self.commit_change()
         rc, out = self.lint()
@@ -467,7 +468,7 @@ class RecordSlugsTests(unittest.TestCase):
         for rel in (DEBT_README, DEBT_NOTES):
             loose = self.loose_blob(rel)
             self.assertTrue(os.path.isfile(loose), loose)
-            os.remove(loose)
+            tracked_tree.clear_readonly(os.remove, loose, None)
         self.put(DEBT_README, "# Debts\n\nOne debt per file.\n")
         self.delete(DEBT_NOTES)
         self.commit_change()
@@ -1252,7 +1253,7 @@ class RecordSlugsTests(unittest.TestCase):
         loose = self.loose_blob(FEEL_DEBT)
         # A packed blob would survive the removal, and git show would not fail, so the case would prove nothing.
         self.assertTrue(os.path.isfile(loose), loose)
-        os.remove(loose)
+        tracked_tree.clear_readonly(os.remove, loose, None)
         self.delete(FEEL_DEBT)
         self.commit_change()
         self.assert_tracked(SECTIONS + "/s43500-a.py", SECTIONS + "/s43500-b.py")

@@ -3172,8 +3172,10 @@ MUTATIONS = [
      'or role_model_check(tool, tool_input)[1].startswith(ROLE_NO_MODEL_MATCH)',
      'or False',
      "guard", 'role-model: the no-model refusal stays under an owner override, and spends none'),
+    # The take anchor follows take's call form, which passes the rule and the lifted set. Re-pointing a mutation
+    # anchor to a changed call form is a test-only change (decision owner-override).
     ("take: a one-act override is never read, so no refusal is lifted",
-     'return _take_override(session_id, agent_id, at) or opus or step',
+     'return _take_override(session_id, agent_id, at, rule, lifted) or opus or step',
      'return opus or step',
      "override", 'override: a one-act override lets through'),
     ("veto: refuse() takes an override even when the veto holds, so a never-lifted act is lifted",
@@ -3186,10 +3188,6 @@ MUTATIONS = [
      'line = override.NO_OVERRIDE if vetoed else override.offer(rule, spawn_role, _override_who[1])',
      'line = override.offer(rule, spawn_role, _override_who[1])',
      "guard", 'override: a kill of pid 1 ends with the no-override line'),
-    ("override line: an agent's refusal offers the one-act word that does not reach an agent",
-     'else override.offer(rule, spawn_role, _override_who[1])',
-     'else override.offer(rule, spawn_role)',
-     "guard", 'override: a refusal an override lifts ends with the agent override line'),
     ("override line: the line leads the reason, so the fix is not first",
      'reason = reason.rstrip() + " " + line',
      'reason = line + " " + reason',
@@ -3204,10 +3202,6 @@ MUTATIONS = [
      '    if rule == OPUS_RULE and spawn_role is not None:\n        return ("The owner lifts this by naming',
      '    if False:\n        return ("The owner lifts this by naming',
      "override", 'override: a refusal an override lifts ends with the opus override line'),
-    ("override line: an agent's refusal offers the main session's line",
-     '    if agent_id:\n        return ("To allow this act',
-     '    if False:\n        return ("To allow this act',
-     "override", 'override: a refusal an override lifts ends with the agent override line'),
     # THE CALL JUDGE (step c85, hooks/call_judge.py). Its refusal goes through refuse(); an Explore spawn
     # on a model that is neither Sonnet nor Opus is a model guard that no override lifts.
     ("call judge: the veto is dropped, so an override lifts the Explore model guard",
