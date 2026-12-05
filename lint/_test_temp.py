@@ -48,13 +48,22 @@ def pid_alive(pid):
     return True
 
 
-MERGE_TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "merge", "merge.py")
+# realpath, not abspath: the installer lands this file as a link under ~/.claude/lint, where merge/ is not landed or a stale copy sits.
+# realpath follows the link into the pinned checkout, which holds the current merge tool.
+MERGE_TOOL = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "merge", "merge.py")
 _MERGE = []  # [the merge tool's module, or None when it did not load]: loaded once, at the first folder the sweep would remove
+
+
+_CALL_ERROR_REPORTED = []  # empty until this process has printed its one line about a merge tool call error
 
 
 def held(path):
     """True when a live process holds `path` (merge.py held_by_live_process, the one reader of that hold), and when that cannot be read:
-    the merge tool did not load, or the read raised. Unknown keeps the folder: the safe side, since a removed copy kills a running red-run.
+    the merge tool did not load (an import error, or a SystemExit), or its call raised an error. Unknown keeps the folder, never raises:
+    a removed copy kills a running red-run, and a raise would fail the import of each test module that calls run_folder() at import.
+    An OSError (the process state cannot be read) is normal and silent. Any other error from the call (a TypeError from a stale signature,
+    a bug in the tool) also keeps the folder, and prints one line to stderr per process, so a stale tool shows in every run's output.
+    A stderr that cannot be written (closed, broken pipe) loses that line and changes nothing else.
     One exception: on Windows an unreadable pid whose chain stays unsettled holds nothing here (windows_settled_only), or no stale folder would ever go."""
     if not _MERGE:
         try:
@@ -68,7 +77,16 @@ def held(path):
         return True
     try:
         return bool(_MERGE[0].held_by_live_process(path, windows_settled_only=True))
-    except Exception:
+    except OSError:
+        return True
+    except Exception as exc:
+        if not _CALL_ERROR_REPORTED:
+            _CALL_ERROR_REPORTED.append(True)
+            try:
+                print("_test_temp: merge tool held_by_live_process raised %s: %s; the run folder was kept" % (type(exc).__name__, exc),
+                      file=sys.stderr)
+            except (OSError, ValueError):  # a closed or broken stderr must not turn the keep-the-folder answer into a raise
+                pass
         return True
 
 
