@@ -443,6 +443,17 @@ def case_timeout_leaks_no_reply_text():
           prompt != "" and prompt not in run.err and repr(prompt)[1:-1] not in run.err, run.err)
     check("timeout: stderr says timed out", "timed out" in run.err, run.err)
     check("timeout: stderr does not say failed to start", "failed to start" not in run.err, run.err)
+    # Pick 94b: a call that times out still writes its judge-call line, with outcome=timeout and no durations (it has no
+    # envelope). The line holds no reply text and no prompt either.
+    lines = guard_lines(run.config)
+    check("timeout: one judge-call line, with outcome=timeout", len(lines) == 1 and lines[0].split("\t")[3] == "judge-call",
+          lines)
+    if len(lines) == 1:
+        matched = lines[0].split("\t")[4] if len(lines[0].split("\t")) == 6 else ""
+        check("timeout: the line's matched field names the outcome and carries no duration",
+              "outcome=timeout" in matched.split() and "duration_ms" not in matched, lines[0])
+        check("timeout: the line holds no reply text or prompt", TIMEOUT_SENTINEL not in lines[0] and prompt not in lines[0],
+              lines[0])
 
 
 # --------------------------------------------------------------------------- case 5
@@ -1542,9 +1553,32 @@ def case_finding_without_known_rule_logs_the_judge_id():
     check("guard.log: no rule named, rule is reply-judge", len(parts) == 6 and parts[3] == "reply-judge", parts)
 
 
-def case_ok_verdict_writes_no_guard_log_line():
-    _, config = second_stop(IN_BOLD, answer=OK_ANSWER, label="c45-ok")
-    check("guard.log: ok true writes nothing", guard_lines(config) == [], guard_lines(config))
+def case_ok_verdict_writes_one_judge_call_line():
+    # Pick 94b: one judge-call line per judge call, written after the verdict, even when the verdict is ok. Its matched field
+    # opens with the envelope's durations (ruling 86e) and names the limit the call waited: the command-hook-timeout row,
+    # since the Stop entry takes it whole. Only Stop 2's lines count: Stop 1 is the sample and its lines come before.
+    config = sample_config("c45-ok")
+    run_hook(MARK, answer=OK_ANSWER, config=config, session="c45-session")  # Stop 1, the sample
+    before = len(guard_lines(config))
+    run = run_hook(IN_BOLD, answer=OK_ANSWER, config=config, session="c45-session")  # Stop 2
+    added = guard_lines(config)[before:]
+    check("judge-call, ok true: Stop 2 makes one model call", len(run.calls) == 1, run.calls)
+    check("judge-call, ok true: Stop 2 writes one line and it is a judge-call line", len(added) == 1
+          and added[0].split("\t")[3:4] == ["judge-call"], added)
+    if len(added) != 1:
+        return
+    parts = added[0].split("\t")
+    check("judge-call, ok true: six tab fields", len(parts) == 6, parts)
+    if len(parts) != 6:
+        return
+    check("judge-call, ok true: tool Stop, decision noted, session is the Stop's", parts[1:3] == ["Stop", "noted"]
+          and parts[5] == "c45-session", parts)
+    row = limits.limit(limits.COMMAND_HOOK_ROW)
+    check("judge-call, ok true: matched opens with the envelope's durations", parts[4].startswith(cost_probe.LINE_DURATIONS),
+          parts[4])
+    tokens = parts[4].split()
+    check("judge-call, ok true: matched names the row as the limit and the verdict as the outcome",
+          "limit=%d" % row in tokens and "outcome=verdict" in tokens, parts[4])
 
 
 def case_guard_log_failure_fails_open():
@@ -2977,7 +3011,7 @@ CASES = (
     case_finding_writes_one_guard_log_line,
     case_finding_line_keeps_the_durations_under_the_log_cut,
     case_finding_without_known_rule_logs_the_judge_id,
-    case_ok_verdict_writes_no_guard_log_line,
+    case_ok_verdict_writes_one_judge_call_line,
     case_guard_log_failure_fails_open,
     case_input_needed_finding_never_blocks,
     case_table_reply_is_judged_off_sample,
