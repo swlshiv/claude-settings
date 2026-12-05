@@ -1,3 +1,10 @@
+## #4353 merged a8c08849a, 05:23 CST Dec 5 (Mac lane)
+
+step:slow-suites-speed, owner Q113 (00:28 CST Dec 5). hooks/test_stall_watch.py loads the watch module once per simulated run (with a control), runs the three shells at once with a per-thread reap, and adds a fake-clock latency check in 23c. On the Mac: 420 s to 235 s, the same 88 cases and pass set. Round 1 caught a lost pin: dropping the real-clock `secs <= 5.0` bound let a 3 s slip in the watch dispatch pass. The bound was restored, and the slip mutant now turns 13 cases red.
+- Agents: test-author, reviewer round 1 FAIL (F1), fix check PASS (sonnet).
+- Pre-existing F2 to a note: case 9 keeps a real-clock `secs <= 3.0` on a subprocess, unmeasured under load.
+- Pace: 1 h 25 min from first commit (03:58) to merge. 3 agents ran, at most 1 at once. 57 min with no agent running (CI waits). Load-brake refusals: none.
+
 ## #4350 merged 53070231a, 04:03 CST Dec 5 (Mac lane)
 
 step:slow-suites-speed, owner Q113 (00:28 CST Dec 5). hooks/test_refresh_whole.py: the cp and mv shims go on PATH only for the cases that use them, and the gen-1 install is built once per run and restored per case, checked against a manifest of link targets, modes, digests and mtimes. A new control proves the manifest catches a copy that drops file mtimes. On the Mac: 549 s to 185 s, 27 cases plus 1 new control. A slim seed was skipped per test-practices P8.
