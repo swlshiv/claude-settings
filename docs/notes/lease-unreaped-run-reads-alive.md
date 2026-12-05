@@ -1,0 +1,1 @@
+- lease-unreaped-run-reads-alive: PR 4340 (act-scoped lease, `hooks/lease.py`), review finding F7. `_pid_alive` calls `os.kill(pid, 0)`, which succeeds on a zombie. An act whose command has exited, but is not yet reaped by the run process, reads as holding its lease, and `live` reports the lease held. Unmeasured: how long a zombie stays. Seen: 2026-12-05 x1
