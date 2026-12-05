@@ -4251,8 +4251,17 @@ class AnchorSentenceTests(unittest.TestCase):
         found = self.stale.anchor_sentences(text)
         self.assertIn("long-rule", found, "scope: the anchor long-rule is not read")
         words = len(found["long-rule"].split())
-        self.assertLessEqual(words, self.BUDGET_WORDS,
-                             "the pointer long-rule resolves to %d words; the budget is %d" % (words, self.BUDGET_WORDS))
+        self.assertEqual(words, self.BUDGET_WORDS,
+                         "the pointer long-rule resolves to %d words; the budget is %d" % (words, self.BUDGET_WORDS))
+
+    def test_a_pointer_of_forty_words_stays_whole(self):
+        sentence = "Read the home paragraph, then the brief, before any spawn."  # ten words
+        prose = " ".join([sentence] * 4)  # exactly the budget: forty words
+        found = self.stale.anchor_sentences(prose + " <!-- rule:short-rule -->\n")
+        self.assertIn("short-rule", found, "scope: the anchor short-rule is not read")
+        self.assertEqual(len(prose.split()), self.BUDGET_WORDS, "scope: the fixture prose is not the budget long")
+        self.assertEqual(found["short-rule"], prose,
+                         "a pointer of %d words was cut: it resolves to %r" % (self.BUDGET_WORDS, found["short-rule"]))
 
 
 if __name__ == "__main__":
