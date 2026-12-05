@@ -5207,8 +5207,8 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
     def test_cheap_check_hook_catalog_on_a_record_only_branch_is_not_refused(self):
         """A branch that only adds a record leaves docs/records.md stale. The merge tool rebuilds that page, and the catalog check waives a stale
         records page on a pull-request run (lint/hook_catalog.py pull_request_run, which reads GITHUB_BASE_REF: ci-job sets it from --base). A
-        stale docs/catalog.md still fails (lint/test_hook_catalog.py test_b10_the_catalog_page_stays_strict_on_a_pull_request). Wanted: the step
-        passes here and the draft goes ready."""
+        stale docs/catalog.md still fails (lint/test_hook_catalog.py
+        test_b10_the_catalog_page_is_red_when_stale_on_a_pull_request_or_missing_unless_listed). Wanted: the step passes here and the draft goes ready."""
         names = cheap_check_steps("lint/hook_catalog.py")
         self.assertEqual(len(names), 1, "checks.yml job checks holds %d steps that run the catalog check, want one: %r" % (len(names), names))
         name, declared = names[0], real_ready_checks()
