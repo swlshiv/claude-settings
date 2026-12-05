@@ -3958,8 +3958,9 @@ def judge(payload) -> None:
 
     # 9e1. A build spawn names the prior work it searched (rule spawn-searches-existing-builds): a builder or test-author
     # spawn, a lane start, a lane brief. An override lifts it: the owner may mean the spawn as it stands.
-    unsearched = (prior_work_agent_hit(tool, tool_input, BRIEF_CLAIM_ROLES, trust_transcript)
-                  or prior_work_lane_hit(tool, tool_input, trust_transcript))
+    unsearched = prior_work_agent_hit(tool, tool_input, BRIEF_CLAIM_ROLES, trust_transcript)
+    if not unsearched:  # two plain bindings, so the refusal audit reads both reasons (an `or` it cannot read)
+        unsearched = prior_work_lane_hit(tool, tool_input, trust_transcript)
     if unsearched:
         refuse(tool, "deny", "spawn-searches-existing-builds", unsearched[1], unsearched[0])
 
