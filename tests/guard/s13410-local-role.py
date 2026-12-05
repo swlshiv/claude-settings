@@ -584,6 +584,8 @@ HB_MISSING = lt_lease_clone("bat-missing", missing=True, lease=HAT_BATCH)
 HB_OTHER_REPO = lt_lease_clone("bat-held-in-x", holder=LT_CLOUD_HOLDER, lease=HAT_BATCH, repo="x")  # the lease sits in repo o/x
 HS_HELD = lt_lease_clone("stand-held-cloud", holder=LT_CLOUD_HOLDER, lease=HAT_STANDING)
 HS_OTHER = lt_lease_clone("stand-held-other", holder=ROLE_OTHER, lease=HAT_STANDING)
+HS_GIVEN = lt_lease_clone("stand-given", holder=LT_CLOUD_HOLDER, given=True, lease=HAT_STANDING)
+HS_LIFTED = lt_lease_clone("stand-lifted", holder=LT_CLOUD_HOLDER, lifted=True, lease=HAT_STANDING)
 
 
 def hat_case(name, expected, command, cwd, rule=None, transcript=HAT_NO_RECORD, env=HAT_CLOUD_ENV, session=LT_CLOUD_HOLDER, **kw):
@@ -629,6 +631,13 @@ hat_case("merge --role batch-runner is refused to a session that holds only leas
          HAT_RUNNER_CMD, LT_HELD_CLOUD, rule=ROLE_RULE)
 hat_case("merge --role standing is refused when another session holds lease/coordinator", "deny",
          HAT_STANDING_CMD, HS_OTHER, rule=ROLE_RULE)
+# A standing holder's lease given back or lifted proves nothing: the record is released, so no holder is named in it.
+hat_case("merge --role standing is refused after the coordinator lease is given back", "deny",
+         HAT_STANDING_CMD, HS_GIVEN, rule=ROLE_RULE)
+hat_case("merge --role standing is refused after the coordinator lease is lifted", "deny",
+         HAT_STANDING_CMD, HS_LIFTED, rule=ROLE_RULE)
+# The standing read fails closed: a remote that cannot be read proves no lease, as for the batch role.
+hat_case("merge --role standing is refused when the remote cannot be read", "deny", HAT_STANDING_CMD, HB_MISSING, rule=ROLE_RULE)
 # A set_session_tags call after the record voids the record, so a lease this session holds does not revive it.
 hat_case("merge --role batch-runner is refused after a set_session_tags call, with the lease held", "deny",
          HAT_RUNNER_CMD, HB_HELD, rule=ROLE_RULE, transcript=HAT_TAGS_AFTER)
