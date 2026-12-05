@@ -8142,7 +8142,7 @@ class CostTests(unittest.TestCase):
                          "the question in an earlier reply is judged once; got %r" % run["models"])
         self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
                          "two children, the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "an allow writes no file")
+        self.assert_one_judge_call_line(run)
 
     def test_replies_with_no_question_since_the_owner_message_start_nothing(self):
         run = self.stop(self.ci, DONE_ONLY, [[{"ok": True}, None]], earlier=[DONE_ONLY])
