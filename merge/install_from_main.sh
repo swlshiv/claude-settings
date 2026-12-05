@@ -2,7 +2,7 @@
 # afterMerge helper (decision merge-reinstalls-from-main): move the pinned checkout <clone>-live,
 # a worktree of the clone on a detached HEAD, to origin's stable commit (the branch sessions install from;
 # it moves only to a main commit whose run is green), then run the install from it,
-# so the ~/.claude links point at stable and never at the caller's tree. Local main still
+# so the ~/.claude links, and the settings.json the install writes there, come from stable and never from the caller's tree. Local main still
 # fast-forwards to origin/main. With no origin/stable (missing, pruned or not fetchable), the pin goes to local
 # main and the run prints one WARN line naming stable; with CLAUDE_SETTINGS_REF=main (the recovery), to local main with no WARN. Makes the pinned checkout
 # when it is missing. install.sh and install.ps1 make it too, because they also run on their own.
@@ -302,11 +302,21 @@ sync_main() {
 }
 
 # Refuses a run from a clone the live install does not name (a scratchpad clone must not repoint ~/.claude). Runs before
-# take_lock, so nothing moves. It refuses only when the link's target folder is the root of a working git checkout whose
-# common dir is not this clone's. No link (first install), a Windows copy (no link), a dangling link, a non-git target
-# (the cloud's installs/<id>) and a broken worktree (a moved clone's old pin) all proceed, so a reinstall recovers.
+# take_lock, so nothing moves. The live settings.json is a regular file now (the install writes it in place), and
+# a file cannot name a clone, so a successful run records its clone's git common dir in CLONE_RECORD (below, after the
+# install). A regular file is refused only when that record names a git dir that is not this clone's. An older
+# install's link is still read: it refuses only when the link's target folder is the root of a working git checkout
+# whose common dir is not this clone's. No record and no link (first install, a person's own file), a dangling link,
+# a non-git target (the cloud's installs/<id>), a broken worktree and a record whose clone is gone (a moved
+# clone's old pin) all proceed, so a reinstall recovers.
+CLONE_RECORD="$CLAUDE_DIR/state/settings-clone"
 refuse_other_clone() {
   live="$CLAUDE_DIR/settings.json"
+  if [ -f "$live" ] && [ ! -L "$live" ]; then
+    r=$(cat "$CLONE_RECORD" 2>/dev/null); [ -n "$r" ] && [ -d "$r" ] || return 0
+    [ "$(canon "$r")" != "$(canon "$(common "$clone")")" ] || return 0
+    fail "the live install ($live) was written from another clone ($r), so this run would overwrite it; nothing was moved. Run merge/install_from_main.sh from that clone"
+  fi
   [ -L "$live" ] || return 0
   t=$(readlink "$live") && [ -n "$t" ] || return 0
   case "$t" in /*) ;; *) t="$CLAUDE_DIR/$t" ;; esac
@@ -351,3 +361,10 @@ case "$(uname)" in
     echo "Installing from $pin at $(git -C "$pin" rev-parse --short HEAD)"
     CLAUDE_SETTINGS_LOCK_TOKEN="$INSTALL_ID" bash "$pin/install.sh" ;;
 esac
+install_rc=$?
+# Only a run that installed names its clone; a failed one leaves the record as it was.
+if [ "$install_rc" -eq 0 ]; then
+  { mkdir -p "$CLAUDE_DIR/state" && canon "$(common "$clone")" > "$CLONE_RECORD"; } 2>/dev/null \
+    || echo "install_from_main.sh: WARN: could not write $CLONE_RECORD, so a run from another clone will not be refused" >&2
+fi
+exit "$install_rc"

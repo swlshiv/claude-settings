@@ -22102,12 +22102,12 @@ def shell_views(text):
 def settings_branches(text):
     """-> (head, cloud, local) of install.sh's settings.json step, comments blank. head runs from the TARGET_JSON line to the
     `cloud_settings() {` line. cloud is that function, to its closing `}` at a line start. local runs from there to the `fi` that
-    closes the local link block, after its `log "linked ..."` line. That span also holds cloud-gated lines, and none names the rules file."""
+    closes the local block, after its `log "wrote ... in place ..."` line. That span also holds cloud-gated lines, and none names the rules file."""
     code, masked = shell_views(text)
     start = code.index('TARGET_JSON="$CLAUDE_DIR/settings.json"')
     found = []
     for pattern, view in ((r"^cloud_settings\(\) \{$", masked), (r"^\}$", masked),
-                          (r'^    log "linked \$TARGET_JSON -> \$SRC/settings\.json"$', code), (r"^fi$", masked)):
+                          (r'^    log "wrote \$TARGET_JSON in place from \$SRC/settings\.json"$', code), (r"^fi$", masked)):
         m = re.compile(pattern, re.M).search(view, found[-1].end() if found else start)
         assert m, f"install.sh's settings step has no line matching {pattern!r}"
         found.append(m)
@@ -22122,7 +22122,7 @@ def assert_local_branch_names_no_rules_file(test, text):
 class ShellScan(unittest.TestCase):
     """settings_branches on small scripts: comment openers in strings, a multi-line string and a lone quote must not move a branch edge."""
     NAME = "merge/cloud_allow.json"
-    SCRIPT = 'TARGET_JSON="$CLAUDE_DIR/settings.json"\n%s\ncloud_settings() {\n%s\n}\n%s\n    log "linked $TARGET_JSON -> $SRC/settings.json"\n  fi\nfi\necho after\n'
+    SCRIPT = 'TARGET_JSON="$CLAUDE_DIR/settings.json"\n%s\ncloud_settings() {\n%s\n}\n%s\n    log "wrote $TARGET_JSON in place from $SRC/settings.json"\n  fi\nfi\necho after\n'
 
     def branches(self, head="", cloud="", local=""):
         return settings_branches(self.SCRIPT % (head, cloud, local))
@@ -22170,8 +22170,8 @@ def bash_rule_matches(rule, command):
 
 class CloudAllow(unittest.TestCase):
     """merge/cloud_allow.json holds the `merge --confirm` and `merge --role` allow rules that only a cloud session's settings.json gets
-    (install.sh's cloud_settings function). A local settings.json is a link to the repo's settings.json, which holds only the read-only
-    merge rules (class RepoMergeRules), and gets none of these."""
+    (install.sh's cloud_settings function). A local settings.json is written in place from the repo's settings.json, which holds only the
+    read-only merge rules (class RepoMergeRules), and gets none of these."""
 
     def allow(self):
         with open(CLOUD_ALLOW_FILE, encoding="utf-8") as f:
@@ -22262,7 +22262,7 @@ class CloudAllow(unittest.TestCase):
             text = f.read()
         local = settings_branches(text)[2]
         self.assertIn('done < "$SRC/landed-dirs.txt"', local, "the local branch does not hold the landing loop")  # scope before subject
-        self.assertIn('ln -sfn "$SRC/settings.json"', local, "the local branch does not reach the link block")
+        self.assertIn('cat "$SRC/settings.json" > "$TARGET_JSON"', local, "the local branch does not reach the write block")
         assert_local_branch_names_no_rules_file(self, text)
 
 
