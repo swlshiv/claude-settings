@@ -205,3 +205,13 @@ Sim Manager reading (mine, not his): the brief printer (lane L5) gains a field f
 - test-author: UNKNOWN (spawn-searches-existing-builds refused it three times; likely false alarm, guard-outcome recorded).
 - Workflow agent() spawns: not measured. The PC: not measured.
 - Per point A2b, shortening agent files may proceed for those 9 types on the Mac only.
+
+## L5 plan revision (Mac mail dcbc5f29b567, 17:42 CST Dec 5): Plan agent (Opus) plus refuter (Opus, verdict revise). The Mac Sim Manager's picks, undoable, not owner rulings
+
+1. BRIEF_FIELDS has 6 fields (PR 4373); the old 10-field numbering is retired.
+2. New one home spawn_brief_hits() in hooks/guard.py, read by judge() and the printer.
+3. Printer: brief_from_step.py [SLUG] --role R [--files] [--round N] [--prior-work] [--cap] [--json]. Lane role output stays byte-identical. Each role's brief must pass spawn_brief_hits. Done-check carries --tests-for suites and a "Guard or check:" line. --json prints model and effort from role_round_table.
+4. The owner-addition session block (20:21 Nov 28) is held out of L5. It folds into step:feedback-inbox-as-session-contex (open sheet line 205, owner Roles lane, queued, gated after "Lanes hold non-live content"). Refuter findings for it: use feedback_guard.inbox_candidates, not open_ids; filter check-in prompts that are not owner words; add a separate session_rulings() beside past_rulings (which feeds two check verdicts); check closed PRs 3691, 3076 and 3218 first.
+5. Decision lane-brief-from-step needs rewriting when L5 lands.
+
+L5 core test-author runs on branch brief-printer-roles.
