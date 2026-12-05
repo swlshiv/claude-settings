@@ -1,3 +1,10 @@
+## #4357 merged 73605fd46, 06:40 CST Dec 5 (Mac lane)
+
+step:slow-suites-speed, owner Q113 (00:28 CST Dec 5). bin/ci-job `selector_limit()` reads CI_JOB_SELECTOR_LIMIT: a positive int is used, anything else gives the default 60 s. The variable is in VOLATILE_ENV, so it never splits the cache. The hang case in lint/test_ci_job.py sets it to 2, so it waits 2 s, not 60 s, and its bound went from 120 s to 30 s. On the Mac: 292 s to 229 s. A refuter overturned the first plan (a parallel runner); the env limit was my pick after that consult.
+- Agents: profiler, refuter, test-author, builder, reviewer round 1 PASS (3 nits, filed as note PR 4358, merged c9f7213da).
+- Pace: 1 h 1 min from first commit (05:39) to merge. 5 agents ran, at most 1 at once. 37 min with no agent running (CI wait). Load-brake refusals: none.
+- step:slow-suites-speed is done for the four suites measured: mutate_ci 688 to 177 s (PR 4343), refresh_whole 549 to 185 s (PR 4350), stall_watch 420 to 235 s (PR 4353), ci_job 292 to 229 s (PR 4357). 44a can be asked now.
+
 ## #4358 merged c9f7213da, 06:37 CST Dec 5 (Mac lane)
 
 Note docs/notes/ci-job-selector-limit-env-nits.md: three round-1 review nits on PR 4357 (bin/ci-job reads CI_JOB_SELECTOR_LIMIT). A huge value crashes ci-job (fails closed). No case proves the VOLATILE_ENV entry. Real runs read the test knob, and decision lanes-run-no-full-ci-job omits it. Each fails closed, so they are notes, not debts. Docs only: merged on green.
