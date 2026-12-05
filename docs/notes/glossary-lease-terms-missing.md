@@ -1,0 +1,1 @@
+- glossary-lease-terms-missing: PR 4340 (act-scoped lease), review finding F11. `GLOSSARY.md` has one row for `lease` and none for the three kinds the lease docstring in `hooks/lease.py` names: standing lease, an act's lease (`run`, or `take` with a pid), and an act's record. Give each a row, or name each under the `lease` row. Seen: 2026-12-05 x1
