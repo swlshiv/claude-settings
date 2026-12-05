@@ -114,6 +114,32 @@ def _cdf_build():
     return _CDF
 
 
+_CDF_WTC = {}  # the worktree-config layouts, kept apart from _CDF: their repository sets a common key that the others must not see
+
+
+def _cdf_wtc_build():
+    """Two linked worktrees of a repository that sets extensions.worktreeConfig, each with its own config.worktree. The
+    repository is its own, so no other row's common config changes. Built once."""
+    if _CDF_WTC:
+        return _CDF_WTC
+    base = os.path.join(ROOT, "cdf-wtc")
+    primary = os.path.join(base, "primary")
+    make_repo(primary, {"f.txt": "three\n"})
+    for key, value in (("core.repositoryformatversion", "1"), ("extensions.worktreeConfig", "true")):
+        made = run_vcs(primary, "config", key, value)
+        if made.returncode != 0:
+            sys.exit("fixture setup failed in build_fixtures: git config %s failed. stderr: %s" % (key, made.stderr.strip()))
+    if run_vcs(primary, "config", "--get", "extensions.worktreeConfig").stdout.strip() != "true":
+        sys.exit("fixture setup failed in build_fixtures: extensions.worktreeConfig does not read back as true")
+    linked = _cdf_checkout(primary, os.path.join(base, "linked"), "cdf-wtc-linked")
+    write(os.path.join(_cdf_gitdir(linked), "config.worktree"), "[core]\n\tfilemode = true\n")
+    _CDF_WTC["wtc-linked"] = linked
+    core = _cdf_checkout(primary, os.path.join(base, "core"), "cdf-wtc-core")
+    write(os.path.join(_cdf_gitdir(core), "config.worktree"), "[core]\n\tworktree = %s\n" % core.replace("\\", "/"))
+    _CDF_WTC["wtc-core"] = core
+    return _CDF_WTC
+
+
 def _cdf_git_common(where):
     """git's common directory for `where`, read the way the reader reads it: the toplevel, then --git-common-dir run from
     that toplevel, realpath'd and normcased. None when git fails at either step."""
@@ -239,6 +265,18 @@ def cdf_no_repo_case():
     return _cdf_no_repo("no repo at all", _cdf_build()["norepo"])
 
 
+def cdf_wtc_plain_case():
+    """A repository that sets extensions.worktreeConfig, and a linked worktree whose config.worktree sets neither core.bare
+    nor core.worktree: the reader gives git's answer with no git read, the read an agent's call from that worktree makes."""
+    return _cdf_differential("worktreeConfig set, linked worktree", _cdf_wtc_build()["wtc-linked"])
+
+
+def cdf_wtc_core_case():
+    """The same repository, with a linked worktree whose config.worktree sets core.worktree: the reader falls back to git,
+    which is counted, and the answer is git's."""
+    return _cdf_fallback("worktreeConfig set, config.worktree sets core.worktree", _cdf_wtc_build()["wtc-core"])
+
+
 # LOG_CHECKS_EXTRA was joined in section 40805, so a row registers into LOG_CHECKS with its family, as the later sections
 # do. Each row is FIXTURELESS: it builds its own folders and reads no lazy fixture.
 CDF_LOG_CHECKS = (
@@ -258,6 +296,10 @@ CDF_LOG_CHECKS = (
     ("common-dir-by-file: a .git file naming a missing folder falls back to git, the git read is counted",
      cdf_broken_gitdir_case),
     ("common-dir-by-file: no repo at all, the reader gives None as git does", cdf_no_repo_case),
+    ("common-dir-by-file: worktreeConfig set, a linked worktree whose config.worktree sets no core.bare or core.worktree, "
+     "the reader gives git's answer with no git read", cdf_wtc_plain_case),
+    ("common-dir-by-file: worktreeConfig set, a linked worktree whose config.worktree sets core.worktree falls back to git, "
+     "the git read is counted and the answer is git's", cdf_wtc_core_case),
 )
 LOG_CHECKS = LOG_CHECKS + CDF_LOG_CHECKS
 for _cdf_label, _cdf_check in CDF_LOG_CHECKS:
