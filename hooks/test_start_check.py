@@ -57,6 +57,17 @@ HAIKU = "claude-haiku-5-5"
 SONNET = "claude-sonnet-5-5"
 OPUS = "claude-opus-5-1"
 ABOVE_SONNET = ((OPUS, "opus"), (FABLE, "fable"))  # the models the first-prompt block judges, with the word its reason names
+HOST_WRAP = (  # the text a host adds around a started session's first prompt: the shape of a real started session's first
+    "<system-reminder>\n"  # user record (a worktree reminder, a Background block, "Task:" before the prompt, a notes line after)
+    "You are operating in a git worktree.\n"
+    "Worktree path: /work/example-repo/.claude/worktrees/example-lane-a1b2c3\n"
+    "Worktree name: example-lane-a1b2c3\n"
+    "</system-reminder>\n\n"
+    "Background (from the session that started this one):\n"
+    "An example lane paused at a usage limit and resumes from its handoff.\n\n"
+    "Task:\n%s\n\n"
+    "Shared notes folder for this group of sessions (outside the repo): /work/example-notes. Read the siblings' notes there.\n"
+)  # %s is the prompt the caller's start_session call holds
 MODEL_DECISION = "agent-model-cap"
 LOAD_DECISION = "machine-load-brake"
 LANE_TAG = "cs-build:lane"  # a lane is a session whose own get_session record carries this tag
@@ -404,11 +415,14 @@ def prompt_run(case, transcript, prompt="Start the work.", session=SESSION):
     return run_hook(case, prompt_text(case, transcript, prompt, session))
 
 
-def judged_prompts(case, running, named=ABSENT, owner_text=None, prompts=1, owner_session=False, texts=None):
+def judged_prompts(case, running, named=ABSENT, owner_text=None, prompts=1, owner_session=False, texts=None, wrap=False):
     """Start SESSION on model `running`, then send it its prompts: `texts` gives each prompt's text (default "Start the work."
     `prompts` times). Unless owner_session, the session is a started one: the caller's transcript holds the owner's turn
-    `owner_text` (when set) and the start call (naming `named`, or none). Returns the run of each prompt."""
+    `owner_text` (when set) and the start call (naming `named`, or none). `wrap` sends each prompt inside HOST_WRAP, the
+    text a host adds around it. Returns the run of each prompt."""
     texts = texts or ["Start the work."] * prompts
+    if wrap:
+        texts = [HOST_WRAP % text for text in texts]
     if owner_session:
         transcript = owner_session_transcript(case)
         run_hook(case, payload_text(case, model=running, transcript=transcript), {"reading": NORMAL})
@@ -433,6 +447,23 @@ def assert_open_and_unknown_logged(test, case, run, before, cause):
     after = log_text(case)
     added = after[len(before):] if after.startswith(before) else after
     test.assertIn("unknown", added.lower(), "%s: no unknown line was logged to guard.log" % cause)
+
+
+def assert_matched_quietly(test, case, run, before, cause):
+    """The prompt goes through and logs no unknown since `before`: its start call matched it."""
+    assert_not_blocked(test, run, cause)
+    after = log_text(case)
+    added = after[len(before):] if after.startswith(before) else after
+    test.assertNotIn("unknown", added.lower(), "%s: the prompt matched no start call, and an unknown was logged" % cause)
+
+
+def write_owner_override(case, kind):
+    """The owner's override under the started session's id, written where the hook reads it: "timed" lifts every prompt
+    until it ends, "once" lifts one act. Returns the override file's path."""
+    with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": os.path.join(case, "home", ".claude")}):
+        path = override._path(SESSION)
+        override._write_override(SESSION, path, kind, datetime(9999, 12, 31, tzinfo=timezone.utc))
+    return path
 
 
 def block_reason(test, run, cause):
@@ -735,8 +766,9 @@ class StartSessionAudit(unittest.TestCase):
 
 class StartedSessionFirstPrompt(unittest.TestCase):
     """hooks/start_check.py as a started session runs it. Its SessionStart records the session's model, and its UserPromptSubmit
-    blocks a prompt when the model is above Sonnet (Opus, Fable), unless the start_session call whose prompt is the session's
-    first prompt named that model, or the owner's last typed turn before that call names it (decision agent-model-cap; owner,
+    blocks a prompt when the model is above Sonnet (Opus, Fable), unless the start_session call whose prompt the session's
+    first prompt holds named that model, or the owner's last typed turn before that call names it. The host may wrap the
+    prompt in its own text, so the call's prompt is matched inside it, and a shared prefix is no match (decision agent-model-cap; owner,
     22:27-22:29 CST Dec 4). The block holds for every later prompt until the owner's override lifts it. A session the owner
     opened is never judged. A first prompt no start call matches, or a caller with no transcript, fails open and logs an
     unknown. Each silence has a scope: the same session on an unnamed Opus model is blocked first, so a dead hook cannot
@@ -744,17 +776,26 @@ class StartedSessionFirstPrompt(unittest.TestCase):
 
     def test_an_above_sonnet_model_with_no_model_named_blocks_the_first_prompt(self):
         for model, word in ABOVE_SONNET:
-            with self.subTest(model=model):
-                run = judged_prompts(new_case(), model)[0]
-                reason = assert_blocked(self, run, "a started session on %s with no model named by the caller or the owner"
-                                        % model)
-                self.assertIn(word, reason.lower(), "the block does not name the running model %s: %r" % (word, reason))
+            for wrap in (False, True):
+                with self.subTest(model=model, wrap=wrap):
+                    run = judged_prompts(new_case(), model, wrap=wrap)[0]
+                    reason = assert_blocked(self, run, "a started session on %s with no model named by the caller or the owner, "
+                                            "its first prompt wrapped by the host: %s" % (model, wrap))
+                    self.assertIn(word, reason.lower(), "the block does not name the running model %s: %r" % (word, reason))
 
     def test_an_opus_model_the_caller_named_in_its_start_call_passes(self):
         scope = judged_prompts(new_case(), OPUS)[0]
         assert_blocked(self, scope, "scope: an Opus session with no model named")
         subject = judged_prompts(new_case(), OPUS, named=OPUS)[0]
         assert_not_blocked(self, subject, "an Opus session whose caller's start call named opus")
+        wrapped_scope = judged_prompts(new_case(), OPUS, wrap=True)[0]
+        assert_blocked(self, wrapped_scope, "scope: an Opus session, its first prompt wrapped by the host, with no model named")
+        case = new_case()
+        transcript = start_record(case, OPUS, [("start", "Start the work.", OPUS)])
+        before = log_text(case)
+        wrapped = prompt_run(case, transcript, HOST_WRAP % "Start the work.")
+        assert_matched_quietly(self, case, wrapped, before,
+                               "an Opus session, its first prompt wrapped by the host, whose start call named opus")
 
     def test_an_opus_model_the_owner_named_in_the_callers_turn_passes(self):
         turn = owner_transcript(new_case(), "Start it on opus.")
@@ -831,6 +872,22 @@ class StartedSessionFirstPrompt(unittest.TestCase):
         before = log_text(case)
         subject = prompt_run(case, transcript)
         assert_open_and_unknown_logged(self, case, subject, before, "a first prompt that no start call matches")
+        case = new_case()
+        transcript = start_record(case, OPUS, [("start", "Write the report.", ABSENT)])
+        before = log_text(case)
+        subject = prompt_run(case, transcript, HOST_WRAP % "Start the work.")
+        assert_open_and_unknown_logged(self, case, subject, before, "a host-wrapped first prompt that no start call matches")
+
+    def test_a_first_prompt_that_only_shares_a_prefix_with_the_start_call_does_not_match(self):
+        call = "Audit the handoff for the start check."  # the start call's prompt; it names no model
+        scope_case = new_case()
+        scope = prompt_run(scope_case, start_record(scope_case, OPUS, [("start", call, ABSENT)]), call)
+        assert_blocked(self, scope, "scope: an Opus session whose start call has the same prompt and names no model")
+        case = new_case()
+        transcript = start_record(case, OPUS, [("start", call, ABSENT)])
+        before = log_text(case)
+        subject = prompt_run(case, transcript, "Audit the handoff for the load brake.")
+        assert_open_and_unknown_logged(self, case, subject, before, "a first prompt that shares only a prefix with the start call")
 
     def test_a_caller_with_no_start_call_fails_open_and_logs_unknown(self):
         scope = judged_prompts(new_case(), OPUS)[0]
@@ -855,12 +912,22 @@ class StartedSessionFirstPrompt(unittest.TestCase):
         transcript = start_record(case, OPUS, [("start", "Start the work.", ABSENT)])
         assert_blocked(self, prompt_run(case, transcript), "scope: the first prompt of an Opus session with no model named")
         assert_blocked(self, prompt_run(case, transcript, "Keep going."), "scope: a later prompt with no override")
-        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": os.path.join(case, "home", ".claude")}):
-            path = override._path(SESSION)
-            override._write_override(SESSION, path, "timed", datetime(9999, 12, 31, tzinfo=timezone.utc))
+        path = write_owner_override(case, "timed")
         self.assertTrue(os.path.isfile(path), "scope: the owner's override file was not written at %s" % path)
         subject = prompt_run(case, transcript, "Now write the report.")
         assert_not_blocked(self, subject, "a later prompt after the owner's override")
+
+    def test_a_one_act_override_lifts_the_first_prompt_and_a_later_prompt_still_blocks(self):
+        scope_case = new_case()
+        scope_transcript = start_record(scope_case, OPUS, [("start", "Start the work.", ABSENT)])
+        assert_blocked(self, prompt_run(scope_case, scope_transcript), "scope: the first prompt of an Opus session with no model named")
+        assert_blocked(self, prompt_run(scope_case, scope_transcript, "Keep going."), "scope: a later prompt after a block, no override")
+        case = new_case()
+        transcript = start_record(case, OPUS, [("start", "Start the work.", ABSENT)])
+        self.assertTrue(os.path.isfile(write_owner_override(case, "once")), "scope: the one-act override file was not written")
+        assert_not_blocked(self, prompt_run(case, transcript), "the first prompt, lifted by a one-act override")
+        assert_blocked(self, prompt_run(case, transcript, "Keep going."),
+                       "a later prompt after a one-act override lifted the first prompt: the block must hold")
 
     def test_the_owner_grant_counts_only_when_typed_before_the_start_call(self):
         steps = [("start", "Start the work.", ABSENT), ("owner", "Thanks, carry on.")]
