@@ -1,0 +1,1 @@
+- records-git-mv-rename-unjudged: PR 4366 (the records-page guard), round 1 review. A `git mv` rename of the page lands its content at another path, and no rule judges that path. Harm: page content can reach a path the guard never checks. Fix: judge a rename's target path too, in `records_page_hit` (`hooks/guard_merge.py`). Seen: 2026-12-05 x1
