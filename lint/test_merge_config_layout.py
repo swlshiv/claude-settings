@@ -242,5 +242,22 @@ class ConfigFile(unittest.TestCase):
                     self.fail("%s holds %d strings; %r and %r share line %d. Put each string on its own line." % (path, len(arrays[path]), first, second, line))
 
 
+class CensusIsADiffCheck(unittest.TestCase):
+    """The mutant anchor census is in merge.readyDiffChecks, so `bin/cheap-lints --diff` runs it on a lane's own tree before the ready pass."""
+
+    CENSUS = "Mutant anchor census"
+
+    def test_the_census_is_a_ready_check_and_a_ready_diff_check(self):
+        with open(CONFIG_FILE, encoding="utf-8") as handle:
+            config = json.load(handle)
+        self.assertIn("merge", config, ".github/stamp.json has no merge key, so no ready check is read")
+        self.assertIsInstance(config["merge"], dict)
+        merge = config["merge"]
+        self.assertIn("readyDiffChecks", merge, "merge holds no readyDiffChecks, so --diff runs no check")
+        self.assertIsInstance(merge["readyDiffChecks"], list)
+        self.assertIn(self.CENSUS, merge["readyChecks"], "the census left merge.readyChecks")
+        self.assertIn(self.CENSUS, merge["readyDiffChecks"], "the census is not in merge.readyDiffChecks")
+
+
 if __name__ == "__main__":
     unittest.main()
