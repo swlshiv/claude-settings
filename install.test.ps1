@@ -772,8 +772,8 @@ try {
 # marked hook stale.
 # hookkeepagents1: links for settings.json but a copied skill, so the hook stays (decision
 # post-merge-hook-is-a-fallback, copied files keep refreshing); hookkeepagents1b is the rerun.
-# hookgonefail1: a marked hook held open by another handle is kept, no delete is attempted, and the run
-# summary line is still written.
+# hookgonefail1: a marked hook that cannot be deleted must not stop the run summary line, and the
+# install log must say the delete failed.
 # Link mode needs symlink rights. The run itself is the probe: a skill that is no link after it
 # (skills\sample-skill) prints SKIP, unknown and not red. settings.json is never a link, so it is
 # checked as a regular file. hookgone and hookkeep clear CLAUDE_SETTINGS_FORCE_COPY, so a
@@ -956,9 +956,9 @@ try {
     Remove-Item -Recurse -Force $KaRoot -ErrorAction SilentlyContinue
 }
 
-# hookgonefail1: links work and a handle holds the marked hook open. The hook is kept and no delete is
-# attempted: install.ps1 must still write its run summary line, and the install log names no hook delete.
-# The hook is held open with no delete share, the way a git or an editor handle on it would be. Read-only would not do:
+# hookgonefail1: links work and the marked hook cannot be deleted. install.ps1 must still write its run
+# summary line, and the install log must name the hook and say the delete failed. The hook is held open
+# with no delete share, the way a git or an editor handle on it would be. Read-only would not do:
 # Remove-Item -Force clears that flag. Read share stays on, so install.ps1 can still read the marker.
 $HfRoot = Join-Path ([IO.Path]::GetTempPath()) ("claude-settings-hookgonefail1-" + [guid]::NewGuid().ToString('N'))
 $HfHome = Join-Path $HfRoot 'home'
@@ -980,20 +980,22 @@ try {
     $hfLines  = @(Get-InstallLogLines $HfCfg)
     if (-not $hfLinked) {
         Write-Host "SKIP: hookgonefail1: skills\sample-skill is no link after the run, so this account cannot make symlinks (unknown, not red)"
+    } elseif ($null -eq $hfText) {
+        Write-Host "SKIP: hookgonefail1: the hook was deleted although a handle held it open, so this runner cannot make a delete fail (unknown, not red)"
     } else {
         Check "hookgonefail1 fixture: skills\sample-skill is a link, so link mode ran" $hfLinked
         Check "hookgonefail1: settings.json is a regular file, not a link (the install writes it in place)" ((Test-Path -LiteralPath $hfSet -PathType Leaf) -and -not (Test-ReparsePoint $hfSet))
-        Check "hookgonefail1: the marked post-merge hook is kept in the clone's .git\hooks, though a handle holds it open" ($null -ne $hfText -and $hfText.Contains($HookMarker))
+        Check "hookgonefail1 fixture: the hook is still there, so its delete failed" ($null -ne $hfText)
+        $hfNamed = @($hfLines | Where-Object { $_ -match '(?i)hook.*(fail|could not|cannot|error)' }).Count -ge 1
         Check "hookgonefail1: install.ps1 still writes its run summary line to the install log" ($null -ne $hfMode)
         Check "hookgonefail1: the summary line's hook= field does not state a removal" ($null -ne $hfMode -and $hfMode -ne 'removed')
-        $hfDelete = @($hfLines | Where-Object { $_ -match '(?i)hook.*(delete|removed)' }).Count -ge 1
-        Check "hookgonefail1: the install log names no hook delete, since none is attempted" (-not $hfDelete)
-        # Every install.ps1 line in the install log must carry the zone offset, the summary line included.
+        Check "hookgonefail1: the install log names the hook and says the delete failed" $hfNamed
+        # The delete-failed line is install.ps1's own log line too: it must carry the zone offset.
         $hfOffset = Get-Date -Format zzz
         $hfStamps = @(Get-InstallLogStampProblems @($hfLines) 'install.ps1:' $hfOffset)
         Check "hookgonefail1: each install.ps1 install-log line, the delete-failed line included, carries the zone offset ($hfOffset)" ($hfStamps.Count -eq 0)
         if ($hfStamps.Count) { Write-Host "  hookgonefail1 stamp problems: $($hfStamps -join ' | ')" }
-        if ($hfDelete -or $null -eq $hfMode) { Write-Host "  hookgonefail1: exit $($hfRes.Exit); log hook= '$hfMode'; install log: $($hfLines -join ' | ')" }
+        if (-not $hfNamed -or $null -eq $hfMode) { Write-Host "  hookgonefail1: exit $($hfRes.Exit); log hook= '$hfMode'; install log: $($hfLines -join ' | ')" }
     }
 } finally {
     if ($HfHold) { $HfHold.Dispose() }
