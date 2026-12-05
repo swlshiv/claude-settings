@@ -2774,5 +2774,223 @@ class GuardSearchClaimRowTests(unittest.TestCase):
                       "the row %s names no send-time family, so a mutant of the send check meets no family line" % (row,))
 
 
+# The class-level reach of a test file. Its one home is hooks/mutate_guard.py, beside suites_for_paths: the function
+# reached_test_classes(src, changed_lines) returns the set of class names a diff reaches. src is the test file's text;
+# changed_lines is the set of 1-based line numbers of src that the diff adds or edits. A class is reached when a changed
+# line lies inside it, when it inherits from a reached class, or when it names a changed module-level helper or constant.
+REACH_FN = "reached_test_classes"
+REACH_SRC = "\n".join([
+    "import unittest",
+    "",
+    "FAKE = '''class Fake(unittest.TestCase):",
+    "    def test_fake(self):",
+    "        pass",
+    "'''",
+    "",
+    "",
+    "def helper(path):",
+    "    return path",
+    "",
+    "",
+    "class A(unittest.TestCase):",
+    "    def test_a(self):",
+    "        helper('x')",
+    "",
+    "",
+    "class B(A):",
+    "    def test_b(self):",
+    "        self.assertTrue(True)",
+    "",
+    "",
+    "class G(B):",
+    "    def test_g(self):",
+    "        self.assertTrue(True)",
+    "",
+    "",
+    "class C(unittest.TestCase):",
+    '    """Names helper here only: a docstring is no use."""',
+    "    def test_c(self):",
+    "        self.assertTrue(True)",
+    "",
+    "",
+    "class D(unittest.TestCase):",
+    "    def test_d(self):",
+    "        text = '#'; helper(text)  # don't stop the scan here",
+    "",
+])
+
+
+def line_of(src, marker):
+    """The 1-based number of the one line of `src` that holds `marker`."""
+    hits = [n for n, line in enumerate(src.split("\n"), 1) if marker in line]
+    if len(hits) != 1:
+        raise ValueError(f"marker {marker!r} is on {len(hits)} lines of the fixture, not one")
+    return hits[0]
+
+
+class ReachedTestClasses(unittest.TestCase):
+    """The class-level reach over REACH_SRC. Each case names the lines a diff changes by a marker on each line."""
+
+    def reached_in(self, src, *markers):
+        """The classes reached when the lines of `src` holding `markers` change. Reads the function by name: a missing one fails here."""
+        fn = getattr(mutate_guard, REACH_FN, None)
+        self.assertIsNotNone(fn, f"hooks/mutate_guard.py has no {REACH_FN}(src, changed_lines) for the class-level reach")
+        return set(fn(src, {line_of(src, m) for m in markers}))
+
+    def reached(self, *markers):
+        return self.reached_in(REACH_SRC, *markers)
+
+    def test_a_change_inside_a_class_reaches_it_and_its_subclass(self):
+        self.assertEqual(self.reached("def test_b"), {"B", "G"}, "a change inside B does not reach B and its subclass G")
+
+    def test_a_change_inside_a_leaf_class_reaches_only_that_class(self):
+        self.assertEqual(self.reached("def test_c"), {"C"}, "a change inside the leaf class C reaches a class other than C")
+
+    def test_a_change_to_a_base_class_reaches_the_base_its_subclass_and_the_grandchild(self):
+        self.assertEqual(self.reached("def test_a"), {"A", "B", "G"},
+                         "a change inside A does not reach A, its subclass B and the grandchild G")
+
+    def test_a_change_to_a_helper_reaches_each_class_that_names_it_and_their_subclasses(self):
+        # C names helper only in its docstring, so C is not reached. D names it after a '#' in a string, and its comment has a
+        # lone quote: D is reached.
+        self.assertEqual(self.reached("return path"), {"A", "B", "G", "D"},
+                         "a change to helper does not reach each class that names it, their subclasses and D, or it reaches C")
+
+    def test_a_change_to_a_triple_quoted_class_line_reaches_no_class(self):
+        self.assertEqual(self.reached("FAKE = '''"), set(), "the class line inside FAKE's string is read as a class")
+
+    def test_a_change_outside_any_class_and_helper_reaches_nothing(self):
+        self.assertEqual(self.reached("import unittest"), set(), "a change outside any class and helper reaches a class")
+
+    def test_an_empty_diff_reaches_nothing(self):  # empty-state control
+        fn = getattr(mutate_guard, REACH_FN, None)
+        self.assertIsNotNone(fn, f"hooks/mutate_guard.py has no {REACH_FN}(src, changed_lines) for the class-level reach")
+        self.assertEqual(set(fn(REACH_SRC, set())), set(), "an empty diff reaches a class")
+
+    def test_a_change_inside_a_non_test_helper_class_lists_the_test_classes_that_name_it(self):
+        self.assertEqual(self.reached_in(REACH_HELPER_SRC, "def ping"), {"Lane", "Idle"},
+                         "a change inside the helper class FakeHost lists the helper itself, or misses a test class that names it")
+
+    def test_a_change_inside_a_fixture_class_with_no_test_method_lists_only_its_test_subclass(self):
+        self.assertEqual(self.reached_in(REACH_HELPER_SRC, "class Env("), {"Lane"},
+                         "a change inside Env, a TestCase with no test method, lists Env or misses its test subclass Lane")
+
+    def test_a_change_inside_a_fixture_class_with_no_test_method_lists_no_class(self):
+        self.assertEqual(self.reached_in(REACH_HELPER_SRC, "def helper_only"), set(),
+                         "a change inside Scratch, a TestCase with no test method, lists a class")
+
+    def test_a_change_to_a_helper_named_by_another_helper_reaches_the_class_that_names_the_other(self):
+        self.assertEqual(self.reached_in(REACH_CHAIN_SRC, "return 1"), {"Chain"},
+                         "a change to leaf_value does not reach Chain, which names middle, which names leaf_value")
+
+    def test_a_change_to_the_test_class_at_the_end_of_a_chain_reaches_only_that_class(self):
+        self.assertEqual(self.reached_in(REACH_CHAIN_SRC, "self.assertTrue(True)"), {"Plain"},
+                         "a change inside Plain reaches a class other than Plain")
+
+    def test_a_change_to_a_helper_defined_after_its_caller_reaches_the_class_through_both(self):
+        self.assertEqual(self.reached_in(REACH_LATE_SRC, "return 1"), {"Chain"},
+                         "a change to leaf_value, defined after middle, does not reach Chain: the closure stops after one pass")
+
+    def test_a_change_to_a_class_decorator_line_reaches_that_class(self):
+        self.assertEqual(self.reached_in(REACH_DECORATOR_SRC, "@unittest.skipIf"), {"Dec"},
+                         "a change to the decorator line of Dec does not reach Dec: the class span drops its decorators")
+
+
+# A non-test helper class (FakeHost, no TestCase base) and a TestCase with no test method (Env, Scratch) are helpers: a change
+# inside one lists the test classes that name it, never the helper itself. Lane derives from Env, so it is listed through Env.
+REACH_HELPER_SRC = "\n".join([
+    "import unittest",
+    "",
+    "",
+    "class FakeHost(object):",
+    "    def ping(self):",
+    "        return 1",
+    "",
+    "",
+    "class Env(unittest.TestCase):",
+    "    def setUp(self):",
+    "        self.host = FakeHost()",
+    "",
+    "",
+    "class Lane(Env):",
+    "    def test_lane(self):",
+    "        self.assertTrue(self.host.ping())",
+    "",
+    "",
+    "class Idle(unittest.TestCase):",
+    "    def test_idle(self):",
+    "        FakeHost()",
+    "",
+    "",
+    "class Scratch(unittest.TestCase):",
+    "    def setUp(self):",
+    "        self.host = FakeHost()",
+    "",
+    "    def helper_only(self):",
+    "        return None",
+    "",
+])
+
+# A helper chain: Chain reaches leaf_value only through middle, which names leaf_value. Plain is a control.
+REACH_CHAIN_SRC = "\n".join([
+    "import unittest",
+    "",
+    "",
+    "def leaf_value():",
+    "    return 1",
+    "",
+    "",
+    "def middle():",
+    "    return leaf_value()",
+    "",
+    "",
+    "class Chain(unittest.TestCase):",
+    "    def test_chain(self):",
+    "        middle()",
+    "",
+    "",
+    "class Plain(unittest.TestCase):",
+    "    def test_plain(self):",
+    "        self.assertTrue(True)",
+    "",
+])
+
+# A callee defined after its caller, with the test class before both: a closure that runs one pass misses Chain.
+REACH_LATE_SRC = "\n".join([
+    "import unittest",
+    "",
+    "",
+    "class Chain(unittest.TestCase):",
+    "    def test_chain(self):",
+    "        middle()",
+    "",
+    "",
+    "def middle():",
+    "    return leaf_value()",
+    "",
+    "",
+    "def leaf_value():",
+    "    return 1",
+    "",
+])
+
+# A class whose decorator line is the changed line: the decorator sits above the class line.
+REACH_DECORATOR_SRC = "\n".join([
+    "import unittest",
+    "",
+    "",
+    "@unittest.skipIf(False, 'decorated')",
+    "class Dec(unittest.TestCase):",
+    "    def test_dec(self):",
+    "        self.assertTrue(True)",
+    "",
+    "",
+    "class Plain(unittest.TestCase):",
+    "    def test_plain(self):",
+    "        self.assertTrue(True)",
+    "",
+])
+
+
 if __name__ == "__main__":
     unittest.main()
