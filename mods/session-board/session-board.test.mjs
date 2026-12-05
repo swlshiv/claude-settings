@@ -1694,8 +1694,8 @@ await test('usage brake at 93%: one wind-down prompt per crossing, the safe-stop
 // The git lines the brake lets through at 97%: one command, in the main session. The four verbs share one shape rule.
 const GIT_AT_97 = { push: 'git push origin HEAD:usage-brake-mod', status: 'git status', add: 'git add mods/session-board/hooks/lib.mjs', commit: 'git commit -m "fix"' }
 // Refused: a line the shell runs as more than one command. That is a chain character outside quotes (&&, ;, |, a backtick,
-// $(), a newline, a pipe after a fd duplicate), a $( or a backtick inside double quotes, and a # inside a word.
-// A newline after a comment still ends the line.
+// $(), a newline, a pipe after a fd duplicate), a file redirect (> or <, other than a fd duplicate), and a $( or a
+// backtick inside double quotes. A newline after a comment still ends the line.
 const CHAINED_AT_97 = b => [
   `${b} && echo done`,
   `${b}; echo done`,
@@ -1708,17 +1708,23 @@ const CHAINED_AT_97 = b => [
   `${b}#x; echo done`,
   `${b} "don't"; echo done`,
   `${b} 2>&1 | tee log`,
+  `${b} > out.txt`,
+  `${b} < list`,
 ]
-// Allowed: one command. A fd duplicate (2>&1, >&2); chain characters inside quotes the shell does not expand; a comment
-// with no line break after it; a lone quote inside a quoted word.
+// Allowed: one command. A fd duplicate (2>&1, >&2); chain characters inside quotes the shell does not expand, and a line
+// break inside double quotes; a comment with no line break after it; a lone quote inside a quoted word; a # inside a
+// word, such as foo#bar, which is no comment.
 const INERT_AT_97 = b => [
   `${b} 2>&1`,
   `${b} >&2`,
   `${b} "note; a && b | c"`,
   `${b} 'a; $(b) \`c\`'`,
   `${b} "don't"`,
+  `${b} "fix #12; a"`,
+  `${b} "a\nb"`,
   `${b} # then; rm -rf x`,
   `${b} # a && b | c $(d)`,
+  `${b} foo#bar`,
 ]
 
 await test('usage brake at 97%: every main and agent call is refused, except one git push, status, add or commit line in the main session, and the handoff write; at 96% they run', async () => {
@@ -1750,6 +1756,8 @@ await test('usage brake at 97%: a git push, status, add or commit line that runs
     for (const cmd of INERT_AT_97(base)) expectRuns(await attempt(h, 'Bash', { command: cmd }), `main git ${verb} at 97%, no second command: ${JSON.stringify(cmd)}`)
   }
   expectRuns(await attempt(h, 'Bash', { command: 'git commit -m "fix; a && b | c"' }), 'main git commit at 97%, chain characters in a quoted message')
+  expectRuns(await attempt(h, 'Bash', { command: 'git commit -m "fix #12; a"' }), 'main git commit at 97%, a # in a quoted message')
+  expectRuns(await attempt(h, 'Bash', { command: 'git commit -m "a\nb"' }), 'main git commit at 97%, a line break in a quoted message')
 })
 
 await test('usage brake override: an override for usage-brake lifts a refusal; no python starts while nothing is refused, at most one per refusal', async () => {
