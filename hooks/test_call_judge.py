@@ -585,7 +585,8 @@ def case_agent_override():
         ("timed override", flagged, (SID_A, TIMED), True),
         ("one-act override", flagged, (SID_A, bound_once("spawn-judge")), True),
         ("timed override, an agent's call", agent_call, (SID_A, TIMED), True),
-        ("one-act override, an agent's call", agent_call, (SID_A, ONCE), False),
+        ("one-act override, an agent's call", agent_call, (SID_A, bound_once("spawn-judge")), True),
+        ("one blanket one-act override, an agent's call", agent_call, (SID_A, ONCE), False),
         ("an ended override", flagged, (SID_A, ("timed", PAST)), False),
         ("another session's override", flagged, (SID_B, TIMED), False),
         ("a corrupt override file", flagged, (SID_A, "{not json"), False),
@@ -693,7 +694,8 @@ def case_question():
     for label, inp, pass_, lifted in (
         ("timed override", question_input(), (SID_A, TIMED), True),
         ("one-act override", question_input(), (SID_A, bound_once("question-judge")), True),
-        ("one-act override, an agent's call", question_input(agent="a1"), (SID_A, ONCE), False),
+        ("one-act override, an agent's call", question_input(agent="a1"), (SID_A, bound_once("question-judge")), True),
+        ("one blanket one-act override, an agent's call", question_input(agent="a1"), (SID_A, ONCE), False),
         ("no override", question_input(), None, False),
     ):
         r = run_hook(inp, answer=FLAG, pass_=pass_)
@@ -928,7 +930,8 @@ def case_page_override():
     for label, inp, pass_, lifted in (
         ("timed override", flagged, (SID_A, TIMED), True),
         ("one-act override", flagged, (SID_A, bound_once("question-judge")), True),
-        ("one-act override, an agent's call", agent_call, (SID_A, ONCE), False),
+        ("one-act override, an agent's call", agent_call, (SID_A, bound_once("question-judge")), True),
+        ("one blanket one-act override, an agent's call", agent_call, (SID_A, ONCE), False),
         ("no override", flagged, None, False),
     ):
         r = run_hook(inp, answer=PAGE_FLAG, pass_=pass_)
