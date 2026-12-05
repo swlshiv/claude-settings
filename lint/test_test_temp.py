@@ -21,6 +21,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 import uuid
 from unittest import mock
@@ -382,6 +383,36 @@ class LinkedHelper(unittest.TestCase):
         linked.sweep(temp_root, own, now=SYNTHETIC_NOW + _test_temp.MAX_AGE + 60)
         self.assertFalse(os.path.exists(folder),
                          "sweep through the linked helper left an old run folder that nothing holds: held() read the stale tool as held")
+
+
+def stale_hold(path, owner=None):
+    """A merge tool's held_by_live_process from before windows_settled_only: held() calls it with that keyword, so the call raises TypeError."""
+    return False
+
+
+class HeldCallErrors(unittest.TestCase):
+    """held() reads an error raised by the CALL of held_by_live_process as held only when it is an OSError: the process state cannot be read,
+    so the folder is kept, since a removed copy kills a running red-run. Any other error from that call (a TypeError from a stale signature, or a
+    bug in the tool) raises, so the sweep fails loudly instead of keeping every folder. A merge tool that fails to LOAD (an import error or a
+    SystemExit) still reads as held: unknown keeps the folder, the documented rule. This class does not test that path, and does not test it as
+    raising."""
+
+    def setUp(self):
+        self.path = os.path.join(RUN, "%d-%s" % (os.getpid(), uuid.uuid4().hex))
+
+    def held_by(self, call):
+        """held() with the merge tool's call replaced by `call`. The tool is already loaded, so no file is read."""
+        tool = types.SimpleNamespace(held_by_live_process=call)
+        with mock.patch.object(_test_temp, "_MERGE", [tool]):
+            return _test_temp.held(self.path)
+
+    def test_a_call_error_other_than_oserror_raises(self):
+        try:
+            result = self.held_by(stale_hold)
+        except TypeError:
+            return
+        self.fail("held() returned %r for the TypeError its call of held_by_live_process raised, instead of raising it: "
+                  "a stale signature reads as held, so the sweep keeps every folder" % result)
 
 
 if __name__ == "__main__":
