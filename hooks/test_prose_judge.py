@@ -578,14 +578,23 @@ class CostTests(unittest.TestCase):
                         "the refusal line's matched field opens with the durations %r: %r"
                         % (cost_probe.LINE_DURATIONS, fields))
 
-    def test_the_one_call_is_the_settings_row_timeout_with_no_margin(self):
-        # A fail-open judge (decision haiku-prompt-hooks) takes the row whole: a timeout and the app's kill both fail open,
-        # so no margin is kept under the kill (ruling 86e).
+    def test_the_one_call_waits_the_settings_row_less_its_margin(self):
+        # The settings row is the command-hook-timeout row (ruling 86e). The one call ends before it: the row less
+        # judge-margin-prose, less the time spent (ruling 92), so the call's own answer lands before the app's kill.
         row = cost_probe.settings_timeout("prose_judge.py", "PreToolUse")
         self.assertIsNotNone(row, "settings.json has a PreToolUse row for prose_judge.py")
-        self.assertEqual(pj.MODEL_TIMEOUT, row,
-                         "the model call's timeout is %r s, want the settings row's %r s, the command-hook-timeout row"
-                         % (pj.MODEL_TIMEOUT, row))
+        self.assertEqual(row, limits.limit("command-hook-timeout"),
+                         "the settings row is %r s, not the command-hook-timeout row (ruling 86e)" % row)
+        clock = {"COST_CLOCK": "1000", "COST_CLOCK_STEP": "0"}
+        run = self.fire(edit("docs/decisions/x.md"), [[{"ok": True}, None]], env=clock)
+        self.assertEqual(len(run["models"]), 1, "one decisions edit makes one model call, got %r" % run["models"])
+        self.assertLess(run["models"][0]["timeout"], row,
+                        "the one call waits %r s, the whole settings row, so the app's kill can come first"
+                        % run["models"][0]["timeout"])
+        margin, spent = limits.limit("judge-margin-prose"), run["models"][0]["now"] - 1000.0
+        self.assertEqual(run["models"][0]["timeout"], row - margin - spent,
+                         "the one call waits %r s, want the settings row %r s less the margin %r s less the time spent %r s"
+                         % (run["models"][0]["timeout"], row, margin, spent))
 
 
 def main():
