@@ -4113,6 +4113,13 @@ PROBE_SOURCE = r"""import json, os, re, runpy, subprocess, sys
 sys.path.insert(0, sys.argv[1])
 import decision_watch
 
+# FG_CLOCK, when set, is a synthetic clock: time.monotonic reads it, and it moves FG_CLOCK_STEP s at each child start.
+CLOCK = None
+if os.environ.get("FG_CLOCK"):
+    import time as real_time
+    CLOCK = [float(os.environ["FG_CLOCK"])]
+    real_time.monotonic = lambda: CLOCK[0]
+
 
 # FG_STUB_PICK is a JSON list of [item id, phrase]. The answer names, for each pair, the first candidate line of
 # the prompt whose text holds the phrase, so a case names a candidate by its words, not by its ref.
@@ -4129,10 +4136,12 @@ def pick(prompt):
 
 
 def stub(prompt, model=decision_watch.MODEL, timeout=decision_watch.MODEL_TIMEOUT, shape=None,
-         effort="xhigh"):
+         effort="xhigh", **rest):
+    entry = {"prompt": prompt, "model": model, "timeout": timeout, "effort": effort}
+    if CLOCK is not None:
+        entry["now"] = CLOCK[0]  # the clock at the call: the time spent before it is this minus the start
     with open(os.environ["FG_STUB_LOG"], "a", encoding="utf-8") as f:
-        f.write(json.dumps({"prompt": prompt, "model": model, "timeout": timeout,
-                            "effort": effort}) + "\n")
+        f.write(json.dumps(entry) + "\n")
     if os.environ.get("FG_STUB_DROP"):
         path, prefix = json.loads(os.environ["FG_STUB_DROP"])
         with open(path, encoding="utf-8") as f:
@@ -4153,6 +4162,8 @@ class CountingPopen(subprocess.Popen):
         if log and argv and argv[0].replace("\\", "/").rsplit("/", 1)[-1].lower() in ("git", "git.exe"):
             with open(log, "a", encoding="utf-8") as f:
                 f.write(" ".join(argv) + "\n")
+        if CLOCK is not None:
+            CLOCK[0] += float(os.environ.get("FG_CLOCK_STEP") or 0)
         super().__init__(args, *rest, **kwargs)
 
 
@@ -5721,16 +5732,41 @@ def case_fixture_git_has_no_wall_clock_bound():
     check(name + ": no call times out", not timed_out, "; ".join(timed_out))
 
 
-def case_repeat_check_keeps_its_inner_limit():
-    """Control (ruling 86e). The repeat check is fail-closed: a timeout leaves a note that repeats are not checked. Ruling
-    86e moves the fail-open judges only, so this limit keeps its value until the owner's margin answer (PR 2)."""
-    import feedback_guard
-    check("repeat check: REPEAT_TIMEOUT keeps its 45 s inner limit", feedback_guard.REPEAT_TIMEOUT == 45,
-          "REPEAT_TIMEOUT is %r" % (feedback_guard.REPEAT_TIMEOUT,))
+def case_repeat_check_waits_the_time_left_of_its_row():
+    """The repeat check is fail-soft: a timeout leaves a note that repeats are not checked, and its items count as judged.
+    It waits the command-hook-timeout row less its margin row judge-margin-repeat-check less the time spent (ruling 86e,
+    pick 92b). Two Stops on a synthetic clock, the second with 10 s more spent before its call, show the limit falls by that
+    difference; that check reads no margin row. The margin row then gives the exact limit at no time spent."""
+    runs = {}
+    for label, step in (("fast", 0), ("slow", 10)):
+        sid = "repeat-clock-" + label
+        root = repeat_repo(sid, step=True, debt=True)
+        cfg = new_cfg()
+        capture(cfg, sid, MSG_ONE, cwd=root)
+        add_item(cfg, sid, ITEM_LINE)
+        _, runs[label] = stop(cfg, sid, root, answer=repeat_answer(ITEM_ID),
+                              extra_env={"FG_CLOCK": "1000", "FG_CLOCK_STEP": str(step)})
+    fast, slow = runs["fast"], runs["slow"]
+    one_each = len(fast) == 1 and len(slow) == 1
+    check("repeat check, clock: one model call per Stop", one_each, (fast, slow))
+    if not one_each:
+        return
+    spent_fast, spent_slow = fast[0]["now"] - 1000.0, slow[0]["now"] - 1000.0
+    moved = spent_slow > spent_fast
+    check("repeat check, clock: the second Stop spends time before its call", moved, (spent_fast, spent_slow))
+    falls = fast[0]["timeout"] - slow[0]["timeout"] == spent_slow - spent_fast
+    check("repeat check: the limit falls by the time spent, so it is not a fixed limit", falls,
+          "%r s after %r s spent, %r s after %r s spent" % (fast[0]["timeout"], spent_fast, slow[0]["timeout"], spent_slow))
+    if not (moved and falls):
+        return
+    margin = limits.limit("judge-margin-repeat-check")
+    exact = fast[0]["timeout"] == limits.limit(limits.COMMAND_HOOK_ROW) - margin - spent_fast
+    check("repeat check: the limit is the 600 s row less its margin less the time spent", exact,
+          "%r s, margin %r s, spent %r s" % (fast[0]["timeout"], margin, spent_fast))
 
 
 CASES = (
-    case_repeat_check_keeps_its_inner_limit,
+    case_repeat_check_waits_the_time_left_of_its_row,
     case_every_owner_message_is_captured,
     case_notices_are_never_captured,
     case_agent_hand_back_is_never_captured,
