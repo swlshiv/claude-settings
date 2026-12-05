@@ -63,7 +63,7 @@ Rule `usage-brake` refuses calls from the `tool.call` hook once the account's us
 
 - **90%.** Refused: `Workflow`, the two session starts, and each `Agent` or `Task` spawn, unless its type is `reviewer`, `refuter` or `Explore`, or its brief's first non-blank line begins `Round 2 of 3`, `Round 3 of 3` or `Fix check`.
 - **93%.** One `/safe-stop` prompt per crossing. The store key `brake:<id>` marks it, so a reload does not send it again. `session.end` removes the key.
-- **97%.** Every main and agent call is refused, except, in the main session only, one `git push`, `git status`, `git add` or `git commit` line (no second command; a fd duplicate such as `2>&1` is not one) and a write to the session's own handoff file. Every agent call is refused. A session pick (decision `usage-brake`), not an owner ruling.
+- **97%.** Every main and agent call is refused, except, in the main session only, one `git push`, `git status`, `git add` or `git commit` line (no second command; the chaining list in decision `usage-brake` says which shapes chain, and a fd duplicate such as `2>&1` does not) and a write to the session's own handoff file. Every agent call is refused. A session pick (decision `usage-brake`), not an owner ruling.
 - **Override.** `hooks/override.py` `take`, in one python start per refusal. The same start writes the `guard.log` line. A start that fails leaves the refusal standing.
 - **Not covered.** Whether a refusal reaches calls inside agents is unmeasured (decision `usage-brake`, open points). An account whose host raises no `session.measure` reading never brakes.
 
