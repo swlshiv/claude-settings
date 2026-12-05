@@ -759,17 +759,15 @@ try {
     Remove-Item -Recurse -Force $LhRoot -ErrorAction SilentlyContinue
 }
 
-# ---- hookgone / hookkeep / hookwrite: the git post-merge hook that refreshes settings.json after a pull ----
-# Owner go 02:05 CST Dec 4 (fb-0205-1) replaces the 2026-10-22 ruling that removed the marked hook when symlinks
-# work. settings.json is a regular file now, written in place, so the marked hook stays in every mode: it reruns
-# install.ps1 when settings.json changes, and a plain `git pull` refreshes settings.json. The install log's hook=
-# field says `installed`. A post-merge hook without the marker is not ours and stays byte for byte. When symlinks
+# ---- hookgone / hookkeep / hookwrite: the git post-merge hook install.ps1 keeps only for copy mode ----
+# Owner ruling 2026-10-22 (stale-postmerge-hook): when symlinks work, install.ps1 removes its own
+# post-merge hook, the one that carries the marker line, and the install log's hook= field says
+# `removed`. A post-merge hook without the marker is not ours and stays byte for byte. When symlinks
 # fail, the marked hook is still written.
 # hookgone1: the run that makes the links. hookgone1b: a rerun over links already made, the early exit
-# a machine that installed once takes every time. Both keep their ids from the removal ruling and now expect
-# the marked hook present. hookkeep1: an unmarked hook, both runs. hookwrite1: copy mode, forced, over a stale
-# marked hook. hookkeep1 and hookwrite1 go red if the install touches an unmarked hook, or copy mode leaves a
-# marked hook stale.
+# a machine that installed once takes every time. hookkeep1: an unmarked hook, both runs. hookwrite1:
+# copy mode, forced, over a stale marked hook. hookkeep1 and hookwrite1 pass on a build without the
+# removal; they go red if the removal is too wide or runs in copy mode.
 # hookkeepagents1: links for settings.json but a copied skill, so the hook stays (decision
 # post-merge-hook-is-a-fallback, copied files keep refreshing); hookkeepagents1b is the rerun.
 # hookgonefail1: a marked hook that cannot be deleted must not stop the run summary line, and the
@@ -870,9 +868,9 @@ try {
         Check "$($hgRun.Name) fixture: skills\sample-skill is a link, so link mode ran ($($hgRun.Say))" $hgLinked
         Check "$($hgRun.Name): settings.json is a regular file, not a link (the install writes it in place)" ((Test-Path -LiteralPath $hgSet -PathType Leaf) -and -not (Test-ReparsePoint $hgSet))
         Check "$($hgRun.Name): install.ps1 exits 0" ($hgRes.Exit -eq 0)
-        Check "$($hgRun.Name): the marked post-merge hook stays in the clone's .git\hooks when links work, so a pull refreshes settings.json" ($null -ne $hgText -and $hgText.Contains($HookMarker))
-        Check "$($hgRun.Name): the install log's hook= field says installed" ($hgMode -eq 'installed')
-        if ($null -eq $hgText -or $hgMode -ne 'installed') { Write-Host "  $($hgRun.Name): hook file present: $($null -ne $hgText); log hook= '$hgMode'" }
+        Check "$($hgRun.Name): the marked post-merge hook is gone from the clone's .git\hooks" ($null -eq $hgText)
+        Check "$($hgRun.Name): the install log's hook= field says removed" ($hgMode -eq 'removed')
+        if ($null -ne $hgText -or $hgMode -ne 'removed') { Write-Host "  $($hgRun.Name): hook file present: $($null -ne $hgText); log hook= '$hgMode'" }
         if ($hgRes.Exit -ne 0) { Write-Host "  $($hgRun.Name) output: $($hgRes.Text)" }
     }
 } finally {
