@@ -7,11 +7,11 @@ Pinned contract:
 - by_rule counts deny/ask/noted only. A rule seen only in other decisions has no by_rule row.
 - other keeps raw lines verbatim, trailing newline stripped, in log order, window applied.
 - unreadable counts lines with fewer than 4 tab fields or a bad timestamp, window-independent.
-  Field 5 is everything after the 4th tab, so extra tabs stay in the matched text.
+  Field 5 is the matched text. A seventh field is an agent id: its own value, never in the matched text.
 - main() returns 0 and prints render(...). A missing log prints "unreadable: log not found".
 - Session column: a line with six tab fields
-  carries the hook's session_id as field 6, last. A line with five fields, or a "-" in field 6,
-  reads as "unknown session". --session <id> keeps the lines of one session, exact match.
+  carries the hook's session_id as field 6. A seventh field, written only for a call an agent made, is
+  that agent's id. A line with five fields, or a "-" in field 6, reads as "unknown session". --session <id> keeps the lines of one session, exact match.
   --by-session prints counts per session, by rule and decision. The session value is a label
   only: it never changes a decision, a rule, or the other list.
 - One reader: no file outside this one may parse guard.log lines. OneReaderTests checks it.
@@ -112,8 +112,8 @@ class SummarizeTests(unittest.TestCase):
         self.assertEqual(self.s["unreadable"], 3)  # no tabs, bad timestamp, 3 fields
         self.assertEqual(glr.summarize([], 7, NOW)["unreadable"], 0)
 
-    def test_extra_tabs_stay_in_matched_text_line_is_readable(self):
-        # The "multi" line holds a, b, c after the rule: counted as a deny, not unreadable.
+    def test_extra_tabs_keep_the_line_readable(self):
+        # The "multi" line holds a, b, c after the rule: a deny, not unreadable. Its session is b and c is an agent id.
         self.assertEqual(self.s["by_rule"]["multi"]["deny"], 1)
 
 
@@ -184,14 +184,17 @@ class MainTests(unittest.TestCase):
 
 # ----------------------------------------------------------- the session column
 #
-# Six fields: time, tool, decision, rule, matched, session. Session is LAST, so every old reader
-# keeps its index 0..4. The writer folds whitespace in matched, so matched never holds a tab.
+# Six fields: time, tool, decision, rule, matched, session. Session follows matched, so every old reader
+# keeps its index 0..4. A call an agent made adds its agent id as a seventh field. The writer folds whitespace
+# in matched, so matched never holds a tab.
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 READER = "lint/guard_log_report.py"
 HOOKS_DIR = os.path.join(REPO_ROOT, "hooks")
 SID = "9f2c4e1a-7b3d-4c8e-9a10-5d6e7f8a9b0c"
 OTHER_SID = "4d1e2f3a-0b9c-4d8e-8f7a-6b5c4d3e2f1a"
+AGENT_ID = "a19ea05ec23f7886a"  # an agent id: 17 hex digits, the shape a launch result gives
+AGENT_ID_2 = "a7c3e9d1b40f2a5e6"
 UNKNOWN = "unknown session"
 BY_SESSION_HEADER = "| session | rule | deny | ask | noted |"
 OLD_ONLY = [
@@ -582,8 +585,8 @@ class OneReaderTests(unittest.TestCase):
 # - "-" is reserved for the placeholder. A hook id of "-" is written as "-", so it reads as
 #   unknown session. --session - selects the unknown lines. A real "-" session cannot be told apart
 #   in one column without an escape, and none is added.
-# - The session cell is field 6 (index 5) only. A tab beyond field 6 stays in matched text, and the
-#   cell never holds a raw tab.
+# - The session cell is field 6 (index 5) only. A seventh field is an agent id, held apart from the matched
+#   text, and the cell never holds a raw tab.
 # - --by-session prints at most BY_SESSION_ROWS rows, most denies first, then "... and K more".
 
 class SessionReaderNitTests(unittest.TestCase):
@@ -601,17 +604,24 @@ class SessionReaderNitTests(unittest.TestCase):
         self.assertIn("| merge-main | 2 | 0 | 0 |", out)  # the "-" line and the five-field line
         self.assertNotIn("| shared-tree |", out)  # SID's line is not unknown
 
-    def test_seven_field_line_puts_no_raw_tab_in_the_session_cell(self):
+    def test_seven_field_line_splits_session_and_agent_from_matched_text(self):
         now = datetime.now()
         lines = ["\t".join([hours_ago(now, 1), "Bash", "deny", "multi", "a", "b", "c"])]
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as folder:
             path = write_log(os.path.join(folder, "guard.log"), lines)
             rc, out = run_main(["--log", path, "--by-session", "--days", "7"])
         self.assertEqual(rc, 0)
-        self.assertIn("| b | multi | 1 | 0 | 0 |", out)  # field 6 only; "c" stays in matched
+        self.assertIn("| b | multi | 1 | 0 | 0 |", out)  # field 6 is the session; "c" is the agent id
         for line in out.splitlines():
             if line.startswith("|"):
                 self.assertNotIn("\t", line)
+        # A realistic refusal by an agent: the session is field 6, the agent id field 7, and neither is matched text.
+        subject_line = "\t".join([hours_ago(now, 1), "Bash", "noted", "subject-unread", "git reset --hard HEAD",
+                                  SID, AGENT_ID])
+        row = glr.parse_line(subject_line)
+        self.assertEqual(row.session, SID, "scope: the session cell is field 6")
+        self.assertEqual(row.matched, "git reset --hard HEAD", "the matched text took the agent id too")
+        self.assertIn(AGENT_ID, tuple(row), "the agent id is not held as its own value")
 
     def test_by_session_output_is_bounded_and_sorted_by_denies(self):
         limit = getattr(glr, "BY_SESSION_ROWS", None)  # the reader's named constant
@@ -691,15 +701,19 @@ def _unread_turn(folder, guard_lines):
 
 
 def _report_with_config(dw, hook, config):
-    saved = os.environ.get("CLAUDE_CONFIG_DIR")
+    """The config report with CLAUDE_CONFIG_DIR set to `config` and DW_REAL_CONFIG_DIR unset: collect_unread reads
+    the real name first, so an inherited value would send the read to another guard.log."""
+    saved = {key: os.environ.get(key) for key in ("CLAUDE_CONFIG_DIR", "DW_REAL_CONFIG_DIR")}
     os.environ["CLAUDE_CONFIG_DIR"] = config
+    os.environ.pop("DW_REAL_CONFIG_DIR", None)
     try:
         return dw.config_report(hook)
     finally:
-        if saved is None:
-            os.environ.pop("CLAUDE_CONFIG_DIR", None)
-        else:
-            os.environ["CLAUDE_CONFIG_DIR"] = saved
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 
 def _report_with_reader_blocked(dw, hook, config):
@@ -720,6 +734,13 @@ def _report_with_reader_blocked(dw, hook, config):
 OFFSET_UNREAD_LINES = [
     "2026-10-12T10:02:00-05:00\tBash\tnoted\tsubject-unread\tgit clean -fd\t" + SID,
     "2026-10-12T10:03:00+05:00\tBash\tnoted\tsubject-unread\tgit rebase origin/main\t-",
+]
+
+# Two agents of one session were refused the same command. Each refusal line ends in the agent id as a seventh
+# field. The notice must name the command once, and no agent id may reach it.
+AGENT_UNREAD_LINES = [
+    "2026-10-12T10:04:00\tBash\tnoted\tsubject-unread\tgit reset --hard HEAD\t" + SID + "\t" + AGENT_ID,
+    "2026-10-12T10:05:00\tBash\tnoted\tsubject-unread\tgit reset --hard HEAD\t" + SID + "\t" + AGENT_ID_2,
 ]
 
 
@@ -788,6 +809,23 @@ class UnreadNotesFailOpenTests(unittest.TestCase):
                 else:
                     sys.modules.pop("guard_log_report", None)
         self.assertNotesNamed(blocked)
+
+    def test_two_agents_refusing_one_command_name_it_once_and_no_agent_id(self):
+        # The split fallback (reader blocked) cuts at five fields, so it dedupes the command: the control.
+        # The reader must dedupe it too, so the agent ids stay out of the matched text.
+        subject = "git reset --hard HEAD"
+        dw = _load_decision_watch()
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as folder:
+            hook, config = _unread_turn(folder, AGENT_UNREAD_LINES)
+            healthy = _report_with_config(dw, hook, config)
+            blocked = _report_with_reader_blocked(dw, hook, config)
+        self.assertIn("The guard could not read the subject", healthy, "scope: the healthy notice is live")
+        self.assertIn("The guard could not read the subject", blocked, "scope: the blocked notice is live")
+        self.assertEqual(blocked.count(subject), 1, "control: the split fallback names the command once")
+        self.assertEqual(healthy.count(subject), 1,
+                         "the reader names the command once per turn; agent ids in matched text stop the dedupe")
+        self.assertNotIn(AGENT_ID, healthy, "agent id %s reached the notice" % AGENT_ID)
+        self.assertNotIn(AGENT_ID_2, healthy, "agent id %s reached the notice" % AGENT_ID_2)
 
 
 # ------------------------------------ a guard.log line that carries its UTC offset

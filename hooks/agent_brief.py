@@ -4,6 +4,8 @@
 Decision agents-get-standing-rules. Prints `hookSpecificOutput` with `hookEventName` "SubagentStart" and
 `additionalContext` (Claude Code hooks reference). The scope line varies by `agent_type` from
 the hook input; an unknown or missing type gets the general scope text.
+The brief ends with the time line `local_time.agent_context` gives, so SubagentStart starts this one hook. A failure
+here still prints that line alone, as the separate hook did; a local_time that fails drops only that line.
 Advisory, fail-open by design: on any error it prints one stderr line and exits 0, so a defect here never
 stops an agent from starting.
 """
@@ -13,9 +15,38 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # a runner other than `python agent_brief.py` still finds guard_core
 try:
+    from local_time import agent_context  # noqa: E402  the one home of the time line
+except Exception as e:  # the brief goes out without the time line
+    print(f"agent_brief: time line not loaded: {e}", file=sys.stderr)
+    agent_context = None
+
+
+def time_line():
+    """The time line for the brief, or None when local_time did not load or its clock fails."""
+    if agent_context is None:
+        return None
+    try:
+        return agent_context()
+    except Exception as e:
+        print(f"agent_brief: time line not built: {e}", file=sys.stderr)
+        return None
+
+
+def time_only():
+    """The failure path: prints the time line alone, as the separate local_time hook did when this one failed.
+    Silent when that fails too: the caller's stderr line already named the failure."""
+    try:
+        text = agent_context()
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": text}}))
+    except Exception:
+        pass
+
+
+try:
     from guard_core import AUTHOR_ROLE, MARK_START, REFUTER_ROLE, mark_role  # noqa: E402  the one home of the role names and the role mark
 except Exception as e:  # fail open, as the docstring says: READ_ONLY and SCOPE need the name, so stop here with exit 0
     print(f"agent_brief: {e}", file=sys.stderr)
+    time_only()
     sys.exit(0)
 
 # The reset ban names the flags the guard refuses, read from its constant at load, so the brief and the guard agree.
@@ -108,14 +139,15 @@ def fit_brief(head, items, tail):
         return "\n".join([head] + list(items) + ([tail] if tail else []))
 
 
-def build(agent_type, form=None, notes=()):
+def build(agent_type, form=None, notes=(), when=None):
     key = agent_type.lower() if isinstance(agent_type, str) else agent_type  # the match ignores case
     writes = key not in {t.lower() for t in READ_ONLY}
     lines = [t for always, t in COMMON if (always or writes) and t is not None]  # a reset line that did not load is None
     head = "\n".join(lines).format(scope=next((v for k, v in SCOPE.items() if k.lower() == key), GENERAL))
     items = ["- " + rule for rule in notes]  # a rule may hold braces: none of it goes through format()
     # a form may hold braces, so it stays out of format()
-    tail = ("- Cite a record in this repo's form: %s. Any other wrapper around a slug stays dead text." % form) if form else ""
+    cite = ("- Cite a record in this repo's form: %s. Any other wrapper around a slug stays dead text." % form) if form else ""
+    tail = "\n".join(part for part in (cite, when) if part)  # the time line sits in the tail, so a cut keeps it whole
     return fit_brief(head, items, tail)
 
 
@@ -140,10 +172,11 @@ def main():
             notes = ()
             print(f"agent_brief: note rules not read: {e}", file=sys.stderr)
         out = {"hookSpecificOutput": {"hookEventName": "SubagentStart",
-                                      "additionalContext": build(agent_type, form, notes)}}
+                                      "additionalContext": build(agent_type, form, notes, time_line())}}
         print(json.dumps(out))
     except Exception as e:  # advisory hook: fail open; one stderr line shows in --debug
         print(f"agent_brief: {e}", file=sys.stderr)
+        time_only()
     return 0
 
 

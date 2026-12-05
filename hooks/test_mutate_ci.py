@@ -82,6 +82,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(REPO, "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py)
 import mutate_guard  # noqa: E402  REPORT_TARGETS, and the mode entry points once built
 import mutate_shared  # noqa: E402
 import rule_audit  # noqa: E402  SECTION_DIR's one ast reader (lint/rule_audit.py)
@@ -1340,7 +1341,8 @@ class ReportSummaryTests(unittest.TestCase):
         summary = os.path.join(folder, "summary.md")
         env = dict(os.environ, TOOL=tool, PROFILE="claude_settings", LIMIT="10", BUDGET="300", SUITE_TIMEOUT="180",
                    BASE_REF="main", EVENT="pull_request", OUT=os.path.join(folder, "out"), GITHUB_STEP_SUMMARY=summary)
-        proc = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", script], cwd=repo, env=env,
+        bash = find_git_bash() or "bash"  # never the System32 WSL launcher on Windows
+        proc = subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", script], cwd=repo, env=env,
                               capture_output=True, text=True, encoding="utf-8")
         text = ""
         if os.path.isfile(summary):
