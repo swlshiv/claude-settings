@@ -72,6 +72,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -97,8 +98,10 @@ SID_A, SID_B = "ses00001", "ses00002"
 ALLOW = '{"ok": true}'
 FLAG = '{"ok": false, "reason": "roles-brief-contents: name the files and the check that proves it done."}'
 FUTURE, PAST = "2099-01-01T00:00:00+00:00", "2000-01-01T00:00:00+00:00"
-TIMED = {"kind": "timed", "until": FUTURE}
-ONCE = {"kind": "once", "until": FUTURE, "id": "0" * 32}
+# A grant is (kind, until) or (kind, until, rule). write_pass hands it to override._write_override, the one home of the
+# file's shape, so no fixture holds a hand-built copy of that shape.
+TIMED = ("timed", FUTURE)  # a blanket timed override: `override 15m`
+ONCE = ("once", FUTURE)  # a blanket one-act override: a bare `override` with no refusal in the log for it to bind
 MARK = "BRIEFMARK-7d2e"
 AGENT_MODEL, QUESTION_MODEL = "claude-sonnet-5-5", "claude-opus-5-5"
 # The waiting page of a fixture repo. lint/layout.py reads it from .claude/layout-extras.json, key
@@ -343,11 +346,24 @@ def detail(r):
         r.code, r.out[:200], r.err[-200:], len(r.calls), r.git, r.loaded, r.imports, r.log[-200:])
 
 
-def write_pass(cfg, session, body):
+def bound_once(rule):  # a bare `override` typed after a refusal of `rule`: the scoped one-act grant that binds it
+    return ("once", FUTURE, rule)
+
+
+def write_pass(cfg, session, grant):
+    """The owner's grant, written by override._write_override. A str is a file body written as it stands: a corrupt file,
+    which no writer makes, so no writer can stand for it."""
     folder = os.path.join(cfg, "state", "override")
-    os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, session + ".json"), "w", encoding="utf-8") as f:
-        f.write(body if isinstance(body, str) else json.dumps(body))
+    path = os.path.join(folder, session + ".json")
+    if isinstance(grant, str):
+        os.makedirs(folder, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(grant)
+        return
+    if override is None:
+        raise RuntimeError("hooks/override.py does not import, so no grant file can be written")
+    kind, until, *rule = grant
+    override._write_override(session, path, kind, datetime.fromisoformat(until), *rule)
 
 
 def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None):
@@ -567,10 +583,10 @@ def case_agent_override():
     agent_call = spawn_input("builder", model="sonnet", agent="a1")
     for label, inp, pass_, lifted in (
         ("timed override", flagged, (SID_A, TIMED), True),
-        ("one-act override", flagged, (SID_A, ONCE), True),
+        ("one-act override", flagged, (SID_A, bound_once("spawn-judge")), True),
         ("timed override, an agent's call", agent_call, (SID_A, TIMED), True),
         ("one-act override, an agent's call", agent_call, (SID_A, ONCE), False),
-        ("an ended override", flagged, (SID_A, dict(TIMED, until=PAST)), False),
+        ("an ended override", flagged, (SID_A, ("timed", PAST)), False),
         ("another session's override", flagged, (SID_B, TIMED), False),
         ("a corrupt override file", flagged, (SID_A, "{not json"), False),
         ("no override", flagged, None, False),
@@ -676,7 +692,7 @@ def case_question():
           and r.reason().rstrip().endswith(override.offer("question-judge").strip()), r.reason()[-160:])
     for label, inp, pass_, lifted in (
         ("timed override", question_input(), (SID_A, TIMED), True),
-        ("one-act override", question_input(), (SID_A, ONCE), True),
+        ("one-act override", question_input(), (SID_A, bound_once("question-judge")), True),
         ("one-act override, an agent's call", question_input(agent="a1"), (SID_A, ONCE), False),
         ("no override", question_input(), None, False),
     ):
@@ -911,7 +927,7 @@ def case_page_override():
     flagged, agent_call = page_input("set", good_page_item()), page_input("set", good_page_item(), agent="a1")
     for label, inp, pass_, lifted in (
         ("timed override", flagged, (SID_A, TIMED), True),
-        ("one-act override", flagged, (SID_A, ONCE), True),
+        ("one-act override", flagged, (SID_A, bound_once("question-judge")), True),
         ("one-act override, an agent's call", agent_call, (SID_A, ONCE), False),
         ("no override", flagged, None, False),
     ):
