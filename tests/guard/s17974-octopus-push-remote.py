@@ -98,6 +98,8 @@ sh("octopus-push: a push whose remote cannot be fetched is refused, and the reas
 # The same broken remote, read for the remedy. The stale-refs sentence is in this refusal, and it must not name the
 # forbidden target after `Remedy:`. The case above passes on the same refusal, because it reads only the sentence.
 # The scope is read first: the refusal must be the stale-refs variant, so the remedy judged is the one that sentence adds to.
+# The offer line names the rule id, so the id's word may ride in it (decision owner-override, option 91a). The remedy
+# check reads the stale-refs sentence and the two-parent form, and the tail check holds the refusal to the offer line.
 OCT_BROKEN_REMEDY_LABEL = ("octopus-push: a refusal on a failed fetch names the two-parent form in its remedy, and not "
                            "the forbidden target")
 
