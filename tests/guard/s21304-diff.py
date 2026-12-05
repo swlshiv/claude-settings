@@ -341,7 +341,7 @@ def diff_refusal_case():
                                   os.path.join(DIFFROOT, label), agent_type, agent_id)
         if out:
             problems.append("%s: expected silent allows, got %r" % (label, out[:60]))
-        hits = [r for r in rows if len(r) == 6 and r[2] == "noted" and r[3] == rule]  # six: session last
+        hits = [r for r in rows if len(r) in (6, 7) and r[2] == "noted" and r[3] == rule]  # session is field six; an agent id may follow
         if len(hits) != 3:
             problems.append("%s: expected 3 noted/%s lines, found %d" % (label, rule, len(hits)))
     return (not problems), ("; ".join(problems) or "builder refused at three calls; each author diff logged and allowed")
