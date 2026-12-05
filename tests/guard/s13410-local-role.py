@@ -554,7 +554,7 @@ sh("triage-lease: a cloud session that holds lease/triage, whose tags were set a
 #
 # Decision lease and decision session-tiers: in a cloud session, a hat lease proves the merge role its hat names where a
 # cs-build tag proves it today. lease/batch-runner proves `merge --role batch-runner` and a cloud `merge <pr> --confirm`;
-# a coordinator, triage or consultant lease proves `--role standing`. The tag stays a second proof in this part. The lease
+# a coordinator, triage, consultant or batch-runner lease proves `--role standing`. The tag stays a second proof. The lease
 # is read only in a cloud session (guard_core.is_cloud), at the checkout the call acts in: the hook's cwd for `--role`, the
 # target of -C or --repo-dir for `--confirm`. A lease another session holds, a free, given-back or lifted lease, and an
 # unreadable remote each prove nothing. Each RED case below is refused on origin/main, where no cs-build tag and no cs-repo
@@ -654,7 +654,7 @@ hat_case("merge 12 --confirm is refused when another session holds lease/batch-r
 hat_case("merge 12 --confirm is refused when lease/batch-runner is free", "deny", HAT_CONFIRM, HB_FREE, rule=HAT_CONFIRM_RULE)
 hat_case("merge 12 --confirm is refused when lease/batch-runner cannot be read", "deny",
          HAT_CONFIRM, HB_MISSING, rule=HAT_CONFIRM_RULE)
-# Revoke (Sim Manager's pick 2): the merge tool's role file names batch-runner, so the guard reads the lease again at confirm.
+# Revoke: the merge tool's role file names batch-runner, so the guard reads the lease again at confirm.
 # A give-back or a lift refuses that confirm, though the file says batch-runner.
 hat_case("a cloud session that recorded batch-runner, then gave lease/batch-runner back, is refused merge 12 --confirm", "deny",
          HAT_CONFIRM, HB_GIVEN, rule=HAT_CONFIRM_RULE, config=HAT_ROLE_FILE)
@@ -667,7 +667,7 @@ hat_case("merge 12 --confirm is refused after a set_session_tags call, with the 
          HAT_CONFIRM, HB_HELD, rule=HAT_CONFIRM_RULE, transcript=HAT_TAGS_AFTER)
 hat_case("a local session with the remote id and CS_SESSION_ROLE is refused merge 12 --confirm, with the lease held", "deny",
          HAT_CONFIRM, HB_HELD, rule=HAT_CONFIRM_RULE, env=dict(ROLE_ENV, CS_SESSION_ROLE="batch-runner"), config=LT_EMPTY)
-# Picks 4 (Sim Manager, Dec 4, 2026): a batch-runner confirm reads lease/batch-runner only. A build that reads any hat lease in
+# A batch-runner confirm reads lease/batch-runner only. A build that reads any hat lease in
 # the checkout would allow this: the session holds lease/triage in o/r, and its tag proves batch-runner in o/a only.
 hat_case("a batch runner whose tag names o/a is refused a confirm in o/r, where it holds only lease/triage", "deny",
          HAT_CONFIRM, LT_HELD_CLOUD, rule=HAT_CONFIRM_RULE, transcript=HAT_RUNNER_A)
