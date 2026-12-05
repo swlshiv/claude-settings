@@ -10,7 +10,7 @@
 #   ~/.claude/lint/*         -> STE linter and report guard: local symlinks into the repo
 #   ~/.claude/hooks/*        -> PreToolUse guard + session-start line: local symlinks into the repo
 #   ~/.claude/skills/<name>  -> one whole-directory symlink per shipped skill, local
-#   ~/.claude/settings.json  -> local: symlink to <repo>/settings.json
+#   ~/.claude/settings.json  -> local: regular file, written in place from <repo>/settings.json
 #                               cloud: generated copy of settings.json plus a SessionStart hook
 #                                      that re-runs this script, so every new cloud session pulls
 #                                      the latest files from GitHub.
@@ -803,7 +803,7 @@ retire_and_record() {
 # now is a person's own and gets backed up; once it exists, every local run after the first
 # treats a real file at a landed name as its own prior copy. Written once, at the end of a
 # successful local run, below. (The settings.json block also reads it, only to pick the
-# first-ever backup name settings.json.orig; it always backs up a plain file.)
+# first-ever backup name settings.json.orig.)
 COPY_MARKER="$CLAUDE_DIR/.claude-settings-installed"
 FIRST_LOCAL_RUN=1
 [ "$CLOUD" = 1 ] || [ ! -e "$COPY_MARKER" ] || FIRST_LOCAL_RUN=0
@@ -1279,14 +1279,14 @@ FIRES_JQ='def fires($s): (.matcher // "") as $m
 # before the refresh replaced them. The generated file therefore drops those entries, and the
 # install runs them itself once the hooks are linked (see "cloud startup entries" below).
 # The refresh hook hands its stdin to install.sh, which reads the session source from it.
-# Locals get no refresh hook: their settings.json is a symlink into the clone.
+# Locals get no refresh hook: the local install writes their settings.json in place, from the pin.
 # A file that cannot be written fails the stage: a generation with no settings.json never goes live.
 cloud_settings() {
   cs_out="$1"
   HOOK_CMD='i=$(cat); curl -fsSL '"${RAW}"'/install.sh | CS_HOOK_INPUT="$i" bash -s -- --cloud'
   SRC_SHA=$(git -C "$SRC" rev-parse --short HEAD 2>/dev/null) || SRC_SHA="no git"
   if command -v jq >/dev/null 2>&1; then
-    # merge/cloud_allow.json: the `merge --confirm` and `merge --role` allow rules only a cloud session gets (a local settings.json links to the repo's, which holds only read-only merge modes and no --confirm or --role rule).
+    # merge/cloud_allow.json: the `merge --confirm` and `merge --role` allow rules only a cloud session gets (a local settings.json is a copy of the repo's, which holds only read-only merge modes and no --confirm or --role rule).
     # Read from the source checkout, never from main: launch.py's fallback and --dev run the checkout's own merge.py, and
     # the file landed in the same commit as that merge.py's role check. A checkout without the file gets no rules.
     ALLOW_FILE="$SRC/merge/cloud_allow.json"
@@ -1411,29 +1411,44 @@ fi
 # ---- ~/.claude/settings.json, local ------------------------------------------------------------
 # Cloud wrote its settings.json into the generation (cloud_settings, above) and linked it with the rest.
 if [ "$CLOUD" != 1 ]; then
-  # Local: symlink, so `git pull` in the clone is the whole update.
-  if [ -L "$TARGET_JSON" ] && [ "$(readlink "$TARGET_JSON")" = "$SRC/settings.json" ]; then
-    log "$TARGET_JSON already links to $SRC/settings.json"
-  else
-    # A real file here (not a symlink): on the first local install ever, it is a person's
-    # own settings.json; after that, a real file may be this installer's own earlier copy
-    # (a no-symlink-rights machine where `ln -sfn` fell back to copying). Either way it is
-    # backed up, and only the newest settings.json.bak.<time>.<pid> stays. This is the one exception to
-    # D: copy-mode-overwrites-no-backup; skill and agent copies are still replaced with no backup.
-    if [ -e "$TARGET_JSON" ] && [ ! -L "$TARGET_JSON" ]; then
-      # The first-ever backup is settings.json.orig, kept for good (never overwritten, never
-      # pruned). Any other backup is settings.json.bak.<time>.<pid>, and only the newest stays.
+  # Local: a regular file, written in place (same file, same inode), never a link. A running session
+  # re-reads an in-place edit within seconds but never sees a link swapped (owner go 02:05 CST Dec 4,
+  # fb-0205-1). A link an older install left is backed up like a file when its target holds an edit, then
+  # removed first, so the write never goes through it into the checkout. SETTINGS_SHA_FILE holds the hash of what this installer last wrote: a real file
+  # that differs from both that and the source was edited by a person or an app, so it is backed up
+  # first. The first-ever backup is settings.json.orig, kept for good (never overwritten, never
+  # pruned). Any other backup is settings.json.bak.<time>.<pid>, and only the newest stays. Skill and
+  # agent copies are still replaced with no backup (D: copy-mode-overwrites-no-backup).
+  SETTINGS_SHA_FILE="$CLAUDE_DIR/state/settings-last-write.sha256"
+  src_sha=$(sha256_of < "$SRC/settings.json")
+  # -f follows a link, so a link to a file is judged and backed up by its target's content: an app that wrote
+  # through the old link edited the target. A dangling link has nothing to back up.
+  if [ -f "$TARGET_JSON" ]; then
+    cur_sha=$(sha256_of < "$TARGET_JSON")
+    last_sha=$(cat "$SETTINGS_SHA_FILE" 2>/dev/null)
+    if [ "$cur_sha" != "$last_sha" ] && [ "$cur_sha" != "$src_sha" ]; then
       PRUNE=1; BAK="$TARGET_JSON.bak.$(date +%Y%m%d%H%M%S).$$"
       if [ "$FIRST_LOCAL_RUN" = 1 ] && [ ! -e "$TARGET_JSON.orig" ]; then PRUNE=0; BAK="$TARGET_JSON.orig"; fi
-      mv "$TARGET_JSON" "$BAK" || { log "ERROR: cannot move $TARGET_JSON to $BAK; nothing linked"; exit 1; }
+      cp "$TARGET_JSON" "$BAK" || { log "ERROR: cannot copy $TARGET_JSON to $BAK; nothing written"; exit 1; }
       if [ "$PRUNE" = 1 ]; then
         for old in "$TARGET_JSON".bak.*.*; do [ "$old" = "$BAK" ] || rm -f "$old"; done
       fi
-      log "existing $TARGET_JSON moved to $BAK; merge any keys you want into $SRC/settings.json"
+      log "existing $TARGET_JSON backed up to $BAK; merge any keys you want into $SRC/settings.json"
     fi
-    ln -sfn "$SRC/settings.json" "$TARGET_JSON"
-    log "linked $TARGET_JSON -> $SRC/settings.json"
   fi
+  if [ -L "$TARGET_JSON" ]; then
+    rm -f "$TARGET_JSON" || { log "ERROR: cannot remove the old link $TARGET_JSON; nothing written"; exit 1; }
+    log "removed the old link at $TARGET_JSON"
+  fi
+  if [ -f "$TARGET_JSON" ] && [ "$(sha256_of < "$TARGET_JSON")" = "$src_sha" ]; then
+    log "$TARGET_JSON already holds $SRC/settings.json"
+  else
+    cat "$SRC/settings.json" > "$TARGET_JSON" || { log "ERROR: cannot write $TARGET_JSON from $SRC/settings.json"; exit 1; }
+    log "wrote $TARGET_JSON in place from $SRC/settings.json"
+  fi
+  # If the record cannot be written, the next run backs the file up once more: the safe side.
+  { mkdir -p "$CLAUDE_DIR/state" && printf '%s\n' "$src_sha" > "$SETTINGS_SHA_FILE"; } 2>/dev/null \
+    || log "WARNING: cannot write $SETTINGS_SHA_FILE; the next install backs up settings.json as if it were edited"
 fi
 
 # ~/.claude/bin on PATH, once, in the rc file of the login shell. Cloud too: a cloud container

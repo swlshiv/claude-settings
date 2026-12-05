@@ -17,6 +17,11 @@ WHAT IT READS. Each non-test hooks/*.py, with `ast` and `tokenize`, in two place
   - the string a function returns, when its name has `prompt` in it: a plain, f-string, implicitly
     joined or plus-joined string, or a local name that the function assigns and returns.
 A comment, a docstring and any other string are not read.
+Markdown is also read, whole, as text: each agent file (agents/*.md) and each brief template
+(skills/project-ops/templates/*.md), in MARKDOWN_GLOBS. No other Markdown is read. There only a rule mention
+counts, plain ("rule x") or with the id in backticks after the word rule ("rule `x`"). A bare backticked
+token is no id there: a skill, CSS or branch name such as `frontend-design` is not a rule. The standing
+rules text of hooks/agent_brief.py (COMMON) is a prompt constant, read like the others.
 
 WHICH IDS. An id is read only from an id position, never from free prose, and its first word may be
 any word. A family of anchors plays no part. The positions:
@@ -69,12 +74,16 @@ PROMPT_CONSTANTS = {
     "feedback_guard.py": {"PROMPT": "prose"},
     "sendmessage_state.py": {"WORDING_PROMPT": "prose"},
     "prose_judge.py": {"COMMON": "prose", "RULES": "prose"},
+    "agent_brief.py": {"COMMON": "prose"},
 }
+# Markdown read whole, as paths under the root. Only a rule mention is an id position in them.
+MARKDOWN_GLOBS = ("agents/*.md", "skills/project-ops/templates/*.md")
 ID = r"[a-z0-9]+(?:-[a-z0-9]+)+"
 NOT_WORD = r"(?![\w-])"
 LIST_LINE = re.compile(r"(?:\A|\n)[ \t]*(%s)%s:" % (ID, NOT_WORD))
 MENTION = re.compile(r"(?<![\w-])(?i:rule):?\s+(%s)%s" % (ID, NOT_WORD))
 BACKTICKED = re.compile(r"`(%s)`" % ID)
+MD_MENTION = re.compile(r"(?<![\w-])(?i:rule):?\s+`?(%s)%s" % (ID, NOT_WORD))
 FIELD = "\0"  # stands for an f-string field in a piece's text
 # Python 3.12 and later tokenize an f-string into parts; before that it is one STRING token.
 STARTS = {getattr(tokenize, n) for n in ("FSTRING_START", "TSTRING_START") if hasattr(tokenize, n)}
@@ -213,9 +222,23 @@ def physical_line(first, last, rid, lines):
     return first
 
 
-def prompt_ids(root):
-    """[(path, line, id)] for each rule id a prompt names, sorted. path is `hooks/<file>.py`."""
+def markdown_ids(root):
+    """{(path, line, id)} for each rule mention in a Markdown file of MARKDOWN_GLOBS. path is relative to root, with `/`."""
     found = set()
+    for pattern in MARKDOWN_GLOBS:
+        for path in sorted(glob.glob(os.path.join(root, *pattern.split("/")))):
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
+            for m in MD_MENTION.finditer(text):
+                found.add((rel, text.count("\n", 0, m.start(1)) + 1, m.group(1)))
+    return found
+
+
+def prompt_ids(root):
+    """[(path, line, id)] for each rule id a prompt, an agent file or a brief template names, sorted.
+    path is `hooks/<file>.py`, or the Markdown file's path under root."""
+    found = markdown_ids(root)
     for path in sorted(glob.glob(os.path.join(root, "hooks", "*.py"))):
         base = os.path.basename(path)
         if is_test_file(base):

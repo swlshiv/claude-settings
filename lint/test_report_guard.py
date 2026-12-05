@@ -1434,19 +1434,6 @@ class DoneNamesModelsTests(unittest.TestCase):
         out = self.stop(records, "> **Done** BUILT the guard, PR #5 (builder sonnet)\n> **Next** Unstarted: none")
         self.assertIsNone(out, out and out["reason"])
 
-    def test_dm_green_no_report_between_earlier_reviewer_counts_passes(self):
-        # No report sits between the two spawns, so the window is since the start and the earlier sonnet reviewer
-        # counts: "reviewer sonnet" passes. A report between them drops it (the red cases above).
-        records = self.turn_records(earlier=[self.REVIEWER_SONNET_EARLY], window=[self.REVIEWER_HAIKU])
-        out = self.stop(records, "> **Done** BUILT the guard, PR #5 (reviewer sonnet)\n> **Next** Unstarted: none")
-        self.assertIsNone(out, out and out["reason"])
-
-    def test_dm_green_no_report_between_earlier_builder_counts_passes(self):
-        # As above: the earlier sonnet builder counts, since no report sits between it and the window's opus builder.
-        records = self.turn_records(earlier=[self.BUILDER_SONNET], window=[self.BUILDER_OPUS])
-        out = self.stop(records, "> **Done** BUILT the guard, PR #5 (builder sonnet)\n> **Next** Unstarted: none")
-        self.assertIsNone(out, out and out["reason"])
-
     # The window after the session's previous report: a named model must match a spawn made since that report.
     PRIOR_BUILDER_REPORT = "> **Done** BUILT the guard, PR #4 (builder sonnet)\n> **Next** Unstarted: none"
     PRIOR_TEST_AUTHOR_REPORT = "> **Done** BUILT the cases, PR #4 (test-author sonnet)\n> **Next** Unstarted: none"

@@ -61,7 +61,7 @@ The deadline has one reader, `hooks/cap_deadline.py` (`expiry_of`, `expiry_locat
 
 ## How it goes live
 
-`~/.claude/settings.json` is a symlink into the live checkout (`claude-settings-live`), so the change is live for new sessions once `stable` includes the merge. A running session keeps the hooks it loaded. Prove it live with two reads of a new session's `--debug hooks` log after the merge: `config_watch` does not start on a `.py` Edit, and it does start on a `.claude\settings.json` Edit.
+`~/.claude/settings.json` is a regular file the local install writes in place from the live checkout (`claude-settings-live`), so the change is live for new sessions once `stable` includes the merge and the install runs. A running session picks up the in-place edit within seconds (measured on both platforms, n=1; owner go 02:05 CST Dec 4, fb-0205-1). Prove it live with two reads of a new session's `--debug hooks` log after the merge: `config_watch` does not start on a `.py` Edit, and it does start on a `.claude\settings.json` Edit.
 
 ## Probe facts (Claude Code 2.1.334, 2026-12-03)
 
