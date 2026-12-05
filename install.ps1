@@ -221,9 +221,9 @@ function Resolve-PostMergeHook {
 }
 
 # Bandaid for machines without symlink rights: a git post-merge hook in this clone re-copies
-# agents and lint into ~\.claude after every `git pull`, so pull stays the only update step.
-# settings.json is never a link and the hook never writes it (under links it comes from the
-# <clone>-live pin, which a pull does not move). A post-merge hook that is not ours stays untouched.
+# settings.json, agents and lint into ~\.claude after every `git pull`, so pull stays the only update
+# step (decision post-merge-hook-is-a-fallback). The hook writes settings.json in place, as install.ps1
+# does, and leaves a link at that path alone. A post-merge hook that is not ours stays untouched.
 # Returns 'installed', 'skipped' or 'kept', for the install-log summary. 'kept': our hook could not be
 # rewritten (a handle holds it open), so the old one stays and the run goes on.
 function Install-PostMergeHook {
@@ -238,9 +238,9 @@ function Install-PostMergeHook {
     $hook = @"
 #!/bin/sh
 $marker
-# Keeps ~/.claude/agents/* and ~/.claude/lint/* in sync after every git pull when symlinks are
-# unavailable. Re-runs install.ps1 when the pull changed it, so a changed installer or hook body
-# still lands without a manual re-run. install.ps1 alone writes settings.json.
+# Keeps ~/.claude/settings.json, ~/.claude/agents/*, and ~/.claude/lint/* in sync after every
+# git pull when symlinks are unavailable. Re-runs install.ps1 when the pull changed it, so a
+# changed installer or hook body still lands without a manual re-run.
 # Runs only when the checked-out branch is main, so a local merge of an unreviewed branch
 # (into any other branch) never pushes its settings.json into ~/.claude.
 # This hook lands files but removes none, and keeps no manifest: install.ps1 does that.
@@ -342,6 +342,24 @@ land_guard_set() {
   done
   return 0
 }
+dest="`$cfg/settings.json"
+if [ -f "`$repo/settings.json" ] && [ ! -L "`$dest" ]; then
+  # Written in place, as install.ps1 writes it: a running session re-reads the same file. A reader that
+  # holds it open can block the write for a moment, so retry for about 2.5 s, then leave it as it was.
+  n=0
+  until cat "`$repo/settings.json" > "`$dest" 2>/dev/null; do
+    n=`$((n + 1))
+    if [ "`$n" -ge 25 ]; then
+      echo "claude-settings: could not write `$dest; left as it was. Re-run install.ps1." >&2
+      mkdir -p "`$cfg"
+      echo "`$(stamp) post-merge: could not write `$dest" >> "`$log"
+      failed=1
+      break
+    fi
+    sleep 0.1
+  done
+  [ "`$n" -lt 25 ] && echo "claude-settings: refreshed `$dest"
+fi
 nl='
 '
 # landed-dirs.txt at the repo root names the directories, the same file install.ps1 itself
