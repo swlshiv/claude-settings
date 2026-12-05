@@ -8,10 +8,15 @@
 # session handoff; each plan it names must have been read since the session's last compaction); --transcript PATH (that session's transcript,
 # named for the handoff's session id); --prune (leave unnamed plans out of the push, and delete them from the folder after a successful
 # push; without --push it prints "would delete <path>" for each and deletes nothing).
+# After a push the remote accepts, with or without --handoff, it records the folder and the push time (local_time.clock, so LOCAL_TIME_NOW
+# freezes it) in the config folder's state/ledger-push.json, for the Stop check in hooks/precompact_handoff.py (ledger_owed). A refused or
+# unpushed run writes none.
 # Cost: one run per push. Git starts: a fetch of main, a fetch of the ledger branch, one rev-parse, the check's one cat-file process (the base
 # tree, the base files and the decision list at origin/main), then, after a clean check, one hash-object per file, one mktree per folder and one
 # for the root, one diff-tree, and with --push one commit-tree and one push. Also one merge-tool read, and with --handoff one transcript scan.
+# An accepted push also costs one small JSON read and one small file write (the marker); no process, timer or log.
 import argparse
+import json
 import os
 import sys
 
@@ -20,7 +25,9 @@ sys.path.insert(0, os.path.join(OWN, "lint"))
 sys.path.insert(0, os.path.join(OWN, "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start
 import check_ledger  # noqa: E402  the one home of the rules and of the file form that is pushed
+import local_time  # noqa: E402  the one home of the hook clock (LOCAL_TIME_NOW)
 import ruling_home  # noqa: E402  the one home of the ledger ref prefix, which no home check reads
+import shared_names  # noqa: E402  the one home of the config folder
 
 BRANCH = ruling_home.LEDGER_REF_PREFIX + "sim-manager"
 
@@ -50,6 +57,30 @@ def tree_of(repo, folder, skip=()):
         else:
             lines.append("100644 blob %s\t%s" % (blob(repo, path), name))
     return git(repo, "mktree", data=("\n".join(lines) + "\n").encode("utf-8"))
+
+
+def record_push(folder):
+    """Record that the remote accepted a push of `folder`, now, in <config>/state/ledger-push.json as
+    {"pushes": [{"folder": ..., "at": ISO-8601}]}, one entry per folder. Keyed on the folder, not on the session, so a
+    session that never pushed, or a new session id, still finds the last push. The write is a temp file and a replace,
+    so a Stop that reads it never sees half a file. A failure is printed and never undoes the push."""
+    path = os.path.join(shared_names.config_dir(), "state", "ledger-push.json")
+    try:
+        try:
+            with open(path, encoding="utf-8") as handle:
+                kept = json.load(handle).get("pushes", [])
+        except (OSError, ValueError, AttributeError):
+            kept = []
+        key = os.path.normcase(os.path.normpath(folder))
+        kept = [e for e in kept if isinstance(e, dict) and os.path.normcase(os.path.normpath(str(e.get("folder", "")))) != key]
+        kept.append({"folder": folder, "at": local_time.clock().isoformat()})
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        temp = path + ".tmp"
+        with open(temp, "w", encoding="utf-8") as handle:
+            json.dump({"pushes": kept}, handle)
+        os.replace(temp, path)
+    except OSError as err:
+        print("push-ledger: the push was accepted, but its time could not be recorded (%s): the Stop check will name it as owed" % err)
 
 
 def commit_message(message, dropped):
@@ -102,6 +133,7 @@ def main(argv):
     out = _nowindow.run(["git", "-C", repo, "push", "origin", "%s:refs/heads/%s" % (new, BRANCH)], capture_output=True)
     print(out.stdout.decode() + out.stderr.decode())
     if not out.returncode:
+        record_push(folder)
         for rel in plans:
             os.remove(os.path.join(folder, *rel.split("/")))
             print("deleted %s" % rel)

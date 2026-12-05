@@ -1247,6 +1247,133 @@ def _checkpoint_facts(payload, state):
     return (size, messages) if bucket > stored else None
 
 
+# --- The ledger push is owed (item 19 of decision precompact-handoff) -------------------------
+# bin/push-ledger records each push the remote accepts in <config dir>/state/ledger-push.json, keyed on the ledger
+# folder: {"pushes": [{"folder": ..., "at": ISO-8601}]}. A session whose handoff names a ledger folder (a path that is the
+# folder, a sheet in it or a plan under it) is told the push is owed when a sheet there is newer than that push (or no
+# push is recorded) and was edited more than the limit ago. It is told once per sheet time (state["ledger_mtime"], a
+# folder -> sheet time map). Until a push of that folder is recorded it is a notice, because the session cannot obey
+# while every checked push is refused; after one, a block.
+# Cost per Stop, any session: one stat of the marker and one read of the handoff. A handoff that names path tokens adds, at
+# most, 40 of them each climbed up to 5 folders (2 stats a folder). A folder with README.md and ledger/ also loads
+# lint/check_ledger.py for the sheet names, reads the marker and stats the three sheets. No process, timer, log or new
+# file: the key sits in the existing nudge.json.
+LEDGER_LIMIT_ROW = "ledger-push-owed-minutes"
+LEDGER_MARKER = "ledger-push.json"
+LEDGER_BRANCH = "ledger/sim-manager"
+LEDGER_TOKENS = 40
+LEDGER_CLIMB = 5
+# A drive-letter, ~ or / path in the handoff text. A path with a space in it is read up to the space, and a relative path is not read.
+_PATH_TOKEN = re.compile(r"(?<![\w.~:/\\])(?:[A-Za-z]:[\\/]|~[\\/]|/)[^\s`\"'<>|*?]+")
+
+
+def _ledger_key(folder):
+    return os.path.normcase(os.path.normpath(folder))
+
+
+def _ledger_folders(text):
+    """The ledger folders a handoff text names: for each path token, the first of it and its next LEDGER_CLIMB parents
+    that holds README.md and a ledger/ folder. Each folder once, in the order named."""
+    found, seen = [], set()
+    for number, match in enumerate(_PATH_TOKEN.finditer(text)):
+        if number >= LEDGER_TOKENS:
+            break
+        here = os.path.normpath(os.path.expanduser(match.group(0).rstrip(".,;:)]}")))
+        for _ in range(LEDGER_CLIMB + 1):
+            if here in seen:
+                break
+            seen.add(here)
+            if os.path.isdir(os.path.join(here, "ledger")) and os.path.isfile(os.path.join(here, "README.md")):
+                found.append(here)
+                break
+            parent = os.path.dirname(here)
+            if parent == here:
+                break
+            here = parent
+    return found
+
+
+def _ledger_pushes(marker):
+    """Folder key -> push time (epoch seconds) from the marker file. {} when it cannot be read."""
+    try:
+        with open(marker, "r", encoding="utf-8") as f:
+            entries = json.load(f)["pushes"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+    out = {}
+    for entry in entries if isinstance(entries, list) else []:
+        try:
+            at = datetime.datetime.fromisoformat(entry["at"])
+            out[_ledger_key(entry["folder"])] = (at if at.tzinfo else at.replace(tzinfo=datetime.timezone.utc)).timestamp()
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def _ledger_newest(folder):
+    """The newest mtime in ns among the folder's three sheets, or None when none can be read. The sheet names are
+    check_ledger's (OPEN, DONE, GRIPES), loaded only for a folder the handoff names."""
+    lint = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lint")
+    if lint not in sys.path:
+        sys.path.insert(0, lint)
+    import check_ledger
+    times = []
+    for rel in (check_ledger.OPEN, check_ledger.DONE, check_ledger.GRIPES):
+        try:
+            times.append(os.stat(os.path.join(folder, *rel.split("/"))).st_mtime_ns)
+        except OSError:
+            continue
+    return max(times) if times else None
+
+
+def ledger_owed(session_id, state, now=None):
+    """(is_block, text) when the session's handoff names a ledger folder whose push is owed and not yet named for its
+    newest sheet time, else None. Sets state["ledger_mtime"][folder key] to that sheet time. The marker is stat-ed at
+    every Stop; it is opened only when the handoff names a ledger folder."""
+    marker = os.path.join(config_dir(), "state", LEDGER_MARKER)
+    try:
+        os.stat(marker)
+        marked = True
+    except OSError:
+        marked = False
+    try:
+        with open(handoff_path(session_id), "r", encoding="utf-8") as f:
+            text = f.read()
+    except (OSError, ValueError):
+        return None
+    folders = _ledger_folders(text)
+    if not folders:
+        return None
+    pushes = _ledger_pushes(marker) if marked else {}
+    for folder in folders:
+        newest = _ledger_newest(folder)
+        if newest is None:
+            continue
+        pushed = pushes.get(_ledger_key(folder))
+        if pushed is not None and newest / 1e9 <= pushed:
+            continue
+        marks = state.get("ledger_mtime")
+        marks = marks if isinstance(marks, dict) else {}
+        if marks.get(_ledger_key(folder)) == newest:
+            continue
+        import limits
+        import local_time
+        now = now if now is not None else local_time.clock().timestamp()
+        if now - newest / 1e9 <= limits.limit(LEDGER_LIMIT_ROW) * 60:
+            continue
+        marks[_ledger_key(folder)] = newest
+        state["ledger_mtime"] = marks
+        what = ("has edits that bin/push-ledger has not pushed" if pushed is not None
+                else "has edits, and no push of it is recorded on this machine")
+        reason = ("The ledger at %s %s. Push it to branch %s with: bin/push-ledger <repo checkout> \"<message>\" "
+                  "--folder %s --push --handoff %s. A refused push prints each problem with its remedy; fix those, "
+                  "then push again." % (folder, what, LEDGER_BRANCH, folder, handoff_path(session_id)))
+        if pushed is None:
+            reason += " Until one push of this folder is accepted, this is a notice, not a block."
+        return pushed is not None, reason
+    return None
+
+
 def _unflagged_missing(session_id, state):
     """The required sections the session's handoff lacks, when it exists and this mtime was not flagged
     yet (state["sections_mtime"], set here), else []."""
@@ -1660,6 +1787,12 @@ def run_nudge(payload):
             missing = _unflagged_missing(session_id, state)
         except Exception as e:
             sys.stderr.write("precompact_handoff: nudge error: %s\n" % e)
+    ledger = None
+    if not payload.get("agent_id"):
+        try:
+            ledger = ledger_owed(session_id, state)
+        except Exception as e:
+            sys.stderr.write("precompact_handoff: nudge error: %s\n" % e)
     try:
         if state != before:
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -1696,12 +1829,13 @@ def run_nudge(payload):
                 json.dump(state, f)
         except Exception as e:
             sys.stderr.write("precompact_handoff: nudge error: %s\n" % e)
-    reasons = [r for r in (reason, owner_reason) if r]
+    reasons = [r for r in (reason, owner_reason, ledger[1] if ledger and ledger[0] else "") if r]
     out = {}
     if reasons:
         out = {"decision": "block", "reason": " ".join(reasons) + " (decision precompact-handoff)"}
-    if goal_line:
-        out["systemMessage"] = goal_line
+    notices = [t for t in (ledger[1] if ledger and not ledger[0] else "", goal_line) if t]
+    if notices:
+        out["systemMessage"] = "\n".join(notices)
     if out:
         print(json.dumps(out))
     return 0
