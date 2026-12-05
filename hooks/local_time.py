@@ -9,7 +9,9 @@ Modes:
   A plain typed ask that holds the word `override` may grant one too, after a model call
   (decision owner-override; hooks/override.py). It prints one more line.
   When the session's folder is gone, it also prints a line that says so.
-- --agent: At SubagentStart, gives the agent the time in US Central as context.
+- --agent: Gives an agent the time in US Central as context. settings.json no longer runs it at SubagentStart,
+  because hooks/agent_brief.py prints the same text (`agent_context`) in the brief. The flag stays for a session that
+  read its hook list before that change.
 - --page-note: After an ArtifactData read of one waiting-page answer, saves the owner's note on it to the session's inbox, like a chat message (decision owner-feedback-inbox). It prints no time line.
 
 Sessions speak times in US Central, 24-hour clock (decision local-time-central). Prints one line, for example "Local time: YYYY-MM-DD 21:40 CDT (UTC-05:00) Later times: run ~/.claude/bin/now-central or write `@@NOW@@` through `now-central --fill`, never from memory."
@@ -505,6 +507,11 @@ OLD_FLAG_ENDS = "2026-11-09"
 NOW_CENTRAL_POINTER = " Later times: run ~/.claude/bin/now-central or write `@@NOW@@` through `now-central --fill`, never from memory."
 
 
+def agent_context(clock=clock):
+    """The text `--agent` gives a spawned agent: the time line, then the pointer. hooks/agent_brief.py prints the same text."""
+    return line(clock) + NOW_CENTRAL_POINTER
+
+
 def main(argv):
     out = sys.stdout
     try:
@@ -512,8 +519,8 @@ def main(argv):
             page_note(sys.stdin.buffer.read())
             return 0
         now = clock()
-        stamp = text = line(lambda: now)
-        text += NOW_CENTRAL_POINTER
+        stamp = line(lambda: now)
+        text = agent_context(lambda: now)
         # `--subagent` is the flag's old name, kept until OLD_FLAG_ENDS for a session that read its
         # hook list before the rename. Delete it on that day.
         agent = "--agent" in argv or "--subagent" in argv
