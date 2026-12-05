@@ -3166,15 +3166,21 @@ class CostTests(unittest.TestCase):
         self.assertEqual((run["code"], run["models"], run["children"], run["files"]), (0, [], [], []))
 
     def test_a_judged_stop_costs_one_model_call_and_no_child(self):
-        run = self.stop(self.folder(), stop_hook(), [[{"ok": True}, None]])
+        folder = self.folder()
+        run = self.stop(folder, stop_hook(), [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "Stop 1 is judged: one model call, got %r" % run["models"])
         self.assertEqual(run["models"][0]["timeout"], self.model_timeout,
                          "the one call waits %r s, want the command-hook-timeout row's %r s (ruling 86e)"
                          % (run["models"][0]["timeout"], self.model_timeout))
         self.assertEqual(run["children"], [], "the judge starts no child of its own")
         self.assertEqual(run["out"].strip(), "", "an allow prints nothing")
-        self.assertEqual(len(run["files"]), 1, "a judged allow writes the counter only; got %r" % run["files"])
-        self.assertTrue(run["files"][0].startswith("state/reply-judge/"), run["files"])
+        counters = [f for f in run["files"] if f.startswith("state/reply-judge/")]
+        self.assertEqual(len(counters), 1, "a judged allow writes one counter; got %r" % run["files"])
+        self.assertEqual(sorted(set(run["files"]) - set(counters)), ["guard.log"],
+                         "a judged allow writes its one judge-call line to guard.log, and nothing else; got %r"
+                         % run["files"])
+        lines = judge_lines(os.path.join(folder, "config"))
+        self.assertEqual(len(lines), 1, "one model call writes one judge-call line (pick 94b); got %r" % lines)
 
     def test_the_reply_judge_settings_row_allows_the_command_hook_timeout_row(self):
         row = cost_probe.settings_timeout("reply_judge.py", "Stop")
@@ -3212,7 +3218,9 @@ class CostTests(unittest.TestCase):
                          "the reply judge reads the command-hook-timeout row (ruling 86e), so a copy without it fails open "
                          "with one stderr line; got %r" % lines)
 
-    def test_a_stop_the_older_rules_skip_costs_one_model_call_and_writes_only_the_counter(self):
+    def test_a_stop_the_older_rules_skip_costs_one_model_call_and_writes_one_judge_line(self):
+        # The older-rules skip does not avoid the model call: Stop 2 sends the newer two rules alone, in one call (build_prompt
+        # with older False). So Stop 2 writes one judge-call line too, and the two Stops write two in all.
         folder = self.folder()
         first = self.stop(folder, stop_hook(), [[{"ok": True}, None]])
         second = self.stop(folder, stop_hook(), [[{"ok": True}, None]])
@@ -3220,9 +3228,13 @@ class CostTests(unittest.TestCase):
         self.assertEqual(len(second["models"]), 1, "Stop 2 makes one model call, for the new rules: %r" % second["models"])
         self.assertEqual(second["children"], [], "the one call is the only process the Stop starts")
         self.assertEqual(second["out"].strip(), "", "an allow prints nothing")
-        self.assertEqual(len(second["files"]), 1, "a Stop the older rules skip writes the counter only; got %r"
+        counters = [f for f in second["files"] if f.startswith("state/reply-judge/")]
+        self.assertEqual(len(counters), 1, "a Stop the older rules skip writes one counter; got %r" % second["files"])
+        self.assertEqual(sorted(set(second["files"]) - set(counters)), ["guard.log"],
+                         "a Stop the older rules skip writes its judge-call line to guard.log, and nothing else; got %r"
                          % second["files"])
-        self.assertTrue(second["files"][0].startswith("state/reply-judge/"), second["files"])
+        lines = judge_lines(os.path.join(folder, "config"))
+        self.assertEqual(len(lines), 2, "two model calls write two judge-call lines, one per Stop (pick 94b); got %r" % lines)
 
     def test_a_new_rule_finding_appends_one_guard_line_and_prints_nothing(self):
         folder = self.folder()
