@@ -77,7 +77,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
-HERE =os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(REPO, "lint"))
@@ -97,7 +97,7 @@ ENTRY = {"--changed": "changed_main", "--known-defects": "known_defects_main", "
          "--lint-suites": "lint_suites_main"}
 
 RUN = ""  # this run's folder, made in setUpModule and removed in tearDownModule
-CACHE = {}  # the fixture of a case built once per run, where a case reuses it
+CACHE = {}  # built once per run and reused: a case's fixture, and each real-tree --tests-for child's result (run_cli)
 
 
 def setUpModule():
@@ -394,6 +394,8 @@ def walk_suites(target, repo=REPO, union=False, chain=False):
         os.chdir(previous)
 
 
+# The key below omits tree state: it names the arguments, the folder and the environment, not the files a child reads.
+# So the cache is sound only while no case writes the real tree. A case that writes the real tree must not use cached_child.
 def tests_for_key(args, cwd):
     """The CACHE key of a `--tests-for` child on the real tree: its full argument list, its working folder and the
     environment it inherits. A case that changes any of them runs its own child."""
