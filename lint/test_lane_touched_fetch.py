@@ -1266,6 +1266,91 @@ def job_cap(text, name):
     return m.group(1) if m else None
 
 
+LINUX_RUN_NAME = "Run the touched Linux tests"
+LINUX_LOG = "${{runner.temp}}/touched-linux.log"  # squashed: the file the Linux run's VERDICT_LOG names, one per job
+NAMES_SCRIPT = ".github/scripts/mutation-names.py"  # the check that reads that log after the Linux run
+NAMES_IF = "!cancelled()&&runner.os=='Linux'"  # squashed, as if_value_problem reads it: the check runs on Linux, even after a failed run
+
+
+def names_problem(text):
+    """None when the run job's steps name the check of the Linux log: VERDICT_LOG on the Linux run step, and after that step a
+    step that runs NAMES_SCRIPT, gated to Linux and not cancelled, with an env value that names the same log. Else the one cause."""
+    steps = step_blocks(job_block(text, "run"))
+    linux = [s for s in steps if step_key(s, "name") == LINUX_RUN_NAME]
+    if not linux:
+        return "no step named %r" % LINUX_RUN_NAME
+    log = squash(step_env(linux[0]).get("VERDICT_LOG"))
+    if log != LINUX_LOG:
+        return "the Linux run step's VERDICT_LOG is %r, not %r" % (log, LINUX_LOG)
+    checks = [s for s in steps[steps.index(linux[0]) + 1:] if NAMES_SCRIPT in (run_body(s) or "")]
+    if not checks:
+        return "no step after the Linux run runs %s" % NAMES_SCRIPT
+    gate = if_value_problem("the names step", step_key(checks[0], "if"), NAMES_IF)
+    if gate:
+        return gate
+    if LINUX_LOG not in {squash(v) for v in step_env(checks[0]).values()}:
+        return "the names step names no env value of the Linux log %r" % LINUX_LOG
+    return None
+
+
+# A three-step run job: the Linux run step, and the names step as the names_problem fixtures set it.
+LINUX_STEP_FIXTURE = """      - name: Run the touched Linux tests
+        if: ${{ runner.os == 'Linux' }}
+        env:
+          VERDICT_LOG: ${{ runner.temp }}/touched-linux.log
+        run: |
+          bin/verdict python3 hooks/test_x.py
+"""
+NAMES_STEP_FIXTURE = """      - name: Check the mutation names
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        env:
+          VERDICT_LOG: ${{ runner.temp }}/touched-linux.log
+        run: |
+          python3 .github/scripts/mutation-names.py "$VERDICT_LOG"
+"""
+
+
+def run_job_fixture(*steps):
+    return "jobs:\n  run:\n    runs-on: ubuntu-latest\n    steps:\n" + "".join(steps)
+
+
+class MutationNamesStep(unittest.TestCase):
+    """The Linux leg writes its verdict lines to one log per job, and a step after it checks each row's required name against
+    that log (hooks/mutate_guard.py's rows, read by .github/scripts/mutation-names.py). The step is a check: it is gated to
+    Linux and not cancelled, and it runs after the Linux run. names_problem reads the step with lint/workflow_steps.py."""
+
+    def test_the_linux_run_step_writes_its_verdict_lines_to_the_runner_temp_log(self):
+        linux = [s for s in run_steps() if step_key(s, "name") == LINUX_RUN_NAME]
+        self.assertTrue(linux, "the run job has no step named %r" % LINUX_RUN_NAME)
+        self.assertEqual(squash(step_env(linux[0]).get("VERDICT_LOG")), LINUX_LOG,
+                         "the Linux run step does not set VERDICT_LOG to the runner temp log, so its suites' case lines are lost")
+
+    def test_the_names_check_runs_after_the_linux_run_on_the_log_that_step_writes(self):
+        self.assertIsNone(names_problem(read_lane()),
+                          "the workflow has no names check after the Linux run on that step's log")
+
+    def test_the_check_is_gated_to_linux_and_not_cancelled(self):
+        """An in-memory control: the check's `if:` is read as the file reads it, so a missing `!cancelled()` or a wrong OS is caught."""
+        self.assertIsNone(names_problem(run_job_fixture(LINUX_STEP_FIXTURE, NAMES_STEP_FIXTURE)),
+                          "the fixture's good run job is judged wrong, so the other cases here probe nothing")
+        skipped = NAMES_STEP_FIXTURE.replace("!cancelled() && ", "")
+        self.assertIsNotNone(names_problem(run_job_fixture(LINUX_STEP_FIXTURE, skipped)),
+                             "a names check that a failed run skips (no !cancelled()) passed the check")
+        self.assertIsNotNone(names_problem(run_job_fixture(LINUX_STEP_FIXTURE, NAMES_STEP_FIXTURE.replace("'Linux'", "'Windows'"))),
+                             "a names check gated to Windows passed the check")
+
+    def test_the_check_runs_after_the_linux_run_and_on_its_log(self):
+        """In-memory controls: a check placed before the Linux run, or reading another log, is caught."""
+        self.assertIsNotNone(names_problem(run_job_fixture(NAMES_STEP_FIXTURE, LINUX_STEP_FIXTURE)),
+                             "a names check placed before the Linux run passed the check")
+        other_log = NAMES_STEP_FIXTURE.replace("touched-linux.log", "other.log")
+        self.assertIsNotNone(names_problem(run_job_fixture(LINUX_STEP_FIXTURE, other_log)),
+                             "a names check on another log passed the check")
+        no_log = LINUX_STEP_FIXTURE.replace("          VERDICT_LOG: ${{ runner.temp }}/touched-linux.log\n", "")
+        self.assertIsNotNone(names_problem(run_job_fixture(no_log, NAMES_STEP_FIXTURE)),
+                             "a Linux run step with no VERDICT_LOG passed the check")
+
+
 class RunJobCap(unittest.TestCase):
     """The run job has no job-level cap, and each other job keeps the cap main gives it: the workflow's jobs are main's set."""
 
