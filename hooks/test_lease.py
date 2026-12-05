@@ -2783,9 +2783,12 @@ class LeaseActLeaseTest(LeaseCase):
                 self.fail("pid %d is still alive %d s after it was killed" % (pid, HANG_S))
             time.sleep(0.05)
 
-    def put_act_record(self, holder, pid):
-        """The record a live act makes, with `pid` as its holder pid. A fixture: the case plants it on the remote."""
-        return self.put_record("lease %s\nholder: %s\nrepo: fixture\ntaken: fixture\npid: %d" % (NAME, holder, pid))
+    def put_act_record(self, holder, pid, host=None):
+        """The record a live act makes, with `pid` as its holder pid, and `host` as its host line when one is given. A fixture: the case plants it on the remote."""
+        message = "lease %s\nholder: %s\nrepo: fixture\ntaken: fixture\npid: %d" % (NAME, holder, pid)
+        if host is not None:
+            message += "\nhost: " + host
+        return self.put_record(message)
 
     def dead_pid(self):
         """The pid of a child that has ended and been reaped, so no live process holds it."""
@@ -2923,6 +2926,18 @@ class LeaseActLeaseTest(LeaseCase):
         self.assertEqual(done.returncode, 0, "give by another holder on a dead act lease was refused, where take reads it free: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
         self.assertIn("free", done.stdout, "give did not read the dead act lease as free: " + done.stdout)
         self.assertEqual(self.ref_sha(), before, "a give on a dead act lease moved its record")
+
+    def test_show_reads_unknown_for_an_act_lease_held_on_another_host(self):
+        self.need()
+        here = " ".join(socket.gethostname().split())
+        self.put_act_record(ALPHA, os.getpid(), host=here)
+        live = self.command("show", NAME)
+        self.assertEqual(live.returncode, 0, "control: show did not exit 0 for a live act lease on this host: " + live.stdout + live.stderr)
+        self.assertIn("held by " + ALPHA, live.stdout, "control: show did not name the holder of a live act lease on this host: " + live.stdout)
+        self.put_act_record(ALPHA, self.dead_pid(), host="other-host.example")
+        done = self.command("show", NAME)
+        self.assertEqual(done.returncode, 2, "show did not read an act lease held on another host as UNKNOWN: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
+        self.assertNotIn("free", done.stdout + done.stderr, "show read an act lease held on another host as free: " + done.stdout + done.stderr)
 
     def test_a_killed_run_keeps_its_lease_while_its_act_lives_and_frees_it_once_both_are_dead(self):
         self.need()
