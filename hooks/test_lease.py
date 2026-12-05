@@ -2836,6 +2836,17 @@ class LeaseActLeaseTest(LeaseCase):
         self.assertTrue(os.path.isfile(self.marker("fail")), "the failing command did not run")
         self.assertTrue(self.is_free(), "the lease was not given back when the command failed")
 
+    def test_a_run_under_the_standing_holder_keeps_its_plain_take_and_gives_nothing_back(self):
+        self.need()
+        self.assertEqual(self.command("take", NAME, "--holder", ALPHA).returncode, 0, "control: the plain take did not take the lease")
+        done = self.run_act(ALPHA, self.mark_cmd("standing"))
+        self.assertEqual(done.returncode, 0, "lease run did not exit 0 for a passing command: " + done.stdout + done.stderr)
+        self.assertTrue(os.path.isfile(self.marker("standing")), "scope: the command did not run under the standing holder")
+        self.assertNotIn("not given back", done.stderr, "the run tried to give back a standing take it did not take: " + done.stderr)
+        self.assertFalse(self.is_free(), "a run under the standing holder gave back the standing take it did not take")
+        other = self.clone("other")
+        self.assertEqual(lease.take(other, "origin", NAME, BETA).status, "held", "the standing take could be taken over after a run under its holder ended")
+
     def test_run_refuses_a_lease_another_live_holder_holds_and_never_runs_cmd(self):
         self.need()
         self.assertEqual(lease.take(self.repo, "origin", NAME, ALPHA).status, "taken", "control: the plain take did not take the lease")
