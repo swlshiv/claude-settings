@@ -1881,6 +1881,12 @@ def case_unvetted_page_marker():
     r = run_hook(page_input("set", marked, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True)
     check("unvetted page: the same item with an Unvetted: line in context passes after one model attempt",
           r.code == 0 and r.out == "" and len(r.calls) == 1 and "\tdeny\t" not in r.log, detail(r))
+    # A limits file that cannot be read leaves the page reviewer no time it can answer in: the write is refused as Unvetted too.
+    for kind in ("import", "json"):
+        r = run_hook(page_input("set", item, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True,
+                     hook=limits_broken_hook(kind))
+        check("unvetted page: a limits file that cannot be read (%s) still refuses the item write as Unvetted" % kind,
+              refused_as_unvetted(r), detail(r))
 
 
 def case_unvetted_not_for_closed_items():
