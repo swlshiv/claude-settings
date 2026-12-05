@@ -11,9 +11,14 @@ from stdout, the exit code read back. A driver patches the load reading, the clo
 hooks/guard.py, then runs the hook file, so no case reads the real machine load. A case that expects silence first
 checks that the same reading at startup prints one flag, so a hook that never ran cannot pass as silent.
 
-It also covers hooks/start_session_audit.py, the PostToolUse audit of a start_session call. It flags a start only when
-the calling session's handoff is unread. The cases here pin that a Haiku start gets no flag for its model in either
-hook, and that the audit's stop text comes only from an unread handoff.
+It also covers hooks/start_session_audit.py, the PostToolUse audit of a start_session call. It flags a start when the
+calling session's handoff is unread, or when the start names no model (owner, 22:27-22:29 CST Dec 4). The cases here pin
+that a Haiku start gets no flag for its model in either hook, and that the audit's stop text comes only from those two
+readings.
+
+Its UserPromptSubmit side is the started session's first prompt: a model above Sonnet is blocked unless the caller or the
+owner named it (StartedSessionFirstPrompt). Its SessionStart side records the started session's model in one state
+file (CostProof).
 """
 import collections
 import json
@@ -35,7 +40,11 @@ sys.path.insert(0, HERE)
 import guard  # noqa: E402  the one home of the load reading, the cloud check and the model floor (hooks/guard.py)
 import precompact_handoff  # noqa: E402  the one home of the handoff and re-read flag paths
 import start_check  # noqa: E402  the one home of the remedy text the flag emits (hooks/start_check.py)
+import override  # noqa: E402  the one reader of a model name in an owner turn (model_mentions, latest_owner_text)
 
+START_TOOL = "mcp__ccd_session__start_session"  # the tool a caller starts a session with
+CALLER = "start-check-caller"  # the session that called start_session to start SESSION
+FABLE = "claude-fable-5-1"
 HOOK_WAIT = 120  # a hang guard for the subprocess; no assert reads it
 SESSION = "start-check-cases"  # the session id every payload here carries, and the one whose handoff a case leaves unread
 ABSENT = object()  # a payload with no such key
@@ -46,6 +55,7 @@ UNREAD = {"memory_pct": None, "disk_free_gb": None, "disk_total_gb": None}
 HAIKU = "claude-haiku-5-5"
 SONNET = "claude-sonnet-5-5"
 OPUS = "claude-opus-5-1"
+ABOVE_SONNET = ((OPUS, "opus"), (FABLE, "fable"))  # the models the first-prompt block judges, with the word its reason names
 MODEL_DECISION = "agent-model-cap"
 LOAD_DECISION = "machine-load-brake"
 LANE_TAG = "cs-build:lane"  # a lane is a session whose own get_session record carries this tag
@@ -281,6 +291,112 @@ def listing(root):
     return sorted(found)
 
 
+def files_under(root):
+    """Every file under root, as a set of paths, so a write of any file shows."""
+    found = set()
+    for dirpath, _dirnames, filenames in os.walk(root):
+        for name in filenames:
+            found.add(os.path.join(dirpath, name))
+    return found
+
+
+def files_holding(root, *words):
+    """The files under root whose text, read in lower case, holds every word."""
+    found = []
+    for path in sorted(files_under(root)):
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            text = handle.read().lower()
+        if all(word in text for word in words):
+            found.append(path)
+    return found
+
+
+def write_lines(path, records):
+    """A JSON-lines file at path, one record a line, as Claude Code writes a transcript."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("".join(json.dumps(record) + "\n" for record in records))
+    return path
+
+
+def started_transcript(case):
+    """The started session's transcript. Line 1 is the derived-from line a start_session call writes: the caller's id under
+    sessions[0].id, with via "launch" (the shape a transcript on disk holds)."""
+    return write_lines(os.path.join(case, "home", ".claude", "projects", "started-project", SESSION + ".jsonl"), [
+        {"type": "derived-from", "v": 1, "sessionId": SESSION,
+         "sessions": [{"type": "claude_code_session", "id": CALLER, "via": "launch", "started": SESSION}]}])
+
+
+def owner_session_transcript(case):
+    """A session the owner opened: its transcript has no derived-from line, so it has no caller."""
+    return write_lines(os.path.join(case, "home", ".claude", "projects", "owner-project", SESSION + ".jsonl"),
+                       [{"type": "user", "message": {"role": "user", "content": "Start the work."}}])
+
+
+def caller_transcript(case, owner_text, named):
+    """The caller's transcript: the owner's typed turn (when owner_text is set), then the caller's start_session call. The
+    call names `named` as its model, or names none when named is ABSENT."""
+    tool_input = {"initiation": "user_asked", "prompt": "Start the work."}
+    if named is not ABSENT:
+        tool_input["model"] = named
+    records = []
+    if owner_text is not None:
+        records.append({"type": "user", "message": {"role": "user", "content": owner_text}})
+    records.append({"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "toolu_startcheck01", "name": START_TOOL, "input": tool_input}]}})
+    return write_lines(os.path.join(case, "home", ".claude", "projects", "caller-project", CALLER + ".jsonl"), records)
+
+
+def prompt_text(case, transcript):
+    """A UserPromptSubmit payload for the started session, as Claude Code sends it."""
+    return json.dumps({"session_id": SESSION, "cwd": os.path.join(case, "cwd"), "hook_event_name": "UserPromptSubmit",
+                       "prompt": "Start the work.", "transcript_path": transcript})
+
+
+def judged_prompts(case, running, named=ABSENT, owner_text=None, prompts=1, owner_session=False):
+    """Start SESSION on model `running` (ABSENT leaves the model field out), then send it `prompts` prompts. Unless
+    owner_session, the session is a started one: its transcript names the caller, and the caller's transcript holds the
+    start call (naming `named`, or none) and the owner's turn `owner_text`. Returns the run of each prompt."""
+    if owner_session:
+        transcript = owner_session_transcript(case)
+    else:
+        transcript = started_transcript(case)
+        caller_transcript(case, owner_text, named)
+    run_hook(case, payload_text(case, model=running, transcript=transcript), {"reading": NORMAL})
+    return [run_hook(case, prompt_text(case, transcript)) for _ in range(prompts)]
+
+
+def block_reason(test, run, cause):
+    """The reason of the block the run printed, or None when it printed no block. A block is one JSON line whose decision
+    is block; the run exits 0."""
+    test.assertEqual(run.code, 0, "%s: want exit 0, got %s" % (cause, run.code))
+    lines = [line for line in run.out.splitlines() if line.strip()]
+    test.assertLessEqual(len(lines), 1, "%s: want at most one stdout line, got %d" % (cause, len(lines)))
+    if not lines:
+        return None
+    try:
+        out = json.loads(lines[0])
+    except ValueError:
+        test.fail("%s: the stdout line is not JSON: %r" % (cause, lines[0]))
+    if not isinstance(out, dict) or out.get("decision") != "block":
+        return None
+    return str(out.get("reason", ""))
+
+
+def assert_blocked(test, run, cause):
+    """The block reason of the run. The prompt must be blocked."""
+    reason = block_reason(test, run, cause)
+    test.assertIsNotNone(reason, "%s: the prompt was not blocked, stdout %r" % (cause, run.out))
+    return reason
+
+
+def assert_not_blocked(test, run, cause):
+    """No block on the run: the prompt goes through, and the hook raised no error."""
+    reason = block_reason(test, run, cause)
+    test.assertIsNone(reason, "%s: the prompt was blocked: %r" % (cause, reason))
+    test.assertNotIn("Traceback", run.err, "%s: the hook raised an error" % cause)
+
+
 class StartupLoadBrake(unittest.TestCase):
     def test_full_memory_at_startup_flags_once_naming_the_reading(self):
         case = new_case()
@@ -468,7 +584,7 @@ class HaikuAtStartup(unittest.TestCase):
 
 
 class OwnersWordForHaiku(unittest.TestCase):
-    """The owner's last typed turn names haiku or negates it. The start hook reads no model and no turn, so the word
+    """The owner's last typed turn names haiku or negates it. The startup flag reads no model and no turn, so the word
     changes no flag here: a normal machine stays unflagged. Each case writes the transcript its payload names."""
 
     def test_a_startup_on_haiku_the_owner_named_is_not_told_to_do_no_work(self):
@@ -496,9 +612,10 @@ class OwnersWordForHaiku(unittest.TestCase):
 
 
 class StartSessionAudit(unittest.TestCase):
-    """hooks/start_session_audit.py, run after a start_session call. It stops a start only for an unread handoff, so a
-    start on haiku is not told to stop it, with or without the owner's model name. Each silence has a scope: the same start with
-    its handoff unread is told to stop it, so a dead audit cannot pass as silent."""
+    """hooks/start_session_audit.py, run after a start_session call. It stops a start for an unread handoff, or for a start
+    that names no model (that case is in tests/guard/s38500-start-session-audit.py), so a start on haiku is not told to stop
+    it, with or without the owner's model name. Each silence has a scope: the same start with its handoff unread is told to
+    stop it, so a dead audit cannot pass as silent."""
 
     def test_an_audit_of_a_start_on_haiku_the_owner_named_does_not_tell_the_caller_to_stop_it(self):
         case = new_case()
@@ -545,6 +662,70 @@ class StartSessionAudit(unittest.TestCase):
         subject = audit_run(SONNET, "Run the model audit.", unread=False)
         self.assertEqual(audit_text(self, subject, "audit of a start on %s" % SONNET), "",
                          "audit of a start on %s printed a flag" % SONNET)
+
+
+class StartedSessionFirstPrompt(unittest.TestCase):
+    """hooks/start_check.py as a started session runs it. Its SessionStart records the session's model, and its first
+    UserPromptSubmit blocks the prompt when the model is above Sonnet (Opus, Fable), unless the caller's start_session call
+    named that model or the owner's last typed turn in the caller names it (decision agent-model-cap; owner, 22:27-22:29 CST
+    Dec 4). A session the owner opened is never judged, and no later prompt is judged. Each silence has a scope: the same
+    session on an unnamed Opus model is blocked first, so a dead hook cannot pass as silent."""
+
+    def test_an_above_sonnet_model_with_no_model_named_blocks_the_first_prompt(self):
+        for model, word in ABOVE_SONNET:
+            with self.subTest(model=model):
+                run = judged_prompts(new_case(), model)[0]
+                reason = assert_blocked(self, run, "a started session on %s with no model named by the caller or the owner"
+                                        % model)
+                self.assertIn(word, reason.lower(), "the block does not name the running model %s: %r" % (word, reason))
+
+    def test_an_opus_model_the_caller_named_in_its_start_call_passes(self):
+        scope = judged_prompts(new_case(), OPUS)[0]
+        assert_blocked(self, scope, "scope: an Opus session with no model named")
+        subject = judged_prompts(new_case(), OPUS, named=OPUS)[0]
+        assert_not_blocked(self, subject, "an Opus session whose caller's start call named opus")
+
+    def test_an_opus_model_the_owner_named_in_the_callers_turn_passes(self):
+        turn = owner_transcript(new_case(), "Start it on opus.")
+        named, negated = override.model_mentions(override.latest_owner_text(turn), "opus")
+        self.assertTrue(named and not negated,
+                        "scope: override.model_mentions does not read the owner's model name opus in the turn 'Start it on opus.'")
+        scope = judged_prompts(new_case(), OPUS, owner_text="Start the session.")[0]
+        assert_blocked(self, scope, "scope: an Opus session whose owner's last typed turn names no model")
+        subject = judged_prompts(new_case(), OPUS, owner_text="Start it on opus.")[0]
+        assert_not_blocked(self, subject, "an Opus session whose owner's last typed turn names opus")
+
+    def test_a_sonnet_model_passes_its_first_prompt(self):
+        scope = judged_prompts(new_case(), OPUS)[0]
+        assert_blocked(self, scope, "scope: an Opus session with no model named")
+        subject = judged_prompts(new_case(), SONNET)[0]
+        assert_not_blocked(self, subject, "a Sonnet session with no model named")
+
+    def test_a_named_sonnet_does_not_lift_an_opus_session(self):
+        scope = judged_prompts(new_case(), OPUS)[0]
+        assert_blocked(self, scope, "scope: an Opus session with no model named")
+        subject = judged_prompts(new_case(), OPUS, named=SONNET)[0]
+        assert_blocked(self, subject, "an Opus session whose caller named sonnet, which is not the model it runs")
+
+    def test_an_owner_session_is_not_judged(self):
+        scope = judged_prompts(new_case(), OPUS)[0]
+        assert_blocked(self, scope, "scope: a started Opus session with no model named")
+        subject = judged_prompts(new_case(), OPUS, owner_session=True)[0]
+        assert_not_blocked(self, subject, "an Opus session the owner opened, with no derived-from line")
+
+    def test_a_later_prompt_is_not_judged(self):
+        runs = judged_prompts(new_case(), OPUS, prompts=2)
+        assert_blocked(self, runs[0], "scope: the first prompt of an Opus session with no model named")
+        assert_not_blocked(self, runs[1], "the second prompt of an Opus session with no model named")
+
+    def test_a_missing_model_field_fails_open_with_a_logged_unknown(self):
+        scope = judged_prompts(new_case(), OPUS)[0]
+        assert_blocked(self, scope, "scope: an Opus session with no model named")
+        case = new_case()
+        subject = judged_prompts(case, ABSENT)[0]
+        assert_not_blocked(self, subject, "a started session whose SessionStart carries no model field")
+        self.assertTrue(files_holding(case, "unknown", "model"),
+                        "a started session whose SessionStart carries no model field logged no unknown line under its config folder")
 
 
 class FailOpen(unittest.TestCase):
@@ -605,6 +786,29 @@ class CostProof(unittest.TestCase):
         self.assertEqual(run.code, 0, "a startup that reads the load exits %s, want 0" % run.code)
         self.assertNotIn("SPAWN", run.err, "a startup that reads the load started a process")
         self.assertEqual((listing(case), listing(HERE)), before, "a startup that reads the load wrote a file")
+
+
+    def test_a_started_session_start_writes_one_state_file_and_starts_no_process(self):
+        # The started session's SessionStart records its model in one state file (owner, 22:27-22:29 CST Dec 4).
+        case = new_case()
+        transcript = started_transcript(case)
+        before, here = files_under(case), files_under(HERE)
+        run = run_hook(case, payload_text(case, model=OPUS, transcript=transcript), {"reading": NORMAL})
+        self.assertEqual(run.code, 0, "a started session's SessionStart on opus: want exit 0, got %s" % run.code)
+        self.assertNotIn("SPAWN", run.err, "a started session's SessionStart on opus started a process")
+        new = files_under(case) - before
+        self.assertEqual(len(new), 1, "a started session's SessionStart on opus wrote %d files, want one state file: %r"
+                         % (len(new), sorted(new)))
+        self.assertEqual(files_under(HERE), here, "a started session's SessionStart on opus wrote a file in hooks/")
+
+    def test_an_owner_session_start_writes_no_file(self):
+        # Green control: an owner session has no caller, so its SessionStart records nothing.
+        case = new_case()
+        owner = owner_session_transcript(case)
+        before = files_under(case)
+        run = run_hook(case, payload_text(case, model=OPUS, transcript=owner), {"reading": NORMAL})
+        self.assertEqual(run.code, 0, "an owner session's SessionStart on opus: want exit 0, got %s" % run.code)
+        self.assertEqual(files_under(case) - before, set(), "an owner session's SessionStart on opus wrote a file")
 
 
 class HarnessControls(unittest.TestCase):
