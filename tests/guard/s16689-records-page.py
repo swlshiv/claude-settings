@@ -34,7 +34,8 @@ RECMAIN = os.path.join(RECROOT, "main")
 # One linked worktree per index state, each cut from the stale local `main`: a case only reads, but
 # the index is per tree.
 REC_LANES = {name: os.path.join(RECROOT, "lane-" + name) for name in (
-    "staged", "staged-edit", "unstaged", "product", "merge", "merge-rebuilt", "copy-base", "deleted")}
+    "staged", "staged-edit", "unstaged", "product", "merge", "merge-rebuilt", "copy-base", "deleted",
+    "deleted-ignored", "deleted-other-ignore", "deleted-negated", "edited-ignored")}
 REC_NOPAGE = os.path.join(RECROOT, "nopage")   # a repository that has no page at all
 REC_NOBASE = os.path.join(RECROOT, "nobase")   # a page change staged, and no origin, main or master
 
@@ -122,6 +123,25 @@ def _build_records_page():
     need(staged("deleted") == "docs/records.md" and run(REC_LANES["deleted"], "ls-files", "--", "docs/records.md") == "",
          "the deleted lane does not stage the page's removal")
 
+    # The delete with the page's own .gitignore line staged, and four lanes that must still be refused: a line for
+    # another page, a later `!` line, and an edit of the page with its line staged.
+    for name, text in (("deleted-ignored", "docs/records.md\n"), ("deleted-other-ignore", "docs/catalog.md\n"),
+                       ("deleted-negated", "docs/records.md\n!docs/records.md\n")):
+        run(REC_LANES[name], "rm", "docs/records.md")
+        write(os.path.join(REC_LANES[name], ".gitignore"), text)
+        run(REC_LANES[name], "add", ".gitignore")
+    write(page(REC_LANES["edited-ignored"]), REC_LANE)
+    write(os.path.join(REC_LANES["edited-ignored"], ".gitignore"), "docs/records.md\n")
+    run(REC_LANES["edited-ignored"], "add", "docs/records.md", ".gitignore")
+    need(run(REC_LANES["deleted-ignored"], "show", ":.gitignore") == "docs/records.md"
+         and run(REC_LANES["deleted-ignored"], "ls-files", "--", "docs/records.md") == "",
+         "the deleted-ignored lane does not stage the page's removal and its own .gitignore line")
+    need(run(REC_LANES["deleted-other-ignore"], "show", ":.gitignore") == "docs/catalog.md"
+         and run(REC_LANES["deleted-negated"], "show", ":.gitignore") == "docs/records.md\n!docs/records.md"
+         and run(REC_LANES["edited-ignored"], "show", ":docs/records.md") == REC_LANE.strip()
+         and run(REC_LANES["edited-ignored"], "show", ":.gitignore") == "docs/records.md",
+         "the ignore look-alike lanes do not stage the .gitignore lines they are meant to hold")
+
     make_repo(REC_NOPAGE, {"src/app.py": "x = 1\n"})
     write(os.path.join(REC_NOPAGE, "src", "app.py"), "x = 2\n")
     run(REC_NOPAGE, "add", "src/app.py")
@@ -185,6 +205,9 @@ REC_UNREL_LANE = os.path.join(RECMORE, "unrelated-lane")
 # page is MERGE_HEAD's.
 REC_NOORIGIN = os.path.join(RECMORE, "noorigin")
 REC_NOORIGIN_LANE = os.path.join(RECMORE, "noorigin-lane")
+# The base's .gitignore lists the page; the lane's own commit has no such line. The line lives in another commit.
+REC_IGN = os.path.join(RECMORE, "ignore-elsewhere")
+REC_IGN_LANE = os.path.join(RECMORE, "ignore-elsewhere-lane")
 
 
 def _build_records_more():
@@ -516,12 +539,21 @@ def _build_records_more():
     need(run_vcs(REC_NOORIGIN, "rev-list", "--first-parent", "origin/main").returncode != 0,
          "the noorigin fixture: rev-list --first-parent origin/main does not fail")
 
+    make_repo(REC_IGN, {"docs/records.md": REC_V0, "src/app.py": "x = 1\n"})
+    advance(REC_IGN, {"docs/records.md": REC_V1, ".gitignore": "docs/records.md\n"}, "refs/remotes/origin/main")
+    run(REC_IGN, "worktree", "add", "-q", "-b", "lane-ignore-elsewhere", REC_IGN_LANE, "main")
+    run(REC_IGN_LANE, "rm", "docs/records.md")
+    need(run(REC_IGN, "show", "origin/main:.gitignore") == "docs/records.md"
+         and run(REC_IGN_LANE, "ls-files", "--", ".gitignore") == ""
+         and run(REC_IGN_LANE, "diff", "--cached", "--name-only") == "docs/records.md",
+         "the ignore-elsewhere fixture is not 'base lists the page in .gitignore, the lane has no .gitignore and stages the removal'")
+
 
 lazy_fixture([REC_DANGLE, REC_NEW, REC_ADOPT, REC_PLAIN, *REC_DANGLE_LANES.values(), REC_NEW_LANE,
               REC_ADOPT_LANE, *REC_PLAIN_LANES.values(), REC_MOVED, *REC_MOVED_LANES.values(),
               REC_ANC, REC_ANC_LANE, REC_STACK, *REC_STACK_LANES.values(),
               REC_CRISS, *REC_CRISS_LANES.values(), REC_UNREL, REC_UNREL_LANE,
-              REC_NOORIGIN, REC_NOORIGIN_LANE], _build_records_more)
+              REC_NOORIGIN, REC_NOORIGIN_LANE, REC_IGN, REC_IGN_LANE], _build_records_more)
 
 
 def records_refuse(name, command, lane, **kw):
@@ -578,6 +610,19 @@ records_allow("a commit of the base's own page copied over", VCS + " commit -m x
 # Refused: a commit that deletes the page from the index, with no merge in progress. No merge is in progress to
 # bring a page, so the commit holds no page the rule accepts.
 records_refuse("a commit that deletes the page, with no merge in progress", VCS + " commit -m x", "deleted")
+# A delete is allowed only when the commit's own .gitignore lists the page: an exact line, with no later `!` line.
+# The refusals beside it: a .gitignore that lists another page, a later `!` line, a line only the base lists (the
+# commit's own .gitignore does not), and an edit of the page with its line staged.
+records_allow("a commit that deletes the page and lists it in its own .gitignore", VCS + " commit -m x",
+              REC_LANES["deleted-ignored"])
+records_refuse("a commit that deletes the page while its own .gitignore lists another page", VCS + " commit -m x",
+               "deleted-other-ignore")
+records_refuse("a commit that deletes the page while its own .gitignore unlists it with a later ! line",
+               VCS + " commit -m x", "deleted-negated")
+records_refuse("a commit that deletes the page while only the base's .gitignore lists it", VCS + " commit -m x",
+               REC_IGN_LANE)
+records_refuse("a commit that edits the page while its own .gitignore lists it", VCS + " commit -m x",
+               "edited-ignored")
 # The stage-then-commit forms must hold the same line. A guard that refuses whenever the page on disk
 # differs from HEAD's, with no look at the base, refuses the merge and the remedy: both false alarms.
 for _lane in ("merge", "copy-base"):
