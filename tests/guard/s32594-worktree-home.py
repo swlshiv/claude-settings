@@ -1158,10 +1158,9 @@ def _git_starts(probe):
 
 
 def rnh_agent_home_git_starts_case():
-    """Cost of rule worktree-home on an agent's own Bash call from its recorded home. The call is allowed first (scope), then
-    it must start exactly two git processes. Both reads of the clone's common directory run through git_reads._common_dir,
-    two `git rev-parse` each: primary_checkout (guard_checkout.agent_worktree_home) and git_common_dir (read_agent_home). The
-    cut reads the common directory once per call, so one pair of starts goes."""
+    """Cost of rule worktree-home on an agent's own Bash call from its recorded home, a linked worktree. The call is allowed
+    first (scope), then it must start no git process: the clone's common directory is read from files
+    (git_reads._read_common_dir), so the call starts no `git rev-parse`."""
     fix = _rnh_fixture()
     label = "an agent's own Bash call from its recorded home"
     payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "echo hi"}, "cwd": fix["agent_a"],
@@ -1173,10 +1172,10 @@ def rnh_agent_home_git_starts_case():
         return False, "%s: the call is not allowed, so its starts are not counted: %s" % (label, probe[0].strip()[:160])
     starts = _git_starts(probe)
     problems = []
-    if len(starts) != 2:
-        problems.append("%s: %d git processes started, want 2: %s"
+    if starts:
+        problems.append("%s: %d git processes started, want 0: %s"
                         % (label, len(starts), " ; ".join(str(argv) for argv in starts)[:400]))
-    return _rnh_result(problems, "an agent's own call from its recorded home starts exactly two git processes")
+    return _rnh_result(problems, "an agent's own call from its recorded home starts no git process")
 
 
 def rnh_orchestrator_git_starts_case():
@@ -1196,7 +1195,7 @@ def rnh_orchestrator_git_starts_case():
     return _rnh_result(problems, "the same call with no agent_id starts no git process")
 
 
-LOG_CHECKS_EXTRA.append(("worktree-home: an agent's own Bash call from its recorded home starts exactly two git processes",
+LOG_CHECKS_EXTRA.append(("worktree-home: an agent's own Bash call from its recorded home starts no git process",
                          rnh_agent_home_git_starts_case))
 LOG_CHECKS_EXTRA.append(("worktree-home: the same Bash call with no agent_id starts no git process",
                          rnh_orchestrator_git_starts_case))
