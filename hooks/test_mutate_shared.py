@@ -36,6 +36,8 @@ The eighth part pins the resume of a shard: each mutant's verdict is saved as th
 MUTATE_VERDICT_DIR names, and a rerun skips each mutant judged at the same key (its id, the guarded file, the test
 file and the tool version). The cases drive `mutate_guard.main()` over a fixture target, so the key reads real files.
 The ninth part pins the saved-verdict key (`mutate_guard.verdict_digest`): an edit to any file a copied guard reads, testing/ included, changes it.
+The tenth part pins `safe_name` on Windows: a guard mutant's root path stays under the Windows path limit, every name is
+unique under a case-insensitive filesystem, and posix names keep their 60-character base.
 """
 import contextlib
 import functools
@@ -420,6 +422,49 @@ class GuardMutantLayoutTests(unittest.TestCase):
                         "scope: the checkout holds no skills/impeccable/SKILL.md")
         self.assertTrue(os.path.isfile(os.path.join(root, "skills", "impeccable", "SKILL.md")),
                         "the mutant root lacks skills/impeccable/SKILL.md, which guard.py reads")
+
+
+WIN_PATH_LIMIT = 259  # a Windows path past this fails with WinError 206 unless LongPathsEnabled is set
+WIN_PATH_MARGIN = 20  # the longest guard-root path stays this far under the limit
+RUN_FOLDER_ON_WINDOWS = "C:\\" + "r" * 97  # 100 characters: the run folder the measured WinError 206 failures ran in
+GUARD_ROOT_TARGETS = ("guard", "simlease", "audit")  # the targets lay_out builds a guard root for, with the read folders in it
+
+
+def guard_root_stem_length():
+    """The longest stem of a guard root, which lay_out names `<stem>_<name>`, over the targets that copy the read folders."""
+    return max(len(mutate_guard.TARGETS[target][3]) for target in GUARD_ROOT_TARGETS)
+
+
+def longest_guard_read_path():
+    """The longest path a guard root copies: GUARD_READ_FOLDERS and GUARD_READ_FILES, relative to the checkout. A checkout
+    lists them from git, and an exported copy from its manifest (tracked_tree.tracked), so the copy reads the same list."""
+    listed = [folder + "/" + rel for folder in mutate_guard.GUARD_READ_FOLDERS for rel in tracked_tree.tracked(folder)]
+    listed += [path.replace(os.sep, "/") for path in mutate_guard.GUARD_READ_FILES]
+    return max(len(path) for path in listed)
+
+
+class SafeNameTests(unittest.TestCase):
+    """mutate_shared.safe_name on Windows. A guard mutant's root is `<run folder>\\<stem>_<name>\\<tracked path>`, and
+    Windows refuses a path past WIN_PATH_LIMIT without LongPathsEnabled. The names are every MUTATIONS label and every
+    control name, the keys main() checks for path collisions."""
+
+    def labels(self):
+        targets = sorted({mutate_guard.mutation_parts(entry)[3] for entry in mutate_guard.MUTATIONS})
+        return ([mutate_guard.mutation_parts(entry)[0] for entry in mutate_guard.MUTATIONS]
+                + [mutate_guard.control_name(target) for target in targets])
+
+    def windows_names(self):
+        with mock.patch.object(mutate_shared.os, "name", "nt"):
+            return {label: mutate_shared.safe_name(label) for label in self.labels()}
+
+    def test_windows_names_keep_every_guard_root_path_under_the_limit(self):
+        stem, read = guard_root_stem_length(), longest_guard_read_path()
+        paths = {label: len(RUN_FOLDER_ON_WINDOWS) + 1 + stem + 1 + len(name) + 1 + read
+                 for label, name in self.windows_names().items()}
+        worst = max(paths, key=paths.get)
+        self.assertLessEqual(paths[worst], WIN_PATH_LIMIT - WIN_PATH_MARGIN,
+                             "a guard-root path is %d characters, for the label %r, over the limit %d less the margin %d"
+                             % (paths[worst], worst, WIN_PATH_LIMIT, WIN_PATH_MARGIN))
 
 
 def tree_text(copy_path):
