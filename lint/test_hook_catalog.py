@@ -1307,6 +1307,11 @@ class RecordsStale(Tree):
     # GITHUB_REF under refs/pull/, and each alone counts.
     PULL_REQUEST_RUNS = ({"GITHUB_BASE_REF": "main"}, {"GITHUB_REF": "refs/pull/12/merge"},
                          {"GITHUB_BASE_REF": "main", "GITHUB_REF": "refs/pull/12/merge"})
+    # Every kind of run: the pull request runs, no Actions variables, a push and a dispatch of main, and each run that is
+    # no lane's dispatch.
+    ANY_RUN = (("no Actions variables", {}), ("push of main", {"GITHUB_REF": "refs/heads/main"}),
+               ("dispatch of main", dispatched("main"))) + NOT_A_LANE_RUNS + tuple(
+                   ("pull request %d" % i, env) for i, env in enumerate(PULL_REQUEST_RUNS))
 
     def test_b6_on_a_pull_request_a_stale_page_is_not_red(self):
         for pr_env in self.PULL_REQUEST_RUNS:
@@ -1315,13 +1320,16 @@ class RecordsStale(Tree):
                 put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
                 self.assertEqual(generator(root, "--check", env=pr_env), (0, "", ""))
 
-    def test_b7_on_a_pull_request_a_missing_records_page_is_not_red(self):
-        for pr_env in self.PULL_REQUEST_RUNS:
-            with self.subTest(pr_env):
+    # Owner ruling, 23:16 CST Dec 4, 2026 (option c, slice A): a missing page passes on every kind of run.
+    def test_b7_a_missing_records_page_is_not_red_on_any_run(self):
+        for name, env in self.ANY_RUN:
+            with self.subTest(name):
                 root = self.published()
                 self.records_text(root)  # a failure, not an error, while the page is not written
                 os.remove(os.path.join(root, "docs", "records.md"))
-                self.assertEqual(generator(root, "--check", env=pr_env), (0, "", ""))
+                code, out, err = generator(root, "--check", env=env)
+                self.assertEqual(code, 0, "a missing records page is red on %s:\n%s%s" % (name, out, err))
+                self.assertEqual(out + err, "", "a missing records page prints on %s: %s" % (name, out + err))
 
     def test_b8_on_a_push_to_the_default_branch_a_stale_page_is_red(self):
         # The signal that a merge made without the tool, or a failed rebuild, left main with a stale index.
@@ -1332,11 +1340,6 @@ class RecordsStale(Tree):
                 code, out, err = generator(root, "--check", env=push_env)
                 self.assertEqual(code, 1, out + err)
                 self.assertIn("docs/records.md", out + err)
-        self.records_text(root)
-        os.remove(os.path.join(root, "docs", "records.md"))
-        code, out, err = generator(root, "--check", env={"GITHUB_REF": "refs/heads/main"})
-        self.assertEqual(code, 1, out + err)
-        self.assertIn("docs/records.md", out + err)
 
     def test_b9_a_problem_is_red_on_a_pull_request_too(self):
         # Only a stale page is waived. A history marker, an empty record or an unreadable file fails everywhere:
@@ -1379,15 +1382,10 @@ class RecordsStale(Tree):
                 self.assertEqual(code, 0, "a missing page is red on a dispatched run of %s:\n%s%s" % (branch, out, err))
                 self.assertEqual(out + err, "", "a waived run prints nothing: %s" % branch)
 
-    def test_b13_on_a_dispatch_of_main_a_stale_or_missing_page_is_red(self):
+    def test_b13_on_a_dispatch_of_main_a_stale_page_is_red(self):
         # main is the default branch, so the signal that a merge left it stale holds on a dispatch of main too.
         root = self.published()
         put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
-        code, out, err = generator(root, "--check", env=dispatched("main"))
-        self.assertEqual(code, 1, out + err)
-        self.assertIn("docs/records.md", out + err)
-        self.records_text(root)
-        os.remove(os.path.join(root, "docs", "records.md"))
         code, out, err = generator(root, "--check", env=dispatched("main"))
         self.assertEqual(code, 1, out + err)
         self.assertIn("docs/records.md", out + err)
