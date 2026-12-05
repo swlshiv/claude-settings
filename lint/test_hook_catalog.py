@@ -1266,6 +1266,36 @@ class RecordsStale(Tree):
         fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
         return root
 
+    def untracked_tree(self, gitignore=None, commit_gitignore=True, nested=None, exclude=None):
+        """A tree whose records page is on disk, untracked, and stale. `gitignore` is the root .gitignore, committed
+        unless commit_gitignore is False, which leaves it untracked. `nested` is the text of docs/.gitignore, committed.
+        `exclude` is the text of .git/info/exclude."""
+        root = self.published()
+        if gitignore is not None and commit_gitignore:
+            put(root, ".gitignore", gitignore)
+        if nested is not None:
+            put(root, "docs/.gitignore", nested)
+        fixture_git(root, "init", "-q")
+        fixture_git(root, "add", "-A")
+        fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
+        fixture_git(root, "rm", "-q", "--cached", "--ignore-unmatch", "docs/records.md")
+        fixture_git(root, "commit", "-q", "--no-verify", "--allow-empty", "-m", "records page untracked")
+        if exclude is not None:
+            put(root, ".git/info/exclude", exclude)
+        if gitignore is not None and not commit_gitignore:
+            put(root, ".gitignore", gitignore)
+        put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))  # the page on disk is now stale
+        return root
+
+    def check_exit(self, root, name, want):
+        """Run the plain check on root: exit `want`, naming docs/records.md when red and printing nothing when green."""
+        code, out, err = generator(root, "--check")
+        self.assertEqual(code, want, "%s: exit %d, want %d:\n%s%s" % (name, code, want, out, err))
+        if want:
+            self.assertIn("docs/records.md", out + err, name)
+        else:
+            self.assertEqual(out + err, "", "%s prints: %s" % (name, out + err))
+
     def test_b1_a_new_debt_fails_the_check_until_the_page_is_written_again(self):
         root = self.published()
         put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
@@ -1473,13 +1503,11 @@ class RecordsStale(Tree):
                 self.assertEqual(code, 1, "a stale page is waived on %s:\n%s%s" % (name, out, err))
                 self.assertIn("docs/records.md", out + err, name)
 
-    # git does not track a page that .gitignore lists, so the check reads the file on disk as missing. A tracked page,
-    # listed or not, is still read: a stale one is refused.
-    def test_b17_an_ignored_untracked_page_counts_as_missing_and_a_tracked_one_is_stale(self):
-        cases = (("tracked, and stale", None, False, 1),
-                 ("tracked though .gitignore lists it, and stale", "docs/records.md\n", True, 1),
-                 ("listed in .gitignore and untracked, and stale", "docs/records.md\n", False, 0))
-        for name, ignore, forced, want in cases:
+    # A page is missing, and so passes, only when a tracked root .gitignore lists it by an exact line. Any other page on
+    # disk is read: a tracked one is stale when it differs, listed or not, and an untracked one is read too.
+    def test_b17_a_page_is_missing_only_when_a_tracked_gitignore_line_lists_it_and_a_tracked_one_is_stale(self):
+        for name, ignore, forced in (("tracked, and stale", None, False),
+                                     ("tracked though .gitignore lists it, and stale", "docs/records.md\n", True)):
             with self.subTest(name):
                 root = self.published()
                 if ignore is not None:
@@ -1490,8 +1518,36 @@ class RecordsStale(Tree):
                 fixture_git(root, "add", "-A")
                 fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
                 put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))  # the page on disk is now stale
-                code, out, err = generator(root, "--check")
-                self.assertEqual(code, want, "%s: exit %d, want %d:\n%s%s" % (name, code, want, out, err))
+                self.check_exit(root, name, 1)
+        # Untracked and on disk, stale: only a tracked .gitignore line that names the page makes it missing.
+        for name, kwargs, want in (
+                ("listed by a tracked .gitignore, and untracked", {"gitignore": "docs/records.md\n"}, 0),
+                ("untracked and not ignored", {}, 1),
+                ("listed by a .gitignore that is not tracked", {"gitignore": "docs/records.md\n", "commit_gitignore": False}, 1),
+                ("listed only by .git/info/exclude", {"exclude": "docs/records.md\n"}, 1),
+                ("a pattern line that matches it", {"gitignore": "docs/*.md\n"}, 1),
+                ("a nested docs/.gitignore that lists it", {"nested": "records.md\n"}, 1),
+                ("listed, then cancelled by a ! line", {"gitignore": "docs/records.md\n!docs/records.md\n"}, 1),
+                ("named in a comment line", {"gitignore": "# docs/records.md\n"}, 1)):
+            with self.subTest(name):
+                self.check_exit(self.untracked_tree(**kwargs), name, want)
+        # Outside git no .gitignore is tracked, so a listed page is judged as before: missing is red, present is read.
+        for name, remove in (("outside git, listed, and missing", True), ("outside git, listed, and present and stale", False)):
+            with self.subTest(name):
+                root = self.published()
+                put(root, ".gitignore", "docs/records.md\n")
+                if remove:
+                    os.remove(os.path.join(root, "docs", "records.md"))
+                else:
+                    put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
+                self.check_exit(root, name, 1)
+        # The exact line passes with a leading slash, with CRLF, and with trailing spaces, as git reads each of them.
+        for name, text in (("a leading slash", "/docs/records.md\n"), ("CRLF", "docs/records.md\r\n"),
+                           ("trailing spaces", "docs/records.md   \n")):
+            with self.subTest(name):
+                root = self.listed_tree(text)
+                os.remove(os.path.join(root, "docs", "records.md"))
+                self.check_exit(root, name, 0)
 
 
 NOT_HISTORY = [
