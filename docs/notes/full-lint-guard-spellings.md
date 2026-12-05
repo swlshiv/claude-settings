@@ -1,0 +1,1 @@
+- full-lint-guard-spellings: The agent-full-lint guard in PR 4330 (not on main) does not read `$()` or backtick substitutions, `bash -c`, `sh -c`, `pwsh -c`, `cmd /c`, or a bare `bin/ci-job checks`. Main refuses none of them, so no safety hole opens. Found in PR 4330 round 1, finding F1. Seen: 2026-12-05 x1
