@@ -47,6 +47,7 @@ import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 sys.path.insert(0, HERE)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
+import decision_watch as DW  # noqa: E402  JUDGE_CALL_RULE, the rule of each judge call's guard.log line (hooks/decision_watch.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 
 MODULE_PATH = os.environ.get("REPLY_JUDGE_UNDER_TEST") or os.path.join(HERE, "reply_judge.py")
@@ -2386,28 +2387,35 @@ def case_prompt_says_thirteen_rules_with_the_new_rules():
           first[:120])
 
 
-# Cost. A Stop the older rules skip starts only the one claude call and writes no file beyond the count file. Stop 1
-# is judged first, so the spy is seen to record a real start before the count means anything.
+# Cost. A judged Stop starts only the one claude call, and writes its one judge-call line to guard.log beside the count
+# file (ruling 107a, owner 23:12 CST Dec 4, 2026). Stop 1 is judged first, so the spy is seen to record a real start
+# before the count means anything.
 
-def case_rest_count_stop_starts_only_the_model_call_and_writes_no_file():
+def spawned_names(starts):
+    """The program name of each process start, without its folder or .exe suffix: claude, not claude.EXE on Windows."""
+    return [os.path.splitext(os.path.basename(s["argv"][0]))[0] for s in starts]
+
+
+def case_rest_count_stop_starts_only_the_model_call_and_one_judge_line():
     config = sample_config("counts-cost-rest")
     judged = []
     probe_ignored_stop(stop_payload(MARK), config=config, starts=judged, answer=OK_ANSWER)  # Stop 1, judged
     check("cost, spy: the judged Stop 1 starts one process, the claude call",
-          [os.path.basename(s["argv"][0]) for s in judged] == ["claude"], judged)
+          spawned_names(judged) == ["claude"], judged)
     before = every_file(config)
-    check("cost, count file: Stop 1 leaves the count file and nothing else", before == counter_files(config)
-          and len(before) == 1, before)
+    check("cost, count file: Stop 1 leaves its count file and one judge-call line, nothing else",
+          before == sorted(counter_files(config) + ["guard.log"]) and len(counter_files(config)) == 1
+          and [line.split("\t")[3:4] for line in guard_lines(config)] == [[DW.JUDGE_CALL_RULE]], before)
     starts = []
     out, imported, called = probe_ignored_stop(stop_payload(REST_COUNT_REPLY), config=config, starts=starts,
                                                answer=OK_ANSWER)  # Stop 2
     check("cost, REST Stop 2: prints nothing and makes one model call", out.strip() == "" and called, (out, called))
-    check("cost, REST Stop 2: its only process start is the claude call",
-          [os.path.basename(s["argv"][0]) for s in starts] == ["claude"], starts)
+    check("cost, REST Stop 2: its only process start is the claude call", spawned_names(starts) == ["claude"], starts)
     check("cost, REST Stop 2: loads only guard and decision_watch, no lint module",
           set(imported) <= {"guard", "decision_watch"}, imported)
-    check("cost, REST Stop 2: writes no file beyond the count file", every_file(config) == before,
-          every_file(config))
+    check("cost, REST Stop 2: adds its one judge-call line and no file beyond the count file and guard.log",
+          len(guard_lines(config)) == 2 and every_file(config) == before
+          and [line.split("\t")[3:4] for line in guard_lines(config)] == [[DW.JUDGE_CALL_RULE]] * 2, every_file(config))
 
 
 def case_search_total_stop_starts_only_the_judge_call():
@@ -3080,7 +3088,7 @@ CASES = (
     case_prompt_names_the_fix_confirm_with_rest,
     case_prompt_never_flags_a_search_used_only_for_candidates,
     case_prompt_says_thirteen_rules_with_the_new_rules,
-    case_rest_count_stop_starts_only_the_model_call_and_writes_no_file,
+    case_rest_count_stop_starts_only_the_model_call_and_one_judge_line,
     case_search_total_stop_starts_only_the_judge_call,
     case_searched_word_with_a_digit_is_judged_off_sample,
     case_search_with_a_count_word_is_judged_off_sample,
