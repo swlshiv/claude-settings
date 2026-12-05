@@ -1285,9 +1285,9 @@ def names_problem(text):
     checks = [s for s in steps[steps.index(linux[0]) + 1:] if NAMES_SCRIPT in (run_body(s) or "")]
     if not checks:
         return "no step after the Linux run runs %s" % NAMES_SCRIPT
-    gate = if_value_problem("the names step", step_key(checks[0], "if"), NAMES_IF)
-    if gate:
-        return gate
+    check_problem = if_value_problem("the names step", step_key(checks[0], "if"), NAMES_IF)
+    if check_problem:
+        return check_problem
     if LINUX_LOG not in {squash(v) for v in step_env(checks[0]).values()}:
         return "the names step names no env value of the Linux log %r" % LINUX_LOG
     return None
