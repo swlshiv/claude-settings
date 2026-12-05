@@ -36,6 +36,7 @@ find_reader looks for mods/ beside that copy, so a copy needs a mods/ folder bes
 """
 import atexit
 import importlib.util
+import inspect
 import json
 import os
 import shutil
@@ -591,14 +592,13 @@ def case_model_row_names_the_call():
     spec = importlib.util.spec_from_file_location("decision_watch", os.path.join(HERE, "decision_watch.py"))
     dw = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(dw)
-    with open(os.path.join(HERE, "decision_watch.py"), encoding="utf-8") as f:
-        effort_arg = 'effort="xhigh"):' in f.read()
+    effort_default = inspect.signature(dw.invoke_model).parameters["effort"].default  # the busy call passes no effort
     if len(rows) == 1:
         cells = [c.strip() for c in rows[0].strip().strip("|").split("|")]
         check("model table: busy row model is the call's model (haiku)",
               "haiku" in cells[1] and dw.MODEL == "haiku", repr(cells[1:2]))
         check("model table: busy row effort is the call's effort (xhigh)",
-              cells[2] == "xhigh" and effort_arg, repr(cells[2:3]))
+              cells[2] == "xhigh" and effort_default == "xhigh", repr(cells[2:3]))
     if len(wording_rows) == 1:
         cells = [c.strip() for c in wording_rows[0].strip().strip("|").split("|")]
         model = getattr(load_hook(), "WORDING_MODEL", None)  # None on a hook with no wording judge: a FAIL
