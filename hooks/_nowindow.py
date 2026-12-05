@@ -118,7 +118,22 @@ def _run_tree(*args, input=None, capture_output=False, check=False, timeout=None
     return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
 
 
-def Popen(*args, **kwargs):
+def _has_console():
+    """True when this Windows process is attached to a console (a hidden one counts). False elsewhere, or when the read fails."""
+    try:
+        import ctypes
+        return bool(ctypes.windll.kernel32.GetConsoleCP())
+    except (AttributeError, OSError, ImportError):
+        return False
+
+
+def Popen(*args, share_console=False, **kwargs):
+    """subprocess.Popen through the wrapper. `share_console=True` is for a child the caller must signal with CTRL_BREAK_EVENT: CREATE_NO_WINDOW
+    gives a child its own console, and a CTRL_BREAK reaches only a group on the caller's console. On Windows, when the caller has a console, that
+    child inherits it (no window opens, because the console already exists) and gets no flag from here. With no console on the caller, or off
+    Windows, it starts as any other wrapper child does."""
+    if share_console and (sys.platform == "win32" or os.name == "nt") and _has_console():
+        return subprocess.Popen(*args, **kwargs)
     return subprocess.Popen(*args, **_flags(kwargs))
 
 

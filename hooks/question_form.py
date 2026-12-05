@@ -2247,7 +2247,7 @@ UNREADABLE = "unreadable"
 CLOSED_ITEMS = "closed page items"
 INDEX_CAP, STEP_TOP, STEP_GIT_TIMEOUT, RULED_TOP = 800, 30, 10, 8
 # The most characters of the candidate block (candidates_block). It bounds one model call, which must finish inside
-# the judge's 60 s limit (call_judge.py): the unfiltered block of about 475,000 characters timed out. It is no budget
+# the question call's limit (call_judge.py call_timeout: the command-hook-timeout row less the judge-margin-question row): the unfiltered block of about 475,000 characters timed out. It is no budget
 # on the records: it cuts the lowest-ranked lines first, and the text the judge reads says how many records it left
 # out (CUT_NOTE). Measured Nov 25, 2026 on the live docs tree, 9 questions of 27 to 552 characters: 190 to 552
 # candidates, 79 to 102 shown, and the cap cut lines on all 9, so the cap binds on every question. The block ran

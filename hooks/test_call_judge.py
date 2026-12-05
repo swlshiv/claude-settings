@@ -88,6 +88,7 @@ import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py
 sys.path.insert(0, os.path.join(REPO, "tests"))
 import lift_line  # noqa: E402  the one reader of the lift line (tests/lift_line.py)
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
+import mutate_shared  # noqa: E402  the one copier of the hook family (hooks/mutate_shared.py guard_tree)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
 ROOT = _test_temp.run_folder()
 atexit.register(shutil.rmtree, ROOT, ignore_errors=True)
@@ -366,7 +367,7 @@ def write_pass(cfg, session, grant):
     override._write_override(session, path, kind, datetime.fromisoformat(until), *rule)
 
 
-def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None):
+def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None, hook=None):
     RUNS[0] += 1
     base = os.path.join(ROOT, "run-%03d" % RUNS[0])
     cfg = os.path.join(base, "config")
@@ -382,9 +383,29 @@ def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None):
                 "CJ_DURATIONS": json.dumps(cost_probe.ENVELOPE_DURATIONS)})  # the envelope a model call returns (ruling 86e)
     if model_fail:
         env["CJ_MODEL_FAIL"] = "1"
-    proc = subprocess.run([sys.executable, HOOK], input=stdin_text, capture_output=True, text=True,
+    proc = subprocess.run([sys.executable, hook or HOOK], input=stdin_text, capture_output=True, text=True,
                           encoding="utf-8", errors="replace", env=env, timeout=120)
     return Run(proc, base)
+
+
+def limits_broken_hook(kind):
+    """The call judge in a copy of the hook family whose limits file cannot be read, and the copy's path. Kind "import" takes
+    hooks/limits.py out, kind "json" writes hooks/limits.json as text that is not JSON. The repo's files are never touched."""
+    root = os.path.join(tempfile.mkdtemp(dir=ROOT), "root")  # hooks/ and lint/ side by side, as the hook reads them
+    tree = os.path.join(root, "hooks")
+    mutate_shared.guard_tree(tree)
+    shutil.copytree(os.path.join(REPO, "lint"), os.path.join(root, "lint"),
+                    ignore=shutil.ignore_patterns("__pycache__", "test_*"))
+    if kind == "import":
+        os.remove(os.path.join(tree, "limits.py"))
+    else:
+        with open(os.path.join(tree, "limits.json"), "w", encoding="utf-8") as handle:
+            handle.write("{ not json")
+    return os.path.join(tree, "call_judge.py")
+
+
+def refused_as_unvetted(r):
+    return r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and "Unvetted:" in r.reason()
 
 
 def spawn_input(kind="Explore", model="haiku", session=SID_A, agent=None, brief=None):
@@ -1861,6 +1882,12 @@ def case_unvetted_marker():
     r = run_hook(question_input(box=marked, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True)
     check("unvetted box: the same question with an Unvetted: line passes after one model attempt, the check always runs",
           r.code == 0 and r.out == "" and len(r.calls) == 1 and "\tdeny\t" not in r.log, detail(r))
+    # A limits file that cannot be read leaves the judge no time it can answer in: the question is refused as Unvetted too.
+    for kind in ("import", "json"):
+        r = run_hook(question_input(box=box, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True,
+                     hook=limits_broken_hook(kind))
+        check("unvetted box: a limits file that cannot be read (%s) still refuses the question as Unvetted" % kind,
+              refused_as_unvetted(r), detail(r))
 
 
 def case_unvetted_page_marker():
@@ -1873,6 +1900,12 @@ def case_unvetted_page_marker():
     r = run_hook(page_input("set", marked, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True)
     check("unvetted page: the same item with an Unvetted: line in context passes after one model attempt",
           r.code == 0 and r.out == "" and len(r.calls) == 1 and "\tdeny\t" not in r.log, detail(r))
+    # A limits file that cannot be read leaves the page reviewer no time it can answer in: the write is refused as Unvetted too.
+    for kind in ("import", "json"):
+        r = run_hook(page_input("set", item, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True,
+                     hook=limits_broken_hook(kind))
+        check("unvetted page: a limits file that cannot be read (%s) still refuses the item write as Unvetted" % kind,
+              refused_as_unvetted(r), detail(r))
 
 
 def case_unvetted_not_for_closed_items():
@@ -2316,9 +2349,29 @@ class CostTests(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.folder, ignore_errors=True)
 
-    def fire(self, stdin_text, answers=None):
+    def fire(self, stdin_text, answers=None, env=None):
         folder = tempfile.mkdtemp(dir=self.folder)
-        return cost_probe.run_hook(HOOK, stdin_text, folder, answers)
+        return cost_probe.run_hook(HOOK, stdin_text, folder, answers, env=env)
+
+    def clocked(self, stdin_text, step):
+        """One judged call on a synthetic clock that starts at 1000 s and moves `step` s per child start (cost_probe)."""
+        return self.fire(stdin_text, [[json.loads(ALLOW), None]], env={"COST_CLOCK": "1000", "COST_CLOCK_STEP": str(step)})
+
+    def assert_time_left(self, fast, slow, margin_id):
+        """A judged call waits the command-hook-timeout row less its margin row less the time spent before the call. Two
+        runs with different time spent show the limit falls by exactly that difference; that check reads no margin row. The
+        margin row then gives the exact limit at no time spent."""
+        self.assertEqual((len(fast["models"]), len(slow["models"])), (1, 1),
+                         "one judged call per run; got %r, %r" % (fast["models"], slow["models"]))
+        spent_fast, spent_slow = fast["models"][0]["now"] - 1000.0, slow["models"][0]["now"] - 1000.0
+        self.assertGreater(spent_slow, spent_fast, "no child start before the call, so the clock never moved: the case is vacuous")
+        self.assertEqual(fast["models"][0]["timeout"] - slow["models"][0]["timeout"], spent_slow - spent_fast,
+                         "the call waits %r s after %r s spent and %r s after %r s spent: a fixed limit, not the time left"
+                         % (fast["models"][0]["timeout"], spent_fast, slow["models"][0]["timeout"], spent_slow))
+        margin = limits.limit(margin_id)
+        self.assertEqual(fast["models"][0]["timeout"], limits.limit(limits.COMMAND_HOOK_ROW) - margin - spent_fast,
+                         "the call waits %r s, want the 600 s row less the margin %r s (%s) less the time spent %r s"
+                         % (fast["models"][0]["timeout"], margin, margin_id, spent_fast))
 
     def test_a_tool_this_hook_does_not_judge_starts_nothing(self):
         run = self.fire(json.dumps({"session_id": SID_A, "tool_name": "Bash", "tool_input": {"command": "ls"}}))
@@ -2333,31 +2386,54 @@ class CostTests(unittest.TestCase):
         spawn = {"session_id": SID_A, "cwd": CI_REPO, "tool_name": "Agent",
                  "tool_input": {"subagent_type": "builder", "model": "sonnet", "description": "build",
                                 "prompt": "Build the parser."}}
-        run = self.fire(json.dumps(spawn), [[json.loads(ALLOW), None]])
+        run = self.clocked(json.dumps(spawn), 0)  # the call ends before the row: the row less judge-margin-spawn-check (ruling 92)
         self.assertEqual((run["code"], len(run["models"])), (0, 1), "one spawn, one model call; got %r" % run["models"])
-        row = limits.limit("command-hook-timeout")  # ruling 86e: the spawn judge fails open, so its call takes the row whole
-        self.assertEqual(run["models"][0]["timeout"], row,
-                         "the spawn call waits %r s, want the command-hook-timeout row's %r s" % (run["models"][0]["timeout"], row))
+        row = limits.limit("command-hook-timeout")
+        self.assertLess(run["models"][0]["timeout"], row,
+                        "the spawn call waits %r s, the whole command-hook-timeout row, so the app's cut can come first"
+                        % run["models"][0]["timeout"])
+        self.assertIn("judge-margin-spawn-check", [found["id"] for found in limits.rows()],
+                      "limits.json has no row judge-margin-spawn-check for the spawn check's margin")
+        margin, spent = limits.limit("judge-margin-spawn-check"), run["models"][0]["now"] - 1000.0
+        self.assertEqual(run["models"][0]["timeout"], row - margin - spent,
+                         "the spawn call waits %r s, want the row %r s less the margin %r s less the time spent %r s"
+                         % (run["models"][0]["timeout"], row, margin, spent))
         self.assertEqual(run["children"], [], "an Agent spawn starts no child, so no git read; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "an allowed spawn writes no file; got %r" % run["files"])
+        # Pick 94b: the spawn check is a judge call like the others, so its one judge-call line is written after the verdict,
+        # labelled by its tool (Agent), decision noted, rule judge-call, with the session of the spawn.
+        self.assertEqual(run["files"], ["guard.log"], "an allowed spawn writes its judge-call line and no other file; got %r"
+                         % run["files"])
+        self.assertEqual(len(run["log"]), 1, "one spawn, one judge-call line (pick 94b); got %r" % run["log"])
+        parts = run["log"][0].split("\t") if run["log"] else []
+        self.assertEqual((parts[1:4] if len(parts) == 6 else None), ["Agent", "noted", "judge-call"],
+                         "the spawn's line names the Agent tool, decision noted, rule judge-call; got %r" % run["log"])
+        self.assertEqual(parts[5:6], [SID_A], "the spawn's line carries the spawn's session; got %r" % run["log"])
 
     def test_a_judged_page_write_costs_one_model_call_and_two_git_reads(self):
         item = good_page_item(title="Raise the CI milestone job cap?", context=CI_PAGE_CONTEXT, options=CI_PAGE_OPTIONS)
-        run = self.fire(page_input("set", item, doc_id="c133", cwd=CI_REPO), [[json.loads(ALLOW), None]])
+        stdin_text = page_input("set", item, doc_id="c133", cwd=CI_REPO)
+        run = self.clocked(stdin_text, 0)
         self.assertEqual(len(run["models"]), 1, "one judged write, one model call; got %r" % run["models"])
         self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
                          "the two children are the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "an allow writes no file")
+        self.assertEqual(run["files"], ["guard.log"], "an allow writes its judge-call line only; got %r" % run["files"])
+        self.assertEqual([line.split("\t")[3] for line in run["log"]], ["judge-call"],
+                         "one judged write, one judge-call line (pick 94b); got %r" % run["log"])
+        # The page write is fail-closed too (an Unvetted refusal on a timeout), so it waits the question row's time left.
+        self.assert_time_left(run, self.clocked(stdin_text, 10), "judge-margin-question")
 
     def test_a_judged_question_costs_one_model_call_and_two_git_reads(self):
         box = good_box(goal=CI_GOAL, problem=CI_PROBLEM, based=CI_BASED, options=CI_CHAT_OPTIONS)
-        run = self.fire(question_input(box=box, cwd=CI_REPO), [[json.loads(ALLOW), None]])
+        stdin_text = question_input(box=box, cwd=CI_REPO)
+        run = self.clocked(stdin_text, 0)
         self.assertEqual(len(run["models"]), 1, "one judged question, one model call; got %r" % run["models"])
-        self.assertEqual(run["models"][0]["timeout"], 60,
-                         "a question call is fail-closed and keeps its 60 s inner limit; got %r" % run["models"][0]["timeout"])
+        # The question call is fail-closed (an Unvetted refusal on a timeout): it waits the question row's time left.
+        self.assert_time_left(run, self.clocked(stdin_text, 10), "judge-margin-question")
         self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
                          "the two children are the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "an allowed question writes no file; got %r" % run["files"])
+        self.assertEqual(run["files"], ["guard.log"], "an allowed question writes its judge-call line only; got %r" % run["files"])
+        self.assertEqual([line.split("\t")[3] for line in run["log"]], ["judge-call"],
+                         "one judged question, one judge-call line (pick 94b); got %r" % run["log"])
 
     def test_a_refused_page_write_adds_the_guard_log_line_and_no_other_file(self):
         item = good_page_item(title="Raise the CI milestone job cap?", context=CI_PAGE_CONTEXT, options=CI_PAGE_OPTIONS)
@@ -2367,6 +2443,9 @@ class CostTests(unittest.TestCase):
                          "a refused write reads the ruled store and the roadmap as an allow does: two git children; got %r"
                          % run["children"])
         self.assertEqual(run["files"], ["guard.log"], "a refusal writes the guard log only; got %r" % run["files"])
+        # Pick 94b: a refused call writes two lines, its judge-call line (decision noted, after the verdict) and the refusal (deny).
+        self.assertEqual(sorted(line.split("\t")[2] for line in run["log"]), ["deny", "noted"],
+                         "a refused call writes its refusal and one judge-call line (pick 94b); got %r" % run["log"])
 
     def test_the_model_ask_and_scope_cost_one_call_each_and_fit_the_local_time_row(self):
         import call_judge
@@ -2383,18 +2462,20 @@ class CostTests(unittest.TestCase):
         self.assertEqual(roles, ["Explore"])
         self.assertEqual(len(scope.kwargs), 1, "the scope read makes one call")
         self.assertEqual(scope.kwargs[0]["timeout"], call_judge.OPUS_SCOPE_TIMEOUT)
+        # Pick 1: the typed-prompt hook's three calls name no log, so they write no judge-call line (the green control).
+        self.assertFalse(any("log_as" in kwargs for kwargs in ask.kwargs + scope.kwargs),
+                         "the local_time calls pass no log_as: pick 1 keeps their judge-call lines out")
         self.assertEqual((started.argvs, more.argvs), ([], []), "neither read starts a child")
         row = cost_probe.settings_timeout("local_time.py", "UserPromptSubmit")
         self.assertIsNotNone(row, "settings.json has a UserPromptSubmit row for local_time.py")
         self.assertLess(call_judge.OPUS_ASK_TIMEOUT + call_judge.OPUS_SCOPE_TIMEOUT, row,
                         "the two reads, back to back, end before the row's hook timeout")
 
-    def test_the_fail_closed_inner_limits_keep_their_values(self):
-        # Control (ruling 86e). Ruling 86e moves the fail-open judges only. The fail-closed limits here answer Unvetted or
-        # ask the owner on a timeout, so they keep their values until the owner's margin answer (PR 2).
+    def test_the_local_time_asks_keep_their_twenty_and_eight_seconds(self):
+        # Control (pick 93a). The typed-prompt hook keeps its 30 s row, so its two asks keep their inner limits. The question
+        # and page calls moved to their row's time left: test_a_judged_question_costs_one_model_call_and_two_git_reads and
+        # test_a_judged_page_write_costs_one_model_call_and_two_git_reads hold that.
         import call_judge
-        self.assertEqual((call_judge.QUESTION_TIMEOUT, call_judge.PAST_RULING_TIMEOUT), (60, 60),
-                         "the question call and the report guard's past-ruling call keep 60 s")
         self.assertEqual((call_judge.OPUS_ASK_TIMEOUT, call_judge.OPUS_SCOPE_TIMEOUT), (20, 8),
                          "the local_time asks keep their 20 s and 8 s")
 

@@ -722,6 +722,7 @@ class EachPlace(tuple):
 PLACES = {"places": EachPlace()}
 
 
+JUDGE_CALL_RULE = "judge-call"  # the rule of the one guard.log line each judge call writes (log_judge_call)
 DURATION_FIELDS = ("duration_ms", "duration_api_ms")  # the envelope's own timers, milliseconds
 
 
@@ -735,7 +736,25 @@ def with_durations(verdict, matched=""):
     return "%s %s" % (timing, matched) if matched else timing
 
 
-def invoke_model(prompt, model=MODEL, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE, effort="xhigh"):
+def log_judge_call(log_as, verdict, error, timeout, model):
+    """Append one guard.log line for one judge call: tool and session from `log_as` (label, session id), decision `noted`, rule
+    `judge-call`, and a matched field of the verdict's durations (with_durations) then `limit=<s> outcome=<verdict|timeout|error>
+    model=<m>`. A call that timed out or failed has no envelope, so its line has no durations. Read by step
+    judge-limits-drawn-down-to-measure through lint/guard_log_report.py. The caller writes it after the verdict is out: a log
+    lock wait (guard_core.LOG_LOCK_WAIT) never comes between the model call's end and the verdict. A line that cannot be written
+    is dropped, never raised: it must not turn a verdict into a failure."""
+    try:
+        label, session = log_as
+        outcome = "verdict" if verdict is not None else "timeout" if error == MODEL_TIMEOUT_ERROR else "error"
+        import guard_core
+        line = guard_core.log_line(label, "noted", JUDGE_CALL_RULE,
+                                   with_durations(verdict, "limit=%g outcome=%s model=%s" % (timeout, outcome, model)), session)
+        guard_core.append_log_line(os.path.join(guard_core.config_dir(), "guard.log"), line)
+    except Exception:
+        pass
+
+
+def invoke_model(prompt, model=MODEL, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE, effort="xhigh", log_as=None):
     """Run the judgment prompt through `claude -p`, isolated. Return (verdict_dict, error).
 
     `verdict_dict` is `{"verdict": "ALLOW"}` or `{"verdict": "FLAG", "why": "..."}` on
@@ -747,7 +766,17 @@ def invoke_model(prompt, model=MODEL, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE
     is this hook's own ALLOW/FLAG verdict. `hooks/reply_judge.py` passes `{"ok": (True, False)}`.
     `effort` None passes no --effort, so the model runs at its default, as a prompt hook does.
     A verdict carries the envelope's `duration_ms` and `duration_api_ms` when it holds both (DURATION_FIELDS); the return stays two values.
+    `log_as` is (label, session id) for a judge hook's call: the call then writes its line (log_judge_call) on every path
+    where _run_model returns. An exception that escapes _run_model propagates, and no line is written.
     """
+    verdict, error = _run_model(prompt, model, timeout, shape, effort)
+    if log_as is not None:
+        log_judge_call(log_as, verdict, error, timeout, model)
+    return verdict, error
+
+
+def _run_model(prompt, model, timeout, shape, effort):
+    """The model call itself: (verdict, error), no log line."""
     try:
         root, env = _judge_isolation()
     except TokenUnreadable:

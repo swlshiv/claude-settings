@@ -2724,6 +2724,439 @@ class LeaseUnknownKindTest(LeaseCase):
             lease.read(self.repo, os.path.join(self.base, "no-such.git"), NAME)
 
 
+# The act a case runs writes its marker, so the marker is the proof the command ran. Its exit is the code the case asks for.
+ACT_MARK_CODE = "import sys\nwith open(sys.argv[1], 'w') as handle:\n    handle.write('ran')\nsys.exit(int(sys.argv[2]))\n"
+# The act copies the lease record as it stands while the act runs: the record `lease run` made, with its holder, pid and child lines. Then
+# it adds `self:` and `parent:`, its own pid and its parent's pid, so the case can compare the child line with the process that is the act,
+# or with the stand-in that started it (Windows has no same-pid exec).
+ACT_RECORD_CODE = (
+    "import os, subprocess, sys\n"
+    "remote, name, out, git = sys.argv[1:5]\n"
+    "text = subprocess.run([git, '--git-dir', remote, 'log', '-1', '--format=%B', 'refs/heads/lease/' + name],\n"
+    "                      capture_output=True, text=True).stdout\n"
+    "with open(out, 'w', encoding='utf-8') as handle:\n"
+    "    handle.write(text + '\\nself: %d\\nparent: %d\\n' % (os.getpid(), os.getppid()))\n"
+)
+# The remote's pre-receive hook: it refuses a push whose record names a child, the line the run's second record adds. A shell script, which
+# git runs on POSIX and on Windows alike.
+ACT_REFUSE_CHILD_HOOK = (
+    "#!/bin/sh\n"
+    "while read old new ref; do\n"
+    "    if git cat-file commit \"$new\" | grep -q '^child: '; then\n"
+    "        echo 'fixture: the remote refuses a record that names a child' >&2\n"
+    "        exit 1\n"
+    "    fi\n"
+    "done\n"
+    "exit 0\n"
+)
+# The remote's pre-receive hook for the window between a run's handler and its `go`. On a record that names a child it writes the child's pid
+# to the file in ACT_SIGNAL_MARK, sends the run a TERM (the run's pid is the record's pid line), and waits until the stand-in is a zombie, so
+# the stand-in is down before the push returns. Other pushes pass. The poll ends the moment the stand-in is down; 400 polls bound a case whose
+# TERM never lands.
+ACT_SIGNAL_CHILD_HOOK = (
+    "#!/bin/sh\n"
+    "while read old new ref; do\n"
+    "    record=$(git cat-file commit \"$new\")\n"
+    "    child=$(printf '%s\\n' \"$record\" | sed -n 's/^child: //p')\n"
+    "    if [ -n \"$child\" ]; then\n"
+    "        run=$(printf '%s\\n' \"$record\" | sed -n 's/^pid: //p')\n"
+    "        echo \"$child\" > \"$ACT_SIGNAL_MARK\"\n"
+    "        kill -TERM \"$run\"\n"
+    "        n=0\n"
+    "        while [ \"$n\" -lt 400 ]; do\n"
+    "            state=$(ps -o stat= -p \"$child\" 2>/dev/null)\n"
+    "            case \"$state\" in ''|Z*) break ;; esac\n"
+    "            n=$((n + 1))\n"
+    "            sleep 0.05\n"
+    "        done\n"
+    "    fi\n"
+    "done\n"
+    "exit 0\n"
+)
+# The act writes its pid and its parent's pid where the case can read them, then sleeps until the case ends it. The 60 s only bounds a case
+# whose kill never comes.
+ACT_SLEEP_CODE = (
+    "import os, sys, time\n"
+    "tmp = sys.argv[1] + '.tmp'\n"
+    "with open(tmp, 'w') as handle:\n"
+    "    handle.write('%d %d' % (os.getpid(), os.getppid()))\n"
+    "os.replace(tmp, sys.argv[1])\n"
+    "time.sleep(60)\n"
+)
+
+
+# The act writes its pid and its parent's pid where the case can read them, then waits. A TERM writes the marker at argv[2] and ends the act
+# with code 7.
+ACT_TERM_CODE = (
+    "import os, signal, sys, time\n"
+    "def on_term(number, frame):\n"
+    "    with open(sys.argv[2], 'w') as handle:\n"
+    "        handle.write('term')\n"
+    "    sys.exit(7)\n"
+    "signal.signal(signal.SIGTERM, on_term)\n"
+    "tmp = sys.argv[1] + '.tmp'\n"
+    "with open(tmp, 'w') as handle:\n"
+    "    handle.write('%d %d' % (os.getpid(), os.getppid()))\n"
+    "os.replace(tmp, sys.argv[1])\n"
+    "time.sleep(60)\n"
+)
+
+
+class LeaseActLeaseTest(LeaseCase):
+    """An act lease: `lease run NAME -- CMD` holds NAME while CMD runs and gives it back when CMD ends, on pass and on fail. Its record names
+    the run's pid, so a lease whose recorded pid is dead reads free to take and to run. A plain take keeps no pid and never expires."""
+
+    def act_argv(self, holder, cmd):
+        """The `lease run` argv for this case's clone. Its options come before `--`, so none of them lands in the act's command."""
+        return [sys.executable, LEASE_CMD, "run", NAME, "--holder", holder, "--repo-dir", self.repo, "--remote", "origin", "--", *cmd]
+
+    def run_act(self, holder, cmd):
+        return subprocess.run(self.act_argv(holder, cmd), cwd=self.repo, capture_output=True, text=True, timeout=HANG_S)
+
+    def marker(self, label):
+        """The file the act `label` writes when it runs."""
+        return os.path.join(self.base, label + ".mark")
+
+    def mark_cmd(self, label, code=0):
+        return [sys.executable, "-c", ACT_MARK_CODE, self.marker(label), str(code)]
+
+    def is_free(self):
+        """True when the lease reads free: no ref, or a released record."""
+        record = lease.read(self.repo, "origin", NAME)
+        return record is None or record.released
+
+    def reads_held(self):
+        """True when the lease reads held the way `take` and `show` read it: a record that is live. A released record, or one whose recorded
+        pid is dead, reads free."""
+        record = lease.read(self.repo, "origin", NAME)
+        return record is not None and lease.live(record, NAME)
+
+    def wait_dead(self, pid):
+        """Poll until no process has `pid`. An orphan that a kill ended is reaped by its init at that process's own pace, so the case waits for it."""
+        deadline = time.monotonic() + HANG_S
+        while _test_temp.pid_alive(pid):
+            if time.monotonic() > deadline:
+                self.fail("pid %d is still alive %d s after it was killed" % (pid, HANG_S))
+            time.sleep(0.05)
+
+    def wait_child_recorded(self, act_pid):
+        """Poll until the lease record names the act as its child: `act_pid` on POSIX, where the stand-in becomes the act. On Windows the stand-in
+        runs the act as its child and its pid is the one named, so the act's parent (`self.act_parent`) is accepted there only. Each poll is
+        one read; no clock sets the pace."""
+        allowed = {str(act_pid)}
+        if os.name == "nt":
+            allowed.add(str(self.act_parent))
+        deadline = time.monotonic() + HANG_S
+        while True:
+            record = lease.read(self.repo, "origin", NAME)
+            if record is not None and record.fields.get("child") in allowed:
+                return
+            if time.monotonic() > deadline:
+                self.fail("the lease record never named the act's pid %d as its child (accepted: %s)" % (act_pid, sorted(allowed)))
+            time.sleep(0.05)  # time-pinned-ok: a poll of the remote's record; it ends the moment the child line lands, and HANG_S caps it
+
+    def install_pre_receive(self, text):
+        """Write `text` as this case's remote's pre-receive hook. A fixture: the hook runs on every push the case makes to the remote."""
+        hook = os.path.join(self.remote, "hooks", "pre-receive")
+        with open(hook, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+        os.chmod(hook, 0o755)
+
+    def refuse_child_records(self):
+        """Install ACT_REFUSE_CHILD_HOOK as this case's remote's pre-receive hook, and check it refuses a record that names a child and takes a
+        plain one. A fixture."""
+        self.install_pre_receive(ACT_REFUSE_CHILD_HOOK)
+        self.assertIsNotNone(self.make_record("lease %s\nholder: %s" % (NAME, BETA)), "control: the hook refused a plain record")
+        with self.assertRaises(subprocess.CalledProcessError, msg="control: the hook took a record that names a child"):
+            self.make_record("lease %s\nholder: %s\nchild: 1" % (NAME, ALPHA))
+
+    def put_act_record(self, holder, pid, host=None):
+        """The record a live act makes, with `pid` as its holder pid, and `host` as its host line when one is given. A fixture: the case plants it on the remote."""
+        message = "lease %s\nholder: %s\nrepo: fixture\ntaken: fixture\npid: %d" % (NAME, holder, pid)
+        if host is not None:
+            message += "\nhost: " + host
+        return self.put_record(message)
+
+    def dead_pid(self):
+        """The pid of a child that has ended and been reaped, so no live process holds it."""
+        child = subprocess.Popen([sys.executable, "-c", "pass"])
+        child.wait(timeout=HANG_S)
+        self.assertFalse(_test_temp.pid_alive(child.pid), "control: the reaped child's pid still reads alive")
+        return child.pid
+
+    def reap(self, proc):
+        """Cleanup: end a `lease run` that the case left running."""
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=HANG_S)
+
+    def start_sleeping_act(self):
+        """Start `lease run` for ALPHA over a command that sleeps, and leave both running. -> (the run, the act's pid)."""
+        return self.start_act(ACT_SLEEP_CODE)
+
+    def start_act(self, code, *args):
+        """Start `lease run` for ALPHA over `python -c CODE PIDFILE ARGS...`, and leave both running. -> (the run, the act's pid). The act writes its
+        pid and its parent's pid to PIDFILE; the parent's pid is left in `self.act_parent`. Waits by polling for that file: the poll ends the
+        moment the file appears, and a run that ends first fails the case."""
+        pid_file = os.path.join(self.base, "act.pid")
+        err_path = os.path.join(self.base, "act.err")
+        with open(os.path.join(self.base, "act.out"), "w") as out, open(err_path, "w") as err:
+            proc = subprocess.Popen(self.act_argv(ALPHA, [sys.executable, "-c", code, pid_file, *args]), cwd=self.repo, stdout=out,
+                                    stderr=err)
+        self.addCleanup(self.reap, proc)
+        deadline = time.monotonic() + HANG_S
+        while not os.path.exists(pid_file):
+            if proc.poll() is not None:
+                self.fail("lease run ended (rc=%s) before its command started: %s" % (proc.returncode, read_log(err_path)))
+            if time.monotonic() > deadline:
+                self.fail("the command never started within %d s" % HANG_S)
+            time.sleep(0.05)
+        act_pid, self.act_parent = map(int, read_log(pid_file).split())
+        self.addCleanup(kill_quiet, act_pid)
+        record = lease.read(self.repo, "origin", NAME)
+        self.assertIsNotNone(record, "control: the lease is not held while its act runs")
+        self.assertEqual(record.fields.get("holder"), ALPHA, "control: the lease is not held by the run's holder while its act runs")
+        return proc, act_pid
+
+    def test_run_takes_the_lease_before_cmd_and_its_record_names_the_holder_host_and_the_run_pid(self):
+        self.need()
+        marker = self.marker("record")
+        proc = subprocess.Popen(self.act_argv(ALPHA, [sys.executable, "-c", ACT_RECORD_CODE, self.remote, NAME, marker, REAL_GIT]),
+                                cwd=self.repo, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        out, err = proc.communicate(timeout=HANG_S)
+        self.assertEqual(proc.returncode, 0, "lease run did not exit 0 for a passing command: " + out + err)
+        lines = read_log(marker).splitlines()
+        self.assertIn("holder: " + ALPHA, lines, "the lease was not held by the run's holder while its command ran")
+        self.assertIn("pid: %d" % proc.pid, lines, "the lease record does not name the pid of the run that holds it")
+        self.assertIn("host: " + " ".join(socket.gethostname().split()), lines, "the act's lease record does not name the host its pid is on")
+        own = [line.split(": ", 1)[1] for line in lines if line.startswith("self: ")]
+        parent = [line.split(": ", 1)[1] for line in lines if line.startswith("parent: ")]
+        self.assertEqual(len(own), 1, "the command did not write its own pid: " + read_log(marker))
+        self.assertEqual(len(parent), 1, "the command did not write its parent's pid: " + read_log(marker))
+        recorded = [line.split(": ", 1)[1] for line in lines if line.startswith("child: ")]
+        self.assertEqual(len(recorded), 1, "the record the command read before it ran has no child line: " + read_log(marker))
+        # On Windows the command's parent is the stand-in that the run starts, so that pid is the child too. On POSIX the parent is the run,
+        # which the record already names as its pid, so only the command's own pid is the child there.
+        allowed = [own[0], parent[0]] if os.name == "nt" else [own[0]]
+        self.assertIn(recorded[0], allowed, "the record the command read before it ran names child %s, which is not one of %s: %s" % (recorded[0], allowed, read_log(marker)))
+
+    def test_run_gives_the_lease_back_when_cmd_passes(self):
+        self.need()
+        done = self.run_act(ALPHA, self.mark_cmd("pass", 0))
+        self.assertEqual(done.returncode, 0, "lease run did not exit 0 for a passing command: " + done.stdout + done.stderr)
+        self.assertTrue(os.path.isfile(self.marker("pass")), "the passing command did not run")
+        self.assertTrue(self.is_free(), "the lease was not given back when the command passed")
+        other = self.clone("other")
+        self.assertEqual(lease.take(other, "origin", NAME, BETA).status, "taken", "the lease given back by a pass could not be taken")
+
+    def test_run_gives_the_lease_back_and_exits_with_the_command_code_when_cmd_fails(self):
+        self.need()
+        done = self.run_act(ALPHA, self.mark_cmd("fail", 3))
+        self.assertEqual(done.returncode, 3, "lease run did not exit with the command's code 3: " + done.stdout + done.stderr)
+        self.assertTrue(os.path.isfile(self.marker("fail")), "the failing command did not run")
+        self.assertTrue(self.is_free(), "the lease was not given back when the command failed")
+
+    def test_a_record_the_remote_refuses_stops_the_command_and_the_run_exits_2(self):
+        """The record that names the command's pid is refused: the command never runs, the run exits 2, and the lease is given back."""
+        self.need()
+        self.refuse_child_records()
+        done = self.run_act(ALPHA, self.mark_cmd("refused"))
+        self.assertEqual(done.returncode, 2, "a run whose record the remote refused did not exit 2: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
+        self.assertFalse(os.path.exists(self.marker("refused")), "the command ran although the record that names its pid was refused")
+        self.assertTrue(self.is_free(), "the lease was not given back after the remote refused its act's record")
+
+    def test_a_run_under_the_standing_holder_refuses_and_keeps_its_plain_take(self):
+        """A run never treats a held lease as its own, even under the holder that holds it."""
+        self.need()
+        self.assertEqual(self.command("take", NAME, "--holder", ALPHA).returncode, 0, "control: the plain take did not take the lease")
+        before = self.ref_sha()
+        done = self.run_act(ALPHA, self.mark_cmd("standing"))
+        self.assertEqual(done.returncode, 1, "a run under the standing holder did not refuse the lease it already holds: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
+        self.assertFalse(os.path.exists(self.marker("standing")), "the command ran under a lease its holder already held")
+        self.assertEqual(self.ref_sha(), before, "the refused run changed the standing take")
+        other = self.clone("other")
+        self.assertEqual(lease.take(other, "origin", NAME, BETA).status, "held", "the standing take could be taken over after a refused run under its holder")
+
+    def test_a_second_run_while_its_act_holds_the_lease_refuses_and_never_runs_its_command(self):
+        """The holder's second run while its own act is live refuses, as a run under another holder does."""
+        self.need()
+        self.start_sleeping_act()
+        before = self.ref_sha()
+        done = self.run_act(ALPHA, self.mark_cmd("second"))
+        self.assertEqual(done.returncode, 1, "a second lease run under the holder of a live act did not refuse: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
+        self.assertFalse(os.path.exists(self.marker("second")), "the second run's command ran while its own live act held the lease")
+        self.assertEqual(self.ref_sha(), before, "the refused second run changed the lease record")
+        self.assertTrue(self.reads_held(), "the refused second run ended the lease its live act holds")
+
+    def test_run_refuses_a_lease_another_live_holder_holds_and_never_runs_cmd(self):
+        self.need()
+        self.assertEqual(lease.take(self.repo, "origin", NAME, ALPHA).status, "taken", "control: the plain take did not take the lease")
+        before = self.ref_sha()
+        done = self.run_act(BETA, self.mark_cmd("held"))
+        self.assertEqual(done.returncode, 1, "lease run did not refuse a lease another live holder holds: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
+        self.assertIn(ALPHA, done.stdout + done.stderr, "the refusal did not name the holder")
+        self.assertFalse(os.path.exists(self.marker("held")), "the command ran although another live holder held the lease")
+        self.assertEqual(self.ref_sha(), before, "the refused run changed the lease record")
+
+    def test_a_take_reads_free_when_the_recorded_pid_is_dead_and_a_live_pid_still_holds(self):
+        self.need()
+        self.assertEqual(self.command("take", NAME, "--holder", ALPHA).returncode, 0, "control: the plain take did not take the lease")
+        self.assertEqual(lease.take(self.repo, "origin", NAME, BETA).status, "held",
+                         "control: a plain take was freed by its taker's exit")
+        self.put_act_record(ALPHA, os.getpid())
+        self.assertEqual(lease.take(self.repo, "origin", NAME, BETA).status, "held",
+                         "control: a record whose recorded pid is alive did not hold against a take")
+        dead = self.dead_pid()
+        self.put_act_record(ALPHA, dead)
+        result = lease.take(self.repo, "origin", NAME, BETA)
+        self.assertEqual(result.status, "taken", "a lease whose recorded pid is dead reads held to take: status %s" % result.status)
+
+    def test_a_run_takes_a_lease_whose_recorded_pid_is_dead(self):
+        self.need()
+        self.put_act_record(ALPHA, self.dead_pid())
+        done = self.run_act(BETA, self.mark_cmd("dead-pid"))
+        self.assertEqual(done.returncode, 0, "lease run refused a lease whose recorded pid is dead: " + done.stdout + done.stderr)
+        self.assertTrue(os.path.isfile(self.marker("dead-pid")), "the command did not run over a lease whose recorded pid is dead")
+
+    def test_show_reads_free_for_an_act_lease_whose_pid_is_dead(self):
+        self.need()
+        self.put_act_record(ALPHA, os.getpid())
+        live = self.command("show", NAME)
+        self.assertEqual(live.returncode, 0, "control: show did not exit 0 for a live act lease: " + live.stdout + live.stderr)
+        self.assertIn("held by " + ALPHA, live.stdout, "control: show did not name the holder of a live act lease: " + live.stdout)
+        self.put_act_record(ALPHA, self.dead_pid())
+        done = self.command("show", NAME)
+        self.assertEqual(done.returncode, 0, "show on a dead act lease did not exit 0: " + done.stdout + done.stderr)
+        self.assertNotIn("held", done.stdout, "show reads a dead act lease as held, where take reads it free: " + done.stdout)
+        self.assertIn("free", done.stdout, "show does not say a dead act lease is free: " + done.stdout)
+
+    def test_give_by_another_holder_on_a_dead_act_lease_reads_free_and_changes_nothing(self):
+        self.need()
+        self.put_act_record(ALPHA, self.dead_pid())
+        before = self.ref_sha()
+        done = self.command("give", "back", NAME, "--holder", BETA)
+        self.assertEqual(done.returncode, 0, "give by another holder on a dead act lease was refused, where take reads it free: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
+        self.assertIn("free", done.stdout, "give did not read the dead act lease as free: " + done.stdout)
+        self.assertEqual(self.ref_sha(), before, "a give on a dead act lease moved its record")
+
+    def test_show_reads_unknown_for_an_act_lease_held_on_another_host(self):
+        self.need()
+        here = " ".join(socket.gethostname().split())
+        self.put_act_record(ALPHA, os.getpid(), host=here)
+        live = self.command("show", NAME)
+        self.assertEqual(live.returncode, 0, "control: show did not exit 0 for a live act lease on this host: " + live.stdout + live.stderr)
+        self.assertIn("held by " + ALPHA, live.stdout, "control: show did not name the holder of a live act lease on this host: " + live.stdout)
+        self.put_act_record(ALPHA, self.dead_pid(), host="other-host.example")
+        done = self.command("show", NAME)
+        self.assertEqual(done.returncode, 2, "show did not read an act lease held on another host as UNKNOWN: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
+        self.assertNotIn("free", done.stdout + done.stderr, "show read an act lease held on another host as free: " + done.stdout + done.stderr)
+
+    def test_take_and_run_refuse_an_act_lease_held_on_another_host_and_run_nothing(self):
+        self.need()
+        self.put_act_record(ALPHA, self.dead_pid(), host="other-host.example")
+        before = self.ref_sha()
+        took = self.command("take", NAME, "--holder", BETA)
+        self.assertEqual(took.returncode, 2, "take took an act lease held on another host: rc=%s %s" % (took.returncode, took.stdout + took.stderr))
+        self.assertIn("UNKNOWN", took.stdout + took.stderr, "take did not read the act lease on another host as UNKNOWN: " + took.stdout + took.stderr)
+        done = self.run_act(BETA, self.mark_cmd("other-host"))
+        self.assertEqual(done.returncode, 2, "run did not refuse an act lease held on another host: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
+        self.assertFalse(os.path.exists(self.marker("other-host")), "the command ran over an act lease held on another host")
+        self.assertEqual(self.ref_sha(), before, "a refused take or run changed the lease record on another host's act lease")
+
+    def test_holds_is_false_for_an_act_lease_whose_recorded_pids_are_dead(self):
+        self.need()
+        self.put_act_record(ALPHA, os.getpid())
+        self.assertTrue(lease.holds(self.repo, "origin", NAME, ALPHA), "control: holds did not pass the holder of a live act lease")
+        self.put_act_record(ALPHA, self.dead_pid())
+        self.assertFalse(lease.holds(self.repo, "origin", NAME, ALPHA), "holds passed the holder of an act lease whose recorded pid is dead")
+
+    def test_holds_raises_unknown_for_an_act_lease_recorded_on_another_host(self):
+        self.need()
+        here = " ".join(socket.gethostname().split())
+        self.put_act_record(ALPHA, os.getpid(), host=here)
+        self.assertTrue(lease.holds(self.repo, "origin", NAME, ALPHA), "control: holds did not pass the holder of a live act lease on this host")
+        self.put_act_record(ALPHA, self.dead_pid(), host="other-host.example")
+        with self.assertRaises(lease.Unknown, msg="holds did not raise Unknown for an act lease held on another host"):
+            lease.holds(self.repo, "origin", NAME, ALPHA)
+
+    def test_a_killed_run_keeps_its_lease_while_its_act_lives_and_frees_it_once_both_are_dead(self):
+        self.need()
+        proc, act_pid = self.start_sleeping_act()
+        if os.name == "nt":
+            self.addCleanup(kill_quiet, self.act_parent)  # the stand-in the record names on Windows: a failed case must not leak it
+        self.assertTrue(_test_temp.pid_alive(act_pid), "scope: the act is not running when its run is killed")
+        self.wait_child_recorded(act_pid)
+        proc.kill()
+        proc.wait(timeout=HANG_S)
+        self.assertTrue(_test_temp.pid_alive(act_pid), "scope: the act ended with its run; the case needs the act still alive")
+        self.assertTrue(self.reads_held(), "a lease whose run was killed reads free while its act still lives")
+        other = self.clone("other")
+        self.assertEqual(lease.take(other, "origin", NAME, BETA).status, "held", "a take by another holder got a lease whose act still lives")
+        kill_quiet(act_pid)
+        self.wait_dead(act_pid)
+        if os.name == "nt":
+            # On Windows the record names the stand-in, not the act. It exits once its act has, but not at once, so the case ends it too.
+            kill_quiet(self.act_parent)
+            self.wait_dead(self.act_parent)
+        self.assertFalse(self.reads_held(), "the lease still reads held after its run and its act are both dead")
+
+    def test_a_plain_take_by_the_act_holder_makes_its_lease_standing_so_it_stays_held_after_the_act(self):
+        """A plain take by the holder over its own live act lease makes it a standing take: the record loses its pid, so the lease
+        stays held after its act ends."""
+        self.need()
+        proc, act_pid = self.start_sleeping_act()
+        self.assertIn("pid", lease.read(self.repo, "origin", NAME).fields, "control: the act's lease record has no pid line before the plain take")
+        taken = self.command("take", NAME, "--holder", ALPHA)
+        self.assertEqual(taken.returncode, 0, "the plain take by the act's own holder was refused: " + taken.stdout + taken.stderr)
+        self.assertNotIn("pid", lease.read(self.repo, "origin", NAME).fields, "the plain take by the act's own holder kept the act's pid: the lease is not standing")
+        kill_quiet(act_pid)
+        proc.wait(timeout=HANG_S)
+        other = self.clone("other")
+        self.assertEqual(lease.take(other, "origin", NAME, BETA).status, "held", "the standing take could be taken over after its act ended")
+        self.assertFalse(self.is_free(), "the standing take read free after its act ended")
+        self.assertTrue(lease.holds(self.repo, "origin", NAME, ALPHA), "holds did not pass the holder of a standing lease after its act ended")
+
+    @unittest.skipIf(os.name == "nt", "a TERM sent to one process is a POSIX signal: the Windows run is stopped another way")
+    def test_a_term_to_the_run_reaches_its_act_and_the_lease_is_given_back(self):
+        self.need()
+        term_mark = self.marker("term")
+        proc, act_pid = self.start_act(ACT_TERM_CODE, term_mark)
+        self.assertTrue(_test_temp.pid_alive(act_pid), "scope: the act is not running when the run is sent its TERM")
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=HANG_S)
+        self.assertTrue(os.path.isfile(term_mark), "the act did not get the TERM sent to its run")
+        self.assertEqual(proc.returncode, 7, "the run did not exit with its act's code after a TERM: rc=%s" % proc.returncode)
+        self.assertTrue(self.is_free(), "the lease was not given back after a TERM ended its act")
+
+    @unittest.skipIf(os.name == "nt", "the hook's TERM to the run is a POSIX signal: on Windows a signal to the run is a CTRL_BREAK to the "
+                                      "stand-in's group, so this window is not forced there")
+    def test_a_term_between_the_handler_and_go_gives_the_lease_back_and_the_command_never_runs(self):
+        """The TERM lands while the run pushes its child record: its handler is installed and `go` has not run. The pre-receive hook sends the
+        TERM when that record arrives, and waits for the stand-in to be down before it accepts the push, so the order is forced, not raced."""
+        self.need()
+        signal_mark = os.path.join(self.base, "signalled")
+        os.environ["ACT_SIGNAL_MARK"] = signal_mark
+        self.install_pre_receive(ACT_SIGNAL_CHILD_HOOK)
+        result = self.run_act(ALPHA, self.mark_cmd("never"))
+        self.assertTrue(os.path.isfile(signal_mark), "scope: no TERM landed while the child record was in flight, so the window was not reached: "
+                        + result.stderr)
+        self.assertEqual(result.returncode, 128 + signal.SIGTERM,
+                         "the run did not exit 128 plus SIGTERM after a TERM stopped it before its command started: rc=%s" % result.returncode)
+        self.assertIn("the command never ran", result.stderr,
+                      "the run did not say the command never ran after a TERM stopped it before the command started")
+        self.assertNotIn("Traceback", result.stderr, "the run died with a traceback when a TERM stopped it before its command started")
+        self.assertFalse(os.path.exists(self.marker("never")), "the command ran after a TERM that landed before it started")
+        self.assertTrue(self.is_free(), "the lease was not given back after a TERM stopped the run before its command started")
+
+    def test_a_killed_act_gives_its_lease_back_when_the_run_ends(self):
+        self.need()
+        proc, act_pid = self.start_sleeping_act()
+        self.assertTrue(_test_temp.pid_alive(act_pid), "scope: the act is not running when it is killed")
+        kill_quiet(act_pid)
+        proc.wait(timeout=HANG_S)
+        self.assertTrue(self.is_free(), "the lease was not given back when its killed act ended")
+
+
 if __name__ == "__main__":
     argv = sys.argv[1:]
     if "--stand-in" in argv:
