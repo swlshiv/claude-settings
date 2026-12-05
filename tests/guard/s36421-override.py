@@ -8,8 +8,8 @@ FAMILY = "override"
 # override.take(session_id, agent_id, rule, now). The override file is
 # <config dir>/state/override/<session_id>.json, {"kind": "once" or "timed", "until": ISO-8601}.
 #
-# What an override does: it covers only the session that typed it. An agent's call spends only a timed
-# override. A valid override lets the act through, so the normal permission flow runs. A lift prints one line on
+# What an override does: a blanket one-act override covers only the session that typed it, and an agent's call
+# spends only a timed override or a scoped one-act grant of its rule. A valid override lets the act through, so the normal permission flow runs. A lift prints one line on
 # stdout: a PreToolUse JSON object whose hookSpecificOutput.additionalContext names the lifted rule and says override,
 # with no permissionDecision, so the normal permission flow runs (decision `owner-override`, an owner override
 # lets a refused or asked act through). It also logs one line with decision
@@ -64,8 +64,9 @@ OV_GRANT_CHILD = (
     "call_judge.model_ask = judge\n"
     "call_judge.override_ask = lambda text: False\n"
     "at = datetime.fromisoformat(sys.argv[4])\n"
-    "if override.grant(sys.argv[2], sys.argv[3], at) is None:\n"  # the hook's order: the keyword grant, then the model ask
-    "    override.grant_model_ask(sys.argv[2], sys.argv[3], at)\n"
+    "if override.grant(sys.argv[2], sys.argv[3], at) is None:\n"  # the hook's order (local_time.grant_override): the keyword
+    "    if override.grant_model_ask(sys.argv[2], sys.argv[3], at) is None:\n"  # grant, the model ask, then the plain override
+    "        override.grant_override_ask(sys.argv[2], sys.argv[3], at)\n"  # ask, which the stub judges no
 )
 
 
@@ -253,8 +254,8 @@ def ov_home(name):
 
 
 def ov_offer_check(kind):
-    """A liftable refusal ends with the override line: the main session names `override` and `override 15m`, an
-    agent's call names `override 15m`, and the Opus spawn refusal names `override` and no keyword form (one rule)."""
+    """A liftable refusal ends with the override line: the main session's and an agent's call name `override <rule>` and
+    no blanket `override 15m`, and the Opus spawn refusal names `override` and no keyword form (one rule)."""
     def check():
         config, session = ov_config("offer-" + kind), "ov-offer-" + kind
         if kind == "opus":
@@ -265,7 +266,7 @@ def ov_offer_check(kind):
         else:
             agent = OV_AGENT if kind == "agent" else None
             got, reason = ov_kill(config, session, 0, agent)
-            want, rule, words = "deny", "machine-wide-kill", ("override 15m",)
+            want, rule, words = "deny", "machine-wide-kill", ("override machine-wide-kill",)
             expected = ov_home("offer")
             expected = expected(rule, agent_id=agent) if expected else None
         if got != want:
@@ -279,12 +280,13 @@ def ov_offer_check(kind):
             # A literal pin: the expected line comes from the module under test, so a mutant that drops the Opus line would
             # match its own generic line. The owner-facing sentence itself must be in the refusal.
             return False, "the Opus refusal's offer line is not the one-rule line: %s" % reason[-120:]
-        if kind == "main" and reason.count("override") < 2:
-            return False, "the main session's refusal names one override word, want `override` and `override 15m`"
-        if kind == "agent" and "A one-act `override` does not reach an agent's call." not in reason:
+        if kind != "opus" and "override 15m" in reason:
+            return False, "the refusal offers a blanket `override 15m`, which the scoped line does not name: %s" % reason[-120:]
+        if kind == "agent" and "it lifts the next refusal of this rule, once." not in reason:
             # A literal pin, as the Opus line has: the expected line comes from the module under test, so a mutant that offers
-            # the main session's line would match its own generic line. An agent's refusal must carry the agent sentence itself.
-            return False, "the agent's refusal lacks the agent sentence, so it offers the main line: %s" % reason[-120:]
+            # a generic line would match its own copy. A scoped one-use grant also lifts a session agent's next
+            # refusal of its rule, once, so an agent's refusal carries the scoped sentence.
+            return False, "the agent's refusal lacks the scoped offer sentence: %s" % reason[-120:]
         if not expected:
             return False, "override.offer is missing, so the line cannot be read from its home"
         if not reason.rstrip().endswith(expected.strip()):
@@ -1255,22 +1257,56 @@ def ov_late_reader_check():
     return True, "the spent override stayed spent for a late reader, and a new override lifted one act"
 
 
+def ov_restamp(config, seconds):
+    """Stamp the guard.log line the last call wrote at OV_T0 + seconds, and end it LF. The guard stamps the real clock, and
+    a story runs on OV_T0, so unstamped the line is months in the future and no scoped grant reads it as recent. LF, so the
+    line ending does not decide the story."""
+    path = os.path.join(config, "guard.log")
+    with open(path, encoding="utf-8", newline="") as handle:
+        text = handle.read()
+    head, sep, last = text.rstrip("\r\n").rpartition("\n")
+    fields = last.split("\t")
+    fields[0] = ov_clock(seconds)
+    with open(path, "w", encoding="utf-8", newline="") as handle:
+        handle.write(head + sep + "\t".join(fields) + "\n")
+
+
 def ov_agent_once_check():
-    """An agent's call never spends a one-act override, and the override stays for the orchestrator's next call."""
+    """A one-use grant for a rule lifts that rule's
+    next refusal by one of the session's agents, once, and is then spent. The refusal the grant names is that agent's
+    refusal of the rule, stamped a minute before the grant, so the grant binds its rule and reaches the agent."""
     config, session = ov_config("agent-once"), "ov-agent-once"
     rule = "machine-wide-kill"
-    ok, why = ov_story([("agent, no override", lambda: ov_kill(config, session, 0, OV_AGENT),
-                         "deny", rule)])
+    ok, why = ov_story([("agent, no override", lambda: ov_kill(config, session, 0, OV_AGENT), "deny", rule)])
+    if not ok:
+        return False, why
+    ov_restamp(config, -60)
+    note = ov_type(config, session, "override " + rule)
+    ok, why = ov_story([
+        ("agent under the one-use grant for its rule", lambda: ov_kill(config, session, 60, OV_AGENT), "allow", rule),
+        ("the same agent again, the grant spent", lambda: ov_kill(config, session, 120, OV_AGENT), "deny", rule),
+        ("orchestrator, grant spent", lambda: ov_kill(config, session, 180), "deny", rule)], note)
+    if not ok:
+        return False, why
+    return True, "the one-use grant lifted the agent's refusal of its rule once, and the grant was then spent"
+
+
+def ov_agent_blanket_check():
+    """The blanket one-act override never reaches an agent. Typed with no refusal in the session's guard.log, it is not bound
+    to a rule. The control: with no override, the orchestrator's call is refused, so the allow below is the override's."""
+    control, config, session = ov_config("agent-blanket-control"), ov_config("agent-blanket"), "ov-agent-blanket"
+    rule = "machine-wide-kill"
+    ok, why = ov_story([("orchestrator, no override", lambda: ov_kill(control, session, 0), "deny", rule)])
     if not ok:
         return False, why
     note = ov_type(config, session, "override")
     ok, why = ov_story([
-        ("agent under a one-act override", lambda: ov_kill(config, session, 60, OV_AGENT), "deny", rule),
+        ("agent under a blanket one-act override", lambda: ov_kill(config, session, 60, OV_AGENT), "deny", rule),
         ("orchestrator, override unspent", lambda: ov_kill(config, session, 120), "allow", rule),
         ("orchestrator, override spent", lambda: ov_kill(config, session, 180), "deny", rule)], note)
     if not ok:
         return False, why
-    return True, "the agent was refused and left the override; the orchestrator used it once"
+    return True, "the blanket one-act override reached the orchestrator once and never the agent"
 
 
 def ov_agent_timed_check():
@@ -1526,7 +1562,8 @@ for _label, _check in (
     ("override: processes racing take() for one one-act override, exactly one gets it",
      ov_take_race_check),
     ("override: a call that read a one-act override before it was spent is refused", ov_late_reader_check),
-    ("override: an agent never spends a one-act override", ov_agent_once_check),
+    ("override: a one-use grant for a rule lifts that rule's refusal for an agent, once", ov_agent_once_check),
+    ("override: a blanket one-act override never reaches an agent", ov_agent_blanket_check),
     ("override: a timed override reaches an agent until it ends", ov_agent_timed_check),
     ("override: frozen-path and git-env-set stay refused under a one-act override",
      ov_exclusion_check(False, ov_frozen_acts, "frozen")),
@@ -1536,7 +1573,7 @@ for _label, _check in (
      ov_exclusion_check(False, ov_kill_all_acts, "killall")),
     ("override: a kill of pid 0, 1 or -1 stays refused under a timed override",
      ov_exclusion_check(True, ov_kill_all_acts, "killall")),
-    # A one-act override never reaches an agent (ov_agent_once_check), so the drifted agent has
+    # A blanket one-act override never reaches an agent (ov_agent_blanket_check), so the drifted agent has
     # a timed story only.
     ("override: a drifted agent stays refused as worktree-home under a timed override",
      ov_exclusion_check(True, ov_drift_acts, "drift")),

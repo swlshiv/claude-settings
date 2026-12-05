@@ -83,7 +83,8 @@ def lane_opus_without_grant(payload, model="opus"):
     cannot be read is no flag."""
     import override
     sid, at = payload.get("session_id"), override.now()
-    return override._take_opus(sid, "general-purpose", at, model=model) is None and not override.timed_live(sid, at)
+    return (override._take_opus(sid, "general-purpose", at, model=model) is None
+            and not override.timed_live(sid, at, override.OPUS_RULE))
 
 
 def reasons(payload):

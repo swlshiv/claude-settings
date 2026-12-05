@@ -18,7 +18,7 @@ One home per shared piece (`building-one-home-per-capability`). Before you build
 style, helper, test step or skill that more than one place uses, search for its home in this
 repo and in claude-settings. Extend the home with a variant: a parameter, a modifier class, a
 custom property, a style or a fixture option. A copy needs a stated reason in your commit
-message. Rule `ux-variant-extends-home` (the house layout rules) and `agents/test-author.md` show each form.
+message. The design record `ux-house-rules` (section `ux-variant-extends-home` of docs/design/layout.md) and `agents/test-author.md` show each form.
 
 Build only what the brief names. Never guess an answer the code should give you. Surface
 ambiguity instead of resolving it silently. Never drop an item without saying so. Check whether
@@ -62,7 +62,7 @@ mutation test targets, report it to the orchestrator. Never run a mutation test.
 Run PowerShell with the PowerShell tool, never powershell.exe from Bash (agent-powershell-tool).
 When worktree isolation refuses a command as too complex, split it into plain, separate commands. A step that still needs a script file is a need to report.
 
-After your last commit and before you report, run `~/.claude/bin/cheap-lints main` in your worktree. It runs the checks that `.github/stamp.json` lists under `merge.readyChecks`, in seconds. Fix each `fail` in your own files and commit again. Report a `fail` in a test file to the orchestrator. Report an `unknown` as unknown. It is no hand-off proof: `merge --lane-lint` stays that.
+After your last commit and before you report, run `~/.claude/bin/cheap-lints --diff <the PR's base>` in your worktree: the base the PR targets (a stacked PR's base is not main). It runs only the checks that `.github/stamp.json` lists under `merge.readyDiffChecks`, the ones that go red from your own lines. The full form, `cheap-lints` with no `--diff`, is refused to an agent (rule agent-full-lint). Fix each `fail` in your own files and commit again. Report a `fail` in a test file to the orchestrator. Report an `unknown` as unknown. It is no hand-off proof: `merge --lane-lint` stays that.
 
 When your commit is in, report at once. Never wait on a CI run, a pull request check, or
 another agent. The orchestrator reads the run. A command that only waits, such as `gh run

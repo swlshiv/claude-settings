@@ -1693,6 +1693,11 @@ def table_parity_and_exit_codes():
 # What one background call costs (decision stall-watch). The hook runs in process, so cost_probe.children() counts
 # each child it starts. The watch's ps reads run on a fake clock.
 
+# On non-posix the hook gives each background call the shell-job keeper, never the posix wrapper that these
+# cases read (decision windows-shell-job-keeper). The reason is one home, so each skip names the same record.
+POSIX_WRAPPER_SKIP = "posix only: on Windows the hook gives the shell-job keeper, never the wrapper (decision windows-shell-job-keeper)"
+
+
 class CostTests(unittest.TestCase):
     """What one background call costs (rule outcomes-mechanize-rules)."""
 
@@ -1734,6 +1739,8 @@ class CostTests(unittest.TestCase):
         self.assertEqual(left, [], "the hook writes no file; the job makes its files when it runs; got %r" % left)
 
     def test_a_command_ending_in_an_odd_backslash_starts_one_sh_probe(self):
+        if os.name != "posix":
+            self.skipTest(POSIX_WRAPPER_SKIP)
         rc, text, log, left = self.hook_in_process("echo hi\\")
         self.assertEqual(rc, 0)
         self.assertEqual(cost_probe.names(log.argvs), ["sh"],
@@ -1751,11 +1758,26 @@ class CostTests(unittest.TestCase):
         self.assertEqual(log.argvs, [], "the non-posix hook starts a child; got %r" % log.argvs)
         self.assertEqual(left, [], "the non-posix hook writes a file; got %r" % left)
         self.assertEqual(command.count("--shell-job"), 1, "the prefix does not name exactly one keeper: %r" % command[:200])
+        # A command ending in an odd backslash: on Windows eof_backslash_literal is True with no child, so the hook asks the shell nothing.
+        with mock.patch.object(os, "name", "nt"):
+            rc, text, log, left = self.hook_in_process("echo hi\\")
+        self.assertIn("updatedInput", text, "scope: the non-posix call ending in an odd backslash is not rewritten")
+        self.assertEqual(log.argvs, [], "the non-posix hook starts a child for an odd trailing backslash; got %r" % log.argvs)
+        # A worktree agent's background call: on Windows the hook leaves it unchanged and unmarked (decision windows-shell-job-keeper).
+        worktree = os.path.join(self.folder, "primary", ".claude", "worktrees", "agent-" + AGENT_ID)
+        with mock.patch.object(os, "name", "nt"):
+            rc, text, log, left = self.hook_in_process("true", agent_id=AGENT_ID, cwd=worktree)
+        self.assertEqual(rc, 0)
+        self.assertEqual(text, "", "the non-posix hook rewrote a worktree agent's background call; it leaves the call unchanged: %r" % text[:200])
+        self.assertEqual(log.argvs, [], "the non-posix hook starts a child for a worktree agent's background call; got %r" % log.argvs)
+        self.assertEqual(left, [], "the non-posix hook writes a file for a worktree agent's background call; got %r" % left)
 
     def test_a_worktree_agent_background_call_starts_no_child_and_writes_no_file(self):
         # 15h. the marker-only rewrite starts no watcher and writes no log or beat file. The hook writes nothing
         # for the full wrapper either, since the job makes those files when it runs. So the command text names
         # no watcher and no log path, and the job itself finds its state dir empty (a wrapper's files are there).
+        if os.name != "posix":
+            self.skipTest(POSIX_WRAPPER_SKIP)
         folder = tempfile.mkdtemp(dir=self.folder)
         listing = os.path.join(self.folder, "listing.txt")
         worktree = os.path.join(self.folder, "primary", ".claude", "worktrees", "agent-" + AGENT_ID)
@@ -1779,6 +1801,8 @@ class CostTests(unittest.TestCase):
         self.assertEqual(found, "", "the job found files in its state dir before it ran: %r" % found)
 
     def test_the_rewritten_command_carries_one_watch_pid_flag_per_background_call(self):
+        if os.name != "posix":
+            self.skipTest(POSIX_WRAPPER_SKIP)
         rc, text, log, left = self.hook_in_process("sleep 1")
         cmd = json.loads(text)["hookSpecificOutput"]["updatedInput"]["command"]
         self.assertEqual(cmd.count("--watch-pid"), 1,
@@ -1817,6 +1841,8 @@ class CostTests(unittest.TestCase):
                          "one state read is one ps child; got %r" % log.argvs)
 
     def test_a_job_makes_two_files_and_neither_is_left_when_it_ends(self):
+        if os.name != "posix":
+            self.skipTest(POSIX_WRAPPER_SKIP)
         rc, text, secs, cmd = run_rewritten("echo ok")
         log, beat = job_files(cmd)
         self.assertEqual((rc, text), (0, "ok\n"), "the job runs and its output is relayed")

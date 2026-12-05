@@ -17,6 +17,8 @@ from in the same module). And the string a function returns, when the function's
 in it and its file is a hooks/*.py that is not a test file (hooks/test_*.py holds fixtures). The
 returned string is read through its return expression (plain, f-string, joined pieces) and through a
 name the same function assigns and returns.
+Also read, whole: each agent file (agents/*.md), each brief template (skills/project-ops/templates/*.md),
+and the standing-rules text of hooks/agent_brief.py (its COMMON constant). Nothing else in Markdown is read.
 
 WHICH IDS ARE READ. An id is read only from an id position, never from free prose. The positions:
   P1 a rule-list line: an id that opens a string piece, or follows a newline inside one, then a
@@ -24,7 +26,9 @@ WHICH IDS ARE READ. An id is read only from an id position, never from free pros
   P2 an item of an `ids` constant (JUDGED_RULES): the whole item is the id.
   P3 a rule mention: the word "rule" in any case, an optional colon, spaces, then the id.
      "rule x" and "Rule: x" both count.
-  P4 a backticked id: `x`.
+  P4 a backticked id: `x`. Prompt text only. In a Markdown file a bare backticked token is no rule id
+     (a skill, CSS or branch name such as `frontend-design`); there only P3 is read, plain or with the id
+     in backticks after the word rule: "rule `x`".
 An id has at least two hyphenated words. Its first word may be any word: the real incident's
 measure-before-priority is in no anchor family. A hyphenated phrase in free prose (tokens-per-second,
 git-tracked-files, shared-state-file) names no id, whatever its first word.
@@ -77,6 +81,10 @@ OUTPUT_STYLE = (
     "# Style\n\n"
     "- Cut narration and recaps.<!-- rule:style-cut-narration -->\n"
 )
+AGENT_PATH = "agents/builder.md"
+TEMPLATE_PATH = "skills/project-ops/templates/brief.md"
+# A Markdown control: an anchored id that must be read and not flagged, then a bare backticked token that is no id.
+MD_CONTROL = "Follow rule output-write-in-ste. Use `frontend-design` for the layout.\n"
 
 
 def table_complete(hooks):
@@ -205,12 +213,30 @@ class UnanchoredIdTests(unittest.TestCase):
     """An id with no anchor fails, and the message names its file, line and id."""
 
     def test_id_with_no_anchor_fails_and_names_file_line_and_id(self):
-        src = judged("output-write-in-ste", "output-made-up-id")
-        problems = lint().problems(make_tree(hooks={"reply_judge.py": src}))
-        self.assertEqual(len(problems), 1, problems)
-        self.assertTrue(names_place(problems[0], "hooks/reply_judge.py", line_of(src, "output-made-up-id")), problems[0])
-        self.assertIn("output-made-up-id", problems[0])
-        self.assertNotIn("output-write-in-ste", problems[0], "a message names one cause")
+        # One dead id per surface: a prompt constant, an agent file (the rule mention plain, then with the id in
+        # backticks) and a brief template. Each Markdown surface also holds MD_CONTROL: read, and not flagged.
+        md = "# Builder\n\n" + MD_CONTROL
+        surfaces = [
+            ("hooks/reply_judge.py", judged("output-write-in-ste", "output-made-up-id"), "output-made-up-id", False),
+            (AGENT_PATH, md + "Rule output-ghost-agent: a dead id.\n", "output-ghost-agent", True),
+            (AGENT_PATH, md + "Rule `output-ghost-tick` (a dead id in backticks).\n", "output-ghost-tick", True),
+            (TEMPLATE_PATH, md + "Rule output-ghost-template: a dead id.\n", "output-ghost-template", True),
+        ]
+        for path, src, dead, markdown in surfaces:
+            with self.subTest(surface=path, dead=dead):
+                if markdown:
+                    root = make_tree(hooks={"reply_judge.py": judged("output-write-in-ste")}, extra={path: src})
+                else:
+                    root = make_tree(hooks={"reply_judge.py": src})
+                problems = lint().problems(root)
+                self.assertEqual(len(problems), 1, "the lint does not flag %s in %s: %r" % (dead, path, problems))
+                self.assertTrue(names_place(problems[0], path, line_of(src, dead)), problems[0])
+                self.assertIn(dead, problems[0])
+                self.assertNotIn("output-write-in-ste", problems[0], "a message names one cause")
+                if markdown:
+                    read = lint().prompt_ids(root)
+                    self.assertIn((path, line_of(src, "output-write-in-ste"), "output-write-in-ste"), read,
+                                  "the lint does not read the anchored control in %s: %r" % (path, read))
 
     def test_each_unanchored_id_gets_its_own_message(self):
         src = judged("output-ghost-one", "output-ghost-two")
@@ -276,6 +302,11 @@ class PromptScanTests(unittest.TestCase):
         root = make_tree(hooks={"reply_judge.py": src})
         self.assertEqual(lint().prompt_ids(root),
                          [("hooks/reply_judge.py", line_of(src, "output-ghost-after-openers"), "output-ghost-after-openers")])
+        # The same openers and lone quote in an agent file: Markdown is read as text, so no opener hides the rule mention.
+        agent = "# Builder\n\nUse // for paths and /* for blocks. Don't stop.\nRule output-ghost-md-opener: the rule.\n"
+        root = make_tree(extra={AGENT_PATH: agent})
+        self.assertEqual(lint().prompt_ids(root),
+                         [(AGENT_PATH, line_of(agent, "output-ghost-md-opener"), "output-ghost-md-opener")])
 
     def test_a_multi_line_string_is_read_whole(self):
         src = ('INSTRUCTIONS = """Judge the reply.\n'
@@ -305,12 +336,16 @@ class PromptScanTests(unittest.TestCase):
         spawn = 'SPAWN_PROMPT = (\n    "output-ghost-spawn: text.",\n)\n'
         wording = 'WORDING_PROMPT = "output-ghost-wording: text %s"\n'
         prose = 'COMMON = "output-ghost-common: text."\nRULES = {\n    "ok": "output-ghost-rules: text.",\n}\n'
-        root = make_tree(hooks={"call_judge.py": spawn, "sendmessage_state.py": wording, "prose_judge.py": prose})
+        # agent_brief's standing-rules text: COMMON is a list of (flag, line) tuples, read through each string.
+        brief = 'COMMON = [\n    (True, "Standing rules: rule output-ghost-brief."),\n]\n'
+        root = make_tree(hooks={"call_judge.py": spawn, "sendmessage_state.py": wording, "prose_judge.py": prose,
+                                "agent_brief.py": brief})
         expected = [
             ("hooks/call_judge.py", line_of(spawn, "output-ghost-spawn"), "output-ghost-spawn"),
             ("hooks/sendmessage_state.py", line_of(wording, "output-ghost-wording"), "output-ghost-wording"),
             ("hooks/prose_judge.py", line_of(prose, "output-ghost-common"), "output-ghost-common"),
             ("hooks/prose_judge.py", line_of(prose, "output-ghost-rules"), "output-ghost-rules"),
+            ("hooks/agent_brief.py", line_of(brief, "output-ghost-brief"), "output-ghost-brief"),
         ]
         self.assertEqual(sorted(lint().prompt_ids(root)), sorted(expected))
 
@@ -319,6 +354,19 @@ class PromptScanTests(unittest.TestCase):
                          extra={os.path.join("lint", "helper.py"): judged("output-ghost-lint")})
         self.assertEqual(lint().prompt_ids(root),
                          [("hooks/reply_judge.py", 2, "output-ghost-hook")])
+
+    def test_only_the_listed_markdown_is_read(self):
+        # Read: an agent file and a brief template. Not read: Markdown beside them, outside those two folders.
+        # The unread files carry a dead id too, so "not flagged" means "not read", not "no id in the file".
+        agent = "# Builder\n\nRule output-ghost-in-scope: a dead id.\n"
+        template = "# Brief\n\nRule output-ghost-template-scope: a dead id.\n"
+        outside = "# Notes\n\nRule output-ghost-out-of-scope: a dead id.\n"
+        root = make_tree(extra={AGENT_PATH: agent, TEMPLATE_PATH: template,
+                                "skills/project-ops/SKILL.md": outside, os.path.join("docs", "notes.md"): outside})
+        self.assertEqual(sorted(lint().prompt_ids(root)), sorted([
+            (AGENT_PATH, line_of(agent, "output-ghost-in-scope"), "output-ghost-in-scope"),
+            (TEMPLATE_PATH, line_of(template, "output-ghost-template-scope"), "output-ghost-template-scope"),
+        ]))
 
 
 class IdPositionTests(unittest.TestCase):
@@ -371,11 +419,17 @@ class ProseIsNotReadTests(unittest.TestCase):
                ')\n')
         fn = ('def build_prompt(run):\n'
               '    return "Judge the run. " + "Measure tokens-per-second, not shared-state-file. "\n')
+        # The same prose in an agent file, beside one rule mention: the mention is read; the prose phrases are not.
+        agent = ('# Builder\n\n'
+                 'Count tokens-per-second for the run, never git-tracked-files or shared-state-file.\n'
+                 'Follow rule output-write-in-ste.\n')
         root = make_tree(hooks={"reply_judge.py": src, "peer_guard.py": fn},
-                         claude_md=real_claude, extra={STYLE_PATH: real_style})
+                         claude_md=real_claude, extra={STYLE_PATH: real_style, AGENT_PATH: agent})
         # Control: the anchored id in a rule-list line is read; the prose phrases are not.
-        self.assertEqual(lint().prompt_ids(root),
-                         [("hooks/reply_judge.py", line_of(src, "output-write-in-ste"), "output-write-in-ste")])
+        self.assertEqual(sorted(lint().prompt_ids(root)), sorted([
+            ("hooks/reply_judge.py", line_of(src, "output-write-in-ste"), "output-write-in-ste"),
+            (AGENT_PATH, line_of(agent, "output-write-in-ste"), "output-write-in-ste"),
+        ]))
         self.assertEqual(lint().problems(root), [])
 
 
@@ -514,6 +568,17 @@ class RealTreeTests(unittest.TestCase):
                  if p == "hooks/sendmessage_state.py" and i == "parallelism-no-mid-task-talk"]
         self.assertTrue(any(defs[0].lineno <= n <= defs[0].end_lineno for n in lines),
                         "the reader misses parallelism-no-mid-task-talk in build_prompt (read on lines %r)" % lines)
+
+    def test_real_tree_reads_agent_files_templates_and_agent_brief(self):
+        # Scope: the reader sees each surface on the real tree, so the real-tree problems check is not a pass over
+        # an empty read of an agent file, a brief template or the standing-rules text.
+        read = lint().prompt_ids(ROOT)
+        paths = sorted({p for p, _, _ in read})
+        self.assertTrue(any(p.startswith("agents/") for p in paths), "scope: the reader reads no agent file: %s" % paths)
+        self.assertTrue(any(p.startswith("skills/project-ops/templates/") for p in paths),
+                        "scope: the reader reads no brief template: %s" % paths)
+        self.assertIn(("hooks/agent_brief.py", "lanes-start-in-tool-worktrees"),
+                      {(p, i) for p, _, i in read}, "scope: the reader misses the standing-rules text of agent_brief")
 
     def test_real_tree_no_longer_names_measure_before_priority(self):
         # The reply judge names style-measure-before-priority, the anchored id; the dead form is named nowhere.

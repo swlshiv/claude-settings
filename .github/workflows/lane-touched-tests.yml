@@ -296,6 +296,8 @@ jobs:
               test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
               # 77 is a skip: the Windows PowerShell step runs a PowerShell test; this step has none.
               *.test.ps1) return 77 ;;
+              # A unit `path::Class` runs one class of a heavy suite (merge/test_merge.py): the name is checked, then passed as an argument, never through eval.
+              *.py::*) cls="${1##*::}"; [[ "$cls" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "not a class name: $cls"; return 1; }; pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "${1%%::*}" "$cls" ;;
               *.py) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
               *.sh) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
               *) echo "no runner for $1"; return 1 ;;

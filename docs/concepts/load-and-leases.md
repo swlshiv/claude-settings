@@ -25,11 +25,10 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit 3a5e010e4bb1f4b61e61112400938cb86ecb5897
 
-Built from records commit 5e8a96123ea94051656496c8ca9f08004c791ed0
+Built from records commit 5ec8a2963bb105f4d0fb7884046e336d8b149ff7
 
-- owner, 2026-11-26T13:57:00-06:00: `"ya make it basically 90% is cautious, 93% is the wind down beginning, 97% hard stop"` — store r43, step usage-brake
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
 - owner, 2026-11-12T08:38:00-06:00: `"a lease expires only when its holder's pid is gone (coordinator design pick, 08:38 CST Nov 12)"` — store sim-lease-pid-expiry, step sim-lease-gaps
@@ -58,7 +57,7 @@ Built from records commit 5e8a96123ea94051656496c8ca9f08004c791ed0
 - record, 2026-11-17: "Lane lint at the full point, cloud too." — machine-load-brake, no step
 - record, no date: "How it reads." — machine-load-brake, no step
 - record, no date: "An owner override lifts a refusal." — machine-load-brake, no step
-- record, 2026-11-26: Usage at 90% is cautious, 93% starts wind-down, 97% is a hard stop, ruling text: `Owner, 2026-11-26 13:57 CST, the newest words.` — usage-brake, no step
+- record, 2026-11-26: Usage at 90% is cautious, 93% starts wind-down, 97% is a hard stop, ruling text: `Owner, 2026-11-26 13:57 CST, the newest words on the thresholds.` — usage-brake, no step
 - record, no date: "One lease family" — lease, no step
 - record, no date: "Triage is a lease" — lease, no step
 - record, no date: "The triage lease has no expiry" — lease, no step
@@ -83,5 +82,6 @@ Built from records commit 5e8a96123ea94051656496c8ca9f08004c791ed0
 - record, no date: "Backends." — merge-lock, no step
 - record, no date: "Release." — merge-lock, no step
 - record, no date: "Unlock." — merge-lock, no step
+- unknown: ruling r43 is not in the ruled store
 - unknown: record sim-lease-tool has no ruling section
 <!-- concept-rulings:end -->

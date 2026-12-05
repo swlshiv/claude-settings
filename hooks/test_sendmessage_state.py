@@ -618,16 +618,22 @@ def case_wording_call_carries_its_model_and_no_effort():
 
 
 def case_wording_judge_denies_any_receiver():
-    # The wording judge reads every send, so an idle, busy or unseen receiver is denied on its FLAG.
+    # The wording judge reads every send, so an idle, busy or unseen receiver is denied on its FLAG. The deny names the
+    # rule twice: as its lead, and in the scoped offer line that names it (the override is offered for the targeted
+    # bypass of the specific blocker). The line is hooks/override.py's, its one home.
+    import override
+    offer = override.offer("parallelism-no-mid-task-talk").strip()
     for label, kwargs in (("idle", {"reader_mode": "idle"}),
                           ("unseen", {"rows": [row(SID_B, OTHER, "busy")]}),
                           ("busy, busy judge ok", {"rows": [row(SID_A, PEER, "busy")], "answer": ALLOW})):
         r = run_hook(hook_input(message="Chat."), wording=FLAG, **kwargs)
         d = r.deny()
-        check("wording FLAG (%s): one deny carrying the rule once" % label,
+        reason = (d or {}).get("permissionDecisionReason", "")
+        check("wording FLAG (%s): one deny carrying the rule and its scoped offer line" % label,
               r.code == 0 and d is not None and d.get("permissionDecision") == "deny"
-              and d.get("permissionDecisionReason", "").startswith("parallelism-no-mid-task-talk: ")
-              and d.get("permissionDecisionReason", "").count("parallelism-no-mid-task-talk") == 1
+              and reason.startswith("parallelism-no-mid-task-talk: ")
+              and reason.count("parallelism-no-mid-task-talk") == 2
+              and reason.rstrip().endswith(offer)
               and len(r.wording_calls) == 1, detail(r))
     r = run_hook(hook_input(message="Chat."), reader_mode="idle", wording=FLAG)
     check("wording FLAG: the deny writes one guard.log line", "\tdeny\tparallelism-no-mid-task-talk\t" in r.log,
@@ -680,14 +686,21 @@ def case_override_lifts_a_deny():
 
 
 def case_deny_ends_with_the_override_line():
-    # step c80 of decision owner-override: a refusal an override can lift names the typed word.
+    # step c80 of decision owner-override: a refusal an override can lift ends with the line that names its typed word.
+    # The line names the rule and offers no blanket `override 15m`: the override is offered for the targeted bypass of
+    # the specific blocker.
+    import override
+    offer = override.offer("parallelism-no-mid-task-talk").strip()
     r = run_hook(hook_input(), reader_mode="idle", wording=FLAG)
     d = r.deny() or {}
-    check("a deny names `override 15m` for the main session", d.get("permissionDecision") == "deny"
-          and "override 15m" in d.get("permissionDecisionReason", ""), detail(r))
+    reason = d.get("permissionDecisionReason", "")
+    check("a deny names `override <rule>` for the main session, and no blanket `override 15m`",
+          d.get("permissionDecision") == "deny" and reason.rstrip().endswith(offer) and "override 15m" not in reason,
+          detail(r))
     r = run_hook(hook_input(agent="a1"), reader_mode="idle", wording=FLAG)
     reason = (r.deny() or {}).get("permissionDecisionReason", "")
-    check("a deny for an agent's call names `override 15m`", "override 15m" in reason, detail(r))
+    check("a deny for an agent's call names `override <rule>`, and no blanket `override 15m`",
+          reason.rstrip().endswith(offer) and "override 15m" not in reason, detail(r))
 
 
 # ---- the past-ruling check: a settling message that cites a decision a ruling superseded
