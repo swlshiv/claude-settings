@@ -415,9 +415,38 @@ const BRAKE_WINDOWS = new Set(['five_hour', 'seven_day'])
 // An Agent or Task spawn that lands open work still passes at 90%: these types, or a brief that opens with one of these lines.
 const BRAKE_SPAWN_TYPES = new Set(['reviewer', 'refuter', 'Explore'])
 const BRAKE_BRIEF = /^(?:Round [23] of 3|Fix check)(?![\w])/
-const BRAKE_PUSH = /^\s*git(?:\s+-C\s+\S+)?\s+push(?:\s|$)/
-const BRAKE_CHAIN = /[;&|`<>\r\n]|\$\(/ // a push line that chains another command is not a push
+// The four git lines the hard stop leaves open to the main session: push, status, add, commit.
+const BRAKE_GIT = /^\s*git(?:\s+-C\s+\S+)?\s+(?:push|status|add|commit)(?:\s|$)/
 const BRAKE_WRITES = new Set(['Write', 'Edit', 'MultiEdit'])
+
+// Whether the shell runs this line as more than one command. One pass over quotes and comments: outside quotes a
+// ; | & ` $( or line break chains, and so does a redirect to a file (< or >), except a fd duplicate (>&2, 2>&1). Single
+// quotes hide everything; double quotes hide all but $( and a backtick; a # that opens a word starts a comment, which
+// hides the rest of its line, but its line break still chains. An unclosed quote is not a clean line.
+export function chainsCommands(line) {
+  const n = line.length
+  for (let i = 0; i < n; i++) {
+    const c = line[i]
+    if (c === '\\') { i++; continue }
+    if (c === "'") {
+      i = line.indexOf("'", i + 1)
+      if (i < 0) return true
+    } else if (c === '"') {
+      for (i++; i < n && line[i] !== '"'; i++) {
+        if (line[i] === '\\') i++
+        else if (line[i] === '`' || (line[i] === '$' && line[i + 1] === '(')) return true
+      }
+      if (i >= n) return true
+    } else if (c === '#' && (i === 0 || /\s/.test(line[i - 1]))) {
+      while (i < n && line[i] !== '\n' && line[i] !== '\r') i++
+      if (i < n) return true
+    } else if (c === '>' || c === '<') {
+      if (line[i + 1] !== '&' || !/[\d-]/.test(line[i + 2] ?? '')) return true
+      i += 2
+    } else if (';|&`\n\r'.includes(c) || (c === '$' && line[i + 1] === '(')) return true
+  }
+  return false
+}
 
 export function brakeLevel(rateLimits) {
   let level = null
@@ -437,16 +466,16 @@ function isHandoffWrite(tool, input, sessionId) {
   return !path.split('/').includes('..') && path.endsWith('/handoffs/' + sessionId + '.md')
 }
 
-// { reason, matched } when the brake refuses this call at this level, else null. agentId makes no difference to the
-// verdict: the host raises tool.call for an agent's call too, and the hard stop is for every agent.
-export function brakeRefusal(level, tool, input, sessionId) {
+// { reason, matched } when the brake refuses this call at this level, else null. At the hard stop an agent's call
+// (agentId set) is always refused; the main session keeps one git line and its handoff write.
+export function brakeRefusal(level, tool, input, sessionId, agentId) {
   if (typeof level !== 'number' || level < BRAKE_CAUTION) return null
   const pct = Number(level.toFixed(1))
   const matched = `${pct}% ${clean(tool, 40)}`
   if (level >= BRAKE_STOP) {
-    const push = tool === 'Bash' && input && typeof input.command === 'string' && BRAKE_PUSH.test(input.command) && !BRAKE_CHAIN.test(input.command)
-    if (push || isHandoffWrite(tool, input, sessionId)) return null
-    return { matched, reason: `Usage brake (rule ${BRAKE_RULE}): usage is at ${pct}%, over the ${BRAKE_STOP}% hard stop. Every call is refused except a git push and the write of your own handoff. Push your work, write the handoff, and stop.` }
+    const git = tool === 'Bash' && input && typeof input.command === 'string' && BRAKE_GIT.test(input.command) && !chainsCommands(input.command)
+    if (!agentId && (git || isHandoffWrite(tool, input, sessionId))) return null
+    return { matched, reason: `Usage brake (rule ${BRAKE_RULE}): usage is at ${pct}%, over the ${BRAKE_STOP}% hard stop. ${agentId ? 'Every agent call is refused.' : 'Every call is refused except one git push, status, add or commit line and the write of your own handoff.'} Commit and push your work, write the handoff, and stop.` }
   }
   const refused = tool === 'Workflow' || startsSession(tool) || (SPAWN_TOOLS.has(tool) && !(
     input && typeof input === 'object' && (BRAKE_SPAWN_TYPES.has(input.subagent_type) || BRAKE_BRIEF.test(openingLine(input.prompt)))))

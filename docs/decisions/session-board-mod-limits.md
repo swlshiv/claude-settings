@@ -63,7 +63,7 @@ Rule `usage-brake` refuses calls from the `tool.call` hook once the account's us
 
 - **90%.** Refused: `Workflow`, the two session starts, and each `Agent` or `Task` spawn, unless its type is `reviewer`, `refuter` or `Explore`, or its brief's first non-blank line begins `Round 2 of 3`, `Round 3 of 3` or `Fix check`.
 - **93%.** One `/safe-stop` prompt per crossing. The store key `brake:<id>` marks it, so a reload does not send it again. `session.end` removes the key.
-- **97%.** Every main and agent call is refused, except one `git push` and a write to the session's own handoff file.
+- **97%.** Every main and agent call is refused, except, in the main session only, one `git push`, `git status`, `git add` or `git commit` line (no second command; a fd duplicate such as `2>&1` is not one) and a write to the session's own handoff file. Every agent call is refused. A session pick (decision `usage-brake`), not an owner ruling.
 - **Override.** `hooks/override.py` `take`, in one python start per refusal. The same start writes the `guard.log` line. A start that fails leaves the refusal standing.
 - **Not covered.** Whether a refusal reaches calls inside agents is unmeasured (decision `usage-brake`, open points). An account whose host raises no `session.measure` reading never brakes.
 
@@ -71,7 +71,7 @@ Why: a subscription account that runs out mid-work loses the unsaved work (decis
 
 Risk kind: owner ruling, per `building-guard-needs-incident`: the owner set the lines on 2026-11-26 13:57 CST and chose the mod on 2026-12-04 22:59 CST.
 
-Cost, per `outcomes-mechanize-rules`: process starts, none while nothing is refused and below 93%. One python start per refusal, which also writes its one `guard.log` line, and one for the 93% prompt, as `/safe-stop` runs it (unmeasured). Files written: that line; one store key per crossing. How often: once per refused tool call (unmeasured). No timer and no watcher; the level is set by an event the host raises. `mods/session-board/session-board.test.mjs` (the "usage brake" cases) pins the zero starts while nothing is refused, at most one per refusal, and one store write per crossing.
+Cost, per `outcomes-mechanize-rules`: process starts, none while nothing is refused and no 93% crossing happens. One python start per refusal, a second with `python` when `python3` fails, which also writes its one `guard.log` line; and one for each 93% crossing's prompt, with nothing refused, as `/safe-stop` runs it (unmeasured). Files written: that line; one store key per crossing. How often: once per refused tool call (unmeasured). No timer and no watcher; the level is set by an event the host raises. `mods/session-board/session-board.test.mjs` (the "usage brake" cases) pins the zero starts while nothing is refused, at most one per refusal when `python3` runs, and one store write per crossing.
 
 ## A missed notice
 

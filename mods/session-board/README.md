@@ -127,6 +127,6 @@ On a subscription account, usage is read from the host's `session.measure` event
 
 - At 90%, no new work: `Workflow`, session starts, and `Agent` or `Task` spawns are refused. A reviewer, a refuter, an Explore agent, or a brief that opens with `Round 2 of 3`, `Round 3 of 3` or `Fix check` still passes, so open work can land.
 - At 93%, the session gets one `/safe-stop` prompt per crossing. The store key `brake:<id>` keeps it from repeating after a reload.
-- At 97%, every call is refused, the main session's and each agent's, except one `git push` and a write to the session's own handoff file.
-- Each refusal names rule `usage-brake`, writes one `guard.log` line and honours an owner override (`hooks/override.py`), all in one python start. Nothing starts while nothing is refused.
+- At 97%, every call is refused, except in the main session: one `git push`, `git status`, `git add` or `git commit` line, and a write to the session's own handoff file. A line that chains a second command is refused; a fd duplicate such as `2>&1` is not a chain. An agent's call is refused whatever it is. A session pick, not an owner ruling (decision `usage-brake`).
+- Each refusal names rule `usage-brake`, writes one `guard.log` line and honours an owner override (`hooks/override.py`), all in one python start (a second with `python` when `python3` fails). Nothing starts while nothing is refused, except the python the 93% prompt runs once per crossing.
 - Not known: whether a refusal reaches the calls inside agents. See decision `usage-brake`.

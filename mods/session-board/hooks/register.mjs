@@ -142,7 +142,7 @@ export function register(on) {
   on('tool.call', async ($, e, next) => {
     if (typeof usage !== 'number' || usage < BRAKE_CAUTION) return next(e)
     const id = await ident($)
-    const refusal = brakeRefusal(usage, e.tool, e.input, id)
+    const refusal = brakeRefusal(usage, e.tool, e.input, id, e.agentId)
     if (!refusal) return next(e)
     const verdict = await brakeLift($, id, e.agentId, e.tool, refusal.matched)
     if (verdict.lifted) return next(e)
