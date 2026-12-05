@@ -30,6 +30,7 @@
     "readyDiffChecks": [
       "STE lint",
       "Comment narration check",
+      "Mutant anchor census",
       "Ruling kind check",
       "Silent undo check"
     ],
