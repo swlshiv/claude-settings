@@ -23,15 +23,18 @@ of its own under the config folder's state folder. A started session is one whos
 record with a source whose `via` is "launch"; that source's `id` is the caller's session id. An owner session has no such
 line and records nothing. A missing model logs one unknown line and records nothing.
 
-UserPromptSubmit (rule roles-sonnet-is-the-ceiling; decision agent-model-cap). The started session's first prompt reads and
-deletes that file, so no later prompt is judged. When the recorded model is above Sonnet (Opus, Fable) the hook prints
-{"decision": "block", "reason": ...} unless the caller's start_session call named that model's family (read from the
-caller's transcript), or the owner's typed words in the caller name it (guard.owner_names_family, the one reader of an
-owner-typed model word). A named Sonnet does not lift an Opus run. With no state file (an owner session, or a start that
-recorded none) the prompt passes.
+UserPromptSubmit (rule roles-sonnet-is-the-ceiling; decision agent-model-cap). The started session's first prompt is
+matched to the caller's start_session call whose `prompt` equals it (read from the caller's transcript). When the recorded
+model is above Sonnet (Opus, Fable) the hook prints {"decision": "block", "reason": ...} unless that call named that
+model's family, or the owner's last typed turn before that call names it (guard.owner_names_family, the one reader of an
+owner-typed model word). A named Sonnet does not lift an Opus run. A blocked session stays blocked: its state file is kept
+with a `blocked` mark, and each later prompt is blocked until the owner's override under the started session's id lifts
+it. A first prompt that no call matches, a caller with no transcript and a model of no known family pass and log an
+unknown. With no state file (an owner session, or a start that recorded none) the prompt passes before guard is imported.
 
 Fail-open: a failed import of guard, bad JSON, a payload that is not an object, or any error prints nothing and exits 0. It
-never exits 2 and starts no process. It writes one file at a started session's start and deletes it at its first prompt.
+never exits 2 and starts no process. It writes one file at a started session's start and deletes it when its first prompt
+passes.
 """
 import json
 import os
@@ -140,62 +143,114 @@ def record_model(payload) -> None:
     now = time.time()
     for name in os.listdir(folder):
         old = os.path.join(folder, name)
-        if now - os.path.getmtime(old) > STATE_MAX_AGE:
-            os.remove(old)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as handle:
-        json.dump({"model": model, "caller": caller}, handle)
-    os.replace(tmp, path)
+        try:
+            if now - os.path.getmtime(old) > STATE_MAX_AGE:
+                os.remove(old)
+        except OSError:  # another session pruned it first: this session's record is still written
+            import guard_core
+            guard_core.record("SessionStart", "noted", "started-model-prune-race",
+                              "state file %s was gone when its age was read (session %s)" % (name, payload.get("session_id")))
+    write_state(path, {"model": model, "caller": caller})
 
 
-def named_in_start_call(caller_transcript, started_id, family) -> bool:
-    """True when the caller's start_session call that started `started_id` set a model of `family`. Read back from the end of
-    the caller's transcript. A call whose result names the started id is that call; with none such (the result is not
-    written yet) the latest call is read. A named model of another family lifts nothing."""
+def content_items(record):
+    """The content items of one transcript record that are objects, [] when it holds none."""
+    content = (record.get("message") or {}).get("content") if isinstance(record, dict) else None
+    return [item for item in content if isinstance(item, dict)] if isinstance(content, list) else []
+
+
+def find_start_call(caller_transcript, started_id, prompt):
+    """The caller's start_session tool_use item whose `prompt` is `prompt`, or None. Read back from the end of the caller's
+    transcript, at most START_CALLS_READ calls. Of calls with the same prompt, one whose result names the started id wins;
+    with none such (the result is not written yet) the latest is taken."""
     import override
     only = re.compile(re.escape(started_id.encode("utf-8")) + b"|" + START_TOOL_SUFFIX.encode("ascii"))
-    results, latest, seen = set(), None, 0
+    results, first, seen = set(), None, 0
     for record in override._records_backward(caller_transcript, only=only):
-        content = (record.get("message") or {}).get("content") if isinstance(record, dict) else None
-        for item in content if isinstance(content, list) else ():
-            if not isinstance(item, dict):
-                continue
+        for item in content_items(record):
             if item.get("type") == "tool_result" and started_id in json.dumps(item):
                 results.add(item.get("tool_use_id"))
             elif item.get("type") == "tool_use" and str(item.get("name", "")).endswith(START_TOOL_SUFFIX):
                 seen += 1
                 call = item.get("input") if isinstance(item.get("input"), dict) else {}
-                latest = latest if latest is not None else call
-                if item.get("id") in results:
-                    return override._family(call.get("model")) == family
+                said = call.get("prompt")
+                if isinstance(said, str) and said.strip() == prompt.strip():
+                    if item.get("id") in results:
+                        return item
+                    first = first or item
         if seen >= START_CALLS_READ:
             break
-    return latest is not None and override._family(latest.get("model")) == family
+    return first
+
+
+def owner_turn_before(caller_transcript, call_id) -> str:
+    """The words of the owner's last typed turn that stands before the tool_use `call_id` in the transcript, "" when none."""
+    import override
+    passed = False
+    for record in override._records_backward(caller_transcript):
+        if not passed:
+            passed = any(item.get("type") == "tool_use" and item.get("id") == call_id for item in content_items(record))
+            continue
+        text = override._owner_text(record)
+        if text is not None:
+            return text
+    return ""
+
+
+def override_lifts(session_id) -> bool:
+    """True when the owner's override under the started session's own id is live. It reads through override._take_override,
+    the reader a guard uses: a timed override lifts every prompt until it ends, a one-act override lifts one."""
+    import override
+    return override._take_override(session_id, None, override.now()) == override.LIFTED
+
+
+def write_state(path, entry) -> None:
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(entry, handle)
+    os.replace(tmp, path)
 
 
 def first_prompt_block(payload):
-    """The reason to block this prompt, or "". Reads and deletes the session's state file: only its first prompt is judged."""
-    import guard
-    import override
+    """The reason to block this prompt, or "". A prompt with no state file returns before any import. The first prompt is
+    judged against its own start call. A block keeps the state file, marked, so each later prompt is blocked too until the
+    owner's override lifts it. Every other outcome deletes the file."""
     session_id = payload.get("session_id")
     path = state_path(session_id)
     if path is None or not os.path.isfile(path):
         return ""
     with open(path, encoding="utf-8") as handle:
         entry = json.load(handle)
-    os.remove(path)
     model, caller = entry.get("model"), entry.get("caller")
+    import override
     family = override._family(model)
+    if entry.get("blocked"):
+        return "" if override_lifts(session_id) else BLOCK_REASON % (family, family)
     if family not in override.ABOVE_SONNET:
+        os.remove(path)
         if family is None:
             log_unknown(session_id, "the model %r names no known family" % (model,))
         return ""
+    prompt = payload.get("prompt")
     from precompact_handoff import find_transcript
     caller_transcript = find_transcript(caller)
-    if caller_transcript and named_in_start_call(caller_transcript, session_id, family):
+    call = find_start_call(caller_transcript, session_id, prompt) if caller_transcript and isinstance(prompt, str) else None
+    if call is None:
+        os.remove(path)
+        log_unknown(session_id, "no start_session call of caller %s holds this first prompt, or its transcript is unread" % (caller,))
         return ""
-    if caller_transcript and guard.owner_names_family({"session_id": caller, "transcript_path": caller_transcript}, family):
+    if override._family(call["input"].get("model")) == family:
+        os.remove(path)
         return ""
+    import guard
+    turn = owner_turn_before(caller_transcript, call.get("id"))
+    if guard.owner_names_family({"session_id": caller, "transcript_path": caller_transcript}, family, turn=turn):
+        os.remove(path)
+        return ""
+    if override_lifts(session_id):
+        return ""
+    entry["blocked"] = True
+    write_state(path, entry)
     return BLOCK_REASON % (family, family)
 
 

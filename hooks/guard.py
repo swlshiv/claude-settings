@@ -1447,7 +1447,7 @@ from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.
 from shared_names import opens_fence  # noqa: E402
 
 
-def owner_names_family(payload, family, role=None) -> bool:
+def owner_names_family(payload, family, role=None, turn=None) -> bool:
     """True when the session holds the model `family` (held_model, scoped to the roles it names, hold_covers_role), or when
     the owner's last typed turn names `family` and no mention of it is negated. The one reader of an owner-typed model word,
     for any family of shared_names.MODEL_FAMILIES: owner_names_model reads it for the floor's Haiku, hooks/start_check.py for
@@ -1458,16 +1458,18 @@ def owner_names_family(payload, family, role=None) -> bool:
     override.model_mentions (pasted and machine blocks stripped: that text is not the owner's words; a mention is a word
     that holds the family word, so `claude-haiku-4-5` and `haiku-4.5` count; one negated mention refuses the whole turn, "use
     haiku. No, not haiku, use sonnet"; "Not sonnet but haiku" and "Instead use haiku" name it). No transcript_path, an
-    unreadable transcript or no mention is False."""
+    unreadable transcript or no mention is False. `turn`, when it is a string, is the owner's words to read in place of the
+    transcript's last turn: a caller that judges an earlier turn (hooks/start_check.py reads the turn before a start_session
+    call) passes it, and "" is a turn with no words."""
     held = held_model(payload)
     if held and held["model"] == family and hold_covers_role(held, role):
         return True
     transcript = payload.get("transcript_path") if isinstance(payload, dict) else None
-    if not isinstance(transcript, str) or not transcript:
+    if not isinstance(turn, str) and (not isinstance(transcript, str) or not transcript):
         return False
     try:
         import override
-        named, negated = override.model_mentions(override.latest_owner_text(transcript), family)
+        named, negated = override.model_mentions(turn if isinstance(turn, str) else override.latest_owner_text(transcript), family)
     except Exception:
         return False
     return named and not negated
