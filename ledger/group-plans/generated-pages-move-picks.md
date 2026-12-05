@@ -20,3 +20,13 @@ Read with `generated-pages-move-build-plan.md` and `generated-pages-move-refuter
 7. F's start condition reads one REST listing of the repos the tool serves, and counts only a page commit that sits above a relayed or reviewed head.
 8. Until F, a ready pass still starts the concept write once per pass and writes nothing (about 14 s): stated as a cost, no code now.
 9. A read-only agent's scratch copies overwrote nothing I held; the refuter's `step:refuter-scratch-subfolder` goes on the sheet.
+
+## Slice C CI pick (15:34 CST Dec 5): .gitignore and docs/catalog.md in the guard-inputs check
+Problem: lint/test_guard_inputs.py `test_every_repo_file_the_guard_suite_names_matches_a_glob` fails on PR 4366 for `.gitignore` and `docs/catalog.md`.
+Builder (a1631b12c4691ec76) says: every hit is a fixture (tests/guard/s16689-records-page.py writes both into temp repos); listing them would start Windows guard shards on every .gitignore edit and catalog regeneration for no gain; add them to FIXTURE_NAMES (lint/test_guard_inputs.py:272).
+Test author (afadf82fd4e621f3f) says: the premise fails; lint/hook_catalog.py:154 `page_listed_off_tree` reads ROOT/.gitignore, :1427-1429 `--check` reads ROOT/docs/catalog.md; hooks/guard_merge.py:1176 opens the commit repo's real .gitignore; recommends globs in .github/guard-inputs.txt.
+Options: (a) globs in .github/guard-inputs.txt. Gain: a diff to either file runs the guard shards, matching "files the guard suite reads". Lose: more guard shard runs on .gitignore and catalog edits (frequency unmeasured). (b) FIXTURE_NAMES entries. Gain: no extra runs. Lose: if the suite's verdict can depend on the real files, a change to them skips the guard suite.
+Sim Manager's lean: (a), the safe direction.
+Refuter verdict: (below)
+Refuter verdict (aa7a56e5e887d18f0, 15:38 CST): KEEP (b). The suite reads only temp-lane copies (guard_merge.py:1176 opens the command's repo, a temp lane per s16689:32-36; hook_catalog --check never runs against the real repo in the suite); FIXTURE_NAMES already lists docs/records.md for the same case; decision guard-reads-turn-guard-on (owner 22:48 CST Nov 24): "Only files the guard suite truly reads turn on guard". Frequency: 21 of 200 merges changed docs/catalog.md, all also touched a guard input; 0 changed .gitignore.
+Taken 15:38: (b), the Sim Manager's pick, not an owner ruling.
