@@ -2986,6 +2986,21 @@ class LeaseActLeaseTest(LeaseCase):
         self.wait_dead(act_pid)
         self.assertFalse(self.reads_held(), "the lease still reads held after its run and its act are both dead")
 
+    def test_a_plain_take_by_the_act_holder_makes_its_lease_standing_so_it_stays_held_after_the_act(self):
+        """A plain take by the holder over its own live act lease makes it a standing take: the record loses its pid, so the lease
+        stays held after its act ends."""
+        self.need()
+        proc, act_pid = self.start_sleeping_act()
+        self.assertIn("pid", lease.read(self.repo, "origin", NAME).fields, "control: the act's lease record has no pid line before the plain take")
+        taken = self.command("take", NAME, "--holder", ALPHA)
+        self.assertEqual(taken.returncode, 0, "the plain take by the act's own holder was refused: " + taken.stdout + taken.stderr)
+        self.assertNotIn("pid", lease.read(self.repo, "origin", NAME).fields, "the plain take by the act's own holder kept the act's pid: the lease is not standing")
+        kill_quiet(act_pid)
+        proc.wait(timeout=HANG_S)
+        other = self.clone("other")
+        self.assertEqual(lease.take(other, "origin", NAME, BETA).status, "held", "the standing take could be taken over after its act ended")
+        self.assertFalse(self.is_free(), "the standing take read free after its act ended")
+
     @unittest.skipIf(os.name == "nt", "a TERM sent to one process is a POSIX signal: the Windows run is stopped another way")
     def test_a_term_to_the_run_reaches_its_act_and_the_lease_is_given_back(self):
         self.need()
