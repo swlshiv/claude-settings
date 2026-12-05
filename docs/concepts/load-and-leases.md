@@ -27,7 +27,7 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 <!-- concept-rulings:begin -->
 Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 
-Built from records commit 4a942a655a123a08cbfdb3df605d4237d94d7f85
+Built from records commit 5e8a96123ea94051656496c8ca9f08004c791ed0
 
 - owner, 2026-11-26T13:57:00-06:00: `"ya make it basically 90% is cautious, 93% is the wind down beginning, 97% hard stop"` — store r43, step usage-brake
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
@@ -39,6 +39,8 @@ Built from records commit 4a942a655a123a08cbfdb3df605d4237d94d7f85
 - owner, 2026-11-06T15:45:00-06:00: `"a"` — store load-def-memory-disk-309a, step one-load-definition
 - owner, 2026-11-06T15:24:00-06:00: `"a"` — store load-def-shared-304a, step one-load-definition
 - record, no date: "Readings." — machine-load-brake, no step
+- record, 2026-12-03: "The CPU limit (one home)." — machine-load-brake, no step
+- record, 2026-12-04: "Who reads the CPU today." — machine-load-brake, no step
 - record, 2026-10-22: "Busy." — machine-load-brake, no step
 - record, 2026-11-19: "Full." — machine-load-brake, no step
 - record, no date: "Not covered: `start_session`." — machine-load-brake, no step
