@@ -5517,8 +5517,7 @@ def run_suite(suite: str, variable: str, copy_path: str, config_dir: str, only=N
         error_text = errors.read().decode("utf-8", "replace")
     lines = result.stdout.splitlines()
     red = [line for line in lines if line.startswith("FAIL")]
-    # "PASS" and "FAIL" start each case line in every suite here; "ok " is test_call_judge.py's pass.
-    ran = [line for line in lines if line.startswith(("PASS", "FAIL", "ok "))]
+    ran = mutate_shared.case_lines(lines)
     return result.returncode, red, ran, mutate_shared.diagnostic_lines(result.stdout + "\n" + error_text)
 
 
