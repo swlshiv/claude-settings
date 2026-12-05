@@ -530,13 +530,16 @@ class CostTests(unittest.TestCase):
         self.assertEqual(len(run["models"]), 1, "one decisions edit makes one model call, got %r" % run["models"])
         self.assertEqual(run["models"][0]["timeout"], limits.limit("command-hook-timeout"),
                          "the one call waits %r s, want the command-hook-timeout row (ruling 86e)" % run["models"][0]["timeout"])
-        self.assertEqual((run["children"], run["files"], run["out"]), ([], [], ""),
-                         "an allow starts no child and writes no file")
+        self.assertEqual((run["children"], run["out"]), ([], ""), "an allow starts no child and prints nothing")
+        # Pick 94b: the one judge call writes its judge-call line, after its verdict, and that line is the only file written.
+        self.assertEqual((run["files"], [line.split("\t")[3] for line in run["log"]]), (["guard.log"], ["judge-call"]),
+                         "an allow writes its judge-call line and no other file; got %r, %r" % (run["files"], run["log"]))
 
     def test_an_allowed_decision_write_costs_one_model_call_and_nothing_else(self):
         run = self.fire(write("docs/decisions/x.md"), [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "one decisions write makes one model call, got %r" % run["models"])
-        self.assertEqual((run["children"], run["files"]), ([], []))
+        self.assertEqual((run["children"], run["files"]), ([], ["guard.log"]),
+                         "an allowed write starts no child and writes its judge-call line only; got %r" % run["files"])
 
     def test_a_refusal_adds_the_guard_log_line_and_no_other_file(self):
         reason = "speak-rewrite-superseded-in-place: rewrite the ruling in place."
@@ -549,8 +552,11 @@ class CostTests(unittest.TestCase):
         self.assertEqual(run["children"], [], "a refusal starts no child; got %r" % run["children"])
         self.assertEqual(run["files"], ["guard.log"], "a refusal writes the guard log only; got %r" % run["files"])
         self.assertIn("permissionDecision", run["out"], "a refusal denies")
-        with open(os.path.join(folder, "config", "guard.log"), encoding="utf-8") as handle:
-            fields = handle.read().rstrip("\n").split("\t")
+        # Pick 94b: the refusal writes two lines, the judge-call line first (the verdict's line) and the refusal after it.
+        deny = [line for line in run["log"] if line.split("\t")[2:3] == ["deny"]]
+        self.assertEqual((len(run["log"]), len(deny)), (2, 1),
+                         "a refusal writes its deny line and one judge-call line (pick 94b); got %r" % run["log"])
+        fields = deny[0].split("\t") if deny else []
         self.assertTrue(len(fields) >= 5 and fields[4].startswith(cost_probe.LINE_DURATIONS),
                         "the refusal line's matched field opens with the durations %r: %r"
                         % (cost_probe.LINE_DURATIONS, fields))
