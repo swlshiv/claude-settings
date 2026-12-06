@@ -188,6 +188,11 @@ def headings(text):
     return re.findall(r"^## (.+?)\s*$", text, re.M)
 
 
+def has_premise_line(text):
+    """True when a line of a brief is the premise form of decision premise-format: it names its Source: and its Checked."""
+    return any("Source:" in line and "Checked" in line for line in text.splitlines())
+
+
 def two_rulings():
     return {
         "open-one": fixture.entry("open-one", step=SLUG, quote=Q_OPEN, at=AT_OPEN, source=SRC_OPEN),
@@ -617,8 +622,7 @@ class Cli(BriefCase):
         done = cli(*role_args(repo, "plan"))
         self.assertEqual(done.returncode, 0, "--role plan did not exit 0 (exit %d): %s"
                          % (done.returncode, done.stderr.strip()))
-        self.assertTrue(any("Source:" in line and "Checked" in line for line in done.stdout.splitlines()),
-                        "the plan brief prints no premise-form line with Source: and Checked")
+        self.assertTrue(has_premise_line(done.stdout), "the plan brief prints no premise-form line with Source: and Checked")
 
     def test_json_names_the_agent_type_model_and_effort_of_the_role(self):
         repo = self.make_repo(step=step_doc())
@@ -731,6 +735,22 @@ class FixedLayout(BriefCase):
                 for lane_text in ("triage", "coordinator", "Port to other repos"):
                     self.assertNotIn(lane_text, report,
                                      "the %s brief's Report cap names %r, a lane line" % (role, lane_text))
+
+    def test_plan_premise_line_prints_only_in_the_plan_brief(self):
+        # The plan's premise line is the control: the plan brief prints it. No other role's brief does.
+        repo = self.make_repo(step=step_doc())
+        plan = cli(*role_args(repo, "plan"))
+        self.assertEqual(plan.returncode, 0, "control: the plan brief did not exit 0 (exit %d)" % plan.returncode)
+        self.assertTrue(has_premise_line(plan.stdout), "control: the plan brief prints no premise-form line")
+        for role in ROLES:
+            if role == "plan":
+                continue
+            with self.subTest(role=role):
+                done = cli(*role_args(repo, role, "--prior-work", PRIOR))
+                self.assertEqual(done.returncode, 0, "--role %s did not exit 0 (exit %d): %s"
+                                 % (role, done.returncode, done.stderr.strip()))
+                self.assertFalse(has_premise_line(done.stdout),
+                                 "the %s brief prints the plan's premise-form line" % role)
 
 
 class TemplateTail(unittest.TestCase):
