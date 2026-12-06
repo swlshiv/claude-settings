@@ -39,8 +39,10 @@ stdin, scans the session transcript for background shells, and prints ONE JSON l
 - A resume of a stopped agent is a SendMessage whose result's toolUseResult names the agent as resumedAgentId.
   It reopens the agent: a TaskStop or a completed notice closes an agent only when it is newer than the agent's
   latest launch or resume. The AGENT_LONG age of a resumed agent counts from its latest resume.
-- In the Stop check, a background agent that has run AGENT_LONG seconds (1800; STALL_WATCH_LONG overrides)
-  blocks the Stop: quiet or busy, in an open call or not, with its transcript missing too. The block names
+- In the Stop check, a background agent that has run its limit blocks the Stop: AGENT_LONG (1800) for a role with
+  no row in hooks/limits.json and for no role, else its role's row (reviewer 1500, Explore 1200, refuter 600,
+  record-writer 1200); STALL_WATCH_LONG overrides every role. A role is the subagent_type of the agent's launch call.
+  The block is quiet or busy, in an open call or not, with its transcript missing too. The block names
   the agent and asks for one send_later check-in that names its id. A check-in made after the crossing,
   with a good result, clears it. A notice that says the agent is waiting on its own background work keeps
   it open: it gets no quiet row and no close.
@@ -121,6 +123,7 @@ from unittest import mock
 from case_runner_test import Skip, run_cases
 
 import ci_wake  # noqa: E402  the one home of the no-workflows read (hooks/ci_wake.py), beside this file
+import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py), beside this file
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "lint"))
@@ -1488,13 +1491,19 @@ def agent_path(folder, aid):
     return os.path.join(folder, "session", "subagents", "agent-%s.jsonl" % aid)
 
 
-def agent_launch(aid, output, desc="review the diff"):
+ABSENT = object()  # agent_launch's role when the Agent call carries no subagent_type key, as the calls of the older cases do
+
+
+def agent_launch(aid, output, desc="review the diff", role=ABSENT):
     """A background agent's launch: its Agent tool_use, then the async result. The result's toolUseResult
-    names the agent id and the outputFile."""
+    names the agent id and the outputFile. role is the Agent call's subagent_type, the agent's role: ABSENT (the
+    default) leaves the key out, None writes JSON null, and a name writes that name."""
     cid = "toolu_" + aid
+    inp = {"description": desc, "prompt": "review", "run_in_background": True}
+    if role is not ABSENT:
+        inp["subagent_type"] = role
     use = {"type": "assistant", "message": {"role": "assistant", "content": [
-        {"type": "tool_use", "id": cid, "name": "Agent",
-         "input": {"description": desc, "prompt": "review", "run_in_background": True}}]}}
+        {"type": "tool_use", "id": cid, "name": "Agent", "input": inp}]}}
     result = {"type": "user", "message": {"role": "user", "content": [
         {"type": "tool_result", "tool_use_id": cid,
          "content": "Async agent launched successfully. agentId: %s." % aid}]},
@@ -1503,11 +1512,11 @@ def agent_launch(aid, output, desc="review the diff"):
     return [use, result]
 
 
-def background_agent(folder, aid, records, idle, output=None):
+def background_agent(folder, aid, records, idle, output=None, role=ABSENT):
     """A background agent of the session in folder. Return (launch, spec): the launch records for the
     session's items, and the spec for transcript(agents=). The launch names output when given, else the
-    agent's own transcript."""
-    return agent_launch(aid, output or agent_path(folder, aid)), (aid, records, idle)
+    agent's own transcript. role is its launch's subagent_type (agent_launch)."""
+    return agent_launch(aid, output or agent_path(folder, aid), role=role), (aid, records, idle)
 
 
 def agent_step(tag, text="done\n"):
@@ -3115,6 +3124,286 @@ def A19o_real_waiting_notice_whose_result_quotes_a_closing_summary_tag_then_a_re
     problems += expect(aid not in mod.closed_by_notice(text, keep_waiting=True),
                        f"closed_by_notice(keep_waiting=True) closes {aid}, whose notice says it is waiting")
     problems += expect(aid in mod.waiting_ids(text), f"waiting_ids is {mod.waiting_ids(text)}, does not hold {aid}")
+    return problems
+
+
+# ---- Per-role age limits (decision stall-watch, "Age rule"; the rows agent-overrun-* of hooks/limits.json) ----
+# A background agent's role is the subagent_type of its launch call. Its Stop-time limit is its role's row, read through
+# limits.limit: reviewer 1500 s, Explore 1200 s, refuter 600 s, record-writer 1200 s. Any other role, and no role, keeps
+# LONG_AGE (1800 s). The values are written here too, so each case states its own edge: a missing row fails an assert
+# (A20), not a read that crashes. A block row reads "(<id>) has run <N> min and has not finished", N = age // 60.
+
+ROLE_LIMIT = {"reviewer": 1500, "Explore": 1200, "refuter": 600, "record-writer": 1200}
+ROLE_ROWS = {"reviewer": "agent-overrun-reviewer", "Explore": "agent-overrun-explore",
+             "refuter": "agent-overrun-refuter", "record-writer": "agent-overrun-record-writer"}
+ROLE_BASE = 500  # the first agent id a role case uses; its agents take the ids after it, one each
+
+
+def role_name(role):
+    """A role as a case's message names it: the name, or the no-role form it was launched with."""
+    if role is ABSENT:
+        return "no role (key absent)"
+    if role is None:
+        return "no role (subagent_type null)"
+    return role
+
+
+def role_agent(folder, aid, role, ago, idle=10):
+    """A background agent of role (ABSENT, None or a name), launched ago seconds before NOW and still writing: its
+    transcript changed idle seconds before NOW. Return (its launch records, stamped, and its spec for transcript())."""
+    launch, spec = background_agent(folder, aid, agent_step(aid), idle, role=role)
+    return stamped(launch, ago), spec
+
+
+def role_session(folder, rows):
+    """One session in folder with one background agent per row (role, seconds before the Stop, wanted a block). Each
+    agent takes the next id from ROLE_BASE. Return (the session's transcript path, the ids in row order)."""
+    launches, specs, ids = [], [], []
+    for n, (role, ago, _want) in enumerate(rows):
+        aid = agent_id(ROLE_BASE + n)
+        launch, spec = role_agent(folder, aid, role, ago)
+        launches += launch
+        specs.append(spec)
+        ids.append(aid)
+    return transcript(launches, agents=specs, folder=folder), ids
+
+
+def role_problems(rc, out, err, rows, ids, label=""):
+    """Problems with one Stop over role_session's rows. A row that wants a block must be named in the one block line
+    once, at its minutes; a row that does not want one must be named in no block."""
+    problems = expect(rc == 0, f"{label}exit {rc}, want 0: {err.strip()[:200]}")
+    reason = block_text(out)
+    if out.strip() and not reason:
+        return problems + [f"{label}stop output is not one block line: {out[:200]!r}"]
+    for (role, ago, want), aid in zip(rows, ids):
+        who = f"{label}{role_name(role)} agent {aid} launched {ago} s before the Stop"
+        if want:
+            row = "(%s) has run %d min and has not finished" % (aid, ago // 60)
+            count = reason.count(row)
+            problems += expect(count == 1, f"{who}: block names it {count} times at {ago // 60} min, want once: "
+                                           f"{reason[:300]!r}")
+        else:
+            problems += expect(aid not in reason, f"{who}: named in a block, want none: {reason[:300]!r}")
+    return problems
+
+
+@case
+def A20_each_role_limit_is_a_row_of_limits_json_with_its_value():
+    """A20. hooks/limits.json holds one row for each role with a limit, read through limits.limit at the value the edge
+    cases use: agent-overrun-reviewer 1500, agent-overrun-explore 1200, agent-overrun-refuter 600 and
+    agent-overrun-record-writer 1200, in seconds. A missing row fails the assert for that row"""
+    problems = []
+    for role, row_id in ROLE_ROWS.items():
+        try:
+            value = limits.limit(row_id)
+        except Exception as exc:  # a missing or malformed row is this assert's failure, not the case's crash
+            problems += expect(False, f"{role}: row {row_id} is not readable ({type(exc).__name__}: {exc})")
+            continue
+        problems += expect(value == ROLE_LIMIT[role], f"{role}: row {row_id} is {value!r}, want {ROLE_LIMIT[role]}")
+    return problems
+
+
+@case
+def A21_reviewer_at_1600_s_blocks_once_and_builder_at_the_same_age_does_not():
+    """A21. a background reviewer launched 1600 s before the Stop, still writing, with no check-in: the Stop blocks once
+    and names it in the row "has run 26 min and has not finished". Control, in the same run: a builder launched 1600 s
+    before is named in no block, since a role with no row keeps 1800 s"""
+    rows = [("reviewer", 1600, True), ("builder", 1600, False)]
+    folder = new_dir()
+    path, ids = role_session(folder, rows)
+    rc, out, err = run_stop(path)
+    return role_problems(rc, out, err, rows, ids)
+
+
+@case
+def A22_reviewer_blocks_at_its_1500_s_limit_and_not_one_second_short():
+    """A22. a reviewer launched exactly 1500 s before the Stop, still writing, blocks and is named at 25 min: its age has
+    reached its limit. Controls, in the same run: a reviewer launched 1499 s before, and one launched 1490 s before, are
+    named in no block"""
+    rows = [("reviewer", 1500, True), ("reviewer", 1499, False), ("reviewer", 1490, False)]
+    folder = new_dir()
+    path, ids = role_session(folder, rows)
+    rc, out, err = run_stop(path)
+    return role_problems(rc, out, err, rows, ids)
+
+
+@case
+def A23_refuter_blocks_at_its_600_s_limit_and_not_one_second_short():
+    """A23. a refuter blocks at its 600 s limit and not under it. A refuter launched 700 s before the Stop, and one
+    launched exactly 600 s before, each still writing, are named in the block at 11 and 10 min. Controls, in the same
+    run: one launched 599 s before and one launched 590 s before are named in no block"""
+    rows = [("refuter", 700, True), ("refuter", 600, True), ("refuter", 599, False), ("refuter", 590, False)]
+    folder = new_dir()
+    path, ids = role_session(folder, rows)
+    rc, out, err = run_stop(path)
+    return role_problems(rc, out, err, rows, ids)
+
+
+@case
+def A24_explore_blocks_at_its_1200_s_limit_and_not_one_second_short():
+    """A24. an Explore blocks at its 1200 s limit and not under it. An Explore launched 1300 s before the Stop, and one
+    launched exactly 1200 s before, each still writing, are named in the block at 21 and 20 min. Controls, in the same
+    run: one launched 1199 s before and one launched 1190 s before are named in no block"""
+    rows = [("Explore", 1300, True), ("Explore", 1200, True), ("Explore", 1199, False), ("Explore", 1190, False)]
+    folder = new_dir()
+    path, ids = role_session(folder, rows)
+    rc, out, err = run_stop(path)
+    return role_problems(rc, out, err, rows, ids)
+
+
+@case
+def A25_record_writer_blocks_at_its_1200_s_limit_and_not_one_second_short():
+    """A25. a record-writer blocks at its 1200 s limit and not under it. A record-writer launched 1300 s before the Stop,
+    and one launched exactly 1200 s before, each still writing, are named in the block at 21 and 20 min. Controls, in
+    the same run: one launched 1199 s before and one launched 1190 s before are named in no block"""
+    rows = [("record-writer", 1300, True), ("record-writer", 1200, True), ("record-writer", 1199, False),
+            ("record-writer", 1190, False)]
+    folder = new_dir()
+    path, ids = role_session(folder, rows)
+    rc, out, err = run_stop(path)
+    return role_problems(rc, out, err, rows, ids)
+
+
+@case
+def A26_roles_with_no_row_keep_1800_s_and_a_reviewer_at_1600_s_still_blocks():
+    """A26. a role with no row in hooks/limits.json keeps 1800 s. A builder, a test-author, a designer and a Plan, each
+    launched 1600 s before the Stop, are named in no block; each launched exactly 1800 s before is named once at 30 min.
+    Control, in the same run: a reviewer launched 1600 s before is blocked at 26 min"""
+    rows = [("reviewer", 1600, True)]
+    for role in ("builder", "test-author", "designer", "Plan"):
+        rows += [(role, 1600, False), (role, 1800, True)]
+    folder = new_dir()
+    path, ids = role_session(folder, rows)
+    rc, out, err = run_stop(path)
+    return role_problems(rc, out, err, rows, ids)
+
+
+@case
+def A27_no_role_keeps_1800_s_whether_the_key_is_absent_or_null():
+    """A27. an agent with no role keeps 1800 s, whether its Agent call has no subagent_type key or has it null. An agent
+    of each kind, launched exactly 1800 s before the Stop, is named once at 30 min; one of each kind launched 1600 s
+    before is named in no block. Control, in the same run: a reviewer launched 1600 s before is blocked at 26 min"""
+    rows = [("reviewer", 1600, True), (ABSENT, 1800, True), (None, 1800, True), (ABSENT, 1600, False),
+            (None, 1600, False)]
+    folder = new_dir()
+    path, ids = role_session(folder, rows)
+    rc, out, err = run_stop(path)
+    return role_problems(rc, out, err, rows, ids)
+
+
+@case
+def A28_reviewer_resumed_300_s_ago_is_not_blocked_though_its_launch_is_old():
+    """A28. a reviewer launched 2400 s before the Stop, stopped 2300 s before it and resumed 300 s before it, still
+    writing, with no check-in: not blocked, since its age counts from the resume and 300 s is under its 1500 s limit.
+    Control, in the same run: a builder launched 2400 s before, stopped 2300 s before and resumed 1850 s before is
+    blocked at 30 min, its 1800 s counted from that resume"""
+    rv, ctl = agent_id(600), agent_id(601)
+    folder = new_dir()
+    launch, spec = background_agent(folder, rv, agent_step(rv), 10, role="reviewer")
+    lc, sc = background_agent(folder, ctl, agent_step(ctl), 10, role="builder")
+    recs = (stamped(launch, 2400) + stamped(stop_records("rv", rv), 2300) + stamped(resume_records("rv", rv), 300)
+            + stamped(lc, 2400) + stamped(stop_records("bd", ctl), 2300) + stamped(resume_records("bd", ctl), 1850))
+    rc, out, err = run_stop(transcript(recs, agents=[spec, sc], folder=folder))
+    problems = expect(rv not in block_text(out),
+                      f"reviewer {rv} is named in a block 300 s after its resume: its age counts from its launch, not "
+                      f"its resume: {block_text(out)[:200]!r}")
+    return problems + role_problems(rc, out, err, [("builder", 1850, True)], [ctl], label="control: ")
+
+
+@case
+def A29_reviewer_resumed_1600_s_ago_is_blocked_at_26_min_since_its_resume():
+    """A29. a reviewer launched 2400 s before the Stop, stopped 2300 s before it and resumed 1600 s before it, still
+    writing, with no check-in: the Stop blocks and names it at 26 min. The resume keeps the role, so the reviewer's
+    1500 s limit applies from the resume"""
+    rv = agent_id(602)
+    folder = new_dir()
+    launch, spec = background_agent(folder, rv, agent_step(rv), 10, role="reviewer")
+    recs = stamped(launch, 2400) + stamped(stop_records("rr", rv), 2300) + stamped(resume_records("rr", rv), 1600)
+    rows = [("reviewer", 1600, True)]
+    rc, out, err = run_stop(transcript(recs, agents=[spec], folder=folder))
+    return role_problems(rc, out, err, rows, [rv])
+
+
+@case
+def A30_reviewer_at_1600_s_is_blocked_until_a_checkin_made_after_its_1500_s_crossing():
+    """A30. a reviewer launched 1600 s before the Stop, still writing. (a) With no check-in, the Stop blocks and names it
+    at 26 min. (b) With a send_later check-in that names it, made 30 s before the Stop (after its 1500 s crossing), it is
+    named in no block. (c) With one made 300 s before the Stop (before the crossing), it is blocked again"""
+    aid = agent_id(603)
+    variants = (("no check-in: ", [], True),
+                ("check-in after the crossing: ", agent_checkin(30, aid), False),
+                ("check-in before the crossing: ", agent_checkin(300, aid), True))
+    problems = []
+    for label, extra, want in variants:
+        folder = new_dir()
+        launch, spec = background_agent(folder, aid, agent_step(aid), 10, role="reviewer")
+        rc, out, err = run_stop(transcript(stamped(launch, 1600) + extra, agents=[spec], folder=folder))
+        problems += role_problems(rc, out, err, [("reviewer", 1600, want)], [aid], label=label)
+    return problems
+
+
+@case
+def A31_STALL_WATCH_LONG_sets_the_age_of_every_role():
+    """A31. STALL_WATCH_LONG (here 5000) sets the age of every role: a reviewer launched 1600 s before the Stop and a
+    refuter launched 700 s before, both still writing, are named in no block. Control, in the same run: a reviewer
+    launched 5100 s before is named at 85 min. Without the variable, in its own run, a reviewer launched 1600 s before
+    is blocked at 26 min, so the role's own limit applies"""
+    rows = [("reviewer", 1600, False), ("refuter", 700, False), ("reviewer", 5100, True)]
+    folder = new_dir()
+    path, ids = role_session(folder, rows)
+    rc, out, err = run_stop(path, long=5000)
+    problems = role_problems(rc, out, err, rows, ids, label="STALL_WATCH_LONG=5000: ")
+    plain = [("reviewer", 1600, True)]
+    folder = new_dir()
+    path, ids = role_session(folder, plain)
+    rc, out, err = run_stop(path)
+    return problems + role_problems(rc, out, err, plain, ids, label="no STALL_WATCH_LONG: ")
+
+
+@case
+def A32_cost_limits_json_is_opened_once_in_a_stop_with_background_agents_open():
+    """A32. the cost of the per-role limit: with three background agents open, of three roles, each past its limit (a
+    reviewer at 1600 s, an Explore at 1300 s, a refuter at 700 s), hooks/limits.json is opened exactly once in the Stop.
+    Scope first: the session file was opened. Counted the way A8 counts opens"""
+    folder = new_dir()
+    path, _ids = role_session(folder, [("reviewer", 1600, True), ("Explore", 1300, True), ("refuter", 700, True)])
+    rc, out, stats, opens = stop_in_process(path)
+    problems = expect(rc == 0, f"exit {rc}, want 0")
+    problems += expect(any(os.path.basename(p) == "session.jsonl" for p in opens),
+                       f"scope: stop() did not open the session transcript, so nothing was scanned: opens {opens}")
+    n = sum(os.path.basename(p) == "limits.json" for p in opens)
+    problems += expect(n == 1, f"hooks/limits.json was opened {n} times in one Stop with three background agents open, "
+                               f"want exactly 1: {opens}")
+    return problems
+
+
+@case
+def A33_cost_limits_json_is_not_opened_when_no_background_agent_is_open():
+    """A33. the cost of the per-role limit with no background agent open. Three Stops, each with the session file: (a)
+    no agent at all; (b) a reviewer its completed notice closed; (c) an open background shell job and a reviewer its
+    completed notice closed. hooks/limits.json is opened in none of them. Scope first: the session file was opened in
+    each. Control: A32 opens it once with agents open"""
+    folder = new_dir()
+    variants = [("no agent", transcript([prompt("status?"), assistant_text("ok")], folder=folder))]
+    folder = new_dir()
+    closed_id = agent_id(640)
+    launch, spec = background_agent(folder, closed_id, agent_step(closed_id), 10, role="reviewer")
+    recs = stamped(launch, 1900) + stamped([finished_notice(closed_id)], 100)
+    variants.append(("a closed reviewer", transcript(recs, agents=[spec], folder=folder)))
+    folder = new_dir()
+    closed_id = agent_id(641)
+    launch, spec = background_agent(folder, closed_id, agent_step(closed_id), 10, role="reviewer")
+    recs = stamped(flagged("bzero"), 900) + stamped(launch, 1900) + stamped([finished_notice(closed_id)], 100)
+    variants.append(("an open shell job and a closed reviewer", transcript(recs, agents=[spec], folder=folder)))
+    problems = []
+    for label, path in variants:
+        rc, out, stats, opens = stop_in_process(path)
+        problems += expect(rc == 0, f"{label}: exit {rc}, want 0")
+        problems += expect(any(os.path.basename(p) == "session.jsonl" for p in opens),
+                           f"{label}: scope: stop() did not open the session transcript: opens {opens}")
+        n = sum(os.path.basename(p) == "limits.json" for p in opens)
+        problems += expect(n == 0, f"{label}: hooks/limits.json was opened {n} times with no background agent open, "
+                                   f"want 0: {opens}")
     return problems
 
 
