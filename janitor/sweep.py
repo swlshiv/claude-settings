@@ -3975,11 +3975,15 @@ def build_dir_names(optout):
 IGNORED_SHOWN = 3  # ignored entries a keep reason names before it counts the rest
 
 
+# The `stat` module defines this tag on Windows builds only; the literal is the Windows mount-point tag, so POSIX
+# can import this file. A POSIX `lstat` result has no `st_reparse_tag`, so the tag test is False there.
+MOUNT_POINT_TAG = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
+
+
 def _is_symlink_or_junction(st) -> bool:
     """True when the `os.lstat` result ST is a symlink or a Windows junction (a mount-point reparse point).
     `os.path.islink` and `S_ISLNK` miss a junction on newer Python, and `is_link` also reads other reparse points."""
-    return stat.S_ISLNK(st.st_mode) or (
-        getattr(st, "st_reparse_tag", 0) == stat.IO_REPARSE_TAG_MOUNT_POINT)
+    return stat.S_ISLNK(st.st_mode) or (getattr(st, "st_reparse_tag", 0) == MOUNT_POINT_TAG)
 
 
 def _links_outside_tree(tree: str, parts) -> bool:
