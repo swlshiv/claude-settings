@@ -105,7 +105,7 @@ def _lsp_once_check():
     The override is spent by that lift, so the next call is refused under the first again."""
     config = ov_config("lane-start-once")
     session = "session_LSPONCE01"
-    fields = _lsp_fields(effort="high", title=LSP_BAD_TITLE)
+    fields = _lsp_fields(effort="medium", title=LSP_BAD_TITLE)
 
     def call(seconds):
         return ov_call(LANE_TOOL, dict(fields), LANE_REPO, config, session, seconds)
@@ -168,8 +168,8 @@ _lsp_one("brief-ids-in-roster", "a lane start whose brief names a bare session i
          prompt=LANE_GRANT + "\n" + LSP_BARE_ID_LINE)
 _lsp_one("agent-model-floor", "a lane start on haiku alone is refused under agent-model-floor, with no count line",
          model="haiku")
-_lsp_one("lane-effort-pin", "a lane start with effort high alone is refused under lane-effort-pin, with no count line",
-         effort="high")
+_lsp_one("lane-effort-pin", "a lane start with effort medium alone is refused under lane-effort-pin, with no count line",
+         effort="medium")
 _lsp_one("lane-repo-tag", "a lane start with no cs-repo tag alone is refused under lane-repo-tag, with no count line",
          tags=["cs-build:lane"])
 _lsp_one("lane-start-settings", "a lane start with no source_url alone is refused under lane-start-settings, with no count line",
@@ -178,8 +178,8 @@ _lsp_one("lane-title-slug", "a lane start with a free title alone is refused und
          title=LSP_BAD_TITLE)
 
 # ---- Two rules: one refusal under the first in judge order, with the count of 2 and a line for each.
-_lsp_pair("lane-effort-pin", "lane-title-slug", "a lane start with effort high and a free title is one refusal of two rules",
-          effort="high", title=LSP_BAD_TITLE)
+_lsp_pair("lane-effort-pin", "lane-title-slug", "a lane start with effort medium and a free title is one refusal of two rules",
+          effort="medium", title=LSP_BAD_TITLE)
 _lsp_pair("agent-model-floor", "lane-start-settings", "a lane start on haiku with no source_url is one refusal of two rules",
           model="haiku", source_url=None)
 _lsp_pair("brief-ids-in-roster", "lane-title-slug", "a lane start with a bare session id in its brief and a free title is one refusal of two rules",
@@ -192,7 +192,7 @@ add(LSP_TOKEN + ": a lane start that breaks all seven lane-start rules is one re
     carries=((LSP_COUNT % 7,) + LSP_ORDER + tuple(LSP_REMEDY[rule] for rule in LSP_ORDER)
              + tuple(rule + ":" for rule in LSP_ORDER)),
     **_lsp_fields(tags=["cs-build:lane", LSP_ONE_TOPIC], prompt=LANE_GRANT + "\n" + LSP_TOPIC_LINE + "\n" + LSP_BARE_ID_LINE,
-                  effort="high", model="haiku", source_url=None, title=LSP_BAD_TITLE))
+                  effort="medium", model="haiku", source_url=None, title=LSP_BAD_TITLE))
 _lsp_log(LSP_TOKEN + ": all seven lane-start rules are named in judge order after the count line",
          _lsp_order_check(CASES[-1], LSP_ORDER))
 
@@ -240,7 +240,7 @@ _lsp_log(LSP_TOKEN + ": a one-act override lifts the first broken rule only, and
 add(LSP_TOKEN + ": a lane start that breaks no lane-start rule is allowed silently", "allow", silent=True,
     tool=LANE_TOOL, cwd=LANE_REPO, **_lsp_fields())
 add(LSP_TOKEN + ": a create_session with no lane tag is not judged by the lane-start rules", "allow", silent=True,
-    tool=LANE_TOOL, cwd=LANE_REPO, **_lsp_fields(tags=None, effort="high", source_url=None, title=LSP_BAD_TITLE))
+    tool=LANE_TOOL, cwd=LANE_REPO, **_lsp_fields(tags=None, effort="medium", source_url=None, title=LSP_BAD_TITLE))
 # send_message briefs keep one rule each: a brief with a bare session id and no lane start is refused under that rule alone.
 add(LSP_TOKEN + ": a send_message brief that names a bare session id is refused under brief-ids-in-roster alone", "deny",
     "brief-ids-in-roster", tool="mcp__claude-code-remote__send_message",
