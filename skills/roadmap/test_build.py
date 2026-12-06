@@ -6972,6 +6972,102 @@ class IdleLanes(UpkeepFixture):
                          "control: the decision on the built work printed no joint line")
         self.assertEqual(opened, [], "the joint decision opened %r" % (opened,))
 
+    # The watch-window hold. A case that holds a lane fixes the build's clock at FIXED_NOW and takes the live read at it, so a
+    # merge's age reads the same from readAt or from the clock. BUDGET is the CI wake merge watch (hooks/ci_wake.py
+    # DEFAULT_DEADLINE, in seconds): a merge younger than it holds its lane.
+    FIXED_NOW = "2026-12-06T17:00:00Z"
+    BUDGET = 3300
+
+    def fixed_now(self):
+        """The build's clock reads FIXED_NOW for this case (test-practices P5). Only the build's own datetime is patched."""
+        clock = mock.patch.object(build, "datetime", fixed_clock(self.FIXED_NOW))
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    def now(self):
+        return datetime.datetime.fromisoformat(self.FIXED_NOW.replace("Z", "+00:00"))
+
+    def merged_on_main(self, sid, number, feature_at, merge_at):
+        """Land step `sid` on main as a pull request does: a lane commit whose last paragraph is `Step: <sid>`, dated feature_at,
+        merged with --no-ff under GitHub's subject for pull request `number`, dated merge_at (aware datetimes). Leaves HEAD on
+        the record branch."""
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "checkout", "-q", "-b", "lane-" + sid)
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "%s work\n\nStep: %s" % (sid, sid), env=dated_env(feature_at))
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "Merge pull request #%d from owner/lane-%s" % (number, sid),
+            "lane-" + sid, env=dated_env(merge_at))
+        git(self.repo, "checkout", "-q", "roadmap")
+
+    def test_a_lane_whose_merge_is_inside_the_watch_budget_is_held_not_listed(self):
+        self.fixed_now()
+        self.land({"c1": {"status": "done", "order": 1}})
+        self.merged_on_main("c1", 41, self.now() - datetime.timedelta(hours=2), self.now() - datetime.timedelta(seconds=60))
+        # Scope: c1's Step trailer is on main, on the merge that pull request 41 made, so the hold has a merge to age.
+        owners = [pr for sid, _, pr in build.step_trailers(self.repo, "main") if sid == "c1"]
+        self.assertEqual(owners, ["#41"], "scope: c1's Step trailer on main is not owned by pull request #41: %r" % (owners,))
+        self.publish(sessions=[self.lane("session_a", "c1")], read_at=self.FIXED_NOW)
+        count, entries = self.archive()
+        self.assertEqual(count, 0, "a lane whose merge is 60 s old is counted to archive: %r" % (entries,))
+        line = self.line_for(entries, "session_a")
+        self.assert_held(line, "session_a")
+        self.assertRegex(line, r"\bwindow\b", "the hold does not say the merge is inside the watch window: %r" % (line,))
+
+    def test_a_lane_whose_merge_is_past_the_budget_plus_a_margin_is_listed(self):
+        # The control beside the hold: the same lane, merged an hour ago, is listed as it is today.
+        self.fixed_now()
+        self.land({"c1": {"status": "done", "order": 1}})
+        self.merged_on_main("c1", 41, self.now() - datetime.timedelta(hours=2), self.now() - datetime.timedelta(hours=1))
+        self.publish(sessions=[self.lane("session_a", "c1")], read_at=self.FIXED_NOW)
+        count, entries = self.archive()
+        self.assertEqual((count, self.ids(entries)), (1, ["session_a"]),
+                         "a lane whose merge is an hour old is not listed: %r" % (entries,))
+
+    def test_a_merge_3299_seconds_old_is_held_and_one_3300_seconds_old_is_released(self):
+        # Younger than the budget holds: 3299 s holds, and exactly 3300 s is no longer younger, so it is released.
+        self.fixed_now()
+        self.land({"c1": {"status": "done", "order": 1}, "c2": {"status": "done", "order": 2}})
+        self.merged_on_main("c1", 41, self.now() - datetime.timedelta(hours=2),
+                            self.now() - datetime.timedelta(seconds=self.BUDGET - 1))
+        self.merged_on_main("c2", 42, self.now() - datetime.timedelta(hours=2),
+                            self.now() - datetime.timedelta(seconds=self.BUDGET))
+        self.publish(sessions=[self.lane("session_a", "c1"), self.lane("session_b", "c2")], read_at=self.FIXED_NOW)
+        count, entries = self.archive()
+        self.assertTrue(self.line_for(entries, "session_a").startswith("hold ("),
+                        "the lane whose merge is 3299 s old is not held: %r" % (entries,))
+        self.assertTrue(self.line_for(entries, "session_b").startswith("session_b ("),
+                        "the lane whose merge is 3300 s old is held, not released: %r" % (entries,))
+
+    def test_a_lane_with_no_merged_pull_is_unlisted_and_unheld(self):
+        # session_a's step is todo with no Step trailer on main, so it has no merged pull: no line in the row or the report.
+        # session_b is the listed control, so an empty list cannot pass.
+        self.fixed_now()
+        self.land({"c1": {"status": "todo", "order": 1}, "c2": {"status": "done", "order": 2}})
+        self.merged_on_main("c2", 42, self.now() - datetime.timedelta(hours=2), self.now() - datetime.timedelta(hours=2))
+        self.publish(sessions=[self.lane("session_a", "c1"), self.lane("session_b", "c2")], read_at=self.FIXED_NOW)
+        count, entries = self.archive()
+        self.assertTrue(self.line_for(entries, "session_b").startswith("session_b ("),
+                        "scope: the listed control is not listed: %r" % (entries,))
+        self.assertFalse([e for e in entries if "session_a" in e], "a lane with no merged pull has a line in the row: %r" % (entries,))
+        self.assertFalse([e for e in self.reported() if "session_a" in e],
+                         "a lane with no merged pull has a line in merge --idle-lanes: %r" % (self.reported(),))
+
+    def test_the_row_and_merge_idle_lanes_print_the_same_lanes_and_hold_the_fresh_one(self):
+        self.fixed_now()
+        self.land({"c1": {"status": "done", "order": 1}, "c2": {"status": "done", "order": 2}})
+        self.merged_on_main("c1", 41, self.now() - datetime.timedelta(hours=2), self.now() - datetime.timedelta(seconds=60))
+        self.merged_on_main("c2", 42, self.now() - datetime.timedelta(hours=2), self.now() - datetime.timedelta(hours=2))
+        self.publish(sessions=[self.lane("session_a", "c1"), self.lane("session_b", "c2")], read_at=self.FIXED_NOW)
+        _, out = self.build_from_main("--live", str(self.live), expect=(0, 1))
+        count, detail = self.row(out, self.ROW)
+        report = sorted(self.reported())
+        self.assertEqual(detail, ", ".join(report), "the upkeep row and merge --idle-lanes print different lanes")
+        self.assertEqual(count, 1, "the row counts the lane inside the watch window to archive: %r" % (detail,))
+        self.assertTrue(self.line_for(self.entries(detail), "session_a").startswith("hold ("),
+                        "the upkeep row lists the lane whose merge is 60 s old as to archive: %r" % (detail,))
+        self.assertTrue(self.line_for(report, "session_a").startswith("hold ("),
+                        "merge --idle-lanes lists the lane whose merge is 60 s old as to archive: %r" % (report,))
+
 
 class SharedTagNames(unittest.TestCase):
     """The roadmap's tag names have one home, hooks/shared_names.py. build reads the very objects, so a
