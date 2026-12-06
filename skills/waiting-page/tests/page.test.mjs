@@ -7441,21 +7441,27 @@ test("the row edge: a paused row in Work in progress has a 3px --muted left edge
   }
 });
 
-// The titles: stalled and in-progress titles are bold, a paused title is plainer (mockup: the .tx weight rules).
-test("the row title: a stalled row's title is as bold as an in-progress row's, in Work in progress", async (t) => {
+// The titles (mockup: .wip li.ws.stl .tx is the one bold title rule; Edge and mark is the drawn pick): a stalled title is bold, and an in-progress or paused title is plain.
+test("the row title: a stalled row's title is bold, and an in-progress row's is not, in Work in progress", async (t) => {
   const page = await open(t, { pageHtml: wipPage() }); if (!page) return;
   await openStatus(page);
-  const stalled = await computedOf((await wipRowOne(page, "c1")).locator("button.tx"), "fontWeight");
-  const active = await computedOf((await wipRowOne(page, "a4")).locator("button.tx"), "fontWeight");
-  assert.equal(stalled, active, `the stalled title is weight ${stalled}, not the in-progress title's ${active}`);
+  const stalledRow = await wipRowOne(page, "c1"), activeRow = await wipRowOne(page, "a4");
+  assert.deepEqual(await marksOf(stalledRow), ["Stalled"], "step c1 is not marked Stalled: there is no stalled title to weigh");
+  assert.deepEqual(await marksOf(activeRow), ["In progress"], "step a4 is not marked In progress: there is no in-progress title to weigh");
+  const stalled = await computedOf(stalledRow.locator("button.tx"), "fontWeight");
+  const active = await computedOf(activeRow.locator("button.tx"), "fontWeight");
+  assert.equal(stalled, "700", `the stalled title is weight ${stalled}, not bold (700)`);
+  assert.ok(Number(active) < Number(stalled), `the in-progress title is weight ${active}, as bold as the stalled title's ${stalled}: it should be plain`);
 });
-// The paused title's weight means something only if the in-progress title is bolder than a plain one, so this is the anchor.
-test("the row title: the in-progress title is bolder than a paused title in Work in progress", async (t) => {
+// An in-progress title is as plain as a paused one. The anchor: the stalled title is bolder than the paused one, so the plain weight means something.
+test("the row title: an in-progress title is as plain as a paused title, in Work in progress", async (t) => {
   const page = await open(t, { pageHtml: wipPage() }); if (!page) return;
   await openStatus(page);
   const paused = await computedOf((await wipRowOne(page, "a3")).locator("button.tx"), "fontWeight");
+  const stalled = await computedOf((await wipRowOne(page, "c1")).locator("button.tx"), "fontWeight");
   const active = await computedOf((await wipRowOne(page, "a4")).locator("button.tx"), "fontWeight");
-  assert.ok(Number(active) > Number(paused), `the in-progress title is weight ${active}, not bolder than the paused title's ${paused}`);
+  assert.ok(Number(stalled) > Number(paused), `the stalled title is weight ${stalled}, not bolder than the paused title's ${paused}: the bold anchor is gone`);
+  assert.equal(active, paused, `the in-progress title is weight ${active}, not the paused title's ${paused}`);
 });
 
 // A row has no tint (mockup: Edge and mark), so a paused row keeps its background when the pointer is on it.
@@ -7531,8 +7537,8 @@ const PULL_ONLY = { pulls: [{ number: 7, title: "Lane pull seven", branch: "lane
 // Only the thread count is unknown, so the page never reads "No thread is open" for it (a made-up zero).
 test("the Status tab with a live file that has no threads list shows its pull request and the read as valid", async (t) => {
   const page = await liveStatus(t, PULL_ONLY); if (!page) return;
-  // The live work line is the one whose label reads Live work: the stalled band is also a line, and it may be a not-read one.
-  const line = page.locator(".livenone").filter({ hasText: "Live work" });
+  // The live work line is the one labelled Threads and pull requests: the stalled band is also a line, and it may be a not-read one.
+  const line = page.locator(".livenone").filter({ hasText: "Threads and pull requests" });
   const shown = (await line.count()) ? (await line.first().textContent()).replace(/\s+/g, " ") : "(no live work line)";
   assert.equal(await page.locator("details.live").count(), 1, "the Status tab draws live work as not read, not its pull request: " + shown);
   const text = (await page.locator("details.live").textContent()).replace(/\s+/g, " ");
@@ -7543,13 +7549,30 @@ test("the Status tab with a live file that has no threads list shows its pull re
   assert.doesNotMatch(text, /No thread is open/, "the live work reads no threads, a made-up zero: " + text);
 });
 
-// The control for that case: a live file with no pulls list is not read, whatever its threads list holds.
-test("control: the Status tab with a live file that has no pulls list reads live work not read", async (t) => {
+// The Status panel's text, with white space folded, for the one check that no line in it says Live work.
+async function statusPanelText(page) {
+  const id = await statusTab(page).getAttribute("aria-controls");
+  return (await page.locator("#" + id).textContent()).replace(/\s+/g, " ");
+}
+// The control for that case: a live file with no pulls list is not read, whatever its threads list holds. Its line is labelled Threads and pull requests.
+test("control: the Status tab with a live file that has no pulls list reads live work not read, under Threads and pull requests", async (t) => {
   const page = await liveStatus(t, { pulls: undefined, threads: [] }); if (!page) return;
   assert.equal(await page.locator("details.live").count(), 0, "the Status tab draws live work with no pulls list as a panel, not as not read");
-  const line = page.locator(".livenone").filter({ hasText: "Live work" });
-  assert.equal(await line.count(), 1, "the Status tab draws no live work line for a live file with no pulls list");
-  assert.match((await line.textContent()).replace(/\s+/g, " "), /not read/, "the live work line does not say not read");
+  const line = page.locator(".livenone").filter({ hasText: /not read: / });
+  assert.equal(await line.count(), 1, "the Status tab draws no not-read live work line for a live file with no pulls list");
+  const label = (await line.locator(".lh").textContent()).trim();
+  assert.equal(label, "Threads and pull requests", `the live work line for a live file with no pulls list is labelled "${label}", not "Threads and pull requests"`);
+  assert.doesNotMatch(await statusPanelText(page), /Live work/, "the Status panel still says Live work");
+});
+// With no --live file the build says the live work is not read, and its line carries the same label: never Live work.
+test("with no live file, the live work line is labelled Threads and pull requests, never Live work", async (t) => {
+  const page = await open(t, { pageHtml: mergedPage() }); if (!page) return;
+  await openStatus(page);
+  const line = page.locator(".livenone").filter({ hasText: /not read: / });
+  assert.equal(await line.count(), 1, "the Status tab draws no not-read live work line with no live file");
+  const label = (await line.locator(".lh").textContent()).trim();
+  assert.equal(label, "Threads and pull requests", `the live work line with no live file is labelled "${label}", not "Threads and pull requests"`);
+  assert.doesNotMatch(await statusPanelText(page), /Live work/, "the Status panel still says Live work");
 });
 
 // ---------------------------------------------------------------- the open pull requests' next acts (decision pr-ledger, part 3b)
