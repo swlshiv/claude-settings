@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T13:20:00-06:00",
+  "id": "silent-write-remedy-contradicts-pipe-guard",
+  "title": "The silent-write guard's remedy (end the line with `2>&1 | tail -1`) is refused by the pipe-hides-git-failure guard",
+  "why": "ios-adblock Coordinator, via the Resource Manager, 12:58 CST Dec 6 (relayed): `git pull -q --ff-only` was refused by silent-write, whose remedy said to end the line with `2>&1 | tail -1`. The retry was refused by pipe-hides-git-failure (PR 4056, merged Nov 29), which refuses a piped git write. A plain `git pull --ff-only 2>&1` passed both guards. The sender recorded `guard-outcome silent-write false-alarm`.",
+  "note": "Fix (proposed by the ios-adblock Coordinator): change the silent-write remedy text so it says to drop -q and run the git write alone with 2>&1. The three remedy strings are in hooks/guard_write.py near lines 420, 427 and 434 on origin/main (cited by the sender, not read by triage). Prior work (sender's check): no open or merged PR covers this; PR 3807 (silent-write-drop-filter, merged Nov 23) touched the same guard but not the remedy text. Rule behind it: a guard's printed remedy never leads into another guard's refusal (rule git-remedy-never-names-target is the nearest one). Guard or check: yes (a test that each remedy string passes the other write guards). Not started, no builder.",
+  "source": "Resource Manager message to triage, 13:19 CST Dec 6 (relayed from the ios-adblock Coordinator; not read first-hand)."
+}
