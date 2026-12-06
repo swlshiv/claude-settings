@@ -28,7 +28,7 @@ wait for my grant.<!-- rule:roles-opus-shaped-say-so --> Owner raises Opus. The 
 `outcomes-tests-are-statements`, and the check that proves the task done—in the fewest words. It
 asks for a report that is succinct and kept to the big rocks. It may name a size for that
 report, sized to the choice it feeds.<!-- rule:roles-brief-contents --> Each layer proves a change once. A
-test-author extends the case that covers the behaviour, or writes a new one only when none does (decision `test-practices` P12, extend before add), and shows it red on the old code. The builder changes
+test-author remolds the case that covers the behaviour, or writes a new one only when none does (decision `test-practices` P12, remold before add), and shows it red on the old code. The builder changes
 product code until they go green. The merge check is the first proof of the head: the PR run or a lane-lint PASS. Main's run after a merge skips when a passing PR run proved that tree, and runs the suites the unproven commits reach when none did. A
 reviewer hunts bypasses and false alarms and never replays a passing run. The test-author's
 recorded red run is enough. A reviewer re-runs it only when that record is missing or
@@ -76,7 +76,7 @@ Drop the narration.<!-- rule:tokens-compacting-keep-essentials --> Move a CLAUDE
 
 **Building.** Never guess an answer the code should give you.<!-- rule:building-never-guess-answer --> A port or redesign keeps the existing app's behaviour as the default. Each choice cites where it was read, file and symbol. A question goes to the owner only when the work departs from that behaviour, says so in a "Departs from:" line, and is never marked blocking. A question the code or a standing grant answers is not asked.<!-- rule:building-port-keeps-behaviour --> Surface ambiguity instead
 of resolving it silently.<!-- rule:building-surface-ambiguity --> Never drop an item without saying so.<!-- rule:building-never-drop-item-silently --> Give
-each capability one home, and call it from everywhere. Extend that home before you
+each capability one home, and call it from everywhere. Remold that home before you
 build a second. A duplicate needs a stated reason. Across repos, see the shared-savings decision `shared-savings-mandate`.<!-- rule:building-one-home-per-capability --> A guard's or check's allow list must point at the constant
 the code emits, never a copy of it.<!-- rule:building-allow-list-is-the-constant --> Build a guard or check against a mistake Claude has made or is likely to make in normal work. Its record names the mistake and the harm it stops. At each cull, delete a guard only when its false alarms cost more than the harm it stops.<!-- rule:building-guard-needs-incident --> A mistake you made is a strong sign that a guard or check is missing, since the way we work should make accidents hard. The report names the guard that would have stopped it: built (PR or commit), queued as `step:<slug>`, or a debt. Never an apology alone.<!-- rule:building-mistake-names-its-guard --> Fix the cause, not the symptom. Name a
 bandaid as one when it is the right call.<!-- rule:building-fix-cause-not-symptom --> Scan source code with the language's own parser or tokenizer when the repo has one. Otherwise, match strings and comments in one pass. Test every scanner on comment openers (`/*`, `//`, `#`) inside strings, on a multi-line template literal, and on a lone quote in text, such as JSX `<p>Don't</p>`.<!-- rule:building-scanner-respects-strings --> A capability no user can reach is not built. A design living

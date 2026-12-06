@@ -21,7 +21,7 @@ The record's outline, drawn from the summary the owner confirmed (Nov 28 17:22 C
 6. It is a concept, not a pattern. Narrow checks are backstops only.
 7. No size budget and no growth check. Fix it where new rules are written.
 8. Each part is mechanized in a hook, a check or a judge. A handoff line alone does not count.
-9. Parts 1-2 of step R29 (`docs/plans/restart-plan.md`) wait for the owner's grant, option R1 of question 48. Part 1 looks back across repos for the same job built twice. Part 2 has the plan refuter ask "does this job already exist?" before a build starts. The where-else judge is the in-repo part only: it reads one repo's landed rulings.
+9. Parts 1-2 of step R29 (`docs/plans/restart-plan.md`) wait for the owner's grant, option R1 of question 48. Part 1 looks back across repos for the same job built twice. Part 2 has the plan refuter ask "does this job already exist?" before a build starts. The where-else judge is the in-repo part only: it reads one repo's landed rulings. The concept of prior work has one home: decision `check-before-add`.
 10. The rulings behind these clauses are listed under The owner's words.
 
 ## The owner's words

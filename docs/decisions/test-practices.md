@@ -70,10 +70,10 @@ P11. A check enforces its rule's outcome, not a stricter or looser reading of it
 - joyous PR 63 — the merge tool refused it while a ready batch that contained it ran CI. The owner ruled the refusal stricter than its rule, which only keeps main still under a running batch (2026-11-01 20:57 CST, relayed by the coordinator).
 Applies to: guards and checks.
 
-P12. Extend before add. Before a test-author writes a case, it searches the suite for the case that covers the behaviour. It adds a row or parameter to that case's table or fixture, or re-points that case. It writes a new case only when none covers the behaviour. Red first either way (P2, red on a named old commit). Each failure names one cause (P4). A row added to an existing case counts as a case.
+P12. Remold before add. Before a test-author writes a case, it searches the suite for the case that covers the behaviour. It adds a row or parameter to that case's table or fixture, or re-points that case, or reshapes, merges or replaces it in place. It writes a new case only when none covers the behaviour. Red first either way (P2, red on a named old commit). Each failure names one cause (P4). A row added to an existing case counts as a case.
 - Owner, 2026-12-03 19:38 CST, via Degen, in part: "it should be more like how decisions are done where if it's relevant it just expands/rewrites a current decision (i think it does osmething like that) and only when like past work isn't there then it makes a new thing".
-The rest is our reading, not the owner's words. A ruling needs a red case only when it changes behaviour a test can reach. The red case extends an existing case where one covers the behaviour. A process ruling names its home instead (decision `rulings-declare-kind`).
-Applies to: every test-author case that adds or extends a test.
+The rest is our reading, not the owner's words. A ruling needs a red case only when it changes behaviour a test can reach. The red case remolds an existing case where one covers the behaviour. A process ruling names its home instead (decision `rulings-declare-kind`).
+Applies to: every test-author case that adds or remolds a test.
 `lint/check_red_run.py` holds part of P12: a commit's `Case:` trailer names the case it extends, which must exist in the commit's parent tree, or says `new: none covers <behaviour>`, which needs a real red run (decision `red-run-trailer-on-test-commits`, item 10).
 
 P2 (red on a named old commit) is held by lint/check_red_run.py (decision red-run-trailer-on-test-commits).

@@ -1,6 +1,12 @@
-# A new gripe states its check, and rests on a search that ran
+# Prior work: find what exists and remold it
+
+Prior work is what already exists for a job: a test, record, debt, note, step, skill, guard or capability. This record is the concept's one home. The glossary row `prior work` holds the practice: find it with one search, then remold it (reshape, merge or replace it in place). Make a new one only when nothing fits. Say "remold", not "extend", for this idea (owner, 17:57 CST, Dec 5, 2026, below).
+
+The guard covers new gripes only. The scope below stands: notes, debts and steps are not gated (owner, 15:03 CST, Dec 2, 2026, below).
 
 ## Ruling
+
+The owner's words, 17:57 CST, Dec 5, 2026, on the concept's name, and "go" on the plan the same minute: "'extend' is a word to be cautious of, I'd say like remold is the right concept; extend feels more like append only".
 
 The owner's words, 15:03 CST, Dec 2, 2026, "go", on the option: "53a (my pick): the revised route. One search tool that takes plain words, matches word forms (root of four letters or more), prints each hit and a "0 hits" line. The guard accepts a "none" only from that line, and also checks a "none" in a message to a lane and in the question box. Check-before-add covers gripes and rulings only: a new gripe line needs the search and one of new, fits, or changes; rulings get it by widening the existing past-rulings search to the ledger gripes, notes and todo list. No on-screen marking. Gain: both of today's misses are closed where you would be hurt by them. Lose: a "none" in a chat reply to you is still caught only at the end of the turn, and notes, debts and roadmap steps are not gated."
 
@@ -30,7 +36,7 @@ The refusal says what to run and what to add (`bin/item-search --in <the sheet b
 
 Incident, Dec 2, 2026: a planning session queued a new gripe to the open sheet ("nothing checks at a resume that every lane has a next item") without searching the sheet first. A related item already stood there (the every-reply judge). Its search of the sheet the same day, for an item the owner remembered, read a part of the file only and missed the nearest match.
 
-The mistake: adding to a list that other lanes work from without checking that the list already holds the item. The harm: the same work is queued twice or the new line splits an item it should extend, and the owner meets the duplicate later.
+The mistake: adding to a list that other lanes work from without checking that the list already holds the item. The harm: the same work is queued twice or the new line splits an item it should remold, and the owner meets the duplicate later.
 
 Risk kind: named incident, Dec 2, 2026.
 

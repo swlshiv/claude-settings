@@ -1,6 +1,6 @@
 # Homes
 
-A capability has one home. Read this page before you build a helper, and extend the home with a variant. A second copy needs a stated reason.
+A capability has one home. Read this page before you build a helper, and remold the home with a variant. A second copy needs a stated reason. The concept of prior work has one home: decision `check-before-add`.
 
 ## Homes
 

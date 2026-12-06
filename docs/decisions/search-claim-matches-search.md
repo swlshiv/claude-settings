@@ -91,5 +91,7 @@ Known gaps, named so they are not read as covered:
 
 Build: `lint/search_claims.py` (the parser, the matcher and the tool's body), `bin/item-search` (the launcher), `search_claim_problem` in `lint/report_guard.py`, called once in `main()`, `hooks/guard_search_claim.py` (the send side, and `box_refusal` for the box) and `hooks/call_judge.py` (which calls `box_refusal`). The remedy steps are under `Search-claim guard` in decision `guard-remedy-not-to-owner`.
 
+The concept of prior work has one home: decision `check-before-add`.
+
 Kind: process
 Home: lint/report_guard.py
