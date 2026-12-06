@@ -37,7 +37,7 @@ The lint step (`merge --lane-lint`) pushes no merge of main into the lane's bran
 
 Why: branch protection on `main` has `strict` false, so GitHub reports BEHIND only when `strict` is on (`main-branch-protection`). The tool's own reads are the gate.
 
-Residual risk: a clean merge can still break a suite, and a head can merge before its own run ends. Main's run after the merge finds it. The red does not hold merges. The red becomes the top lane at once, by revert or fix (decision `no-merge-onto-red-main`: a PR may merge onto a red main; UNKNOWN still refuses).
+Residual risk: a clean merge can still break a suite, and a head can merge before its own run ends. Main's run after the merge finds it. The red does not hold merges. The red becomes the top lane, by revert or fix: its first act is a rerun of the failed jobs, then the revert-or-fix lane if the rerun stays red (ruling `own-1015-a-rerun-first`, owner, 13:30 CST Dec 6, 2026; decision `no-merge-onto-red-main`: a PR may merge onto a red main; UNKNOWN still refuses).
 
 Kind: process
 Home: merge/merge.py

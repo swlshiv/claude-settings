@@ -596,8 +596,15 @@ def _typed(prompt):
 def _tail_prompts(transcript):
     """[(offset, record)] for each owner prompt record in the last SEED_READ_MAX bytes, in order. Attachment, assistant
     and other non-prompt records are left out. Cost: one open, one read of that tail."""
+    return _tail_scan(transcript)[0]
+
+
+def _tail_scan(transcript):
+    """(_tail_prompts' list, offset of the last user or assistant record in the same tail, or None). One open and one read
+    give both: a caller that must know whether a conversation record follows a prompt's record (hooks/local_time.py
+    is_harness_prompt) needs no second read. Attachment, queue-operation and hook records are not conversation records."""
     if not isinstance(transcript, str):  # no transcript_path in the payload; an int would open a descriptor
-        return []
+        return [], None
     try:
         with open(transcript, "rb") as handle:
             handle.seek(0, os.SEEK_END)
@@ -605,17 +612,20 @@ def _tail_prompts(transcript):
             handle.seek(at)
             lines = handle.read().splitlines(True)
     except OSError:
-        return []
-    found = []
+        return [], None
+    found, last = [], None
     for line in lines:
         try:
             rec = json.loads(line)
         except ValueError:
             rec = None
-        if isinstance(rec, dict) and _text_of(rec) is not None:
-            found.append((at, rec))
+        if isinstance(rec, dict):
+            if rec.get("type") in ("user", "assistant"):
+                last = at
+            if _text_of(rec) is not None:
+                found.append((at, rec))
         at += len(line)
-    return found
+    return found, last
 
 
 def _owner_text(rec, typed=True):
