@@ -3850,9 +3850,9 @@ def case_typed_check_in_words_are_saved():
 def case_check_in_behind_an_app_block_is_not_saved():
     """The app block ahead of a check-in's words. The record holds the block and the words as two text blocks, and the
     prompt is the block, a blank line, then the words. The words after the block match the prompt's own record (_typed),
-    so the check-in is skipped. Green on main, and it stays green after the settled fix alone: capture drops any prompt
-    that starts with <system-reminder> at the prefix test, before the transcript is read. The skip is tested for real only
-    once that prefix test sees past the app block; the control beside it is red until then."""
+    so the check-in is skipped. It passes with capture as it is, and it stays passing once the settled rule alone is added:
+    capture drops any prompt that starts with <system-reminder> at the prefix test, before the transcript is read. The skip
+    is tested for real only once that prefix test sees past the app block; the control beside it fails until then."""
     cfg, sid = new_cfg(), "sched-app-block"
     transcript = transcript_lines(cfg, scheduled_rec(CHECK_IN, content=app_blocks(CHECK_IN)))
     p = capture_from(cfg, sid, APP_BLOCK + "\n\n" + CHECK_IN, transcript)
@@ -3861,9 +3861,9 @@ def case_check_in_behind_an_app_block_is_not_saved():
 
 
 def case_typed_words_behind_an_app_block_are_saved():
-    """Control: the app block and the same words typed by the owner are saved once. Red on main for another cause:
-    capture drops any prompt that starts with a MACHINE_TAGS entry, and the app block starts with <system-reminder>, before
-    any transcript is read. The fix must let the typed words through that prefix test too."""
+    """Control: the app block and the same words typed by the owner are saved once. It fails with capture as it is, for
+    another cause: capture drops any prompt that starts with a MACHINE_TAGS entry, and the app block starts with
+    <system-reminder>, before any transcript is read. The fix must let the typed words through that prefix test too."""
     cfg, sid = new_cfg(), "typed-app-block"
     transcript = transcript_lines(cfg, typed_rec(CHECK_IN, "human", content=app_blocks(CHECK_IN)))
     p = capture_from(cfg, sid, APP_BLOCK + "\n\n" + CHECK_IN, transcript)
