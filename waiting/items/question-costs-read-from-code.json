@@ -1,0 +1,75 @@
+{
+  "added": "2026-12-06T02:29:00-06:00",
+  "context": "Goal: you never pick on a code cost nobody read.\nProblem (rule): on question 114 (item 995) option b showed the cost \"one more code path in the guard\" and \"tests and mutants redone\"; nobody had read the code, and main already allowed b (Windows measured it at 01:38 CST). Written rules let such a cost stand, and one existing check did not fire on item 995, so a check or rule change needs your word.\nBased on (read): the form check only confirms Gain and Lose are filled (hooks/question_form.py:203-210); a \"Based on (read)\" line with no file line is already refused (hooks/question_form.py:198-199), yet item 995 stored one; main refuses any filter but a lone tee (hooks/guard_stream.py:621-622); a question passed on in a reply gets only two checks (lint/report_guard.py:3892-3910). Read by the Plan agent and the refuter, not by triage.\nBased on (rule): the style rule says a cost claim with no measure may stand (output-styles/shiv-stylisms.md:92); decision reply-judge-samples-never-refuses is why the reply judge is not changed.\nWhere it went wrong: Windows' mail wrote the cost; the page item carried it; the Mac lane relayed it word for word, reworded it and added its own unmeasured cost; I (triage) repeated it on item 1011 without reading the code.\nDeparts from: main checks only that Gain and Lose lines are filled and that a read line names a file line \u2014 the change makes a code cost, or a claim about main, cite a file line, a test, or say unmeasured.\nWaiting on: nothing is stopped; first act in every option, the Mac lane finds why item 995's write skipped the check at hooks/question_form.py:198-199, with a red test on item 995's real stored text; then it builds your pick, a fresh reviewer reads each check change.",
+  "home": "step option-cost-read-from-code",
+  "kind": "decision",
+  "multi": true,
+  "n": 1014,
+  "options": [
+    {
+      "gain": "No word list, so fewer false alarms; item 995's main side (\"main refuses --review-record into any filter\") cited no read and would have been refused.",
+      "how": "The Departs from line's main side must name a file line, like the port-question check (PORT_REASON, hooks/question_form.py:280): a two-line check beside :198-199 that reuses names_path_line (:113). Built after the stale-check act.",
+      "id": "main-side-must-cite",
+      "key": "a",
+      "label": "The line saying what main does must name a file line",
+      "lose": "A cost that claims nothing about main (\"takes a day\") stays unchecked."
+    },
+    {
+      "gain": "Catches question 114's cost lines.",
+      "how": "A new check: a Gain, Lose or how line that names code or tests must cite a file line, a test or a dated measurement, or say \"unmeasured\". The reply path and the page both get it.",
+      "id": "cost-line-check",
+      "key": "b",
+      "label": "A Gain, Lose or how line that names code or tests must cite it, or say unmeasured",
+      "lose": "Code size unmeasured; false alarms unmeasured (proxy: 4 of 75 fixture strings name code or tests with no cite, hooks/test_question_form.py:4474, 4482, 4483, 4499); the word \"unmeasured\" passes with no read."
+    },
+    {
+      "gain": "Closes both gaps.",
+      "how": "Build a, then b.",
+      "id": "both-a-then-b",
+      "key": "c",
+      "label": "Both a and b, a first",
+      "lose": "Two checks to keep; a changes a check's verdict, so a fresh reviewer reads each diff.",
+      "note": "Now means: the same as ticking a and b together. Kept so the option letters stay where they were shown; tick a and b rather than c."
+    },
+    {
+      "gain": "No code to keep.",
+      "how": "Rewrite output-styles/shiv-stylisms.md:92 so it covers question options no longer; no code.",
+      "id": "writing-rule-only",
+      "key": "d",
+      "label": "A writing rule only: scope the \"cost claim with no measure may stand\" line to non-question text",
+      "lose": "A similar written rule already existed and question 114 broke it."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": [
+    "a"
+  ],
+  "ref": "Your 02:20 and 02:21 CST asks (relayed by the Mac lane); step option-cost-read-from-code (record branch 2031dfc01b); page item 995 (question 114); Plan agent (opus) and refuter plan relayed by the Mac lane 02:27 CST, not read first-hand by triage",
+  "repo": "swlshiv/claude-settings",
+  "short": "Costs in questions: read first",
+  "shown": [
+    {
+      "id": "main-side-must-cite",
+      "key": "a",
+      "label": "The line saying what main does must name a file line"
+    },
+    {
+      "id": "cost-line-check",
+      "key": "b",
+      "label": "A Gain, Lose or how line that names code or tests must cite it, or say unmeasured"
+    },
+    {
+      "id": "both-a-then-b",
+      "key": "c",
+      "label": "Both a and b, a first"
+    },
+    {
+      "id": "writing-rule-only",
+      "key": "d",
+      "label": "A writing rule only: scope the \"cost claim with no measure may stand\" line to non-question text"
+    }
+  ],
+  "status": "open",
+  "title": "How do we stop a question from showing you a cost nobody read?",
+  "why": "It is the refuter's smaller route: one two-line check that would have refused item 995's main-side claim, with no word list to keep."
+}

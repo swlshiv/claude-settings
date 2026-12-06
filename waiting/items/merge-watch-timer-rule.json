@@ -1,0 +1,45 @@
+{
+  "added": "2026-12-06T04:23:00-06:00",
+  "context": "Goal: the new merge watch is allowed under the rule that limits timers and watchers, and you have said so.\nProblem (rule): ruling stall-watch-exceptions-180a names the stall watcher, CI wake and the daily job as the rule's exceptions. The new watch is a second watch start of CI wake (one per `merge N --confirm`), and the ruling does not say whether it covers it.\nBased on (ruling): stall-watch-exceptions-180a (your ruling 12:19 CST Nov 6, 2026, pick a), which may be stale: it was ruled when CI wake started only on `gh pr ready`.\nBased on (read): .claude/rules/hooks.md says the merge watch is unruled; its cost is stated and tested there (one python start per matched command, one PR read, one lock file, 3300 s cap, no timer); read by the roles lane at 04:10 CST Dec 6, not by triage.\nDeparts from: main has one CI wake start (`gh pr ready`) \u2014 adds a second (`merge N --confirm`), a watch of up to 3300 s.\nWaiting on: nothing is stopped; the roles lane runs on option b meanwhile (leave it unruled); either answer is a records wording change only; the roles lane acts next.",
+  "home": "step nothing-acts-on-a-red-main",
+  "kind": "decision",
+  "n": 1016,
+  "options": [
+    {
+      "gain": "One exception, one cost test, and the records say ruled.",
+      "how": "The records say CI wake covers `gh pr ready` and `merge N --confirm`.",
+      "id": "rule-same-exception",
+      "key": "a",
+      "label": "Rule it under the same exception: CI wake covers both starts",
+      "lose": "The exception grows by one start that you have not yet seen run."
+    },
+    {
+      "gain": "You see real cost before ruling.",
+      "how": "No ruling now; the cost is measured after a week of runs, then asked again.",
+      "id": "leave-unruled-a-week",
+      "key": "b",
+      "label": "Leave it unruled until it has run a week and its cost is measured",
+      "lose": "The rule's limit is bent in the meantime and the records keep saying unruled."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "Windows lane roles, mail 1d2d43ffc290 at 04:11 CST Dec 6 (question 2 of 2; draft PR 4420, lane 2); ruling stall-watch-exceptions-180a; .claude/rules/hooks.md. Relayed, not read first-hand by triage",
+  "repo": "swlshiv/claude-settings",
+  "short": "Merge watch: rule it?",
+  "shown": [
+    {
+      "id": "rule-same-exception",
+      "key": "a",
+      "label": "Rule it under the same exception: CI wake covers both starts"
+    },
+    {
+      "id": "leave-unruled-a-week",
+      "key": "b",
+      "label": "Leave it unruled until it has run a week and its cost is measured"
+    }
+  ],
+  "status": "open",
+  "title": "May the new merge watch run under the same exception as CI wake?",
+  "why": "The roles lane's reading and the Sim Manager's lean: one exception and one cost test, with the cost already stated and tested."
+}
