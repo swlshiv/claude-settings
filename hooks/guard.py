@@ -765,9 +765,9 @@ while True:
         from guard_argv import PROCESS_ARGS_REASON, process_args_hit
         _loading = "guard_stream"
         from guard_stream import (
-            AGENT_FULL_LINT_REASON, BACKGROUND_END_REASON, CHECK_TAIL_REASON, CHECK_TIMEOUT_TEMPLATE, FG_BACKGROUND_REASON, LIVE_STREAM_REASON, LN_DESCENDS_REASON,
+            BACKGROUND_END_REASON, CHECK_TAIL_REASON, CHECK_TIMEOUT_TEMPLATE, FG_BACKGROUND_REASON, LIVE_STREAM_REASON, LN_DESCENDS_REASON,
             NARRATED_TAIL_REASON, PATTERN_POLLER_REASON, PIPE_HIDES_GIT_FAILURE_REASON, VERDICT_PIPE_REASON, WAITER_REASON,
-            agent_full_lint_hit, background_end_hit, background_work_running, check_tail_hit, check_timeout_hit, check_timeout_limit_text, fg_long_hit,
+            agent_full_lint_hit, agent_full_lint_reason, background_end_hit, background_work_running, check_tail_hit, check_timeout_hit, check_timeout_limit_text, fg_long_hit,
             live_stream_hit, ln_descends_hit,
             loop_condition_polls_a_pattern, narrated_tail_hit, pipe_hides_git_failure_hit, verdict_pipe_hit, waiter_verdict,
         )
@@ -3179,10 +3179,10 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     matched = check_timeout_hit(stripped, background, timeout_ms)
     if matched:
         refuse(tool, "deny", "check-timeout", CHECK_TIMEOUT_TEMPLATE % check_timeout_limit_text(), matched)
-    # 3b'. An agent's full local check: cheap-lints with no --diff, merge --fast-checks, ci-job --lint (decision lanes-run-no-full-ci-job). The session's own call passes.
-    matched = agent_full_lint_hit(stripped) if agent else ""
+    # 3b'. An agent's full local check: cheap-lints with no --diff, merge --fast-checks, ci-job --lint, a HEAVY suite run whole (decision lanes-run-no-full-ci-job). The session's own call passes.
+    matched = agent_full_lint_hit(stripped, cwd) if agent else ""
     if matched:
-        refuse(tool, "deny", "agent-full-lint", AGENT_FULL_LINT_REASON, matched)
+        refuse(tool, "deny", "agent-full-lint", agent_full_lint_reason(matched), matched)
     matched = background_end_hit(split_segments(stripped), background, description)
     if matched:
         refuse(tool, "deny", "background-end", BACKGROUND_END_REASON, matched)
