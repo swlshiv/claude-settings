@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "status": "doing",
+  "updatedAt": "2026-12-05T21:51:00-06:00",
+  "id": "item-search-no-size-skip",
+  "title": "item-search reads files of any size, line by line, and skips only binary files",
+  "why": "The folder walk leaves out a text file over the item-search-file-bytes limit, so a search can never read the merge tests.",
+  "source": "Sim Manager relay 21:50 CST Dec 5; owner, 21:46 CST Dec 5, as the Sim Manager quotes it: \"isnt this part too generic though\".",
+  "note": "Read on origin/main: the limit is the row item-search-file-bytes in hooks/limits.json (2,000,000 bytes, from PR 4383), read by lint/search_claims.py (FILE_MAX_ROW); a file over it goes to the skipped list. merge/test_merge.py is 2,458,526 bytes per the relay (not rechecked). Fix: read any size line by line; keep only the binary skip; the limit row and its test (hooks/test_limits.py) go or change with it. A test-author is on branch item-search-no-size-skip; the Sim Manager runs the lane. Related: item-search-reads-code (PR 4383, merged)."
+}
