@@ -5074,13 +5074,19 @@ class BlockOnly(Fixture):
         self.assertIn("unknown", json.dumps(build["landedLog"]), "the landed log does not say it is unknown")
 
     def test_landed_row_with_no_title_stays_in_the_log_with_no_made_up_title(self):
-        flag = self.live_file(landedPulls=[{"number": 7, "branch": "lane-7", "merged": True,
+        # Row 9 has no mergedAt and row 7 has no title. Row 9 comes first in the input, so a log that keeps input order fails too.
+        flag = self.live_file(landedPulls=[{"number": 9, "branch": "lane-9", "merged": True, "title": "Landed title 9"},
+                                           {"number": 7, "branch": "lane-7", "merged": True,
                                             "mergedAt": "2026-10-02T09:00:00Z"}])
         build = baked(self.block_from_main(*flag), "window.ROADMAP_BUILD = ")
         self.assertIn("landedLog", build, "the block has no landed log")
         row = next((r for r in build["landedLog"] if r.get("number") == 7), None)
         self.assertIsNotNone(row, "a landed row with no title was dropped from the log")
         self.assertFalse(row.get("title"), "a landed row with no title got a made-up one")
+        numbers = [r.get("number") for r in build["landedLog"]]
+        self.assertIn(9, numbers, "a landed row with no mergedAt was dropped from the log")
+        self.assertLess(numbers.index(7), numbers.index(9), "a landed row with no mergedAt sorts before a row that has one")
+        self.assertIsNone(build["landedLog"][numbers.index(9)].get("mergedAt"), "a landed row with no mergedAt got a made-up one")
 
     def test_block_stays_under_its_size_bound_at_full_size(self):
         # 1,455 open steps, the real count the page's Open items lists. The block holds none of their text: 70 KB is the
