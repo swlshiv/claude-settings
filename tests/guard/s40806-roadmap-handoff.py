@@ -180,6 +180,8 @@ HAND_LINES = {
     "hand-tagged-after": role_call("g1", LANE_TAGS) + role_tag_call("t1"),
     # A set_session_tags call that names no sessions may have named this one, so it voids the lane's proof too.
     "hand-tags-no-ids": role_call("g1", LANE_TAGS) + role_tag_call("t1", ids=False),
+    # A tag call on another session leaves the lane's own proof current: only a call that names this session voids it.
+    "hand-then-other-tags": role_call("g1", LANE_TAGS) + role_tag_call("t1", session=ROLE_OTHER),
 }
 _CLASH = sorted(set(HAND_LINES) & set(ROLE_LINES))
 if _CLASH:
@@ -285,6 +287,8 @@ record_refuse("roadmap-one-writer handoff: a lane record with a set_session_tags
 record_refuse("roadmap-one-writer handoff: a lane record with a set_session_tags call that names no sessions is refused, "
               "it may have named this one",
               HANDOFF_PUSH, role_path("hand-tags-no-ids"), cwd=HANDOFF_REPO["modify-own"])
+record_allow("roadmap-one-writer handoff: a lane's own handoff is allowed after a tag call on another session",
+             HANDOFF_PUSH, role_path("hand-then-other-tags"), cwd=HANDOFF_REPO["modify-own"])
 record_refuse("roadmap-one-writer handoff: a lane tag in a record's title is not a proof",
               HANDOFF_PUSH, role_path("hand-title"), cwd=HANDOFF_REPO["modify-own"])
 record_refuse("roadmap-one-writer handoff: another session's lane record is not a proof",

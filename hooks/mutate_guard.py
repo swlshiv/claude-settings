@@ -3432,7 +3432,7 @@ MUTATIONS = [
     ("roadmap-one-writer: a set_session_tags call on another session voids the own proof",
      '                    if not isinstance(ids, list) or own_id in ids:',
      '                    if True:', "guard",
-     "a triage record then a tag call on another session is allowed"),
+     "a lane's own handoff is allowed after a tag call on another session"),
     ("roadmap-one-writer: a set_session_tags call with no id list is ignored, so the proof stands",
      '                    if not isinstance(ids, list) or own_id in ids:',
      '                    if isinstance(ids, list) and own_id in ids:', "guard",
