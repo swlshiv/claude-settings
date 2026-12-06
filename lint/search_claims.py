@@ -31,6 +31,7 @@ import sys
 from collections import namedtuple
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # the layout module sits beside this file
+HOOKS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks")  # where guard_core lives; a caller puts it on sys.path
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
 from _transcript import result_text, tool_results, tool_uses
 

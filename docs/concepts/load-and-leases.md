@@ -24,9 +24,9 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 3a5e010e4bb1f4b61e61112400938cb86ecb5897
+Built from store commit 68309a2a3211e980b4da0e9fd03a3e571ad50103
 
-Built from records commit ca53347148f5ad024c01a16c09926a199ee04bce
+Built from records commit 960f74cbe86767786fed239fbb3d43dbf4ec69ba
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -59,6 +59,7 @@ Built from records commit ca53347148f5ad024c01a16c09926a199ee04bce
 - record, 2026-11-26: Usage at 90% is cautious, 93% starts wind-down, 97% is a hard stop, ruling text: `Owner, 2026-11-26 13:57 CST, the newest words on the thresholds.` — usage-brake, no step
 - record, no date: "One lease family" — lease, no step
 - record, no date: "Triage is a lease" — lease, no step
+- record, no date: "The page writer holds the triage lease" — lease, no step
 - record, no date: "The triage lease has no expiry" — lease, no step
 - record, no date: "Act leases release" — lease, no step
 - record, no date: "The roster lists local sessions too" — lease, no step
