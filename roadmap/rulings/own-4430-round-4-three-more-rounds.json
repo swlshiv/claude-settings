@@ -1,0 +1,11 @@
+{
+ "id": "own-4430-round-4-three-more-rounds",
+ "at": "2026-12-06T17:47:38-06:00",
+ "title": "Up to three more review rounds on PR 4430 if needed",
+ "ruling": "Owner, 17:35 CST Dec 6, typed in the Mac diplomat's chat (relayed by the diplomat, quoting his words), on Windows' round 4 ask for PR 4430 (asked 14:06 CST, held in Windows' chat until 17:38 CST): it has permission to run 3 more rounds if needed. Round 4 under rule roles-review-cap-three needs his grant; this is it, for PR 4430 only.",
+ "quote": "this question never reached me in triage though? did windows message this to triage and triage verified put it on the page? it has permission to run 3 more rounds if needed",
+ "source": "Owner, typed in the Mac diplomat's chat 17:35 CST Dec 6, relayed by local_9723b333-434c-40c2-b9c2-3a8dcbf30db4 at 17:35 CST (relayed ruling counts as his word).",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "drops-lines-trailer-at-push"
+}

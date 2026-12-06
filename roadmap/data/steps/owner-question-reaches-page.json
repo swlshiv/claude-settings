@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T17:47:38-06:00",
+  "id": "owner-question-reaches-page",
+  "title": "A Stop check: each Input Needed item in a report has a mail to the page writer in the same turn",
+  "why": "Windows Sim Manager's mistake: its 14:06 CST round 4 ask for PR 4430 sat in its own chat for 3.5 hours and never reached triage or the page (found 17:35 CST; the owner's 17:35 CST words answered it). Nearest existing steps: question-reaches-writer (S7 of decision shared-savings-every-surface) and relayed-question-reaches-page.",
+  "source": "Windows mail fcf78ab54631, taken 17:48 CST Dec 6.",
+  "note": "Not started; no builder. Windows' ask (mail fcf78ab54631, 17:38 CST). First act: read step question-reaches-writer and step relayed-question-reaches-page; if one covers this, fold this step into it. Not read by triage."
+}
