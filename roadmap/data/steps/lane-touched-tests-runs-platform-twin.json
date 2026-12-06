@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T12:37:00-06:00",
+  "id": "lane-touched-tests-runs-platform-twin",
+  "title": "A change to platform-branching code runs its heavy test file once on the other platform before the PR is marked ready",
+  "why": "Windows lane (mail ca205c0f1e8b, 07:43 CST Dec 6, relayed, not read first-hand): PR 4424 (step:sweep-unlinks-junction-husk) passed its draft lane-touched-tests run and its ready pass on Windows, then went red on Linux in the ready run: the junction test read stat.IO_REPARSE_TAG_MOUNT_POINT, defined on Windows only, so the Janitor sweep fixture suite (checks-rest) failed (failures 4, errors 6).",
+  "source": "Windows mail ca205c0f1e8b, taken by triage 12:35 CST Dec 6. One sighting. Fix landed in a50a00ba70 (not read by triage); PR 4424 merged as 9827363428 (REST read 12:35 CST).",
+  "note": "The draft lane-touched-tests run does not run the whole janitor/test_sweep.py, and the round-1 reviewer judged Linux by reading. Guard idea (the lane's): a change to Windows-only logic in janitor/ (or any platform-branching code) runs its heavy test file once on the other platform before ready. Related: step:ready-ask-needs-touched-tests, step:ready-pr-touched-tests (name only, not read). Not started, no builder (NO NEW LANES)."
+}

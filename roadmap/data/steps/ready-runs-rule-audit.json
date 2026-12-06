@@ -1,12 +1,12 @@
 {
   "id": "ready-runs-rule-audit",
   "title": "the ready pass runs the rule audit fixture suite when refusal text changes (incident Dec 3: PR 4180 went red after its",
-  "status": "todo",
+  "status": "done",
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-06T12:37:00-06:00",
   "why": "the ready pass runs the rule audit fixture suite when refusal text changes (incident Dec 3: PR 4180 went red after its ready mark on checks-2, lint/test_rule_audit.py could not resolve the refusal text at guard.py:3231 and :3889 after a tuple unpack; same family as the PR...",
-  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "note": "Ported once from the open-work sheet. DONE: .github/stamp.json on main lists \"checks-2:Rule audit fixture suite\" (triage REST read of main 12:35 CST Dec 6). Windows mail 0ae68cb835a6 (relayed): commit e199c88a69 (\"Ready pass runs the rule audit fixture suite\", Dec 5 18:49 CST, merged via 7bda4fed85) added the row to merge.readyChecks; PR 4428's ready pass at 10:48 and PR 4423's fast checks at 10:35 CST Dec 6 both listed it as pass. The record read todo because the sheet port copied the old row.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 449, row id step:ready-runs-rule-audit"
 }

@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T12:37:00-06:00",
+  "id": "verdict-bash-c-pipe-unread",
+  "title": "A guard refuses `verdict bash -c '<script>'` when the script holds an unquoted pipe and no `set -o pipefail`, so a cut or failing suite shows as the verdict",
+  "why": "Windows lane win-lint-repair, mail ef269b1ef5b2 (06:48 CST Dec 6, relayed word for word, not read first-hand): at 06:16 to 06:44 CST its `verdict bash -c 'timeout 1500 python3 ... | while read ...'` reported PASS on a suite that `timeout` had cut (exit 124); the pipe's last status (0) won. Second sighting by the same lane, same `| tail` pattern, before the guard exists (mail 592716d01d0d, 07:01 CST).",
+  "source": "Windows mails ef269b1ef5b2 and 592716d01d0d, taken by triage 12:35 CST Dec 6. Two sightings, one lane.",
+  "note": "Proposed fix (the lane's words): refuse `verdict bash -c '<script>'` when the script holds an unquoted pipe and no `set -o pipefail` before it; remedy text: put `set -o pipefail;` first, so a `timeout` cut (124) or a failing suite shows as the verdict. Test: `verdict bash -c 'false | cat'` red on main (verdict says PASS), green after; the same check where the script is `timeout N cmd | tail`. Home: the verdict-pipe arm of hooks/guard_stream.py, not a new rule. No guard covers a pipe inside a `bash -c` string. Related debts named by the lane: verdict-pipe-lookup-redirect, verdict-pipe-paren-unpinned; neighbour steps (names only, not read): verdict-pipe-masks-exit, verdict-pipe-heartbeat. Not started, no builder (NO NEW LANES)."
+}

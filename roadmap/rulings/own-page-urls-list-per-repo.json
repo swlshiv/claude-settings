@@ -1,0 +1,11 @@
+{
+ "id": "own-page-urls-list-per-repo",
+ "at": "2026-12-06T12:31:00-06:00",
+ "title": "A repo's waiting-page entry holds a list of page URLs, one per account; readers try each, and a session that makes a page adds to the list and never replaces",
+ "ruling": "Owner, 12:31 CST Dec 6, typed in the Sim Manager's chat and relayed word for word by the Sim Manager (RELAYED, not typed to triage; filed as his ruling under his standing rule that a relay quoting his words counts as his word): \"it's more like there'll be a list of addresses that need to be tried because acounts will have access to different pages at any given time, and yet currently sessions just replace the link with their account's page rather than having like 2-3 links - make sense?\". The Sim Manager's reading, NOT his words: the repo's waiting-page entry in the layout extras holds a list of page URLs, one per account; readers (live_pages() in lint/layout.py, repo-pages.md \"Update a repo's pages\") try each URL until one this account can read; a session that makes its own page adds its URL to the list and never replaces another's. Reshapes step extras-page-urls-not-found from \"repointing is the owner's call\" to \"keep a list, try each, never replace\". Code not read by triage.",
+ "quote": "it's more like there'll be a list of addresses that need to be tried because acounts will have access to different pages at any given time, and yet currently sessions just replace the link with their account's page rather than having like 2-3 links - make sense?",
+ "source": "Owner, Sim Manager's chat 12:31 CST Dec 6; relayed by the Sim Manager to triage at 12:33 CST.",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "extras-page-urls-not-found"
+}

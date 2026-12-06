@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T12:37:00-06:00",
+  "id": "one-writer-agent-per-branch",
+  "title": "A second writer agent is refused on a branch while another writer agent on it still runs, so a PR head never becomes a merge of its own remote",
+  "why": "The PC Sim Manager's own mistake (mail 9686fb72d0d1, 08:22 CST Dec 6, relayed, not read first-hand): it ran a builder, a test author and record writers on one branch (hats-pr3b1, PR 4423) at the same time. Each fetched and plain-merged the others' pushes, so the PR head became a merge of its own remote (2d1cfda08c, ae964dfab6). The merge tool's `--review-record --fix-check` then refuses: a merge head must merge the base or another open PR's head (merge/merge.py about :9900-9929).",
+  "source": "Windows mail 9686fb72d0d1, taken by triage 12:35 CST Dec 6. One sighting.",
+  "note": "Guard idea (the Sim Manager's): refuse a second writer agent spawn on a branch while another writer agent on it still runs, or have spawn briefs name a single writer per branch. Possible false alarm under the same step, not confirmed: a fix check cannot follow a PR's own-remote merge even when the verifier read every commit since the reviewed head; the Sim Manager retries after the base merge. Triage's own practice meanwhile: one record-writer per PR branch. Not started, no builder."
+}

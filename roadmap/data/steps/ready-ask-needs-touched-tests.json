@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T12:37:00-06:00",
+  "id": "ready-ask-needs-touched-tests",
+  "title": "A ready-slot ask, or `merge N --ready`, needs a green lane-touched-tests run on the exact head before the pass starts",
+  "why": "Windows lane roles (mail 87684564b055, 09:07 CST Dec 6, relayed, not read first-hand): PR 4420 asked for the ready slot at 07:07 CST with fast checks PASS, but its draft lane-touched-tests run went red on macOS (hooks/test_wrappers.py expected one ci_wake row per route; the PR's new rows made more), so the slot was handed back unused at 07:09 and the lane spent a test-author round.",
+  "source": "Windows mail 87684564b055, taken by triage 12:35 CST Dec 6. One sighting.",
+  "note": "Guard idea (the lane's): a slot ask (or `merge N --ready`) needs a green lane-touched-tests run on the exact head, or a local `merge N --touched-tests` PASS, before the pass starts. Triage's own ready flow already waits for the draft run, but the slot ask does not. Related: step:lane-touched-tests-runs-platform-twin, step:ready-pr-touched-tests (name only, not read), step:ready-head-last-run-is-draft. Not started, no builder."
+}

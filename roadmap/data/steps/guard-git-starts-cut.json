@@ -1,12 +1,12 @@
 {
   "id": "guard-git-starts-cut",
   "title": "cut process starts per tool call on Windows, first step (plan and refuter: process-starts-windows-plan.md",
-  "status": "todo",
+  "status": "done",
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-06T12:37:00-06:00",
   "why": "cut process starts per tool call on Windows, first step (plan and refuter: process-starts-windows-plan.md; owner 14:12 CST Dec 3 \"maybe we can do some things to ail the pain?\"): in hooks/guard_checkout.py agent_worktree_home compute the git common dir once and pass it on, 4 git starts per agent call become 2, memo in the guard only, never the janitor",
-  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: fed Dec 3. PR none.",
+  "note": "Ported once from the open-work sheet. DONE: PR 4245 merged as 72f1fe4743 at 21:23 CST Dec 3 (REST read 12:35 CST Dec 6). Windows lane guard-split found the premise stale at 09:01 CST Dec 6 and the PC Sim Manager verified (mail b4c81e45329d, relayed; not re-read by triage): commit 9011a4c437 (\"Read a clone's common directory once per guard call\") is on main, `git_reads.memo_common_dir()` is on in hooks/guard.py main(), and commit 54858e4966 (Dec 5) reads the common dir from files first, so a normal agent call from a recorded home starts 0 git processes (pinned by tests/guard/s32594-worktree-home.py and s43887-common-dir-by-file.py). Not checked against main: the rest of the process-starts plan (wrapper-fork cuts a1, a3, a4 and the `_git` 10 s hard-coded timeout); those are other steps.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 457, row id step:guard-git-starts-cut"
 }

@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T12:37:00-06:00",
+  "id": "handoff-wave2-drop-merged-flake-windows",
+  "title": "One Windows flake in the handoff wave-2 fixture suite: the drop-a-merged-PR case blocked Stop once, then passed on rerun",
+  "why": "Windows lane (mail 37da87687a50, relayed, not read first-hand): PR 4424's ready run 47660195616 (Dec 6, about 08:49 CST) had checks-windows-rest red in \"Handoff wave-2 fixture suite\", part 12, hooks/test_handoff_wave2.py case_drop_merged_pr_may_go (\"a rewrite that drops #3840, which REST shows merged, passes Stop\" got \"Stop blocked ... keep the token\"). The case stubs gh (DROP_GH, :4355), so it asks no live REST.",
+  "source": "Windows mail 37da87687a50, taken by triage 12:35 CST Dec 6. One sighting; one rerun of the failed jobs went green; PR 4424 (janitor/ and docs only) merged 09:45 CST as 9827363428 (REST read).",
+  "note": "Cause unmeasured. The lane offered step:handoff-wave2-suite-hangs-windows as the home, but no such step exists on the record branch, so this step stands in; fold it into one if that step is filed. Next act if it repeats: name the failing run, then compare the stubbed gh path with the real one on Windows. Not started, no builder."
+}

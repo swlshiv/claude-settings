@@ -1,12 +1,12 @@
 {
   "id": "lint-seconds-3600-in-merge-merge",
   "title": "LINT_SECONDS 3600 in merge/merge.py:2712 (an interim stopgap, owner 12:11 CST Nov 10, ends with step",
-  "status": "todo",
+  "status": "ready",
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-06T00:52:00-06:00",
+  "updatedAt": "2026-12-06T12:37:00-06:00",
   "why": "LINT_SECONDS 3600 in merge/merge.py:2712 (an interim stopgap, owner 12:11 CST Nov 10, ends with step time-pinned-tests-go) turned a passing OFCI ready step into unknown after 61 min on the loaded PC (12:30 to 13:31 CST Dec 3; prior runs 1,677 to 2,602 s, 2 runs) Owner words kept: owner asked OFCI 14:13 \"who asked you for a 60 min limit here\"",
-  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued with K41, rank by relief. PR none. Related step, only partly the same work: time-pinned-tests-go (todo). RULED 00:51 CST Dec 6 (ruling own-lint-bound-c-4115-first, relayed by the Mac lane, not read from the page): merge Windows' PR 4115 (5400 s; author ssemwal-cdc, draft, Windows owns it) first, then remove the LINT_SECONDS bound in merge/merge.py. Ask for this step: after PR 4115 merges, remove LINT_SECONDS and update decision ci-job-caps (the 3600 s stopgap line) and apply R2 of decision hang-stop; add a limits.json row only if a bound stays; the merge tool's lane-lint change needs tests and review (guard or check: yes). Not started; waits on PR 4115.",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued with K41, rank by relief. PR none. Related step, only partly the same work: time-pinned-tests-go (todo). RULED 00:51 CST Dec 6 (ruling own-lint-bound-c-4115-first, relayed by the Mac lane, not read from the page): merge Windows' PR 4115 (5400 s; author ssemwal-cdc, draft, Windows owns it) first, then remove the LINT_SECONDS bound in merge/merge.py. Ask for this step: after PR 4115 merges, remove LINT_SECONDS and update decision ci-job-caps (the 3600 s stopgap line) and apply R2 of decision hang-stop; add a limits.json row only if a bound stays; the merge tool's lane-lint change needs tests and review (guard or check: yes). READY 12:37 CST Dec 6: PR 4115 merged as 747d328633 at 07:15 CST (REST read 12:35 CST): the lane-lint bound is now 5400 s from the hooks/limits.json row merge-lint-seconds, and an unreadable row stops lint as unknown (LINT_BOUND_UNREAD). Its fix check's finding F1 (stale \"3600 s\" text) belongs to this step (Windows mail 7c00006e75e9, relayed). Not started; no Windows lane is free (NO NEW LANES), so it waits for the first free lane.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 291, row id LINT_SECONDS"
 }
