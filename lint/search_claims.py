@@ -797,17 +797,16 @@ def _too_big(path):
 
 def _store_files(path, failed=None, skipped=None):
     """The text files of one store: the file itself, or each regular text file under the folder (any suffix; PRUNED_DIRS
-    are not entered), in name order. A binary file (_is_text) is left out without a word. A file over FILE_MAX_BYTES is left
-    out and added to the list `skipped` (when given). A folder that cannot be listed adds its path to the list `failed`
-    (when given)."""
+    are not entered), in name order. A binary file (_is_text) is left out without a word. A file that a folder walk finds
+    over FILE_MAX_BYTES is left out and added to the list `skipped` (when given); a file named as the store itself is read
+    whole, whatever its size. A folder that cannot be listed adds its path to the list `failed` (when given)."""
     if os.path.isfile(path):
-        candidates = [path]
-    else:
-        candidates = []
-        note = (lambda error: failed.append(error.filename or path)) if failed is not None else None
-        for folder, dirs, names in os.walk(path, onerror=note):
-            dirs[:] = sorted(d for d in dirs if d not in PRUNED_DIRS)
-            candidates += [full for full in (os.path.join(folder, n) for n in sorted(names)) if os.path.isfile(full)]
+        return [path] if _is_text(path) else []
+    candidates = []
+    note = (lambda error: failed.append(error.filename or path)) if failed is not None else None
+    for folder, dirs, names in os.walk(path, onerror=note):
+        dirs[:] = sorted(d for d in dirs if d not in PRUNED_DIRS)
+        candidates += [full for full in (os.path.join(folder, n) for n in sorted(names)) if os.path.isfile(full)]
     found = []
     for full in candidates:
         if not _is_text(full):
@@ -843,7 +842,7 @@ def search_stores(words, stores, repo, unreadable=None, skipped=None):
     """(hits, total) of a search: `hits` is up to SHOWN_MAX lines `path:line: text` of each line that holds a form of every
     word of `words`, case ignored, in the order of the stores; `total` counts every hit. A file or folder that cannot be
     read adds (its store, its path) to the list `unreadable` (when given): the caller drops that store from the stores
-    line, since the search did not cover it. A file over FILE_MAX_BYTES adds its shown path to the list `skipped` (when given)."""
+    line, since the search did not cover it. A file over FILE_MAX_BYTES adds (its store, its shown path) to the list `skipped` (when given)."""
     patterns = [_word_pattern(w) for w in words]
     shown, total = [], 0
 
@@ -854,7 +853,7 @@ def search_stores(words, stores, repo, unreadable=None, skipped=None):
         failed, big = [], []
         files = _store_files(store.path, failed, big)
         if skipped is not None:
-            skipped += [shown_of(path) for path in big]
+            skipped += [(store, shown_of(path)) for path in big]
         if unreadable is not None:
             unreadable += [(store, shown_of(path)) for path in failed]
         for path in files:
@@ -897,7 +896,8 @@ def main(argv):
     session with no stores file can name the file it needs. A path that does not exist prints `absent: <path>`, and a store
     with a file that cannot be read prints `unreadable: <path>`; both are left out of the stores line: it was not read, so no
     count covers it. So is a path that holds no text file to read: a file with a NUL byte near its start is binary and is
-    skipped quietly, a file over FILE_MAX_BYTES prints `skipped: <path>`, and a folder walk does not enter PRUNED_DIRS.
+    skipped quietly, a file over FILE_MAX_BYTES that a folder walk finds prints `skipped: <path>` and leaves its whole store out of the stores
+    line (an explicit --in file is read whole), and a folder walk does not enter PRUNED_DIRS.
     Exit 0 on hits and on none, so the exit code never tells one from the other; 2 for a call with no word or with no store at all."""
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -931,13 +931,15 @@ def main(argv):
     shown, total = search_stores(words, stores, repo, failed, skipped)
     for line in shown:
         print(line)
-    for path in skipped + left_out:
+    for _, path in skipped:
+        print("skipped: %s" % path)
+    for path in left_out:
         print("skipped: %s" % path)
     for _, path in failed:
         print("unreadable: %s" % path)
     if total > len(shown):
         print("(%d more hits not shown)" % (total - len(shown)))
-    dropped = {store.path for store, _ in failed}
+    dropped = {store.path for store, _ in failed + skipped}  # a store with a file not read is not covered by a count
     stores = [s for s in stores if s.path not in dropped]
     if not stores:
         print("item-search: no store could be read, so no count covers any", file=sys.stderr)
