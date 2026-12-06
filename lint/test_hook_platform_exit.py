@@ -19,7 +19,8 @@ must exit 0, silent, with no python start. Where it works, the row must reach py
   reports "CI unknown". Each case asks ci_wake.triggers too, so no row hides a call python watches.
   The cloud's ready route (ci-wake-mcp-ready): an MCP update_pull_request call with draft false also
   reaches python, and the PostToolUse matcher covers that tool name. An MCP call with draft absent or
-  true starts none, even when its body holds the ready words.
+  true starts none, even when its body holds the ready words. The confirm row (`if` Bash(*confirm*) and
+  PowerShell(*confirm*)) runs the same command: a merge with --confirm reaches python, and ci_wake.merge_calls reads it.
 - stall_watch --hook, a foreground call: a MSYSTEM MINGW* exits early; with MSYSTEM unset, a MINGW uname does. Cygwin and MSYS
   pythons report os.name "posix".
 Override the settings file with HOOK_PLATFORM_EXIT_SETTINGS.
@@ -57,13 +58,19 @@ FOREGROUND = json.dumps({"tool_name": "Bash", "tool_input": {"command": "sleep 1
 FOREGROUND_FALSE = json.dumps({"tool_name": "Bash", "tool_input": {"command": "sleep 1", "run_in_background": False}})
 
 
-def script_entries(script):
-    """[(event, matcher, command)] for every settings.json hook whose command runs hooks/<script>."""
+def script_hooks(script):
+    """[(event, matcher, if, command)] for every settings.json hook whose command runs hooks/<script>. if is None for a
+    hook with no `if` filter."""
     needle = "/%s\"" % script
     with open(SETTINGS, encoding="utf-8") as f:
         events = json.load(f)["hooks"]
-    return [(ev, e.get("matcher", ""), h["command"]) for ev, entries in events.items() for e in entries
+    return [(ev, e.get("matcher", ""), h.get("if"), h["command"]) for ev, entries in events.items() for e in entries
             for h in e["hooks"] if needle in h.get("command", "")]
+
+
+def script_entries(script):
+    """[(event, matcher, command)] for every settings.json hook whose command runs hooks/<script>."""
+    return [(ev, matcher, command) for ev, matcher, _if, command in script_hooks(script)]
 
 
 def rows(script):
@@ -188,11 +195,14 @@ class SimBootRecord(Quiet):
 class CiWake(Quiet):
     script = "ci_wake.py"
 
-    def command(self, tool="Bash"):
-        """The ci_wake row the harness runs for this tool: the one whose PostToolUse matcher covers it."""
-        found = [cmd for ev, matcher, cmd in script_entries(self.script)
-                 if ev == "PostToolUse" and re.fullmatch(matcher, tool)]
-        self.assertEqual(len(found), 1, "want one ci_wake row for %s" % tool)
+    def command(self, tool="Bash", word="ready"):
+        """The ci_wake row the harness runs for this tool and word: the PostToolUse row whose matcher covers the tool and
+        whose `if` is `<tool>(*<word>*)`. The "ready" row runs for a gh pr ready, the "confirm" row for a merge --confirm.
+        The MCP route has no `if`: command(MCP_READY) takes that row, whatever the word."""
+        want = None if tool == MCP_READY else "%s(*%s*)" % (tool, word)
+        found = [cmd for ev, matcher, cond, cmd in script_hooks(self.script)
+                 if ev == "PostToolUse" and re.fullmatch(matcher, tool) and cond == want]
+        self.assertEqual(len(found), 1, "want one ci_wake row for %s with if %r" % (tool, want))
         return found[0]
 
     def assert_watch(self, command, tool, want=True):
@@ -201,6 +211,15 @@ class CiWake(Quiet):
         got = bool(ci_wake.triggers(command, tool == "PowerShell"))
         self.assertEqual(got, want, "ci_wake.triggers %s %r: re-point this case"
                          % ("no longer watches" if want else "now watches", command))
+
+    def assert_merge_watch(self, command, tool, want=True):
+        """ci_wake reads the command as a merge --confirm (merge_calls), or not. The confirm row's case rests on it."""
+        import ci_wake
+        reads = getattr(ci_wake, "merge_calls", None)
+        self.assertTrue(callable(reads), "hooks/ci_wake.py has no merge_calls to read a merge --confirm with")
+        got = bool(reads(command, tool, "/x"))
+        self.assertEqual(got, want, "ci_wake.merge_calls %s %r: re-point this case"
+                         % ("no longer reads a merge in" if want else "now reads a merge in", command))
 
     @staticmethod
     def payload(command, tool="Bash", response="", response_first=False, indent=None, description="d",
@@ -216,9 +235,11 @@ class CiWake(Quiet):
                           separators=(",", ":") if compact else None)
 
     def test_command_without_ready_starts_no_python(self):
-        for command in ("ls -la", "gh pr view 12", "git push origin HEAD:x"):
-            with self.subTest(command=command):
-                self.assert_does_nothing(run_row(self.command(), self.script, self.payload(command)))
+        # Both shell rows: the ready row and the confirm row carry the same command text, so neither starts python here.
+        for word in ("ready", "confirm"):
+            for command in ("ls -la", "gh pr view 12", "git push origin HEAD:x", "merge 4399 --fast-checks"):
+                with self.subTest(word=word, command=command):
+                    self.assert_does_nothing(run_row(self.command("Bash", word), self.script, self.payload(command)))
 
     def test_other_ready_text_starts_no_python(self):
         # "ready" in a script name, a title, a later word, a description, or another case.
@@ -304,6 +325,26 @@ class CiWake(Quiet):
         command = "gh pr ready --undo 12"
         self.assert_watch(command, "Bash", want=False)
         self.assert_reaches_python(run_row(self.command(), self.script, self.payload(command)), self.script)
+
+    def test_merge_confirm_reaches_python_on_the_confirm_row(self):
+        # The confirm row (`if` Bash(*confirm*) / PowerShell(*confirm*)) carries the same command text as the ready row. So a
+        # merge with --confirm reaches python there, with the same bytes, and ci_wake reads it as a merge. A quoted --confirm
+        # reaches python too (the row is no parser, as for --undo), and ci_wake reads no merge in it. A merge without --confirm
+        # starts none.
+        for command, tool in (("merge 4399 --confirm", "Bash"), ("~/.claude/bin/merge 4399 --confirm", "Bash"),
+                              ("merge 4399 --confirm", "PowerShell")):
+            with self.subTest(command=command, tool=tool):
+                self.assert_merge_watch(command, tool, want=True)
+                payload = self.payload(command, tool)
+                result = run_row(self.command(tool, "confirm"), self.script, payload)
+                self.assert_reaches_python(result, self.script)
+                self.assertEqual(result[2], payload.encode("utf-8"))
+        quoted = 'echo "merge 4399 --confirm"'
+        self.assert_merge_watch(quoted, "Bash", want=False)
+        self.assert_reaches_python(run_row(self.command("Bash", "confirm"), self.script, self.payload(quoted)), self.script)
+        plain = "merge 4399 --fast-checks"
+        self.assert_merge_watch(plain, "Bash", want=False)
+        self.assert_does_nothing(run_row(self.command("Bash", "confirm"), self.script, self.payload(plain)))
 
     def test_multi_line_payload_reaches_python_unchanged(self):
         # `i=$(cat)` drops trailing newlines only; every other byte must arrive.
