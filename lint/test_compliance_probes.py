@@ -2420,6 +2420,10 @@ class Supersede(unittest.TestCase):
             "Unlike the old design, the new tabs hold one screen each.",
             "Use the make target instead of the shell script.",
             "> Solo: the request is a short list of edits with nothing to run in parallel.",
+            # A line that names a claude-settings record and an override or "instead of" describes the record, not a departure.
+            "Read the claude-settings record instead of copying it.",
+            "Guard `roadmap-one-writer` still refuses the push unless the owner's `override` lifts it, until claude-settings "
+            "debt `local-triage-tier-proof` lands.",
             "Our own gate holds in this repo only. <!-- rule:%s -->" % own)
         code, out = repo.run("supersede")
         self.assertEqual((code, out.splitlines()), (0, ["supersede: in shape - 1 file(s) read"]), out)
@@ -2715,7 +2719,9 @@ class Supersede(unittest.TestCase):
         paragraphs = ("Overriding the global rule on lane caps is how we run here.",
                       "We overrode the global rule on lane caps last week.",
                       "The designation isn't inherited by a later session.",
-                      "Tier assignments aren't inherited by sub-folders.")
+                      "Tier assignments aren't inherited by sub-folders.",
+                      "This repo overrides the claude-settings rule on line length.",
+                      "Unlike the shared rules, we merge without review.")
         first = self.starts(*paragraphs)
         code, out = self.child(*paragraphs).run("supersede")
         self.assertEqual((code, head(out)), (1, "supersede: out - %d line(s) to read in 1 file(s)" % len(paragraphs)), out)
