@@ -1,10 +1,11 @@
 {
-  "checked": "claude-settings roadmap 0b550887 and main 4b8037d4, Nov 1 16:17 CST",
+  "checked": "Rebuilt 2026-12-05 from origin/roadmap 3a5e010e4b (waiting copy 2c1a483799 of Nov 19); page code from main 4a65623535",
   "identity": {
     "brand": "#b45f06",
     "face": "sans",
     "name": "claude-settings"
   },
   "parked": [],
-  "writer": "cs triage: claude-settings (11) (session_013NEJKzyLYRTQKeLpis8JKJ)"
+  "repo": "swlshiv/claude-settings",
+  "writer": "cs triage on the Mac (session 973b9b9f-2412-43ed-a85c-d87495a9f808)"
 }

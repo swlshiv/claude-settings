@@ -1,6 +1,7 @@
 {
   "added": "2026-11-17T19:49:45-06:00",
   "checked_with": "session_013NEJL1gw6EdrSyvHkTUEx6",
+  "closed": "2026-12-06T00:14:41Z",
   "command": {
     "mac": "In your checkout of shivinate7/ios-adblock on this Mac, run `git fetch origin ios-swift6` and `git checkout FETCH_HEAD` (PR 179, expected head f11375792c6b9cbddd08d4fca25e062d48e61e45; print `git rev-parse HEAD` and stop if it differs). Then run `cd ios && xcodegen generate`, then `make native-check`, and then build the app and each extension scheme named in ios/project.yml with xcodebuild for a simulator. Change no file and commit nothing. Report each command's exit code, the number of Swift 6 concurrency errors, and each error's file and line, especially in ios/App/ListUpdate.swift and the extensions."
   },
@@ -11,9 +12,11 @@
   "n": 946,
   "owner": "triage (session_013NEJKzyLYRTQKeLpis8JKJ)",
   "ref": "coordinator message 19:49 CST Nov 17, relaying the ios-adblock lane (session_013NEJKzK1Tenht43Uyj5RDE)",
+  "replied": "2026-12-06T00:14:41Z",
+  "reply": "Closed on rebuild, Dec 5: ios-adblock PR 179 merged Nov 23 with the Mac build fixes.",
   "repo": "shivinate7/ios-adblock",
   "short": "Mac: build ios-adblock under Swift 6",
-  "status": "open",
+  "status": "closed",
   "steps": [
     "Open a Claude Code session on your Mac with your ios-adblock checkout reachable.",
     "Paste the command below and send it. It reads and builds only; it changes no file.",

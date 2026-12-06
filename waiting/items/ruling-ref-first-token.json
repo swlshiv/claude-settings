@@ -1,10 +1,16 @@
 {
   "added": "2026-11-15T12:30:00-06:00",
+  "closed": "2026-12-06T00:14:41Z",
   "context": "Goal: a `ruling` ref in `supersedes` names one exact older ruling by id.\nProblem (rule): is a ref written `own-820-c: keeps` valid? Today the first whitespace token must equal the id, so `own-820-c:` fails.\nBased on (read): lint/ruled_store.py, round 1 review note 4 (reviewer read).\nDeparts from: main \u2014 the `ruling` ref is free prose today; this fixes the form of its first token.",
   "holds": "Lane supersedes-names-an-id builds the other parts meanwhile.",
   "home": "decision ruling-names-overtaken; lane supersedes-names-an-id",
   "id": "ruling-ref-first-token",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-11-15T19:33:05.313Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 885,
   "options": [
     {
@@ -28,6 +34,8 @@
   "owner": "lane supersedes-names-an-id (session_013NEJL4RGc1wTSm6XH62k2i)",
   "recommended": "a",
   "ref": "item 877 (ruling-names-overtaken, option a); lane supersedes-names-an-id round 1",
+  "replied": "2026-12-06T00:14:41Z",
+  "reply": "Closed on rebuild, Dec 5: built, main's lint/ruled_store.py.",
   "repo": "shivinate7/claude-settings",
   "short": "Ruling ref: first token form",
   "shown": [
@@ -42,7 +50,7 @@
       "label": "Strip a trailing `:` `,` `;` from the first token"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "A ruling ref's first token: strict, or strip trailing punctuation",
   "why": "The lane's recommendation, not the owner's: A leaves no name likeness; B adds a second accepted form."
 }

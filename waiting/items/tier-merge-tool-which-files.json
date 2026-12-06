@@ -1,9 +1,15 @@
 {
   "added": "2026-11-17T22:00:36-06:00",
+  "closed": "2026-12-06T00:21:51Z",
   "context": "Goal: every pull request gets the review depth its kind of change needs, set by one table, with no gap where two rules disagree.\nProblem (rule): the round rules list names the checks inside merge/ but not every file there, so the table cell for the merge tool is unset and only you can say which files count.\nBased on (read): the plan plan on branch lane/pr-template-risk-tiers (docs/plans/pr-template-risk-tiers.md, read from main commit 69ab998832, 21:38 CST Nov 17): the list names merge/ checks, not all of merge/.\nDeparts from: main \u2014 the list names merge/ checks only and no decision covers the rest of merge/ \u2014 a reading is picked (a or b).\nWaiting on: nothing is stopped; step pr-template-risk-tiers waits on your pick, then a test-author writes the template-check cases and a builder lands them.",
   "home": "step pr-template-risk-tiers",
   "id": "tier-merge-tool-which-files",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-11-18T17:57:11.108Z",
+    "choice": "none",
+    "note": "what's fastest while remaining effective? what's consultant's thoguths?"
+  },
   "n": 957,
   "options": [
     {
@@ -26,8 +32,8 @@
   "owner": "triage (session_013NEJKzyLYRTQKeLpis8JKJ)",
   "recommended": "a",
   "ref": "owner chat 19:45 CST Nov 17 (relayed by the consultant): land the verification article's findings; PR template lines and risk tiers by change",
-  "replied": "2026-11-18T11:59:00-06:00",
-  "reply": "Fastest while still effective is a (only the merge/ check files count). One correction to the item: the 'stronger first review' wording is wrong. Round 1 runs the same model (Haiku at xhigh) for every change, a guard or check change included (your ruling of 19:45 CST Nov 17, decision agent-model-cap). I removed my claim that the label changes only what is owed after a failed round (a net-value test and a third round). That was my reading, not your ruling, and it is not written in any rule file on main. What the label does change is in your rule roles-review-cap-three (global CLAUDE.md): a round that passes ends review, a guard or check change included; the net-value test runs only when a guard or check change reaches round 3, after a round 2 FAIL with no passing fix verifier, or a round 1 FAIL whose fix verifiers all FAIL; a change with no guard or check skips the test. So the label never by itself calls for a third round. I have asked the consultant for its view and will add it here. Item 956 has the same wrong wording.",
+  "replied": "2026-12-06T00:21:51Z",
+  "reply": "Fastest is to change nothing. The merge tool already counts every non-test file under merge/ (option b), and did when this was asked, so the question was wrong. Choosing a would loosen a live check. No consultant view found. Closed.",
   "repo": "shivinate7/claude-settings",
   "short": "Tier table: which merge-tool files count as checks?",
   "shown": [
@@ -42,7 +48,7 @@
       "label": "All of merge/ counts: the net-value test applies to any merge/ edit that fails its last round"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Which files under merge/ make a pull request a guard or check change?",
   "why": "a matches the list as written; b is safer but adds the net-value test to every merge-tool edit. Round 1 is the same model either way (decision agent-model-cap). Recommended by triage, not owner-typed."
 }

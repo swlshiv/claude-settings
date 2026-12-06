@@ -3,6 +3,11 @@
   "context": "Goal: no duplicate work.\nProblem (rule): your ruling of 18:18 CST Nov 15 says to search open PRs, branches and main before every spawn. The guard (pull request 3563, the search-before-spawn check) checks only builder, test-author and lane spawns. Reviewer, Explore and fix-check spawns are not checked, so the guard is narrower than your words and needs your word on the gap.\nBased on (ruling): your ruling own-search-before-spawn (search before every spawn), filed on the step spawn-searches-existing-builds (your 18:18 and 18:33 CST Nov 15 words, relayed): before any standing session spawns work it searches open and closed PRs, branches and main for an existing build, and the rule is mechanized as a hook. It does not limit the search to build spawns.\nBased on (read): the consultant's first review of pull request 3563 at 07:39 CST Nov 16 (relayed by the consultant at 07:42 CST; triage read no diff).\nDeparts from: your ruling's \"every spawn\" \u2014 the guard checks build spawns only.\nWaiting on: nothing is stopped; pull request 3563 continues as built, which is option A. Option B would be a follow-up change.",
   "home": "spawn-searches-existing-builds",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-06T00:25:47.471Z",
+    "choice": "none",
+    "note": "has this and the other older questions been reviewed for staleness? "
+  },
   "n": 921,
   "options": [
     {
@@ -22,11 +27,11 @@
       "lose": "Every review and fix-check brief carries a Prior work line, so the guard refuses many more spawns."
     }
   ],
-  "owner": "consultant (session_013NEJKz5AWFJhGvmCUoi6wQ); posted by triage (session_013NEJL2kLm8c5qDhosD6Nqb)",
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
   "recommended": "a",
   "ref": "PR #3563 (the search-before-spawn guard), step spawn-searches-existing-builds, ruling own-search-before-spawn (your 18:18 CST Nov 15 words)",
-  "replied": "2026-11-16T13:40:30-06:00",
-  "reply": "The consultant's read, 13:35 CST Nov 16 (relayed, not your answer), on your lean to B with nuance. Four versions of B. B1, the full Prior work line on every spawn: gain, no duplicate reads anywhere; lose, friction on every Explore, reviewer and fix check, and agents pad the line to pass. B2, a short form for read-only spawns (`Prior work: searched <where>, none`): cheap and shows a search ran; lose, a one-line claim the guard cannot verify. B3, an opt-out tag (`Prior work: n/a (read-only)`): nearly no friction; lose, in practice it is A again. B4, by role: builders keep the full line; Explore, Plan and refuter use the short form; reviewers and fix checks are exempt because their brief names a PR head, so the prior work is the diff. Gain: the check lands where duplicate work happens. Lose: one more rule table in the guard. Its pick: B4, medium confidence. Your options a and b are unchanged; B4 is a version of b. Say \"B4\" to choose it, or pick a or b. Item stays open.",
+  "replied": "2026-12-06T03:58:00Z",
+  "reply": "Test-authors are already checked: main checks builder, test-author and lane spawns; reviewer, Explore and fix-check are not. The Sim Manager's view, put to you in its chat at about 21:50 CST: (a, its recommendation) narrow \"every spawn\" to every spawn that makes something: builder, test-author, record-writer, designer, lane; the readers are exempt: reviewer, fix check, Explore, refuter, design reviewer. That adds record-writer and designer to what main checks. (b) keep main's set as it is. (c) keep \"every spawn\" as written. This stays open until you rule.",
   "short": "Search-before-spawn scope",
   "shown": [
     {

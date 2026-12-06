@@ -1,10 +1,15 @@
 {
   "added": "2026-11-13T18:51:29-06:00",
+  "closed": "2026-12-06T00:14:41Z",
   "context": "Goal: a revert of a red main merges without stopping on a prompt, with no check lifted that you did not allow.\nProblem (rule): PR 3097 adds the rule `Bash(merge * --confirm --head * --base-red-ok *)` to settings.json. Two things stop it. (1) Decision auto-mode-owner-acts (lines 66 and 76) says the merge allow entries never cover a flag that lifts a check, naming --base-red-ok. Decision no-merge-onto-red-main (line 21) lets Claude type that flag with a logged reason, so only the prompt is at stake. (2) A repo test (merge/test_merge.py, test_the_repo_settings_json_has_no_merge_allow_rule) refuses any merge allow rule in settings.json, and PR 3097's run 43375520417 failed on exactly that, not on main's red. A lane may not weaken a test.\nBased on (read): the lane's report; I read the decision lines and the test myself.\nDeparts from: main \u2014 a drops the rule; b adds it to merge/cloud_allow.json, which changes the decision text that says entries never cover this flag; c also changes the test to allow one rule in settings.json.\nMeanwhile: the lane waits; no push, draft flip or hand-in. Closing PR 3097 is your act and is not offered here.",
   "home": "PR #3097; step allow-merge-base-red-ok; decisions auto-mode-owner-acts (lines 66 and 76) and no-merge-onto-red-main (line 21); test test_the_repo_settings_json_has_no_merge_allow_rule",
   "id": "pick-base-red-ok-allow-rule",
   "kind": "decision",
-  "lastAnswer": "786 c: rule in settings.json too, test re-pointed.",
+  "lastAnswer": {
+    "at": "2026-11-14T01:21:41.925Z",
+    "choice": "c",
+    "note": ""
+  },
   "n": 786,
   "options": [
     {
@@ -34,10 +39,11 @@
   "owner": "lane merge-base-red-ok-refresh (session_013NEJKzyVUbeFsmoQeuaUP2); posted by triage (session_013NEJKzCzoWhfP8FMCPtQU6)",
   "recommended": "a",
   "ref": "lane report 18:37 CST Nov 13",
-  "reply": "Answered 786 c (19:21 CST Nov 13), filed as ruling own-786-c-base-red-ok-settings. The same PR rewrites the two decision sentences that say entries never cover --base-red-ok, and gets a guard review. Kept open with your answer on the page until the lane fetches it; nothing for you to do.",
+  "replied": "2026-12-06T00:14:41Z",
+  "reply": "Closed on rebuild, Dec 5: ruled, record own-786-c-base-red-ok-settings; not built (PR 3097 open).",
   "repo": "shivinate7/claude-settings",
   "short": "PR 3097: allow rule for --base-red-ok, and where?",
-  "status": "open",
+  "status": "closed",
   "title": "May a merge allow rule cover --base-red-ok, so a red-main revert never stops for a prompt? If so, where does it live?",
   "why": "Options b and c pre-approve a flag that lifts a check, against decision auto-mode-owner-acts; a is the only one that changes no decision or test."
 }

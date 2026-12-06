@@ -4,6 +4,11 @@
   "home": "step lane-lint-pin-ahead-of-stable",
   "id": "pin-ahead-of-stable",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-11-18T17:57:11.108Z",
+    "choice": "none",
+    "note": "how would main ever be behind on the pin? i'm confused how this occurs and so i need to first understand that before i can then answer?"
+  },
   "n": 954,
   "options": [
     {
@@ -36,8 +41,8 @@
   "owner": "triage (session_013NEJKzyLYRTQKeLpis8JKJ), asked by the consultant (session_013NEJKz5AWFJhGvmCUoi6wQ)",
   "recommended": "c",
   "ref": "consultant relay 21:45 CST Nov 17 (pull request 3551, lane lane-lint-runs-local-tools)",
-  "replied": "2026-11-18T11:59:00-06:00",
-  "reply": "A correction to the question first: it is the stable branch that lags main, not main that lags the pin. The lane lint check compares a tool version that a step pins with the head of the stable branch (the branch installs read). Stable is updated by hand now and then, so it can sit behind main. When a lane pins a tool to a commit that is on main but not yet on stable, the pin is ahead of stable, and your 11:57 CST Nov 15 ruling says that reads stale, so lane lint goes red and pulling cannot clear it. Option c keeps that: wait until stable catches up. Option a lets the pin pass once main has it. Option b lets any ahead pin pass, including a lane's own unmerged commit. The item stays open; tell me which you want after this.",
+  "replied": "2026-12-06T00:21:51Z",
+  "reply": "Main is never behind. 'stable', the copy installs read, trails main until a main run passes, then moves by itself. It was 32 commits behind today. So a repo pinning main's newest commit is ahead for a while. Your pick matters if draft PR 3551 lands. Options a, b, c stand.",
   "repo": "shivinate7/claude-settings",
   "short": "Tool pin ahead of the stable branch: pass?",
   "shown": [

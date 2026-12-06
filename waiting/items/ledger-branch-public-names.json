@@ -1,0 +1,49 @@
+{
+  "added": "2026-12-05T19:21:09-06:00",
+  "closed": "2026-12-06T03:55:00Z",
+  "context": "Goal: nothing about your employer's setup readable by strangers, without losing history you want.\nProblem (risk): the repo is public, and its ledger branch names your work PC's security tools and a finance work item.\nBased on (measured): at 19:21 Dec 5, 27 lines on that branch match two tool names or the finance item; a search for those terms only, so more may exist.\nBased on (notes): Windows plans to push the sheets to an archive branch in the same public repo.\nBased on (ruling): ruled:own-goal-dont-wait-on-me (2026-11-14), may be stale: it says not to wait on you where nothing is irreversible, and deleting a branch cannot be undone.\nDeparts from: open-work-to-roadmap \u2014 the sheets would be removed from the public repo instead of archived there.\nWaiting on: the archive push; you decide, then Windows or this session acts. Nothing is deleted without your yes.",
+  "holds": "Windows' push of the old sheets to a public archive branch waits on this.",
+  "home": "decision public-paths-no-scrub",
+  "kind": "decision",
+  "n": 991,
+  "options": [
+    {
+      "gain": "The names stop being readable on any branch.",
+      "how": "The history goes to your own disk; the branches leave the public repo.",
+      "id": "private-copy-then-delete",
+      "key": "a",
+      "label": "Save a private copy, then delete the public ledger branches",
+      "lose": "Cannot be undone from GitHub, and cached copies may linger there."
+    },
+    {
+      "gain": "History stays one click away.",
+      "how": "Nothing is removed.",
+      "id": "keep-public",
+      "key": "b",
+      "label": "Archive them in the public repo as planned",
+      "lose": "The names stay public."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "open-work-to-roadmap (your sheet ruling); branch ledger/sim-manager (the old sheets)",
+  "replied": "2026-12-06T03:55:00Z",
+  "reply": "Understood, and I was too cautious: nothing is deleted and the old sheets may be archived as planned. Your ruling on file is decision public-paths-no-scrub (Dec 3: no scrub, \"a cry wolf scenario\"), which covers paths and user names; your words here extend that to work tool names, and a draft pull request records them there. I had also held ten rows and put plain words for tool names in four; say if you want the original wording back. Windows is told it may archive the sheets.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Public ledger names",
+  "shown": [
+    {
+      "id": "private-copy-then-delete",
+      "key": "a",
+      "label": "Save a private copy, then delete the public ledger branches"
+    },
+    {
+      "id": "keep-public",
+      "key": "b",
+      "label": "Archive them in the public repo as planned"
+    }
+  ],
+  "status": "closed",
+  "title": "The old sheets on the public ledger branch name your work PC's security tools. What should happen to them?",
+  "why": "Your work setup should not be readable by strangers, and a private copy keeps the history."
+}

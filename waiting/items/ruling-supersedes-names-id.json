@@ -1,9 +1,15 @@
 {
   "added": "2026-11-15T11:50:00-06:00",
+  "closed": "2026-12-06T00:14:41Z",
   "context": "Goal: a `ruling`-kind `supersedes` ref names one exact older ruling by id (item 877, option a).\nProblem (rule): to apply the check to new and changed entries only without a backfill, the lane skips entries whose `at` is before the grant instant (2026-11-15 11:33 CST). A changed old entry keeps its old `at`, so it stays unchecked.\nBased on (measured): 273 of 322 flagged store lines predate the field.\nDeparts from: main \u2014 a `ruling` ref is free prose today; this makes its first token an existing store id, and the earlier-`at` target is required.",
   "holds": "Lane supersedes-names-an-id waits on the build.",
   "home": "decision ruling-names-overtaken; lane supersedes-names-an-id",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-11-15T17:52:54.418Z",
+    "choice": "b",
+    "note": ""
+  },
   "n": 881,
   "options": [
     {
@@ -26,6 +32,8 @@
   "owner": "lane supersedes-names-an-id (session_013NEJL4RGc1wTSm6XH62k2i); sent through its parent",
   "recommended": "a",
   "ref": "item 877 (ruling-names-overtaken, option a); lane supersedes-names-an-id",
+  "replied": "2026-12-06T00:14:41Z",
+  "reply": "Closed on rebuild, Dec 5: ruled, record own-881-b-supersedes-check-via-diff.",
   "repo": "shivinate7/claude-settings",
   "short": "Ruling supersedes: id",
   "shown": [
@@ -40,7 +48,7 @@
       "label": "Check changed entries through a git diff of the store"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "A ruling's supersedes names one older ruling by id: how to check old entries",
   "why": "The lane's recommendation, not the owner's: A needs no extra process and no backfill, and 273 of 322 flagged lines predate the field."
 }

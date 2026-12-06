@@ -1,9 +1,15 @@
 {
   "added": "2026-11-15T13:26:00-06:00",
+  "closed": "2026-12-06T00:14:41Z",
   "context": "Goal: a red job wakes the batch runner at once (r50).\nProblem (rule): PR #2860 needs `pull-requests: write` on 31 CI jobs in checks.yml and a run-end comment; your ruling R50 (12:14 CST Nov 12, page item 559 pick c) names neither. The stake is a rule: the permissions that CI jobs hold.\nBased on (ruling): R50, roadmap/rulings/r50.json. Based on (read): PR #2860, head abdbab2563b9; the 31-job count comes from the coordinator and runner 10 (unmeasured by triage).\nDeparts from: main \u2014 jobs hold read-only pull-request permission (unverified by triage) \u2014 the PR gives 31 jobs write.\nCost of (c), from the lane's line counts, not measured: a poster job wired with needs: fires only after the last job ends, which ci-done already does. To wake on the first red job it must start with the run and poll the job list, so the delay is the poll interval, not at once. About 8 files, about 150 lines added and 350 removed; checks.yml loses 31 wake steps and 31 permission blocks and gains one wake-poster job; actions/ci-done-comment gets a polling mode; tests rewritten. One extra ubuntu runner is held for the whole CI duration on every ready PR run (minutes unmeasured). The lane's read: keeping per-job write with the two skip jobs exempt (push-skip and nightly-skip run only on push or schedule; push-skip keeps read) is the smaller change. A workflow-level pull-requests: write is wider, so it is not an option.",
   "holds": "The merge of PR #2860 waits on this answer.",
   "home": "red-job-wakes-runner",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-11-15T19:33:05.313Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 892,
   "options": [
     {
@@ -34,6 +40,8 @@
   "owner": "batch runner 10",
   "recommended": "a",
   "ref": "R50 (ruling on per-job red notice, page item 559 pick c), PR #2860",
+  "replied": "2026-12-06T00:14:41Z",
+  "reply": "Closed on rebuild, Dec 5: done, step red-job-wakes-runner and main's checks.yml.",
   "repo": "shivinate7/claude-settings",
   "short": "Red job posts: write permission",
   "shown": [
@@ -53,7 +61,7 @@
       "label": "Permission on one job only, a separate poster job"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May PR #2860 give 31 CI jobs pull-requests: write so a red job wakes the batch runner at once?",
   "why": "Fastest; the lane's cost for (c) is unmeasured."
 }

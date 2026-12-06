@@ -1,12 +1,14 @@
 {
   "added": "2026-11-13T18:02:00Z",
+  "closed": "2026-12-06T00:14:41Z",
   "context": "ANSWER to your question (20:29 CST Nov 14), from this item's earlier reply (13 Nov), not re-checked today: yes, the retrospective session agrees with a (12:15 CST Nov 13), with one addition: `pin_tree` must first resolve a moving ref (714 b's stable branch, the same one CI uses) to its commit, then archive that commit; today only a sha pin works. The addition is on step lane-lint-runs-local-tools and with the lane. The item stays open for your veto.\nGoal: a lane's lint result means the same as CI's.\nProblem (rule): merging main into #1938 clashes in bin/ci-job and merge/merge.py. Main has `pin_tree` (a git archive) and a `--pinned` flag set by merge's ready check; the PR has a worktree-based pinned tree with signal cleanup and a dead-run sweep. One of them has to go.\nBased on (ruling): your 11:53 CST pick of 714 b (lane lint follows the pinned trees, child repos too).\nDeparts from: main \u2014 main runs ste-lint local with a drift note; a runs it pinned and drops `--pinned`.\nFollow-up 13:13 CST (lane R67-drain): a archive has no .git, so a stale ste-lint pin under `--step` reads \"unknown\", exits 0 and passes; main exits 3. The lane keeps exit 3: ci-job compares the pin to the stable branch head and reports drift, with the test red first. Triage agrees (it keeps main's refusal); undo: revert the commit. Your word is needed only if you want exit 0 with an unknown note.\nFollow-up 13:25 CST: no `stable` branch exists on main yet, so the lane compares to it when it resolves, and otherwise falls back to main's reading (the local ste-lint against the pin, exit 3 on drift). Triage agrees; undo: revert the commit.",
   "home": "step lane-lint-runs-local-tools",
   "id": "pick-1938-pin-design",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-11-15T02:29:34Z",
-    "note": "Answered 20:29 CST Nov 14: the retrospective agrees with a, plus one addition (resolve the moving ref first); no pick."
+    "at": "2026-11-15T17:57:48.288Z",
+    "choice": "a",
+    "note": ""
   },
   "n": 727,
   "options": [
@@ -30,7 +32,8 @@
   "owner": "triage (session_013NEJKzyLYRTQKeLpis8JKJ)",
   "recommended": "a",
   "ref": "coordinator 12:02 CST Nov 13, lane R67-drain",
-  "reply": "The retrospective agrees with a (12:15 CST Nov 13), with one addition: `pin_tree` must first resolve a moving ref (714 b's stable branch, the same one CI uses) to its commit, then archive that commit. Today only a sha pin works in `pinned_file`. The addition goes on step lane-lint-runs-local-tools and to the lane. This stays open for your veto.",
+  "replied": "2026-12-06T00:14:41Z",
+  "reply": "Closed on rebuild, Dec 5: ruled, record own-727-a-pin-tree-drop-pinned; not built (PR 3551 open).",
   "repo": "shivinate7/claude-settings",
   "short": "#1938: one pinned path, drop --pinned",
   "shown": [
@@ -45,7 +48,7 @@
       "label": "Keep the PR's worktree machinery; retire `pin_tree` and `--pinned`"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "For lane lint following pinned trees (#1938), keep main's `pin_tree` archive and drop `--pinned`?",
   "why": "The coordinator took this pick on your 714 b; it stands unless you choose b (a third option, keeping both, breaks one home per capability)."
 }

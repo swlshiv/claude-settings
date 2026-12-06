@@ -1,9 +1,15 @@
 {
   "added": "2026-11-13T17:31:00Z",
+  "closed": "2026-12-06T00:14:41Z",
   "context": "Goal: a lane's lint result means the same as CI's.\nProblem (rule): five PRs wait on this (#1938, #1813, #1916, #2017, #1760). Your 2026-10-26 decision says the pin moves, not the prose; `--lint` ignores `--pinned` today. The pinned design is a coordinator step with no owner ruling after Oct 26, and R44 (2026-11-11 14:05 CST) says child repos should not stick on old pinned rules.\nBased on (ruling): decision action-pins-follow-sessions; R44.\nDeparts from: main \u2014 lane lint is local today; choosing b changes it to follow pins.",
   "home": "decision action-pins-follow-sessions; step lane-lint-runs-local-tools",
   "id": "drain-lane-lint-local",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-11-13T17:53:55.796Z",
+    "choice": "b",
+    "note": "change child repos too, and message retrospective it has contrexto n this -- i believe you have to follow pinned trees rather than being local otehrwise your work won't pass CI when it tries to reach main right? or am i misunderstanding"
+  },
   "n": 714,
   "options": [
     {
@@ -26,7 +32,8 @@
   "owner": "triage (session_013NEJKzyLYRTQKeLpis8JKJ)",
   "recommended": "a",
   "ref": "backlog-drain lane, #3154",
-  "reply": "Your pick b, 11:53 CST Nov 13: lane lint follows the pinned trees, and child repos change too. You asked whether following pins is needed so work passes CI on its way to main: yes, a lane that lints against its own checkout can pass locally and fail on CI's pinned rules, which is the loss under a. The cost is the R44 worry, a child repo stuck on old pins, so the pin must keep moving with sessions (decision action-pins-follow-sessions). Routed to the backlog-drain lane, runner 10, runner 11 and the retrospective; the acting session confirms before this closes.",
+  "replied": "2026-12-06T00:14:41Z",
+  "reply": "Closed on rebuild, Dec 5: ruled, record lane-lint-follows-pins; not built (PR 3551 open).",
   "repo": "shivinate7/claude-settings",
   "short": "Lane lint: pinned or local?",
   "shown": [
@@ -41,7 +48,7 @@
       "label": "Follow pinned trees"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should lane lint follow the pinned trees, or stay local to the checkout?",
   "why": "Backlog-drain lane ledger in #3154; no past ruling settles it (triage read of rulings, steps and main's decisions 11:30 CST Nov 13). #1916 and #2017 turn on a second question, whether lane lint runs other jobs' suites; decision lanes-run-no-full-ci-job says touched suites only, and they wait on this answer."
 }

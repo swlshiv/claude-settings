@@ -1,10 +1,16 @@
 {
   "added": "2026-11-15T12:30:00-06:00",
+  "closed": "2026-12-06T00:14:41Z",
   "context": "Goal: the supersedes check covers new and changed entries, through a git diff of the store (your item 881, option b).\nProblem (rule): does a rename of an old entry's file after 11:33 CST Nov 15 count as a change that brings it into the check?\nBased on (read): lint/ruled_store.py, round 1 review note 5 (reviewer read).\nDeparts from: main \u2014 adds a scope rule for the check; main has none today.",
   "holds": "Lane supersedes-names-an-id builds the other parts meanwhile.",
   "home": "decision ruling-names-overtaken; lane supersedes-names-an-id",
   "id": "ruling-rename-counts-changed",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-11-15T19:33:05.313Z",
+    "choice": "b",
+    "note": ""
+  },
   "n": 886,
   "options": [
     {
@@ -27,6 +33,8 @@
   "owner": "lane supersedes-names-an-id (session_013NEJL4RGc1wTSm6XH62k2i)",
   "recommended": "a",
   "ref": "item 881 (ruling-supersedes-names-id, option b); lane supersedes-names-an-id round 1",
+  "replied": "2026-12-06T00:14:41Z",
+  "reply": "Closed on rebuild, Dec 5: built, main's lint/ruled_store.py.",
   "repo": "shivinate7/claude-settings",
   "short": "Rename: a change?",
   "shown": [
@@ -41,7 +49,7 @@
       "label": "No, a pure rename is not a change"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Does a pure rename of an old ruling entry count as a change for the check",
   "why": "The lane's recommendation, not the owner's: A needs no extra git flag."
 }

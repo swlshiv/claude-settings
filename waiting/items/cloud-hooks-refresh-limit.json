@@ -1,8 +1,14 @@
 {
   "added": "2026-11-15T12:56:00-06:00",
+  "closed": "2026-12-06T00:14:41Z",
   "context": "Goal: cloud sessions run the current hooks.\nProblem (rule): cloud sessions refresh hooks on startup, resume and compact only, not on clear or fork. A session after a clear or fork may run old hooks. Needs your word: keep this as a known limit, or open a new gap to fix.\nBased on (measured): the refresh runs on startup, resume and compact only.\nDeparts from: main \u2014 adds a hook refresh on clear and fork, if you pick b; a keeps main.\nMeanwhile: nothing waits; the lane takes no action on this until you answer.",
   "home": "lane pr-backlog wave 1; a note or a debt in the repo's debt store",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-11-15T19:33:05.313Z",
+    "choice": "b",
+    "note": ""
+  },
   "n": 891,
   "options": [
     {
@@ -25,6 +31,8 @@
   "owner": "lane pr-backlog wave 1",
   "recommended": "a",
   "ref": "cloud session hook refresh (startup, resume, compact; not clear, fork)",
+  "replied": "2026-12-06T00:14:41Z",
+  "reply": "Closed on rebuild, Dec 5: answered and filed on step pr-backlog-clear; not built.",
   "repo": "shivinate7/claude-settings",
   "short": "Cloud hooks refresh limit",
   "shown": [
@@ -39,7 +47,7 @@
       "label": "New gap: open a debt for a refresh on clear and fork"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Cloud hook refresh skips clear and fork: keep it as a known limit, or open a gap?",
   "why": "No real incident shows a stale hook caused harm, so a keeps main and costs nothing until one does."
 }
