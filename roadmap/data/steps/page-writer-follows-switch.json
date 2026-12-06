@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "low",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T19:59:00-06:00",
+  "id": "page-writer-follows-switch",
+  "title": "A triage that replaces another one points the page's writer at itself",
+  "why": "After the 15:29 CST Dec 5 account switch, banchi's page still named the archived triage as writer, and the pick guard false-alarmed twice.",
+  "source": "Sim Manager relay 19:59 CST Dec 5.",
+  "note": "Incident (relayed, not rechecked): banchi meta/page named archived session local_320f9051; feedback_guard `_is_page_writer` then refused twice in Banchi Coordinator, both recorded with guard-outcome false-alarm. Skill waiting-page already has a 'Rotate the writer' section (reference/routing-and-sessions.md); the gap is that nothing makes a resuming triage run it. claude-settings' own page was read at 19:59: its writer names the current Mac triage. Not started."
+}
