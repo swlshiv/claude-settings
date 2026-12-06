@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T00:18:30-06:00",
+  "id": "layout-json-act-work-names",
+  "title": "lint/layout.json's act for public and unknown repos says a local path or user name is not personal data, but not a work tool or work item name",
+  "why": "PR 4400 merged at 00:04 CST Dec 6 (874629bc1a), extending the no-scrub ruling to work tool and work item names. The merge tool then named a where-else candidate (a model's note, not a finding): the act line in lint/layout.json for the public and unknown caution levels, \"Keep tokens, passwords, keys and personal data out\", says a local path or user name is not personal data, and does not yet say the same of a work tool name or work item name.",
+  "source": "Mac lane relay of the merge tool's where-else note, 00:14 CST Dec 6; triage has not read lint/layout.json first-hand.",
+  "note": "Ask: one wording change in lint/layout.json (the act text for the public and unknown caution levels) so it matches decision public-paths-no-scrub as PR 4400 extended it; check the repo's session-start lines print it. Unchecked: whether other copies of the sentence exist (grep the act text across lint/, skills/ and CLAUDE.md first; one home per capability). Prior-work check: no step names lint/layout.json for this wording (grep of roadmap/data/steps, 00:18 CST Dec 6). No lane. Not started."
+}
