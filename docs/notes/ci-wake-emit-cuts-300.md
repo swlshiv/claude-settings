@@ -1,0 +1,1 @@
+- ci-wake-emit-cuts-300: emit() in hooks/ci_wake.py cuts each wake line at 300 characters. A long new-break line from the merge watch puts its failing job names and commit before the pull request number, so the number can fall past the cut and the session never sees which PR broke main. Pre-existing on main. Read from code. Seen: 2026-12-06 x1

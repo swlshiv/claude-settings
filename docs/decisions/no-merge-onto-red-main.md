@@ -99,7 +99,7 @@ Why: Oct 13 to 14, 14 main runs in a row were red, and batch merges kept landing
 
 ## Main's run verdict for a merge
 
-A session reads the verdict of main's run for its merge with `merge --main-run <sha>`. `<sha>` is the commit its merge put on main. The tool prints one line, `main run <sha9>: <outcome>. <detail>`. It stands alone, takes no lock and writes nothing. The merge watch in the CI wake hook calls the same function in its own process after `merge N --confirm`, and that watch takes the lock (decision `ci-wait-reads-run-status`, "The merge watch").
+A session reads the verdict of main's run for its merge with `merge --main-run <sha>`. `<sha>` is the commit its merge put on main. The tool prints one line, `main run <sha9>: <outcome>. <detail>`. It stands alone: it takes no merge lock and writes nothing. The merge watch in the CI wake hook calls the same function in its own process after `merge N --confirm`. That watch takes its own per-commit lock file instead (decision `ci-wait-reads-run-status`, "The merge watch").
 
 - A red is blamed only on a re-run. A first-attempt red is a first red. A red again on its re-run is a new break, and the line names that run's commit and pull request.
 - A red run on an earlier red: only a check name or failing test the earlier red lacked is new. Nothing new reads carried.
