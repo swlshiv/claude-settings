@@ -702,7 +702,7 @@ def check_timeout_hit(stripped: str, timeout_ms=None) -> str:
 CHECK_TIMEOUT_REASON = (
     "a lane lint that sets a time limit ends at that limit, before it prints a verdict: the merge tool sets none, "
     "and bin/verdict stops a step only when it goes silent "
-    "(decisions hang-stop, background-check-through-verdict). "
+    "(decision hang-stop, decision background-check-through-verdict). "
     "Remedy: start it in the background, as `verdict <cmd>`, with no time limit. "
     "Read the verdict when the run ends."
 )
