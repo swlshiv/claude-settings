@@ -20,7 +20,7 @@ Owner, 2026-12-06 14:51 CST, typed in the usage-brake lane: "thresholds lik 85%,
 
 The steps cost less at each level than one wall at 90%. A seven-day window can hold a 95% stop for days, so the override matters.
 
-Measured 2026-12-06 (Haiku probes, one run each): a mod's `{ deny }` refuses a main-session call and a call inside an Explore subagent. Unmeasured: workflow agents and engine forks; how often an account runs out mid-work.
+Measured 2026-12-06 (Haiku probes, one run each): a mod's `{ deny }` refuses a main-session call and a call inside an Explore subagent. Measured 2026-12-06 17:46 CST in this desktop session: a throwaway mod's `session.measure` read `seven_day` 68%, resetting 2026-12-12 19:00 UTC; `get_usage` for the same session read 69%, same reset. So the mod's reading is the session's own account (the shell login read the other one). Unmeasured: workflow agents and engine forks; how often an account runs out mid-work.
 
 ## Where the brake lives
 
