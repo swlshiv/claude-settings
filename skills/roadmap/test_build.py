@@ -6987,16 +6987,18 @@ class IdleLanes(UpkeepFixture):
     def now(self):
         return datetime.datetime.fromisoformat(self.FIXED_NOW.replace("Z", "+00:00"))
 
-    def merged_on_main(self, sid, number, feature_at, merge_at):
-        """Land step `sid` on main as a pull request does: a lane commit whose last paragraph is `Step: <sid>`, dated feature_at,
-        merged with --no-ff under GitHub's subject for pull request `number`, dated merge_at (aware datetimes). Leaves HEAD on
-        the record branch."""
+    def merged_on_main(self, sid, number, feature_at, merge_at, trailer=True, branch=None):
+        """Land step `sid` on main as a pull request does: a lane commit dated feature_at, merged with --no-ff under GitHub's
+        subject for pull request `number`, dated merge_at (aware datetimes). The lane commit's last paragraph is `Step: <sid>`
+        unless trailer is False. The lane branch is `branch` (lane-<sid> when None). Leaves HEAD on the record branch."""
+        branch = branch or "lane-" + sid
+        message = "%s work" % sid + ("\n\nStep: %s" % sid if trailer else "")
         git(self.repo, "checkout", "-q", "main")
-        git(self.repo, "checkout", "-q", "-b", "lane-" + sid)
-        git(self.repo, "commit", "-q", "--allow-empty", "-m", "%s work\n\nStep: %s" % (sid, sid), env=dated_env(feature_at))
+        git(self.repo, "checkout", "-q", "-b", branch)
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", message, env=dated_env(feature_at))
         git(self.repo, "checkout", "-q", "main")
-        git(self.repo, "merge", "-q", "--no-ff", "-m", "Merge pull request #%d from owner/lane-%s" % (number, sid),
-            "lane-" + sid, env=dated_env(merge_at))
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "Merge pull request #%d from owner/%s" % (number, branch),
+            branch, env=dated_env(merge_at))
         git(self.repo, "checkout", "-q", "roadmap")
 
     def test_a_lane_whose_merge_is_inside_the_watch_budget_is_held_not_listed(self):
@@ -7067,6 +7069,49 @@ class IdleLanes(UpkeepFixture):
                         "the upkeep row lists the lane whose merge is 60 s old as to archive: %r" % (detail,))
         self.assertTrue(self.line_for(report, "session_a").startswith("hold ("),
                         "merge --idle-lanes lists the lane whose merge is 60 s old as to archive: %r" % (report,))
+
+    def test_a_step_landed_only_by_a_merged_pull_row_is_held_inside_the_budget(self):
+        # Pull 41 lands c1 through its landedPulls row alone: the merge commit that brought it onto main carries no Step trailer,
+        # and that merge is 60 s old. The lane is still inside the watch window, so it is held.
+        self.fixed_now()
+        self.land({"c1": {"status": "todo", "order": 1, "note": "lands by its pull row"}})
+        self.merged_on_main("c1", 41, self.now() - datetime.timedelta(hours=2), self.now() - datetime.timedelta(seconds=60),
+                            trailer=False)
+        self.no_trailer_on_main()  # scope: no Step trailer on main, so only the row lands c1
+        self.publish(sessions=[self.lane("session_a", "c1")], landed=[self.pull_row(41, "lane/c1", merged=True)],
+                     read_at=self.FIXED_NOW)
+        count, entries = self.archive()
+        self.assertEqual(count, 0, "a lane whose pull merged 60 s ago is counted to archive: %r" % (entries,))
+        self.assert_held(self.line_for(entries, "session_a"), "session_a")
+
+    def test_a_step_landed_only_by_a_merged_pull_row_past_the_budget_is_listed(self):
+        # The control beside the hold: the same pull, its merge an hour old, lists its lane as it does today.
+        self.fixed_now()
+        self.land({"c1": {"status": "todo", "order": 1, "note": "lands by its pull row"}})
+        self.merged_on_main("c1", 41, self.now() - datetime.timedelta(hours=2), self.now() - datetime.timedelta(hours=1),
+                            trailer=False)
+        self.no_trailer_on_main()
+        self.publish(sessions=[self.lane("session_a", "c1")], landed=[self.pull_row(41, "lane/c1", merged=True)],
+                     read_at=self.FIXED_NOW)
+        count, entries = self.archive()
+        self.assertEqual((count, self.ids(entries)), (1, ["session_a"]),
+                         "a lane whose pull merged an hour ago is not listed: %r" % (entries,))
+
+    def test_a_step_with_a_trailer_and_a_pull_row_takes_the_newest_landing(self):
+        # Pull 40 landed c1 with its Step trailer two hours ago. Pull 41 landed it again through its row, 60 s ago. The newer
+        # landing decides, so the older trailer time must not release the lane.
+        self.fixed_now()
+        self.land({"c1": {"status": "todo", "order": 1, "note": "trailer and pull row"}})
+        self.merged_on_main("c1", 40, self.now() - datetime.timedelta(hours=2), self.now() - datetime.timedelta(hours=2))
+        self.merged_on_main("c1", 41, self.now() - datetime.timedelta(hours=2), self.now() - datetime.timedelta(seconds=60),
+                            trailer=False, branch="lane-c1-again")
+        owners = [pr for sid, _, pr in build.step_trailers(self.repo, "main") if sid == "c1"]
+        self.assertEqual(owners, ["#40"], "scope: c1's Step trailer on main is not owned by pull request #40: %r" % (owners,))
+        self.publish(sessions=[self.lane("session_a", "c1")], landed=[self.pull_row(41, "lane/c1", merged=True)],
+                     read_at=self.FIXED_NOW)
+        count, entries = self.archive()
+        self.assertEqual(count, 0, "the older trailer time released a lane whose pull merged 60 s ago: %r" % (entries,))
+        self.assert_held(self.line_for(entries, "session_a"), "session_a")
 
 
 class SharedTagNames(unittest.TestCase):
