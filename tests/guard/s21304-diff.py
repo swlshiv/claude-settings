@@ -567,6 +567,11 @@ for _label in (TWO_OBSERVER_LABEL, TWO_LIST_ONCE_LABEL, TWO_NO_LIST_LABEL, TWO_O
     LOG_FAMILY[_label] = TWO_RULE
 FIXTURELESS_CHECKS.update((two_worktrees_observer_case, two_worktrees_reads_list_once_case,
                            two_worktrees_unrelated_no_list_case, two_worktrees_own_tree_case))
+# The route D2 worktree-list rows (s04342's WTF_LOG_CHECKS). Each builds its own clones, so each is fixtureless.
+for _label, _check in WTF_LOG_CHECKS:
+    LOG_CHECKS_EXTRA.append((_label, _check))
+    LOG_FAMILY[_label] = TWO_RULE
+    FIXTURELESS_CHECKS.add(_check)
 # The two unreadable-lone-operand checks. Their cases and labels sit in the shared-tree block, which runs
 # before LOG_CHECKS_EXTRA exists, so they register here and their family is set by hand, as above.
 LOG_CHECKS_EXTRA.append((UNREAD_NOGIT_LABEL, unread_lone_operand_no_git_case))

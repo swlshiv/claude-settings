@@ -275,4 +275,281 @@ def two_worktrees_own_tree_case():
     return True, "from the holder's own tree, checkout -B x is no hit; from the actor's tree it is a hit"
 
 
+# =========================================================================== route D2: the worktree list from files
+# hooks/git_reads.py clone_worktrees answers `git worktree list` from files: `<common>/HEAD` for the primary, and each
+# `<common>/worktrees/<name>/gitdir` and `HEAD` for a linked worktree. It asks git only where the files do not give the
+# answer. The rows below read the list through a fresh load of git_reads, with GIT_TRACE on, so every git start the read
+# makes is counted. git's own answer is read with git, under the same environment. Each row builds its own clones under
+# WTF and is FIXTURELESS (registered in s21304, beside the TWO_* checks), so a family run builds no lazy fixture.
+WTF = os.path.join(ROOT, "wtf")
+_WTF = {}  # the clones the rows read, built once by _wtf_build
+
+
+class _WtfRaised:
+    """The reader's answer when clone_worktrees raised. It is no list: a row fails on it by name, and no run crashes."""
+
+    def __init__(self, exc):
+        self.text = "%s: %s" % (type(exc).__name__, exc)
+
+
+def _wtf_remove(path):
+    """Delete a folder git wrote, with its read-only files cleared first (this host's remove cannot delete them otherwise)."""
+    for folder, dirs, files in os.walk(path):
+        for name in dirs + files:
+            os.chmod(os.path.join(folder, name), stat.S_IREAD | stat.S_IWRITE)
+    shutil.rmtree(path)
+
+
+def _wtf_rewrite(path, text):
+    """Replace a file git wrote under a checkout's admin folder, clearing its read-only bit first."""
+    if os.path.lexists(path):
+        os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+        os.remove(path)
+    write(path, text)
+
+
+def _wtf_add(primary, folder, branch):
+    """A linked worktree of `primary` at `folder`, on `branch`, or detached when `branch` is None."""
+    args = ["worktree", "add", "-q", folder] + (["--detach"] if branch is None else ["-b", branch])
+    made = run_vcs(primary, *args)
+    if made.returncode != 0:
+        sys.exit("fixture setup failed in _wtf_build: worktree add %r failed. stderr: %s" % (folder, made.stderr.strip()))
+    return folder
+
+
+def _wtf_admin(folder):
+    """git's own admin folder of the checkout at `folder` (`<common>/worktrees/<name>` for a linked worktree)."""
+    got = run_vcs(folder, "rev-parse", "--absolute-git-dir")
+    if got.returncode != 0 or not got.stdout.strip():
+        sys.exit("fixture setup failed in _wtf_build: --absolute-git-dir failed in %r. stderr: %s" % (folder, got.stderr.strip()))
+    return got.stdout.strip()
+
+
+def _wtf_build():
+    """The clones the rows read, built once under WTF. git confirms each layout it needs, so a row never passes on a
+    clone that is not what its name says. Keys: the checkouts by name, and `rt` (None when git takes no reftable)."""
+    if _WTF:
+        return _WTF
+    os.makedirs(WTF, exist_ok=True)
+    dfx = os.path.join(WTF, "dfx")  # one primary on main, with four linked worktrees and one prunable
+    make_repo(dfx, {"f.txt": "one\n"})
+    layouts = {"dfx": dfx}
+    layouts["wt1"] = _wtf_add(dfx, os.path.join(WTF, "dfx-wt1"), "wt1")
+    layouts["sp ace"] = _wtf_add(dfx, os.path.join(WTF, "dfx sp ace"), "sp")
+    layouts["wtd"] = _wtf_add(dfx, os.path.join(WTF, "dfx-wtd"), None)
+    gone = _wtf_add(dfx, os.path.join(WTF, "dfx-gone"), "gone")
+    _wtf_remove(gone)  # git keeps the admin folder, so the entry stays in the list as prunable
+    layouts["gone"] = gone
+    pdet = os.path.join(WTF, "pdet")  # a primary with its HEAD detached, and one linked worktree on a branch
+    make_repo(pdet, {"f.txt": "two\n"})
+    if run_vcs(pdet, "checkout", "-q", "--detach").returncode != 0:
+        sys.exit("fixture setup failed in _wtf_build: git checkout --detach failed in %r" % pdet)
+    layouts["pdet"] = pdet
+    layouts["pdet-wt"] = _wtf_add(pdet, os.path.join(WTF, "pdet-wt"), "pb")
+    seed = os.path.join(WTF, "bare-seed")  # a bare primary with one linked worktree: git's list drops the bare entry
+    make_repo(seed, {"f.txt": "three\n"})
+    bare = os.path.join(WTF, "bare.git")
+    if run_vcs(WTF, "clone", "-q", "--bare", seed, bare).returncode != 0:
+        sys.exit("fixture setup failed in _wtf_build: git clone --bare failed into %r" % bare)
+    layouts["bare"] = bare
+    layouts["bwt"] = _wtf_add(bare, os.path.join(WTF, "bare-wt"), "bwt")
+    gdm = os.path.join(WTF, "gdm")  # two linked worktrees, one of whose gitdir files is removed
+    make_repo(gdm, {"f.txt": "g\n"})
+    _wtf_add(gdm, os.path.join(WTF, "gdm-a"), "ga")
+    _wtf_add(gdm, os.path.join(WTF, "gdm-b"), "gb")
+    layouts["gdm"] = gdm
+    gitdir_file = os.path.join(_wtf_admin(os.path.join(WTF, "gdm-a")), "gitdir")
+    os.chmod(gitdir_file, stat.S_IREAD | stat.S_IWRITE)
+    os.remove(gitdir_file)
+    hs = os.path.join(WTF, "hs")  # one linked worktree whose HEAD names a ref outside refs/heads/
+    make_repo(hs, {"f.txt": "h\n"})
+    hs_wt = _wtf_add(hs, os.path.join(WTF, "hs-h"), "hb")
+    _wtf_rewrite(os.path.join(_wtf_admin(hs_wt), "HEAD"), "ref: refs/remotes/origin/x\n")
+    layouts["hs-h"] = hs_wt
+    rt = os.path.join(WTF, "rt")  # a reftable repository: its HEAD file is a stub, ref: refs/heads/.invalid
+    os.makedirs(rt, exist_ok=True)
+    if run_vcs(rt, "init", "-q", "-b", "main", "--ref-format=reftable", ".").returncode == 0:
+        write(os.path.join(rt, "f.txt"), "r\n")
+        run_vcs(rt, "add", "-A")
+        if run_vcs(rt, *IDENT, "commit", "-q", "-m", "first").returncode != 0:
+            sys.exit("fixture setup failed in _wtf_build: the first commit in %r failed" % rt)
+        layouts["rt"] = rt
+        layouts["rtwt"] = _wtf_add(rt, os.path.join(WTF, "rt-wt"), "rtwt")
+    else:
+        layouts["rt"] = None
+    layouts["cw"] = _cdf_build()["core-worktree"]  # D1's layout: core.worktree set on a primary
+    _WTF.update(layouts)
+    return _WTF
+
+
+def _wtf_read(where):
+    """clone_worktrees(where) through a fresh load of git_reads.py, with GIT_TRACE on, so each git start the read makes is
+    written to a trace file. Returns (the answer, the git subcommand of each start)."""
+    trace = os.path.join(WTF, "trace-%s.log" % uuid.uuid4().hex)
+    module = _load_git_reads()
+    saved = os.environ.get("GIT_TRACE")
+    os.environ["GIT_TRACE"] = trace
+    try:
+        answer = module.clone_worktrees(where)
+    except Exception as exc:
+        answer = _WtfRaised(exc)
+    finally:
+        if saved is None:
+            os.environ.pop("GIT_TRACE", None)
+        else:
+            os.environ["GIT_TRACE"] = saved
+    return answer, _rolemark_git_calls(trace)
+
+
+def _wtf_git_list(where):
+    """git's own answer for `where`: [(root, branch ref or None)] from `worktree list --porcelain -z`, the bare entry left
+    out, or None when git gives no list. Read under the environment the caller set."""
+    listing = run_vcs(where, "worktree", "list", "--porcelain", "-z")
+    if listing.returncode != 0:
+        return None
+    entries = []
+    for field in listing.stdout.split("\0"):
+        if field.startswith("worktree "):
+            entries.append([field[len("worktree "):], None])
+        elif field.startswith("branch ") and entries:
+            entries[-1][1] = field[len("branch "):]
+        elif field == "bare" and entries:
+            entries.pop()
+    return [(root, ref) for root, ref in entries] or None
+
+
+def _wtf_pairs(entries):
+    """The set of (normcased realpath, branch ref) of a list of (root, ref) pairs."""
+    return {(os.path.normcase(os.path.realpath(root)), ref) for root, ref in entries}
+
+
+def _wtf_holds(want, path, ref):
+    """True when git's list `want` names `path` on `ref` (None for a detached HEAD), compared normcased after realpath."""
+    return (os.path.normcase(os.path.realpath(path)), ref) in _wtf_pairs(want)
+
+
+def _wtf_show(answer):
+    """A list, None, or the raise the reader made, for a message."""
+    if isinstance(answer, _WtfRaised):
+        return "a raise (%s)" % answer.text
+    return "none" if answer is None else repr(sorted(answer))
+
+
+def _wtf_same(answer, want):
+    """True when the reader's list `answer` is git's list `want`. None is git's answer for no list."""
+    if isinstance(answer, _WtfRaised):
+        return False
+    if answer is None or want is None:
+        return answer is None and want is None
+    return _wtf_pairs(answer) == _wtf_pairs(want)
+
+
+def _wtf_scope(row, where, want, holds):
+    """Scope first: git must give a list for `where`, and that list must name each (path, ref) the row claims.
+    Returns a failure message, or None when the fixture is what the row names."""
+    if want is None:
+        return "%s: scope: git gives no worktree list for %r, so the row proves nothing" % (row, where)
+    for path, ref in holds:
+        if not _wtf_holds(want, path, ref):
+            return "%s: scope: git's list does not name %r on %s: %s" % (row, path, ref, _wtf_show(want))
+    return None
+
+
+def _wtf_differential(row, where, holds):
+    """A row the files cover: the reader's list is git's list, and the read makes no git start."""
+    with _cdf_env():
+        want = _wtf_git_list(where)
+        answer, starts = _wtf_read(where)
+    scope = _wtf_scope(row, where, want, holds)
+    if scope:
+        return False, scope
+    if not _wtf_same(answer, want):
+        return False, "%s: the reader gave %s, git gives %s" % (row, _wtf_show(answer), _wtf_show(want))
+    if starts:
+        return False, "%s: the reader made %d git start(s), want 0, the list is read from files: %s" % (
+            row, len(starts), ", ".join(starts))
+    return True, "%s: the reader gives git's list and makes no git start" % row
+
+
+def _wtf_fallback(row, where, holds, env=None):
+    """A row the files do not cover: the reader asks git, so at least one start is counted, and the list is git's list,
+    read under the same environment."""
+    with _cdf_env(**(env or {})):
+        want = _wtf_git_list(where)
+        answer, starts = _wtf_read(where)
+    scope = _wtf_scope(row, where, want, holds)
+    if scope:
+        return False, scope
+    if not starts:
+        return False, "%s: the reader made no git start, want at least 1 (the fallback to git)" % row
+    if not _wtf_same(answer, want):
+        return False, "%s: the reader gave %s, git gives %s" % (row, _wtf_show(answer), _wtf_show(want))
+    return True, "%s: the reader falls back to git (%d start(s)) and gives git's list" % (row, len(starts))
+
+
+# THE DIFFERENTIAL TABLE. Each row is (label, where, holds): `where` is a checkout key of _wtf_build, and `holds` are the
+# (checkout key, branch ref or None) pairs git's list must name, which is the scope.
+WTF_DIFFERENTIAL = (
+    ("primary on a branch", "dfx", [("dfx", "refs/heads/main")]),
+    ("primary detached", "pdet", [("pdet", None)]),
+    ("one linked worktree on a branch", "wt1", [("wt1", "refs/heads/wt1")]),
+    ("a linked worktree detached", "wtd", [("wtd", None)]),
+    ("two linked worktrees, the list holds both", "dfx", [("wt1", "refs/heads/wt1"), ("sp ace", "refs/heads/sp")]),
+    ("a prunable worktree, its folder gone", "dfx", [("gone", "refs/heads/gone")]),
+    ("a worktree path with a space", "sp ace", [("sp ace", "refs/heads/sp")]),
+)
+# THE FALLBACK ROWS. Each is (label, where, holds, env): `env` maps a git location variable to the checkout key whose
+# `.git` folder it names, or is None. Each names a layout the files do not give, so git must be asked.
+WTF_FALLBACK = (
+    ("GIT_DIR set", "wt1", [("wt1", "refs/heads/wt1")], {"GIT_DIR": "dfx"}),
+    ("GIT_COMMON_DIR set", "wt1", [("wt1", "refs/heads/wt1")], {"GIT_COMMON_DIR": "dfx"}),
+    ("a bare primary, read from its linked worktree", "bwt", [("bwt", "refs/heads/bwt")], None),
+    ("core.worktree set", "cw", [("cw", "refs/heads/main")], None),
+    ("a linked worktree whose gitdir file is removed, so git drops it", "gdm", [("gdm", "refs/heads/main")], None),
+    ("a linked worktree whose HEAD names refs/remotes, not refs/heads", "hs-h", [("hs-h", "refs/remotes/origin/x")], None),
+)
+
+
+def _wtf_fall_check(row, where, holds, env_keys):
+    """The check of one fallback row. Each env variable names the `.git` folder of its checkout key."""
+    def check():
+        build = _wtf_build()
+        env = {name: os.path.join(build[key], ".git") for name, key in (env_keys or {}).items()}
+        return _wtf_fallback(row, build[where], [(build[key], ref) for key, ref in holds], env=env)
+    return check
+
+
+def _wtf_diff_check(row, where, holds):
+    """The check of one differential row."""
+    def check():
+        build = _wtf_build()
+        return _wtf_differential(row, build[where], [(build[key], ref) for key, ref in holds])
+    return check
+
+
+def wtf_reftable_fallback_case():
+    """A reftable repository keeps HEAD out of its HEAD file: the stub holds `ref: refs/heads/.invalid`, which a reader
+    taking the file at its word would answer. The row checks the config names reftable, then that git's list is the
+    answer, with a git start counted."""
+    build = _wtf_build()
+    if build["rt"] is None:
+        return SKIP, "git does not take --ref-format=reftable here, so the reftable row cannot be built"
+    with _cdf_env():
+        storage = run_vcs(build["rt"], "config", "--get", "extensions.refstorage").stdout.strip()
+    if storage != "reftable":
+        return False, "scope: extensions.refstorage reads %r in the reftable repository, want reftable" % storage
+    return _wtf_fallback("a reftable repository, whose HEAD file is a stub", build["rt"],
+                         [(build["rt"], "refs/heads/main"), (build["rtwt"], "refs/heads/rtwt")])
+
+
+# THE REGISTRY. s21304 appends each (label, check) beside the TWO_* checks, sets its family and marks it fixtureless.
+WTF_LOG_CHECKS = (
+    tuple(("two-worktrees: list from files, %s, the reader gives git's list and makes no git start" % row,
+           _wtf_diff_check(row, where, holds)) for row, where, holds in WTF_DIFFERENTIAL)
+    + tuple(("two-worktrees: list fallback to git, %s, the reader asks git and gives git's list" % row,
+             _wtf_fall_check(row, where, holds, env)) for row, where, holds, env in WTF_FALLBACK)
+    + (("two-worktrees: list fallback to git, a reftable repository, the reader asks git and gives git's list",
+        wtf_reftable_fallback_case),)
+)
+
 # =========================================================================== 1b. the pointer HEAD
