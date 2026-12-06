@@ -6,5 +6,6 @@
  "quote": "Nothing can’t be undone don’t wait on me",
  "source": "Owner chat 20:18 CST Nov 14, relayed by the consultant 20:20 CST Nov 14 (triage did not read the chat); filed by triage",
  "status": "closed",
- "step": ""
+ "step": "",
+ "supersedes_none": true
 }

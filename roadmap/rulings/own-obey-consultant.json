@@ -6,5 +6,6 @@
  "quote": "Obey consultant please",
  "source": "Owner chat to triage, 20:22 CST Nov 14; filed by triage",
  "status": "closed",
- "step": ""
+ "step": "",
+ "supersedes_none": true
 }

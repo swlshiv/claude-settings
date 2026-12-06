@@ -6,5 +6,6 @@
  "quote": "No always obey the consultant I speak through it and it speaks for me",
  "source": "Owner chat to triage, 20:24 CST Nov 14; filed by triage",
  "status": "closed",
- "step": ""
+ "step": "",
+ "supersedes_none": true
 }
