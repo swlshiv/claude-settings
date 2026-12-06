@@ -3983,9 +3983,13 @@ def judge(payload) -> None:
         named = ", ".join("`" + item[:120].replace("`", "'") + "`" for item in claimed)
         refuse(tool, "deny", "brief-claim-has-probe", BRIEF_CLAIM_REASON % named, named[:120])
 
-    # 9e1. A spawn names the prior work it searched (rule spawn-searches-existing-builds): any Agent or Task spawn but a
+    # 9e1. A spawn names the prior work it searched (rule spawn-searches-existing-builds): any Agent, Task or Workflow agent() spawn but a
     # reader's (PRIOR_WORK_EXEMPT_ROLES), a lane start, a lane brief. An override lifts it: the owner may mean the spawn as it stands.
-    unsearched = prior_work_agent_hit(tool, tool_input, PRIOR_WORK_EXEMPT_ROLES, trust_transcript)
+    unsearched = None
+    for spawn in _brief_spawns(tool, tool_input):  # an Agent or Task call is one spawn; a Workflow agent() call is read as one
+        unsearched = prior_work_agent_hit(SPAWN_TOOLS[0], spawn, PRIOR_WORK_EXEMPT_ROLES, trust_transcript)
+        if unsearched:
+            break
     if not unsearched:  # two plain bindings, so the refusal audit reads both reasons (an `or` it cannot read)
         unsearched = prior_work_lane_hit(tool, tool_input, trust_transcript)
     if unsearched:

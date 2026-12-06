@@ -4079,7 +4079,7 @@ PRIOR_WORK_REASON = (
     "(decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
 )
 PRIOR_WORK_NONE_REASON = (
-    "this is a spawn not on the exempt list, and it says `none found` for its prior work, and this session shows no search that backs it. Run an "
+    "this spawn's brief says `none found` for its prior work, but this session shows no search that backs it. Run an "
     "every-state pull-request listing of the words (`gh pr list --state all --search \"<words>\"`) and one search of the "
     "branches or main (`git branch -a`, `git log --all --grep \"<words>\"` or `git grep <words> origin/main`) in this "
     "session, then write the line as `Prior work: none found for <words>`. A bare `none found` does not count. "
@@ -4176,14 +4176,14 @@ def _prior_work_verdict(text, what, transcript, test_author):
 
 
 def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript=""):
-    """Return (matched, reason) when an Agent or Task brief to any role but an exempt one names no prior work or rests a
+    """Return (matched, reason) when an Agent or Task spawn (or one Workflow agent() call, shaped as one) to any role but an exempt one names no prior work or rests a
     none on no search (rule spawn-searches-existing-builds), else None. `exempt_roles` is guard_core.PRIOR_WORK_EXEMPT_ROLES,
     the one home of the readers, passed in by guard.py. An empty role is the default role and is judged. The lane forms
     are prior_work_lane_hit."""
     from guard_rule9 import SPAWN_TOOLS  # lazy: a later family
     if tool not in SPAWN_TOOLS or not isinstance(tool_input, dict):
         return None
-    role = str(tool_input.get("subagent_type") or "").strip().lower()
+    role = str(tool_input.get("subagent_type") or "").strip().lower().rsplit(":", 1)[-1]  # plugin prefix: my-plugin:reviewer
     if role in exempt_roles:
         return None
     return _prior_work_verdict(tool_input.get("prompt"), "spawn not on the exempt list", transcript,
