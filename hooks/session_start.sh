@@ -18,11 +18,11 @@ fi
 # width or a padding spec (%10s, %-10s) prints more than its text, and so does any output that is not this printf (a
 # command that writes to stdout itself). A precision (%.12s) prints less, so ss_seen then runs over. No print in this
 # script pads. A print in a pipe or a $( ) runs in a subshell and keeps nothing, which is right, since that text never
-# reaches stdout. The parts that grow, the roster rows, the caution facts and the ruled-store entries, each print where
+# reaches stdout. The parts that grow, the main-ref list, the roster rows, the caution facts and the ruled-store entries, each print where
 # they always did and are cut to a share of the room ss_seen leaves (hooks/hook_text.py fit, share=). ss_parts counts the
 # parts still to print; each takes one share and one more stays for the fixed lines after it, so the sum stays under the cap.
 # Cost: one string append per print; no process, no file.
-ss_parts=3
+ss_parts=4
 ss_seen=""
 printf() {
   command printf "$@"
@@ -50,6 +50,18 @@ tier_line() {
 }
 
 command -v git >/dev/null 2>&1 || { tier_line; exit 0; }
+
+# One temp folder for the run, removed on a normal end and on TERM (what the harness and the watchdog send). Each step below
+# names its file inside it. A subshell does not run these traps, so the watchdog and each $( ) leave the folder alone. An empty
+# ss_tmp (mktemp failed) leaves each step's file name empty, and each step skips its read then. The Stop-hook patch near the
+# end makes its own file beside the script it replaces, so it stays outside this folder.
+ss_tmp=$(mktemp -d 2>/dev/null)
+ss_clean() {
+  [ -n "$ss_tmp" ] && rm -rf "$ss_tmp" 2>/dev/null
+  return 0
+}
+trap ss_clean EXIT
+trap 'ss_clean; exit 0' TERM
 
 # bounded_run <dir> <outfile> <errfile> <command and args...>: runs the command in <dir>, stdout to <outfile>, stderr to
 # <errfile>, killed after CLAUDE_SETTINGS_FETCH_TIMEOUT seconds (default 2). When the bound hits, the watchdog kills the
@@ -138,7 +150,7 @@ EOF
   fetch_target=""
   fetch_remote_read=""
   bf_rc=1
-  bf_ls=$(mktemp 2>/dev/null)
+  bf_ls="${ss_tmp:+$ss_tmp/ls}"
   if [ -n "$bf_ls" ] && bounded_git "$bf_dir" "$bf_ls" ls-remote --symref origin HEAD refs/heads/main refs/heads/stable; then
     fetch_remote_read=1
     # Lines read: "ref: refs/heads/<t> HEAD" for the target, "<sha> refs/heads/main" when main exists and
@@ -176,7 +188,6 @@ EOF
       (cd "$bf_dir" 2>/dev/null && git update-ref -d refs/remotes/origin/main >/dev/null 2>&1)
     fi
   fi
-  [ -n "$bf_ls" ] && rm -f "$bf_ls" 2>/dev/null
   fetch_memo="$fetch_memo
 $bf_rc $bf_key"
   return "$bf_rc"
@@ -218,32 +229,46 @@ tier_line
 # hook's (its twin: MAIN_REF_MARKER in githooks/pre-commit/pre-commit): the text as a substring of the file. Exit 0
 # (healthy) prints nothing. Any other exit prints one line: the installer's stderr folded to one line, or, when it said
 # nothing, a line that names the exit. The run is bounded by CLAUDE_SETTINGS_FETCH_TIMEOUT and its children die with
-# it. The list part of the text is capped at 400 characters; the Remedy line is never cut. Cost: once per SessionStart event.
-# Process starts on the healthy path: grep (the marker test), mktemp, the installer's sh (its own git reads, counted in the
-# installer's cost line), the watchdog's sleep, and rm (the temp file). Only when the installer prints list text before the
-# Remedy line: one more start, cut. Only on a timeout: one more start, ps (the watchdog's process-tree read). One temp file
-# for the installer's stderr, removed at once; no network.
+# it. The list lines are cut to a share of the stdout room ss_seen leaves (hooks/hook_text.py fit), so a list under that room
+# prints whole; the Remedy line is never cut. Cost: once per SessionStart event.
+# Process starts on the healthy path: grep (the marker test), the installer's sh (its own git reads, counted in the
+# installer's cost line), and the watchdog's sleep. Only when the installer prints list text before the Remedy line: one
+# more start, python3 (the share cut; it takes the place of the old cut start). Only on a timeout: one more start, ps (the
+# watchdog's process-tree read). The installer's stderr goes to a file in the run's temp folder; no network.
 main_ref_installer="$toplevel/githooks/main-ref/install.sh"
 if [ -f "$main_ref_installer" ] && grep -qF 'main-ref-check: 1' "$main_ref_installer" 2>/dev/null; then
-  mr_err=$(mktemp 2>/dev/null)
+  mr_err="${ss_tmp:+$ss_tmp/mr}"
   bounded_run "$toplevel" /dev/null "${mr_err:-/dev/null}" sh githooks/main-ref/install.sh --check
   mr_rc=$?
   if [ "$mr_rc" -ne 0 ]; then
     mr_text=""
     mr_body=""
+    mr_items=""
     mr_fix=""
     if [ -n "$mr_err" ]; then
       while IFS= read -r mr_line || [ -n "$mr_line" ]; do
         mr_lead="${mr_line#"${mr_line%%[![:space:]]*}"}"
         case "$mr_lead" in
           Remedy:*) mr_lead="${mr_lead#Remedy:}"; mr_fix="${mr_fix:+$mr_fix }Remedy: ${mr_lead#"${mr_lead%%[![:space:]]*}"}" ;;
-          *) mr_body="${mr_body:+$mr_body }$mr_line" ;;
+          *) mr_body="${mr_body:+$mr_body }$mr_line"
+             mr_items="${mr_items:+$mr_items
+}$mr_line" ;;
         esac
       done <"$mr_err"
-      # The Remedy line opens the message so a reader sees the fix first; only the list part is capped, so the Remedy prints whole.
-      [ -n "$mr_body" ] && mr_body=$(printf '%s' "$mr_body" | cut -c1-400)
       mr_body="${mr_body%"${mr_body##*[![:space:]]}"}"
       mr_text="${mr_fix:+$mr_fix }$mr_body"
+      # The Remedy line opens the message so a reader sees the fix first; only the list lines are cut, so the Remedy prints
+      # whole. The cut text replaces the whole one only when python3 printed it; any failure leaves the text uncut.
+      if [ -n "$mr_items" ] && command -v python3 >/dev/null 2>&1; then
+        case "$0" in */*) mr_dir="${0%/*}" ;; *) mr_dir=. ;; esac
+        mr_cut=$(printf '%s' "$ss_seen" | python3 -c 'import sys
+sys.path.insert(0, sys.argv[1])
+import hook_text
+seen = sys.stdin.buffer.read().decode("utf-8", "replace")
+items = [line for line in sys.argv[4].split("\n") if line]
+print(hook_text.fit(sys.argv[3], items, "", "run sh githooks/main-ref/install.sh --check", "stdout", seen, int(sys.argv[2])).replace("\n", " "))' "$mr_dir" $((ss_parts + 1)) "$mr_fix" "$mr_items" 2>/dev/null)
+        [ -n "$mr_cut" ] && mr_text="$mr_cut"
+      fi
       mr_text="${mr_text%"${mr_text##*[![:space:]]}"}"
     fi
     if [ -z "$mr_text" ]; then
@@ -255,8 +280,8 @@ if [ -f "$main_ref_installer" ] && grep -qF 'main-ref-check: 1' "$main_ref_insta
     fi
     printf '%s\n' "$mr_text"
   fi
-  [ -n "$mr_err" ] && rm -f "$mr_err"
 fi
+ss_parts=$((ss_parts - 1))
 
 # roster_lines: the standing sessions of this repo with their ids, so a session never types an id by hand (decision
 # brief-ids-in-roster). The rows are the Standing sessions section of CLAUDE.md on the local origin/roadmap ref, read
@@ -377,8 +402,8 @@ fi
 # because sh cannot source install.sh. The pin is <clone>-live, or <clone>-live-<12 hex>, as a linked worktree
 # of a claude-settings clone: the clone holds merge/install_from_main.sh, as in hooks/guard_frozen.py.
 # The line prints git's own path forms ($toplevel, the listing's first entry), as the checkout line does; pwd -P forms are for the comparisons only.
-# This one bounded worktree listing (wl_out) also feeds the agent worktree count below, which removes it.
-wl_out=$(mktemp 2>/dev/null)
+# This one bounded worktree listing (wl_out) also feeds the agent worktree count below.
+wl_out="${ss_tmp:+$ss_tmp/wl}"
 wl_ok=0
 if [ -n "$wl_out" ]; then
   bounded_git "$toplevel" "$wl_out" worktree list --porcelain && wl_ok=1
@@ -428,7 +453,7 @@ fi
 # slow git never stalls session start. `git config` exits 0 when the key is set, 1 when it is
 # absent, and above 1 when the read failed or was killed, which is reported as unknown, never as
 # clear. A submodule sets this key on purpose, so it is skipped.
-cw_out=$(mktemp 2>/dev/null)
+cw_out="${ss_tmp:+$ss_tmp/cw}"
 if [ -n "$cw_out" ]; then
   if bounded_git "$cwd" "$cw_out" rev-parse --show-superproject-working-tree; then
     if [ -z "$(cat "$cw_out" 2>/dev/null)" ]; then
@@ -444,7 +469,6 @@ if [ -n "$cw_out" ]; then
   else
     printf 'checkout %s: cannot read core.worktree from the git config; its state is unknown\n' "$cwd"
   fi
-  rm -f "$cw_out" 2>/dev/null
 fi
 
 # Divergence check: does ~/.claude/CLAUDE.md's pointer target match this checkout's CLAUDE.md?
@@ -634,7 +658,6 @@ if [ -n "$wl_out" ]; then
   else
     printf 'checkout %s: cannot list the worktrees; the agent worktree count is unknown\n' "$toplevel"
   fi
-  rm -f "$wl_out" 2>/dev/null
 fi
 
 # Rule page-stale: a repo whose extras name a waiting page prints one line when the page was last published
