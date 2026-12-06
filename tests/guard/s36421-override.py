@@ -2085,6 +2085,12 @@ def svc_off_check():
     ok, why = ov_story([("after a new override", lambda: ov_kill(config, session, 270), "allow", SVC_RULE)])
     if not ok:
         return False, why
+    # The refusal at +180 is recent, so the bare override at +240 binds to it as a scoped one-act grant of this rule.
+    # The grant lifts only once the in service lift is gone, and a live in service lift answers the kill first, so
+    # the grant cannot be spent here. `override off` ends it before the final `in service off`.
+    note = ov_type(config, session, "override off", 285)
+    if note:
+        return False, note
     note, _ = ov_svc_type(config, session, "in service off", 300)
     if note:
         return False, note
