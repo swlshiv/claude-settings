@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T13:57:49-06:00",
+  "id": "stable-mover-reads-send-token",
+  "title": "actions/stable-mover sends the token on its reads (ls-remote and both fetches), not only on the push",
+  "why": "Degen's stable.yml (swlshiv/degen PR 1138, parked) cannot create or move stable on a private repo. In actions/stable-mover/run.sh the `git ls-remote` (line 25), the stable fetch (line 27) and the main fetch (line 40) carry no auth; only the push (lines 46-50) gets GH_TOKEN. On a private repo the reads fail (\"could not read Username\", exit 128), so every run exits 2 UNKNOWN. claude-settings is public, so its own copy works.",
+  "source": "Resource Manager cross-session message, 13:5x CST Dec 6 (relayed gripe from Degen's coordinator; line numbers are its read of actions/stable-mover/run.sh on origin/main, not re-read by triage). Prior work its sender checked: none found; neighbour step stable-mover-accepts-dispatch (13:49 CST).",
+  "note": "Not started; no builder. Fix at the shared home: send the same auth header on the reads as on the push. A failing test first (a private-repo fake that refuses unauthenticated reads), red then green, in actions/stable-mover/test_action.sh. Degen PR 1138 stays parked on this, on step stable-mover-accepts-dispatch and on step stable-mover-requires-named-status. Not read by triage: run.sh itself."
+}

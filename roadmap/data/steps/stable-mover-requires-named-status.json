@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T13:57:49-06:00",
+  "id": "stable-mover-requires-named-status",
+  "title": "actions/stable-mover can require a named commit status (for degen, native-check) before it moves stable",
+  "why": "A green checks run may not prove a native tree: degen's checks.yml builds no Swift, so degen PR 1128's compile break (persistAwaiting() declared twice) would have passed. A grep of actions/stable-mover by the Resource Manager finds no required-status input today.",
+  "source": "Resource Manager cross-session message, 13:5x CST Dec 6 (relayed gripe from Degen's coordinator; line numbers are its read of actions/stable-mover/run.sh on origin/main, not re-read by triage). Prior work its sender checked: none found; neighbour step stable-mover-accepts-dispatch (13:49 CST).",
+  "note": "Not started; no builder. Ask: the mover also requires a named commit status, for degen `native-check`, before it moves stable. This changes what \"green\" means for stable, so it may need the owner's word: check decision main-branch-protection and the stable-branch decision (docs/decisions/stable-branch.md) first, and whether a per-repo required status is a repo changing to fit the shared tool or the tool changing to fit one repo (item 734: a change to the shared tool that every repo gets alike, with no repo named as its reason, is not a widening; degen is named here, so triage reads this as a possible widening: unchecked). A guard or check change: tests and review. Degen PR 1138 stays parked on it."
+}
