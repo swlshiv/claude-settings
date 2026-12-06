@@ -714,6 +714,24 @@ class FixedLayout(BriefCase):
                 self.assertNotIn(GRANT_WHY, done.stdout,
                                  "the %s brief prints the lane's grant line from the step's Why" % role)
 
+    def test_agent_report_cap_names_no_triage_coordinator_or_port_line(self):
+        # The lane's Report cap names triage, the coordinator and the port line (control). No agent role's Report cap does.
+        repo = self.make_repo(step=step_doc())
+        lane = cli(*role_args(repo, "lane"))
+        self.assertEqual(lane.returncode, 0, "control: the lane brief did not exit 0 (exit %d)" % lane.returncode)
+        lane_report = section(lane.stdout, "Report cap") or ""
+        self.assertIn("Port to other repos", lane_report, "control: the lane's Report cap does not name the port line")
+        for role in ROLES:
+            with self.subTest(role=role):
+                done = cli(*role_args(repo, role, "--prior-work", PRIOR))
+                self.assertEqual(done.returncode, 0, "--role %s did not exit 0 (exit %d): %s"
+                                 % (role, done.returncode, done.stderr.strip()))
+                report = section(done.stdout, "Report cap")
+                self.assertIsNotNone(report, "the %s brief has no ## Report cap section" % role)
+                for lane_text in ("triage", "coordinator", "Port to other repos"):
+                    self.assertNotIn(lane_text, report,
+                                     "the %s brief's Report cap names %r, a lane line" % (role, lane_text))
+
 
 class TemplateTail(unittest.TestCase):
     """The template's tail, read as text. These cases need no brief module: the template is the old code's."""
