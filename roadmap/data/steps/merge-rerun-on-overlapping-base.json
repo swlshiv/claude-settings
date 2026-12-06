@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T01:14:00-06:00",
+  "id": "merge-rerun-on-overlapping-base",
+  "title": "The merge needs a fresh run on the current base when a commit that landed on main after the run's base touches a file the PR touches",
+  "why": "Red main at 01:07 CST Dec 6 (main 965b73d7e6, CI run 47619927748). Sim Manager relay at 01:12 CST: PR 4402 removed HOOKS_DIR from lint/search_claims.py on purpose (its only use was the size cap); PR 4407 (merged 00:08) added a test that reads search_claims.HOOKS_DIR; each was green alone; 4402 merged at 00:22 on a green run of head c17bfc6c85 that did not contain 4407, so no run tested the two together. The fix PR is 4415 (one-line restore, the Sim Manager's lane). Corrects the earlier reading (Windows') that this was a silent undo of lines.",
+  "source": "Sim Manager cross-session messages, 01:12 CST Dec 6 (the cause is its read, unchecked by triage); Windows mail f654cd595886 and 4819f6a469b1 (the run id and symptom).",
+  "note": "Gap: the merge tool's current-base check (decision merge-needs-current-base) accepted a green run whose base lacked a commit that touched the same files (lint/search_claims.py, lint/test_item_search.py). Ask: when commits that landed on main after the run's base touch a file the PR touches, the merge needs a fresh run on the current base; a guard or check change, so tests and review. Keep decided: step c150 (done) lets a small unrelated merge to main skip a full re-run; this step only adds the overlap case. Sim Manager's PR 4387 hit the same clash. Prior-work check 01:13 CST (grep of steps for merge-needs-current-base): c97, c150, runner-merge-needs-head (all done), g2-lane-a-record-half-rewrite (todo, rewrites merge-needs-current-base.md:15, the record half); none adds the overlap rule. Not started; no lane."
+}
