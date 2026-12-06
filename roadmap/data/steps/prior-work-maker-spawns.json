@@ -3,10 +3,10 @@
   "phase": "now",
   "blockedBy": [],
   "status": "doing",
-  "updatedAt": "2026-12-05T21:58:00-06:00",
+  "updatedAt": "2026-12-05T22:27:00-06:00",
   "id": "prior-work-maker-spawns",
   "title": "The prior-work check covers every spawn that makes something, and no reader spawn",
   "why": "Owner, 21:54 CST Dec 5, typed in the Sim Manager's chat, relayed word for word, waiting-page item 921 pick a: \"Check every spawn that makes something: builder, test-author, record-writer, designer and lane. Readers make nothing, so they are exempt: reviewer, fix check, Explore, refuter, design reviewer.\"",
   "source": "Sim Manager relay 21:55 CST Dec 5; waiting-page item 921.",
-  "note": "Ask: extend the spawn-searches-existing-builds guard (the 9e1 guard in hooks/guard.py) to record-writer and designer, so every maker spawn gets the prior-work search and no reader spawn does. The ruling narrows the Nov 15 own-search-before-spawn ruling from every spawn to makers only. The records side (rewrite of that ruling and decision spawn-searches-existing-builds) is a record-writer draft PR from triage, branch file-spawn-search-makers-only. The Sim Manager starts the guard lane at once."
+  "note": "Ask: extend the spawn-searches-existing-builds guard (the 9e1 guard in hooks/guard.py) to record-writer and designer, so every maker spawn gets the prior-work search and no reader spawn does. The ruling narrows the Nov 15 own-search-before-spawn ruling from every spawn to makers only. The records side (rewrite of that ruling and decision spawn-searches-existing-builds) is a record-writer draft PR from triage, branch file-spawn-search-makers-only. The Sim Manager starts the guard lane at once. Added 22:27 CST Dec 5, owner on page item 996 (ruling own-996-plan-advisor-checked): the Plan agent and the advisor are checked like makers too, unless he asks for them blind; how a spawn marks itself blind is open, ask him at build."
 }
