@@ -76,23 +76,48 @@ oct_allow("a push with git -C of a clone whose origin/main tracking ref holds th
 
 
 # A failed fetch. origin's main holds O, and lane adds a three-parent merge that no remote ref holds, so the push is a
-# hit. The remote's URL names no repository, so the one fetch fails: the hit survives, and the refusal says the refs
-# could not be refreshed. Why: a refusal that rests on stale refs must say that the refresh failed.
+# hit. The remote's URL names no repository, so the fetch and `git ls-remote origin` both fail: the hit survives, and the
+# refusal says the refs could not be refreshed. Why: a refusal that rests on stale refs must say that the refresh failed.
+# The dead row (OCT_LAG_DEAD) takes the same broken URL over a remote that holds the octopus on main, so both rows
+# share `_oct_broken`.
 OCT_BROKEN = os.path.join(ROOT, "oct-broken")               # as oct-newdest-ctrl, with origin's URL broken
 OCT_BROKEN_URL = os.path.join(ROOT, "oct-broken-gone.git")  # names no repository, so `git fetch origin` fails
+OCT_LAG_DEAD = os.path.join(ROOT, "oct-lag-dead")           # as oct-lag, with origin's URL broken: no fetch and no ls-remote reaches it
+
+
+def _oct_broken(where, lagging):
+    """Break origin's URL over an octopus fixture. `lagging` builds origin's main holding the octopus behind a lagging
+    tracking ref (the remote holds it); else lane adds a three-parent merge that no remote ref holds. Stop the suite
+    unless `git fetch origin` and `git ls-remote origin` both fail."""
+    if lagging:
+        _oct_lagging(where, control=False)
+    else:
+        _oct_new_branch(where, control=True)
+        _oct_must(where, "lane --not --remotes=origin", [3], "the three-parent merge on no remote ref")
+    _cmk_run(where, "config", "remote.origin.url", OCT_BROKEN_URL)
+    if run_vcs(where, "fetch", "--quiet", "origin").returncode == 0:
+        sys.exit("fixture setup failed in the octopus-push fixtures: a fetch of origin succeeds in %r with a broken URL"
+                 % where)
+    if run_vcs(where, "ls-remote", "origin").returncode == 0:
+        sys.exit("fixture setup failed in the octopus-push fixtures: git ls-remote origin succeeds in %r with a broken URL"
+                 % where)
 
 
 def _build_octopus_broken():
-    _oct_new_branch(OCT_BROKEN, control=True)
-    _cmk_run(OCT_BROKEN, "config", "remote.origin.url", OCT_BROKEN_URL)
-    _oct_must(OCT_BROKEN, "lane --not --remotes=origin", [3], "the three-parent merge on no remote ref")
-    if run_vcs(OCT_BROKEN, "fetch", "--quiet", "origin").returncode == 0:
-        sys.exit("fixture setup failed in the octopus-push fixtures: a fetch of origin succeeds with a broken URL")
+    _oct_broken(OCT_BROKEN, lagging=False)
+
+
+def _build_octopus_lag_dead():
+    _oct_broken(OCT_LAG_DEAD, lagging=True)
 
 
 lazy_fixture([OCT_BROKEN], _build_octopus_broken)
+lazy_fixture([OCT_LAG_DEAD], _build_octopus_lag_dead)
 sh("octopus-push: a push whose remote cannot be fetched is refused, and the reason says the refs could not be "
    "refreshed", VCS + " push origin lane", "deny", OCT_RULE, cwd=OCT_BROKEN, carries="could not be refreshed")
+sh("octopus-push: a bare push from a branch with an upstream, with stale tracking refs, a failed refresh and no live "
+   "read, is refused when its only octopus is one the remote already holds, and the reason says the refs could not be "
+   "refreshed", VCS + " push", "deny", OCT_RULE, cwd=OCT_LAG_DEAD, carries="could not be refreshed")
 
 # A bare push from a branch with an upstream, with stale tracking refs and a failed refresh. Origin's main holds O, a
 # three-parent merge, as an ancestor of its live tip; this clone's origin/main is reset behind it. The topic merges
@@ -100,10 +125,9 @@ sh("octopus-push: a push whose remote cannot be fetched is refused, and the reas
 # origin's fetch refspec names a branch the remote lacks, so `git fetch origin` exits non-zero. `git ls-remote origin`
 # still reads the remote, and the remote's main holds O, so the push sends no new octopus and passes. The control breaks
 # the fetch the same way and adds a truly new three-parent merge above O: the live read does not hold it, so it stays
-# refused. The dead row breaks origin's URL as well, so neither read reaches the remote, and the refusal stands.
+# refused. The dead row, which breaks origin's URL, sits with the broken-URL rows above.
 OCT_LAG = os.path.join(ROOT, "oct-lag")              # origin's main holds O under a later commit; this clone's tracking ref does not
 OCT_LAG_NEW = os.path.join(ROOT, "oct-lag-new")      # as oct-lag, plus a new three-parent merge on topic
-OCT_LAG_DEAD = os.path.join(ROOT, "oct-lag-dead")    # as oct-lag, with origin's URL broken: no fetch and no ls-remote reaches it
 # A fetch refspec for a branch the remote lacks: `git fetch origin` exits non-zero on it, and `git ls-remote origin`
 # ignores the refspec.
 OCT_NOFETCH_REFSPEC = "refs/heads/no-such-branch:refs/remotes/origin/no-such-branch"
@@ -137,18 +161,6 @@ def _oct_break_fetch(where):
                  "fetch refspec broken" % where)
 
 
-def _oct_break_url(where):
-    """Break origin's URL. It names no repository, so the fetch and `git ls-remote origin` both fail. Stop the suite
-    unless both fail."""
-    _cmk_run(where, "config", "remote.origin.url", OCT_BROKEN_URL)
-    if run_vcs(where, "fetch", "--quiet", "origin").returncode == 0:
-        sys.exit("fixture setup failed in the octopus-push fixtures: a fetch of origin succeeds in %r with a broken URL"
-                 % where)
-    if run_vcs(where, "ls-remote", "origin").returncode == 0:
-        sys.exit("fixture setup failed in the octopus-push fixtures: git ls-remote origin succeeds in %r with a broken "
-                 "URL" % where)
-
-
 def _build_octopus_lag():
     _oct_lagging(OCT_LAG, control=False)
     _oct_break_fetch(OCT_LAG)
@@ -159,21 +171,12 @@ def _build_octopus_lag_new():
     _oct_break_fetch(OCT_LAG_NEW)
 
 
-def _build_octopus_lag_dead():
-    _oct_lagging(OCT_LAG_DEAD, control=False)
-    _oct_break_url(OCT_LAG_DEAD)
-
-
 lazy_fixture([OCT_LAG], _build_octopus_lag)
 lazy_fixture([OCT_LAG_NEW], _build_octopus_lag_new)
-lazy_fixture([OCT_LAG_DEAD], _build_octopus_lag_dead)
 oct_allow("a bare push from a branch with an upstream, with stale tracking refs and a failed refresh, passes when its "
           "only octopus is one the remote already holds", VCS + " push", OCT_LAG)
 oct_refuse("a bare push from a branch with an upstream, with a truly new three-parent merge above an octopus the remote "
            "holds, is refused when the refresh fails", VCS + " push", OCT_LAG_NEW)
-sh("octopus-push: a bare push from a branch with an upstream, with stale tracking refs, a failed refresh and no live "
-   "read, is refused when its only octopus is one the remote already holds, and the reason says the refs could not be "
-   "refreshed", VCS + " push", "deny", OCT_RULE, cwd=OCT_LAG_DEAD, carries="could not be refreshed")
 
 
 # The same broken remote, read for the remedy. The stale-refs sentence is in this refusal, and it must not name the
