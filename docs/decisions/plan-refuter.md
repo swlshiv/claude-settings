@@ -26,6 +26,9 @@ the consultant when one is reachable, else a refuter (decision `questions-go-to-
 Practice, not ruled: that refuter gets one pick, the question, its options and the session's lean, word for
 word, and nothing else. It runs the refuter's model, as decision `agent-model-cap` sets it.
 
+Practice, not ruled (Sim Manager's pick, not an owner ruling; roadmap step `refuter-runs-guard-on-main`, filed by Triage): a refuter or reviewer runs the guard on main for any premise about that guard's verdict, before it agrees.
+Cause: pull request 4394 (closed, archived as `archive/review-record-foreground-ok`) was built on the premise that main refuses a plain `merge --review-record`; nobody ran the guard, and main never did.
+
 ## Mechanism
 
 - Role file: `agents/refuter.md`.

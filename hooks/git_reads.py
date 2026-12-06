@@ -11,6 +11,7 @@ library only, plus `_nowindow` and `shared_names`, and it imports no guard modul
 import calendar
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -122,8 +123,10 @@ def _common_dir(where: str):
 # GIT_OBJECT_DIRECTORY moves the object store that git checks, so with either set git can refuse what the files accept.
 _GIT_LOCATION_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_CEILING_DIRECTORIES", "GIT_OBJECT_DIRECTORY")
 # Config keys that make a checkout's layout something the files do not give: core.bare true (a bare clone), core.worktree
-# set (a tree elsewhere), extensions.worktreeConfig true (a per-worktree config that can set either). Section -> key.
-_CONFIG_NOT_BY_FILE = {"core": ("bare", "worktree"), "extensions": ("worktreeconfig",)}
+# set (a tree elsewhere), extensions.worktreeConfig true (a per-worktree config that can set either), and
+# extensions.refstorage set to anything but files (reftable keeps HEAD out of its HEAD file, which holds a stub).
+# Section -> key.
+_CONFIG_NOT_BY_FILE = {"core": ("bare", "worktree"), "extensions": ("worktreeconfig", "refstorage")}
 _CONFIG_TRUE = ("", "true", "yes", "on", "1")  # a key with no `=` is true in git config
 
 
@@ -154,7 +157,8 @@ def _section_header(line: str):
 
 def _config_keys(path: str, missing_ok: bool = False):
     """The set of layout keys the config file PATH sets: "bare" when core.bare is true, "worktree" for any core.worktree,
-    "worktreeconfig" when extensions.worktreeConfig is true. A `bare = false` line, which `git init` writes, is not one.
+    "worktreeconfig" when extensions.worktreeConfig is true, "refstorage" when extensions.refstorage is not files. A
+    `bare = false` line, which `git init` writes, is not one.
     A key written after the `]` of a header line (`[core] bare = true`) counts as on its own line.
     None when the file cannot be read or has a malformed section header; a file that is not there reads as empty when
     MISSING_OK. One file read, no git."""
@@ -177,7 +181,8 @@ def _config_keys(path: str, missing_ok: bool = False):
         key, _equals, value = line.partition("=")
         key = key.strip().lower()
         if key in _CONFIG_NOT_BY_FILE.get(section, ()):
-            if key == "worktree" or value.split("#")[0].split(";")[0].strip().strip('"').lower() in _CONFIG_TRUE:
+            word = value.split("#")[0].split(";")[0].strip().strip('"').lower()
+            if key == "worktree" or (word != "files" if key == "refstorage" else word in _CONFIG_TRUE):
                 found.add(key)
     return found
 
@@ -196,13 +201,18 @@ def _config_names_other_layout(common: str, git_dir: str) -> bool:
     return False
 
 
+def _is_hex_id(text: str) -> bool:
+    """True when TEXT is a full object id: 40 (sha1) or 64 (sha256) lowercase hex digits."""
+    return len(text) in (40, 64) and all(char in "0123456789abcdef" for char in text)
+
+
 def _head_ok(git_dir: str) -> bool:
     """True when GIT_DIR/HEAD is what git accepts as a HEAD: `ref: <name>`, or a full hex object id (a detached HEAD)."""
     try:
         head = _first_line(os.path.join(git_dir, "HEAD"))
     except (OSError, UnicodeDecodeError):
         return False
-    return head.startswith("ref: ") or (len(head) in (40, 64) and all(char in "0123456789abcdef" for char in head))
+    return head.startswith("ref: ") or _is_hex_id(head)
 
 
 def _is_git_dir(path: str) -> bool:
@@ -335,14 +345,86 @@ def _has_git_above(where: str) -> bool:
         folder = parent
 
 
+# A branch name git refuses (control or space characters, ~ ^ : ? * [ \, "..", "@{", "//", a leading or trailing "/" or ".",
+# a ".lock" end, a component that starts with "."): a HEAD that names one is not a branch to read from a file.
+_BAD_BRANCH_NAME = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]|\.\.|@\{|//|^[/.]|[/.]$|/\.|\.lock(/|$)|^@$")
+_HEAD_UNREAD = object()  # `_head_branch` found no HEAD it can read as git does
+
+
+def _head_branch(git_dir: str, common: str):
+    """The branch ref `refs/heads/<name>` that GIT_DIR/HEAD names, None for a detached HEAD (a full hex id), or
+    `_HEAD_UNREAD` for any other HEAD (a ref outside refs/heads, a stub, an odd file), where git must say. COMMON is the
+    common directory that holds the branch refs. A HEAD file of more than one line is unread: git lists no branch for it.
+    A branch whose loose ref file is itself a symref (`ref: ...`) is unread: git lists the branch it points at, and
+    following it by hand would copy git's resolution. Symrefs are always loose, so packed-refs needs no check."""
+    with open(os.path.join(git_dir, "HEAD"), encoding="utf-8") as handle:
+        text = handle.read(4097).strip()
+    if "\n" in text or len(text) > 4096:
+        return _HEAD_UNREAD
+    if _is_hex_id(text):
+        return None
+    name = text[len("ref: refs/heads/"):] if text.startswith("ref: refs/heads/") else ""
+    if not name or _BAD_BRANCH_NAME.search(name):
+        return _HEAD_UNREAD
+    try:
+        with open(os.path.join(common, "refs", "heads", *name.split("/")), encoding="utf-8") as handle:
+            if handle.read(4).startswith("ref:"):
+                return _HEAD_UNREAD
+    except FileNotFoundError:
+        pass  # packed or unborn: no loose file to be a symref
+    return "refs/heads/" + name
+
+
+def _linked_root(admin: str):
+    """The root of the linked worktree whose admin folder is ADMIN, from its `gitdir` file (the path of that worktree's
+    `.git` file), or None when the file does not give one as git reads it: empty, several lines, relative, or a path that
+    does not end in `/.git` (git then answers the cwd). Trailing whitespace and CRLF go, as git trims them."""
+    with open(os.path.join(admin, "gitdir"), encoding="utf-8") as handle:
+        text = handle.read(8192).rstrip()
+    root = text[:-len("/.git")] if text.endswith("/.git") else ""
+    return root if root and "\n" not in text and os.path.isabs(root) else None
+
+
+def _worktrees_from_files(where: str):
+    """`clone_worktrees` read from files alone, or None when the files do not give git's answer and git must be asked.
+    No git is spawned. The common directory comes from `_common_dir_from_files`, which already falls back for a git
+    location variable (`_GIT_LOCATION_ENV`), a bare repository and core.worktree. Here a common directory not named
+    `.git`, a reftable repository, and a `config.worktree` of any checkout that sets core.bare or core.worktree also
+    fall back, as does a linked worktree whose `gitdir` file or HEAD the files do not give. A prunable worktree (its
+    folder deleted) stays in the list, as in git's. Primary first, then the linked worktrees by name."""
+    try:
+        common = _common_dir_from_files(where)
+        if not common or os.path.basename(common) != ".git":
+            return None  # git names the primary as the common directory minus `/.git`
+        keys = _config_keys(os.path.join(common, "config"))
+        if keys is None or "refstorage" in keys:
+            return None
+        folder = os.path.join(common, "worktrees")
+        admins = [os.path.join(folder, name) for name in sorted(os.listdir(folder))] if os.path.isdir(folder) else []
+        if any(_config_names_other_layout(common, git_dir) for git_dir in [common] + admins):
+            return None
+        pairs = [(os.path.dirname(common), _head_branch(common, common))]
+        for admin in admins:
+            pairs.append((_linked_root(admin), _head_branch(admin, common)))
+        if any(root is None or branch is _HEAD_UNREAD for root, branch in pairs):
+            return None
+        return [(os.path.realpath(root), branch) for root, branch in pairs]
+    except Exception:
+        return None  # any failure reading the files falls back to git
+
+
 def clone_worktrees(where: str):
     """Return [(root, branch ref)] for every checkout of the clone that `where` sits in, the primary
     and each linked worktree, roots realpath'd. The ref is `refs/heads/<name>`, or None for a
     detached HEAD. [] when no `.git` sits at or above `where`, with no git call: there is no clone
-    to list. None when git gives no answer (no git, a git too old for `-z`) or lists nothing. One
-    `git worktree list` call. A bare entry has no tree and is left out."""
+    to list. The files give the list with no git start (`_worktrees_from_files`). Where they do not,
+    one `git worktree list` call answers, and None when git gives no answer (no git, a git too old
+    for `-z`) or lists nothing. A bare entry has no tree and is left out."""
     if not where or not os.path.isdir(where) or not _has_git_above(where):
         return []
+    by_file = _worktrees_from_files(where)
+    if by_file:
+        return by_file
     answer = _git(where, "worktree", "list", "--porcelain", "-z")
     if answer is None or answer.returncode != 0:
         return None
