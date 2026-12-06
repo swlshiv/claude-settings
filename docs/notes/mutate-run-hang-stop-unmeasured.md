@@ -1,0 +1,1 @@
+- mutate-run-hang-stop-unmeasured: Unmeasured: whether a quiet but CPU-busy mutation run trips the hang stop at all. A touched test whose path contains `mutate` has no stop at all: `HANG_DEFAULT_SKIP` in `bin/ci-job` runs it bare. Seen: 2026-12-06 x1
