@@ -1427,8 +1427,10 @@ const passesFilter = (it) => !filterOn() || mates(it).some(matchesFilter);
 const outsideFilter = (it) => filterOn() && !matchesFilter(it) && passesFilter(it);
 // The words naming each filter that excluded a card, in the tag's own terms: "asked by sess-a", "lane x", "repo y".
 const outsideWhy = (it) => FILTERS.filter((f) => state.filter[f.k] !== "" && f.of(it) !== state.filter[f.k]).map((f) => f.k === "owner" ? "asked by " + (f.of(it) || "no session") : f.k === "lane" ? (f.of(it) ? "lane " + f.of(it) : "no lane") : "repo " + repoLabel(f.of(it))).join(" and ");
-// By lane files a whole group under one lane head (its first member's), so that head says nothing of a member in another lane. A member keeps its lane mark when a mate's lane differs from its own; the group never splits.
-const laneShown = (it) => { const l = laneOf(it); return !!l && (orderMode() !== "lane" || mates(it).some((x) => laneOf(x) !== l)); };
+// By lane files a card under a lane head, and a group under its first member's. That head already names the lane of a card whose lane equals the group head's, so the card drops its mark; a member whose lane differs from its head's keeps its mark.
+// A card the Lane filter excluded says its lane in its Outside your filter tag, so its wait line does not repeat it.
+const laneInTag = (it) => outsideFilter(it) && state.filter.lane !== "" && laneOf(it) !== state.filter.lane;
+const laneShown = (it) => { const l = laneOf(it); if (!l || laneInTag(it)) return false; return orderMode() !== "lane" || laneOf(mates(it)[0]) !== l; };
 // The order in force: "owner" or "lane" while the page has two or more of those values, else "" (page order).
 const orderMode = () => { const f = FILTERS.find((x) => x.k === state.order && ORDERS.some((o) => o.k === x.k)); return f && filterValues(f, openItems()).length > 1 ? f.k : ""; };
 // The line under a tier head that names its key. It says "This repo first" only when the tier holds this repo and another.
