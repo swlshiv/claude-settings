@@ -2,7 +2,7 @@
 
 ## Status
 
-Design, filed before any build. Owner picks Q1, Q3, Q4 and Q6 are open. Q2 (14 days) and Q5 (no debt: already ruled safe) are taken as undoable picks, named in the report. Nothing here is built.
+Design, filed before any build. Owner picks Q1, Q3, Q4 and Q6 are open. Q2 (age threshold, withdrawn: age is not the test) and Q5 (no debt: already ruled safe) are taken as undoable picks, named in the report. Nothing here is built.
 
 ## The ruling
 
@@ -25,7 +25,7 @@ Earlier, same gripe: the leader staying lucid (owner, 18:12 Dec 3); a close need
    - Alternative put to the owner (Q6): drop the write guard and remold `triage_hold` to hold on the newest export's `not placed <n>` line. It adds no write-time cost and no recovery risk, but holds only at turn end and only after an export.
 3. **The page shows what is not placed.** `placementProblem` in `skills/waiting-page/page.html` is the one test. The card draws a "not placed" warning. Export runs it once and prints `not placed <n>` as a note.
 4. **Placement stays current.** The writer stamps `meta/page.placed` when it judges the whole set. The page shows "N arrived since placed" and names "triage's order" in the tier key only when the tier holds a ranked item. This absorbs step `tier-key-claims-only-when-ranked`.
-5. **Parked lines carry a date and a signal.** Each parked entry gets `at` and, when the writer finds the step file, `step`. `parked_mode` in `skills/waiting-page/stale_pages.py` is the one judge: `parked-stale`, `parked-pressing` (the step changed after `at`), `parked-undated`. The page draws the age and the writer's `signal`, and judges nothing. The id guard (refuse a parked line with no id, a non-slug id or a repeated id) is built in the same slice. It needs its own filter on `meta/page` writes: `page_item_hit` passes the `items` collection only. This absorbs step `parked-line-id-guard`.
+5. **Parked lines carry a date and a signal.** Each parked entry gets `at` and, when the writer finds the step file, `step`. `parked_mode` in `skills/waiting-page/stale_pages.py` is the one judge: `parked-swallowed` (stale: other work covers the line, so it is no longer needed; the first test is its step done or gone), `parked-pressing` (the step changed after `at`), `parked-undated`. Age alone never makes a line stale (owner, 13:44 CST: "a line doesn't go stale from age it goes stale if other items kinda swallowed it"); age is shown as plain information only. Which signals show "swallowed" beyond a done or gone step is open and goes in the parked-lines slice plan. The page draws the age and the writer's `signal`, and judges nothing. The id guard (refuse a parked line with no id, a non-slug id or a repeated id) is built in the same slice. It needs its own filter on `meta/page` writes: `page_item_hit` passes the `items` collection only. This absorbs step `parked-line-id-guard`.
 6. **The Windows ledger checks retire with their sheet.** Their outcomes move to the concept. `lint/check_ledger.py` and its CI step are deleted once step `group-plans-to-record-branch` lands and the archive branch is pushed fresh.
 
 ## Limits
