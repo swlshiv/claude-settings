@@ -295,7 +295,7 @@ def _write_override(session_id, path, kind, until, rule=None):
     Clears old claim markers first. With `rule` the grant is scoped: the file kind is ONCE_RULE or TIMED_RULE with a `rule`
     field, which an older reader does not know and so fails closed. Returns (kind, until), or (kind, until, rule).
     Kind SERVICE_KIND is an in service grant (decision in-service): `rule` is the name it takes, `until` is None (it ends on
-    the owner's word only), `path` is that name's file under service/, and `session_id` is the one session a `here` grant
+    an `in service off` prompt only), `path` is that name's file under service/, and `session_id` is the one session a `here` grant
     covers, or None for every session. Returns (kind, None, name)."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     _sweep_claims(os.path.dirname(path))
