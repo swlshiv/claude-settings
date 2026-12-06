@@ -18,6 +18,11 @@ Use that path. It is per session and
 outside git, so sessions on other branches never collide on it. Never keep the handoff
 in a scratchpad or a temp folder.
 
+A session that continues an earlier session's work, such as one on another account, starts from a copy
+of that session's handoff: run `~/.claude/bin/handoff-inherit <old_session_id>`. The two files stay
+separate, so each session writes only its own and never the other's. Never link them: Write and Edit
+refuse a symlink, and Write breaks a hard link. Keep the `Inherited` line the copy ends with.
+
 A repo's own `HANDOFF.md` or `handoff.md` is a project document. Read it for context.
 Change it only in a PR, never as this update.
 

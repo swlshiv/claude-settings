@@ -79,7 +79,9 @@ the desktop app has none.
   SessionStart --reorient with source `clear` or `fork` -- names the handoff of the
   newest pointer for the same project dir (none when that session has no handoff); with no
   pointer, the newest handoff whose PreCompact state `repo` is that dir; with none, says
-  "no handoff". It also names the new session's own handoff. Every reorient then sweeps
+  "no handoff". It copies that handoff to the new session's own path with inherit_handoff (the command
+  `bin/handoff-inherit <old_session_id>` does the same by hand, item 19) and names both; with no session id
+  it prints that command instead. Every reorient then sweeps
   unusable pointers and stale .dir, .reread, .audit, .rewrite, .gone and .checkpoint records (sweep()).
   Spec: docs/decisions/precompact-handoff.md, item 8.
 
@@ -172,6 +174,63 @@ def ensure_handoff_dir(session_id):
         os.makedirs(os.path.dirname(handoff_path(session_id)), exist_ok=True)
     except Exception as e:
         sys.stderr.write("precompact_handoff: could not create handoffs dir: %s\n" % e)
+
+
+SESSION_ID_RX = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def inherit_handoff(old_id, new_id, now=None):
+    """The one home of `handoff-inherit`: copy session `old_id`'s handoff to session `new_id`'s path, bytes whole,
+    and add one `Inherited` line to the copy naming both ids and the time. The files stay separate: Claude Code's
+    Write and Edit refuse a symlink path, and Write replaces a hard link with a new file, so no link lets two
+    sessions write one handoff (docs/decisions/precompact-handoff.md, item 19). The old file is never touched:
+    its mtime starts that session's digest span. Returns (ok, text). Refuses, and leaves every file as it was,
+    on a bad id, the same id twice, a missing old handoff, or any entry already at the new path (a real file
+    or a dangling link). Never raises."""
+    if not (SESSION_ID_RX.fullmatch(old_id or "") and SESSION_ID_RX.fullmatch(new_id or "")):
+        return False, "a session id holds only letters, digits, '-' and '_'"
+    if old_id == new_id:
+        return False, "the old and new session ids are the same"
+    old, mine = handoff_path(old_id), handoff_path(new_id)
+    if not os.path.isfile(old):
+        return False, "no handoff for session %s at %s" % (old_id, old)
+    if os.path.lexists(mine):
+        return False, "%s already exists; it is left as it is" % mine
+    try:
+        import local_time
+        stamp = local_time.central_full(now if now is not None else local_time.clock())
+        with open(old, "rb") as f:
+            data = f.read()
+        line = ("Inherited %s: this handoff began as a copy of the handoff of session %s. Session %s owns "
+                "this file; session %s keeps its own.\n" % (stamp, old_id, new_id, old_id))
+        data += (b"" if data.endswith(b"\n") or not data else b"\n") + line.encode("utf-8")
+        ensure_handoff_dir(new_id)
+        try:
+            with open(mine, "xb") as f:  # "x": never clobbers a file made since the check above
+                f.write(data)
+        except FileExistsError:
+            return False, "%s already exists; it is left as it is" % mine
+        except Exception:
+            _remove(mine)
+            raise
+    except Exception as e:
+        return False, "could not copy the handoff: %s" % e
+    return True, "%s is now a copy of %s" % (mine, old)
+
+
+def run_inherit(argv, environ=None):
+    """`handoff-inherit <old_session_id> [<new_session_id>]`: the new id defaults to env CLAUDE_CODE_SESSION_ID.
+    Prints one line. Exit 0 copied, 1 refused, 2 usage."""
+    env = os.environ if environ is None else environ
+    ids = [a for a in argv if not a.startswith("-")]
+    new_id = ids[1] if len(ids) > 1 else env.get("CLAUDE_CODE_SESSION_ID", "")
+    if len(ids) not in (1, 2) or len(ids) != len(argv) or not new_id:
+        sys.stderr.write("usage: handoff-inherit <old_session_id> [<new_session_id>]  (the new id defaults to "
+                         "env CLAUDE_CODE_SESSION_ID)\n")
+        return 2
+    ok, text = inherit_handoff(ids[0], new_id)
+    (sys.stdout if ok else sys.stderr).write("handoff-inherit: %s\n" % text)
+    return 0 if ok else 1
 
 
 def prompt_path():
@@ -740,7 +799,9 @@ def run_reorient_cleared(payload):
     handoff is named, or none when it has none: never another session's. fork: no pointer
     (it can name an older cleared session), only the newest handoff for the dir. Either way,
     with no pointer the newest handoff for the dir. ponytail: matches by dir only, so two
-    sessions clearing in one dir at once can swap pointers (docs/decisions/precompact-handoff.md, item 8)."""
+    sessions clearing in one dir at once can swap pointers (docs/decisions/precompact-handoff.md, item 8).
+    With a handoff named and this session's id known, it copies that handoff to this session's path
+    (inherit_handoff); a refused copy leaves the old wording, which asks for a rewrite from the old file."""
     session_id = payload.get("session_id", "")
     cwd = payload.get("cwd") or os.getcwd()
     ensure_handoff_dir(session_id)
@@ -762,6 +823,25 @@ def run_reorient_cleared(payload):
         print("This session started after /clear or a fork. There is no handoff for this "
               "project dir. Your handoff is %s. Write it as you work; never append." % mine)
         return 0
+    old_id = os.path.splitext(os.path.basename(old))[0]
+    if not session_id:
+        # The new id is unknown, so no copy: the session runs the command, which reads its id from the env.
+        print("This session started after /clear or a fork. Read %s first; it is the handoff of "
+              "the session this one follows. Run `%s %s` to copy it to your own handoff, then "
+              "follow %s and rewrite that copy whole; never append. Confirm checkout and branch before any "
+              "git write. Then continue the last task.%s"
+              % (old, os.path.join(config_dir(), "bin", "handoff-inherit"), old_id, prompt_path(),
+                 premise_note(old, True)))
+        return 0
+    copied, why = inherit_handoff(old_id, session_id)
+    if copied:
+        print("This session started after /clear or a fork. Read %s first; it is your handoff, a copy of "
+              "the handoff of the session this one follows (%s). Then follow %s and rewrite it whole; "
+              "never append. Confirm checkout and branch before any git write. Then continue the last "
+              "task.%s" % (mine, old, prompt_path(), premise_note(old, True)))
+        return 0
+    if why:
+        sys.stderr.write("precompact_handoff: no copy of %s: %s\n" % (old, why))
     print("This session started after /clear or a fork. Read %s first; it is the handoff of "
           "the session this one follows. Then follow %s and rewrite your own handoff at %s "
           "from it. Rewrite it whole; never append. Confirm checkout and branch before any "
