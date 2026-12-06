@@ -33,6 +33,10 @@ Q1 ruling (owner, 13:47 CST Dec 6, "correct" to a group also needing a ranked me
 
 Deleting `check_ledger.py` also drops the only enforcement that a session re-reads the group plans its handoff names (rule HANDOFF). Q3 picks its new home (plan agent: extend `reread_check` with a pointer line). `gripe-loop`'s L1, L2 and HANDOFF text is rewritten in the same slice.
 
+## Sort and filter by lane, concept and session (owner ask, relayed 13:5x CST Dec 6)
+
+Data today (`skills/waiting-page/page.html`, `itemFields`; SKILL.md field list): `owner` is the asking session and is on every item; `lane` is the receiver's branch slug or tier, set when posted and dropped when no lane waits (SKILL.md line 159); `repo`, `group` and `home` exist, and `home` is free text in most items. No `concept` field exists, and no sort or filter by these. Design, pending the owner's pick (Q7): the page gains a filter and sort over `owner` (session), `lane` and `repo` now, with no data change. A `concept` field, set by the page writer from the item's record slug read against the concept pages' member lists (`docs/concepts/*.md`), comes after, because `home` free text cannot be read reliably.
+
 ## Prior-work sweep
 
 13:52 CST, five sources, 15 `gh` search terms: nothing else covers the placement rule, `rankWhy`, "arrived since placed" or "lucid". Precedent for a write-time item-field guard: PR #3543 (merged).
