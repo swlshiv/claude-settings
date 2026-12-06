@@ -38,6 +38,7 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
   <h1>Waiting page: an item card shows where it is placed and why (lucidity, slice 2)</h1>
   <div class="row" id="rowS"><span>State</span>
     <button data-s="unplaced">Not placed: both parts missing</button>
+    <button data-s="askplace">Not placed, with "Ask to place"</button>
     <button data-s="noreason">Not placed: rank with no reason</button>
     <button data-s="placed">Placed, stands alone (pick)</button>
     <button data-s="group">Placed in a group (pick)</button>
@@ -57,10 +58,11 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
     <button data-t="light">Light</button><button data-t="dark">Dark</button>
     <button data-lab="1" id="labBtn">Labels on</button>
   </div>
-  <p>Deep links: <code>#s=unplaced|noreason|placed|group|grouplab|toprow|today</code>, <code>&amp;w=all|390|800|1280</code>, <code>&amp;t=light|dark</code>, <code>&amp;lab=off</code>, <code>&amp;hide=grouplab,toprow,askplace</code>. Notes: <code>page-item-placed-notes.md</code>. Screen: <code>skills/waiting-page/page.html</code> at 943055b329 (<code>buildCard</code>, <code>bundleEl</code>), CSS rules copied word for word.</p>
+  <p>Deep links: <code>#s=unplaced|askplace|noreason|placed|group|grouplab|toprow|today</code>, <code>&amp;w=all|390|800|1280</code>, <code>&amp;t=light|dark</code>, <code>&amp;lab=off</code>, <code>&amp;hide=grouplab,toprow,askplace</code>. Notes: <code>page-item-placed-notes.md</code>. Screen: <code>skills/waiting-page/page.html</code> at 943055b329 (<code>buildCard</code>, <code>bundleEl</code>), CSS a word-for-word subset of its rules.</p>
 </header>
 <main id="stage">
   <section class="st" data-state="unplaced" id="placeUnplaced"><h2>Not placed: no rank with a reason, and no group or "stands alone"</h2><p>The warning names each missing part. It does not block Send. The second card is an old item from before the guard's cutoff: it looks the same, and the guard never refused it.</p><div class="frames"></div></section>
+  <section class="st" data-state="askplace" id="placeAskPlace"><h2>Not placed, with "Ask to place"</h2><p>The same warning, plus a button that puts a request to the page writer in the Ask box. It does not send.</p><div class="frames"></div></section>
   <section class="st" data-state="noreason" id="placeNoReason"><h2>Not placed: a rank but no reason</h2><p>The item is in a group, so only the reason is missing. The warning names that one part.</p><div class="frames"></div></section>
   <section class="st" data-state="placed" id="placePlaced"><h2>Placed, and stands alone (pick)</h2><p>One muted line under the title gives the rank's reason. "Stands alone" shows as words on the first such card of the page and as a shape after that, as the "Asked before" divider does.</p><div class="frames"></div></section>
   <section class="st" data-state="group" id="placeGroup"><h2>Placed in a group (pick)</h2><p>The group head gives the group's own rank reason once. A member that shares it says nothing more. A member with its own rank shows its own reason, so you can answer it ahead of the rest.</p><div class="frames"></div></section>
@@ -70,7 +72,7 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
 </main>
 
 <script type="text/plain" id="pagecss">
-/* page.html at 943055b329, rules copied word for word: lines 10-45, 48-53, 56-68, 71-77, 111-126, 133, 138-145, 192, 272-277, 308-309, 345, 381-385, 988-1001. */
+/* page.html at 943055b329: a word-for-word subset of the rules in lines 10-45, 48-53, 56-68, 71-77, 111-126, 133, 138-145, 192, 272-277, 308-309, 345, 381-385, 988-1001. */
 :root {
   --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --faint: #5b6470; --line: #d9dee5; --chip: #eef1f4;
   --holds: var(--r-holds-l, #b3261e); --on-holds: var(--r-on-holds-l, #ffffff); --due: var(--r-due-l, #8a5300); --due-soft: #fbefd9; --calm: #56606e;
@@ -231,7 +233,8 @@ const C = {
 };
 const GROUP = { id: "group-sync", title: "The sync step", why: "All three shape one step, so one sitting settles it." };
 function list(s, lab) {
-  const askOn = !P.hide.includes("askplace");
+  const askOn = false;
+  if (s === "askplace") return [card({ ...C.backup, tier: "due", warn: unplaced(["a rank, with a one-line reason", 'a group, or "stands alone"'], lab, true, "placeWarnAsk") }, lab)];
   if (s === "unplaced") return [
     card({ ...C.backup, tier: "due", warn: unplaced(["a rank, with a one-line reason", 'a group, or "stands alone"'], lab, askOn, "placeWarn") }, lab),
     card({ ...C.old, tier: "due", warn: unplaced(["a rank, with a one-line reason", 'a group, or "stands alone"'], false, false, "placeWarnOld") }, lab)];
@@ -253,7 +256,7 @@ function list(s, lab) {
     card({ ...C.theme, tier: "due", alone: true, whyTop: "Nothing waits on it.", whyFirst: false }, false)];
   return [card({ ...C.backup, tier: "due", id: "todayCard", today: true }, lab), card({ ...C.theme, tier: "due" }, false)];
 }
-const COUNT = { unplaced: 2, noreason: 2, placed: 2, group: 3, grouplab: 3, toprow: 2, today: 2 };
+const COUNT = { askplace: 1, unplaced: 2, noreason: 2, placed: 2, group: 3, grouplab: 3, toprow: 2, today: 2 };
 const KEY = "Triage's order first, then nearest deadline, then newest.";
 function screen(s, theme, lab) {
   const n = COUNT[s];
@@ -267,7 +270,7 @@ function screen(s, theme, lab) {
 }
 
 /* ---------- Harness (page-none-key's) ---------- */
-const STATES = ["unplaced", "noreason", "placed", "group", "grouplab", "toprow", "today"];
+const STATES = ["unplaced", "askplace", "noreason", "placed", "group", "grouplab", "toprow", "today"];
 const P = { s: "placed", w: "all", t: "", lab: "on", hide: [] };
 const gone = (s) => P.hide.includes(s);
 function readHash() { new URLSearchParams(location.hash.slice(1)).forEach((v, k) => { if (k === "hide") P.hide = v.split(",").filter(Boolean); else if (k in P) P[k] = v; }); if (!STATES.includes(P.s)) P.s = "placed"; }

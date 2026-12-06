@@ -56,7 +56,7 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
     <button data-t="light">Light</button><button data-t="dark">Dark</button>
     <button data-lab="1" id="labBtn">Labels on</button>
   </div>
-  <p>Deep links: <code>#s=lines|pressfirst|tags|nudge|clean|today</code>, <code>&amp;w=all|390|800|1280</code>, <code>&amp;t=light|dark</code>, <code>&amp;lab=off</code>, <code>&amp;hide=pressfirst,tags,nudge</code>. Notes: <code>page-parked-dated-notes.md</code>. Screen: <code>skills/waiting-page/page.html</code> at 943055b329 (<code>parkedEl</code>, <code>pkLine</code>, <code>pkToggle</code>), CSS rules copied word for word.</p>
+  <p>Deep links: <code>#s=lines|pressfirst|tags|nudge|clean|today</code>, <code>&amp;w=all|390|800|1280</code>, <code>&amp;t=light|dark</code>, <code>&amp;lab=off</code>, <code>&amp;hide=pressfirst,tags,nudge</code>. Notes: <code>page-parked-dated-notes.md</code>. Screen: <code>skills/waiting-page/page.html</code> at 943055b329 (<code>parkedEl</code>, <code>pkLine</code>, <code>pkToggle</code>), CSS a word-for-word subset of its rules.</p>
 </header>
 <main id="stage">
   <section class="st" data-state="lines" id="pkLines"><h2>Dated lines in the writer's order (pick)</h2><p>Each line gets a second row under its text: how long it has been parked, and the writer's signal in plain words with a shape. An undated line says so and shows no age. Age alone never calls a line stale.</p><div class="frames"></div></section>
@@ -68,7 +68,7 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
 </main>
 
 <script type="text/plain" id="pagecss">
-/* page.html at 943055b329, rules copied word for word: lines 10-45, 48-53, 56-68, 71-77, 111-117, 192, 272-277, 345-374, 381-385. */
+/* page.html at 943055b329: a word-for-word subset of the rules in lines 10-45, 48-53, 56-68, 71-77, 111-117, 192, 272-277, 345-374, 381-385. */
 :root {
   --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --faint: #5b6470; --line: #d9dee5; --chip: #eef1f4;
   --holds: var(--r-holds-l, #b3261e); --on-holds: var(--r-on-holds-l, #ffffff); --due: var(--r-due-l, #8a5300); --due-soft: #fbefd9; --calm: #56606e;
