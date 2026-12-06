@@ -1172,7 +1172,7 @@ function chrome(railHtml, listHtml, openCount, barHtml) {
 const REANSWERED = { ...OWED, options: OWED.options, saved: { choice: "source", at: "Dec 6, 01:20 CST" } };
 // renderList's empty sentence, today's words. It now shows when no tier holds an item, not only when the page has no item.
 const EMPTY = "Nothing on this page waits on you. Sessions add an item here when they need your word.";
-const emptyEl = (withAsk) => `<div class="empty" id="empty-top"${lab("new", withAsk ? "sentence and Ask link, when no item waits" : "sentence, when no item waits")}>${esc(EMPTY)}${withAsk ? ` <a href="#asks">Write an ask</a>` : ""}</div>`;
+const emptyEl = (withAsk) => `<div class="empty" id="empty-top"${lab("new", withAsk ? "sentence and Ask link, when no item waits" : "sentence, when no item waits")}>${esc(EMPTY)}${withAsk ? ` <a href="#asks" id="empty-ask">Write an ask</a>` : ""}</div>`;
 
 /* ---------- States ---------- */
 const STATES = ["owed", "today", "none-plain", "none-ask"];
@@ -1208,9 +1208,11 @@ const theme = () => P.t || (matchMedia("(prefers-color-scheme: dark)").matches ?
 function docFor(s) {
   return `<!doctype html><html lang="en" data-theme="${theme()}" class="${P.lab === "off" ? "nolab" : ""}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Answered returns, ${s}</title><style>${document.getElementById("pagecss").textContent}${document.getElementById("newcss").textContent}</style></head><body>${screen(s)}</body></html>`;
 }
-// The fold control works in the frame, as on the page.
+// The fold control works in the frame, as on the page. In-page links scroll and keep the hash, as askRailRow's jump() does.
 function wire(doc) {
   doc.addEventListener("click", (e) => {
+    const a = e.target.closest && e.target.closest('a[href^="#"]');
+    if (a) { e.preventDefault(); const t = doc.getElementById(a.getAttribute("href").slice(1)); if (t) t.scrollIntoView({ block: "start" }); return; }
     const b = e.target.closest && e.target.closest(".unfold"); if (!b) return;
     const body = doc.getElementById(b.getAttribute("aria-controls")), open = b.getAttribute("aria-expanded") !== "true";
     body.hidden = !open; b.setAttribute("aria-expanded", String(open));

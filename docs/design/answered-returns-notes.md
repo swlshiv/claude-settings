@@ -36,10 +36,12 @@ it). The writer's `replied` is later than that answer's `at`, and the reply asks
    show. The loading and `db === false` lines keep their place ahead of it (`renderList`). Departs from:
    `renderList` shows the sentence only when the page has no item at all (`!state.items.length`). Pick: yes.
 8. **The sentence with or without an Ask link.** Option "sentence only" keeps today's words. Option "sentence
-   and Ask link" adds `<a href="#asks">Write an ask</a>` inside the `.empty` box, for the control that house
-   rule ux-unknown-is-not-empty asks of an empty state. Gain of the link: the rule holds. Loss: a second way
-   to the Ask section beside the rail's Ask row. Pick: sentence and Ask link. Both carry id `empty-top`, and
-   each has a hide control. Owner grant: yes (a new control on the page).
+   and Ask link" adds a link "Write an ask" inside the `.empty` box, for the control that house rule
+   ux-unknown-is-not-empty asks of an empty state. Build it as `askRailRow` builds its head: `href: "#asks"`
+   with an onclick that calls `e.preventDefault()` and `jump("asks")`. Gain of the link: the rule holds.
+   Loss: a second way to the Ask section beside the rail's Ask row. Pick: sentence and Ask link. Both carry
+   id `empty-top`, and each has a hide control. Departs from: `renderList`'s empty line, which has no control
+   today. Owner grant: yes (a new control on the page).
 
 Not drawn: a task item. A task owed again draws the same way, with steps, Mark done and Park in place of the
 options (`buildCard` task path).
