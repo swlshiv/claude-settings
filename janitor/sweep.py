@@ -3256,20 +3256,22 @@ def clear_tree_leftover(path: str):
 
 
 def _first_real_file(folder: str):
-    """The first entry under FOLDER that is neither a link nor a folder (a link is not entered), else None.
-    An entry that cannot be read counts as a real file."""
-    for entry in os.scandir(folder):
-        try:
-            mode = os.lstat(entry.path).st_mode
-        except OSError:
-            return entry.path
-        if is_link(entry.path):
-            continue
-        if not stat.S_ISDIR(mode):
-            return entry.path
-        found = _first_real_file(entry.path)
-        if found is not None:
-            return found
+    """The first entry under FOLDER that is neither a folder nor a link `shutil.rmtree` skips, else None. Only a
+    symlink or a junction is skipped: `shutil.rmtree` enters every other folder, a cloud placeholder or other reparse
+    folder included, so this walk enters it too. An entry that cannot be read counts as a real file."""
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            try:
+                st = os.lstat(entry.path)
+            except OSError:
+                return entry.path
+            if _is_symlink_or_junction(st):
+                continue
+            if not stat.S_ISDIR(st.st_mode):
+                return entry.path
+            found = _first_real_file(entry.path)
+            if found is not None:
+                return found
     return None
 
 
