@@ -2812,6 +2812,26 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(code, 1, "plain --check with a decision on no page should exit 1, got %d (output %r)" % (code, out + err))
         self.assertIn("orphan-decision", out + err, "plain --check should name the decision on no page, got %r" % (out + err))
 
+    # Read C is opt-in: a repo that keeps no concept page is not checked for the index, under either check.
+    def test_a_repo_with_decisions_and_no_concept_page_passes_both_checks(self):
+        rows = {
+            "no docs/concepts folder": {".claude/layout-extras.json": ROLLED_OUT_EXTRAS,
+                                        "docs/decisions/lonely-decision.md": concept_decision([MERGE_BULLET])},
+            "docs/concepts holds only its README": {".claude/layout-extras.json": ROLLED_OUT_EXTRAS,
+                                                    "docs/decisions/lonely-decision.md": concept_decision([MERGE_BULLET]),
+                                                    "docs/concepts/README.md": "# Concepts\n\nHand-written.\n"},
+            "unrolled decisions folder": {"decisions/lonely-decision.md": concept_decision([MERGE_BULLET])},
+        }
+        for name, files in rows.items():
+            with self.subTest(name):
+                root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+                self.assertEqual(self.cli(root)[0], 0, "scope: --concepts should write nothing and exit 0 with no concept page")
+                code, out = self.cli(root, "--check")
+                self.assertEqual(code, 0, "--concepts --check with decisions and no concept page should exit 0, got %d (stdout %r)" % (code, out))
+                self.assertEqual(generator(root)[0], 0, "scope: the plain write should write the records page")
+                code, out, err = generator(root, "--check")
+                self.assertEqual(code, 0, "plain --check with decisions and no concept page should exit 0, got %d (output %r)" % (code, out + err))
+
     def test_concepts_rewrites_only_the_block(self):
         tail = "Tail text the rewrite must keep.\n"
         text = concept_page(["ruling: r-one"], block="STALE JUNK\n", tail=tail)
