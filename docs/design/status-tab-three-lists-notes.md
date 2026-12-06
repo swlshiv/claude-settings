@@ -135,6 +135,17 @@ Deep links: `#s=full|note|seed|seed0|dbfail|unk|notread|noplan`, `&rows=edge|tin
       sentence, disclosure and "Copy the ask to start a roadmap". Steps reads unknown too.
     - No live file: the threads summary reads "(ring) not read"; the landed box reads not read.
 
+17. **Work in progress needs its titles in the block.** Today `stalledBand` reads each title, and
+    each pause's why, who decides and when, from `steps`. Plan section 4 moves `steps` out of the
+    block, and `B.stalled` (build.py `stalled`) holds stalled rows by id, and paused steps as ids
+    only. The in-progress rows (a `doing` or `active` step a live thread names) have no list in the
+    block at all. So the build bakes, for each row work in progress shows: `{id, title}`, with
+    `paused: {why, decides, at}` on a paused row, and a list of the in-progress rows with their lane
+    and pull request. That is a few KB. Gain: work in progress is whole on the first load, and
+    never waits on the database seed (`#s=seed0` draws it whole). Loss: the block shape in plan
+    section 4 changes (`skills/roadmap/build.py`, outside the design folder). Pick: bake them.
+    Departs from: plan section 4, which keeps only `stalled`, `live` and `landed` for this list.
+
 ## Builder must-keeps
 
 - The three lists in that order; Work in progress steps visible on load; threads and pull
@@ -153,9 +164,14 @@ Deep links: `#s=full|note|seed|seed0|dbfail|unk|notread|noplan`, `&rows=edge|tin
   pull requests now fold, and stalled steps fold after 5 (items 2, 3).
 - Fixed: the red mark wrapped alone onto a line at 800; it now stays with its count.
 - Fixed: "Open items" showed twice with no roadmap; one heading now.
-- Fixed: `label_once.py` hits "blocked" 6 times; the word tag went (item 10). The other hits are
-  data or field labels in closed row bodies ("status", "when", "note"), as one-page-notes item 14
-  judged.
+- `label_once.py` on the drawn screens (run on each frame's page, which keeps closed row bodies):
+  "status" 51, "when" 50, "to do" 35, "blocked" 6, "note" 6, "folded" 4, "working" 4, "in progress"
+  3, "why" 2, and one step id twice. Each is a field label or status value in a closed row body,
+  the status counts line, or data (thread states, ids), as one-page-notes item 14 judged. The
+  "Blocked" word tag on each row repeated the mark, so it went (item 10); the count above is the
+  same with it gone because the checker reads the closed bodies too.
+- Fixed: an unknown stamp in a list head ("rows not read") read muted, because `.asof` comes after
+  `.unk`; `.bx-h .asof.unk` keeps `--due`.
 - Fixed: a 52 px field-label column broke "Waits on" in two; it is 68 px.
 - Open: the sticky open head uses `top: 44px`, the header's height. The page's header also adds
   `env(safe-area-inset-top)`; the builder uses the same sum.

@@ -228,6 +228,8 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .bx-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .bx-h .ct { font: 600 13px var(--mono); color: var(--muted); }
 .bx-h .asof { margin-left: auto; padding: 0; }
+/* .asof comes after .unk in the page, so an unknown stamp would read muted; it keeps --due. */
+.bx-h .asof.unk { color: var(--due); }
 .bx-lead { padding: 8px 14px; font-size: 13.5px; color: var(--muted); }
 .landed .day h3 { font-size: 13.5px; padding: 6px 14px; }
 .landed ul { list-style: none; margin: 0; padding: 0; }
