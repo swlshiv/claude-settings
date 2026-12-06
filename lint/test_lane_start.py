@@ -386,7 +386,7 @@ class LaneStartHelper(unittest.TestCase):
         self.assertEqual(copies, [], "bin/lane-start holds literal copies of lane constants: %r" % copies)
 
     def test_a_windows_wrapper_sits_beside_the_helper(self):
-        self.assertTrue(os.path.isfile(WRAPPER), "bin/lane-start.cmd is missing; bin/claude-role has one")
+        self.assertTrue(os.path.isfile(WRAPPER), "bin/lane-start.cmd is missing")
 
 
 class SharedConstants(unittest.TestCase):
