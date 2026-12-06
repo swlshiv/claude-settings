@@ -605,7 +605,7 @@ def could_not_start(log, start):
             text = f.read().decode("utf-8", "replace")
     except OSError:
         return [], False, False
-    errors = re.findall(r"^::error title=code-check::(.*)$", text, re.M)
+    errors = re.findall(r"^::error title=code-check::(.*?)\r?$", text, re.M)  # code_check.py's lines end CRLF on Windows
     unstarted = sorted(set(e for e in errors if re.match(r"\S+ could not start: ", e)))
     return unstarted, bool(errors) and len(unstarted) == len(set(errors)), bool(re.search(r"^::error\b", text, re.M))
 
