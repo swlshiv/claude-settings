@@ -8,7 +8,7 @@ skill publishes no page. The script makes one marked roadmap block, and the page
 it into the live page (see "Publish the roadmap block"). The old roadmap URL retires: it gets no more
 publishes. The page's URL is the link of the `waiting-page` role entry in `artifacts` of the layout extras file. The old `waiting-page` key is the fallback. The `roadmap` key there
 is the `{map, github}` object build.py reads, never a URL. The Status tab shows three lists: work in progress,
-recently landed and open items. The block holds no step text: it holds the open step count, the work in progress,
+recently landed and open items. The block holds no open-step record: it holds the open step count, the work in progress (with the title of each stalled or in-progress step and the `why` of a paused one),
 the landed log and the commit each list read, or "unknown" and why. The open steps are database rows
 (`--db-delta`, below).
 

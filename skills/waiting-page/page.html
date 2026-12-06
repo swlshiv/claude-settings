@@ -560,6 +560,8 @@ body.sheet-open { overflow: hidden; }
 .wip li.ws.stl .tx { font-weight: 700; }
 .wip li.ws.stl { box-shadow: inset 3px 0 0 var(--holds); }
 .wip li.ws.pzd { box-shadow: inset 3px 0 0 var(--muted); }
+/* Forced colours drop box-shadow, so the row edges become real borders there (principles.md, ux-forced-colors-hold). */
+@media (forced-colors: active) { .live li.red, .wip li.wi, .wip li.ws.stl, .wip li.ws.pzd { border-inline-start: 3px solid CanvasText; } }
 .wip li.unkrow details { grid-column: 2; font-size: 14px; color: var(--muted); }
 .wip li.unkrow summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }
 .wip li.unkrow pre { margin: 0 0 6px; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -3354,7 +3356,7 @@ render(); renderAsks();
 <script>
 /* Status tab (read only): three lists, Work in progress, Recently landed and Open items. It reads window.ROADMAP_DATA ({open, read},
    or null with no record branch) and window.ROADMAP_BUILD, the block the roadmap build bakes in (roadmap:data above). The block holds
-   no step text: Open items reads the artifact database's `steps` collection (one document per open step), through the handle the page
+   no open-step record: Open items reads the artifact database's `steps` collection (one document per open step), through the handle the page
    already holds (state.db). It reads no other roadmap collection (topics, meta). A part that was not read says so and why, and never
    reads as none, zero or To do. The page draws it the first time the tab opens. */
 (() => {

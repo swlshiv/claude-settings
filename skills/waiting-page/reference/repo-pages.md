@@ -68,11 +68,11 @@ The block holds the first two and the open step count. The open steps themselves
 5. A design republish ("Add a design", step 5) is the same act the other way: it changes only the
    `designData` block of the live page and keeps the roadmap block.
 6. Write the open steps to the database, so Open items has rows. The block holds none of their text.
-   - Make the delta: `python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --out <page file> --db-listing <listing folder> --db-delta <delta folder>`.
+   - Make the delta: `python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --block --out <block file> --db-listing <listing folder> --db-delta <delta folder>`.
      `<listing folder>` holds the step files the writer last wrote, `<id>.json` each, and is empty on a first seed.
      `<delta folder>` gets `<id>.json` (the record file, byte for byte) for each open step that is new or differs from its
      listing file, and `deletes.json`, the ids the listing holds that are no longer open (a step that is `done`, `dropped` or `done-obsolete`,
-     or gone from the record). A build that could not read the steps writes no delta and no delete list.
+     or gone from the record). A build that could not read the steps writes no delta and no delete list. A step file the build could not read is never in the delete list.
      A step file over the database's 256 KiB document limit is named on the printout; it is still in the delta.
    - Read each delta file first (the read rule: nothing is written that was not read; a busy day's delta is about 0.8 MB). Then write
      with `ArtifactData` `batch`: a `set` of `steps/<id>` with the file's JSON for each file, and a `delete` of `steps/<id>` for each id in

@@ -21,14 +21,15 @@ branch is the one the checkout's extras file names ("record-branch", a fork work
 With --block this script writes only the marked data block (window.ROADMAP_DATA and window.ROADMAP_BUILD,
 never ROADMAP_DB) to --out. The one page of a repo is the waiting page: its writer splices that block into
 the live page and alone publishes (skills/waiting-page/splice.py). This script publishes nothing. The block holds
-no step text: ROADMAP_DATA is {open, read} (the open step count and the commit read), and ROADMAP_BUILD holds the
-stamps, the live work, the work-in-progress rows (stalled), the landed marks and the landed log (landedLog). The
-open steps themselves live in the page's database, as one document each (steps/<id>).
+no open-step record: ROADMAP_DATA is {open, read} (the open step count and the commit read), and ROADMAP_BUILD holds the
+stamps, the live work, the work-in-progress rows (stalled, with the step titles of its stalled and in-progress rows and the
+`why` of a paused step), the landed marks and the landed log (landedLog). The open steps themselves live in the page's
+database, as one document each (steps/<id>).
 
 --db-delta OUT_DIR --db-listing DIR writes what the page writer must change in the database: DIR holds the step files
 the writer last wrote (<id>.json each). OUT_DIR gets <id>.json for each open step whose record file differs from its
 listing file or that the listing lacks, byte for byte, and deletes.json, the ids the listing holds that are no longer
-open. An empty DIR gives the full seed. A build that could not read the steps writes nothing (never a delete list).
+open (a step the build could not read is never deleted). An empty DIR gives the full seed. A build that could not read the steps writes nothing (never a delete list).
 
 The viewer in page/index.html reads its data through the artifact database (window.claude.use('db')).
 This script puts a small read-only stand-in for that database (window.ROADMAP_DB), holding every JSON
@@ -459,9 +460,10 @@ def conflict_markers(source):
     return hits
 
 
-def load(source, raw=None):
+def load(source, raw=None, unread=None):
     """{steps, topics, meta}, each {file stem: JSON}, in file-name order. A dict passed as `raw` gets each step's file
-    text under its id, for the database delta (db_delta), so the steps are read once."""
+    text under its id, for the database delta (db_delta), so the steps are read once. A set passed as `unread` gets the id
+    of each step file the source names but could not read."""
     folders = ("steps", "topics", "meta")
     names = {folder: source.jsons(folder) for folder in folders}
     texts = source.read([n for folder in folders for n in names[folder]])
@@ -474,6 +476,8 @@ def load(source, raw=None):
                 data[folder][stem] = json.loads(texts[name])
                 if raw is not None and folder == "steps":
                     raw[stem] = texts[name]
+            elif unread is not None and folder == "steps":
+                unread.add(pathlib.PurePosixPath(name).stem)
     return data
 
 
@@ -1171,7 +1175,7 @@ MARK_OPEN, MARK_CLOSE = "<!-- roadmap:data -->", "<!-- /roadmap:data -->"
 def render_block(data, info):
     """Only the marked data block of the one page: the two globals the Status tab reads, never ROADMAP_DB.
     The page writer splices it into the live page (skills/waiting-page/splice.py). `data` and `info` are what block_data
-    and block_info return: the block holds no step text, the open steps live in the page's database."""
+    and block_info return: the block holds no open-step record, the open steps live in the page's database."""
     return "%s\n<script>window.ROADMAP_DATA = %s; window.ROADMAP_BUILD = %s;</script>\n%s\n" % (
         MARK_OPEN, as_script(data), as_script(info), MARK_CLOSE)
 
@@ -1179,6 +1183,20 @@ def render_block(data, info):
 def open_count(steps):
     """How many steps are open: every step whose status is not in CLOSED_STATUS, an unknown status included."""
     return sum(1 for d in steps.values() if d.get("status") not in CLOSED_STATUS)
+
+
+def steps_read(repo, source):
+    """The label the block gives for the commit the steps were read at: the short sha of the source's ref, or None when git
+    cannot name it. A Tree source (the checkout on the record branch) reads the working files, so its label says so when
+    they differ from the commit, or when git cannot tell."""
+    at = short(repo, source.ref)
+    if at and isinstance(source, Tree):
+        status = git(repo, "status", "--porcelain=v1", "-z", "-uall", "--", DATA)
+        if status is None:
+            return at + " (unknown whether it has edits not yet committed)"
+        if status:
+            return at + " with any edits not yet committed"
+    return at
 
 
 def block_data(data, read):
@@ -1203,10 +1221,11 @@ def block_info(info):
     return out
 
 
-def db_delta(raw, listing, out_dir, open_ids):
+def db_delta(raw, listing, out_dir, open_ids, unread=frozenset()):
     """Write the database delta: OUT_DIR/<id>.json (the step's record file, byte for byte) for each open step in `open_ids`
     whose text differs from listing/<id>.json or that the listing lacks, and OUT_DIR/deletes.json (a sorted JSON list of the
-    ids the listing holds that are not open). `raw` is {id: file text}. The folder is made when missing; a <id>.json left in
+    ids the listing holds that are neither open nor in `unread`, the step files the build could not read: an unread step is
+    not a closed one, so a failed read never empties the database). `raw` is {id: file text}. The folder is made when missing; a <id>.json left in
     it by an earlier run is removed first, so it holds this run's delta only. Returns (written ids, deleted ids)."""
     if not listing.is_dir():
         raise SystemExit("--db-listing %s is not a folder: name the folder of the step files the writer last wrote (an empty one for a first seed)." % listing)
@@ -1225,7 +1244,7 @@ def db_delta(raw, listing, out_dir, open_ids):
         written.append(sid)
         if len(body) > DOC_BYTES:
             print("db delta: step %s is %d bytes, over the %d-byte document limit" % (sid, len(body), DOC_BYTES))
-    deleted = sorted(sid for sid in held if sid not in open_ids)
+    deleted = sorted(sid for sid in held if sid not in open_ids and sid not in unread)
     (out_dir / "deletes.json").write_text(json.dumps(deleted), encoding="utf-8")
     return written, deleted
 
@@ -1263,14 +1282,14 @@ def main(argv=None):
     else:
         raise SystemExit("This checkout is not on the %s branch, so name the page to write with --out FILE."
                          % args.record_branch)
-    data, raw = None, {}
+    data, raw, unread_steps = None, {}, set()
     if source is not None:
         hits = conflict_markers(source)
         if hits:
             print("Conflict markers on %s, so no page was written. Resolve them, then build again:" % source.label)
             print("\n".join("  " + h for h in hits))
             raise SystemExit(1)
-        data = load(source, raw)
+        data = load(source, raw, unread_steps)
     info = build_info(repo, source, why)
     ref = main_ref(repo, args.main_branch)
     marks, strays, unread = landed_marks(repo, ref, args.main_branch, data["steps"] if data else {})
@@ -1291,7 +1310,7 @@ def main(argv=None):
                               "read": "unknown (%s)" % unread if unread else short(repo, ref) or "unknown (git could not name the commit)"})
     info["ready"] = (ready_steps(data["steps"], info["live"], marks, unread) if data else
                      {"why": "unknown (steps unknown)", "steps": None, "unknown": []})
-    read = short(repo, source.ref) if source is not None else None
+    read = steps_read(repo, source) if source is not None else None
     out.write_text(render_block(block_data(data, read), block_info(info)) if args.block else render(data, info), encoding="utf-8")
     if data is None:
         print(f"{out.name}: steps unknown ({why})")
@@ -1304,7 +1323,7 @@ def main(argv=None):
     print(f"{out.name}: {len(data['steps'])} steps, {len(data['topics'])} topics, {len(data['meta'])} meta")
     if args.db_delta:
         open_ids = {k for k, d in data["steps"].items() if d.get("status") not in CLOSED_STATUS}
-        written, deleted = db_delta(raw, pathlib.Path(args.db_listing), pathlib.Path(args.db_delta), open_ids)
+        written, deleted = db_delta(raw, pathlib.Path(args.db_listing), pathlib.Path(args.db_delta), open_ids, unread_steps)
         print("db delta: %d to write, %d to delete, %d open" % (len(written), len(deleted), len(open_ids)))
     pairs = todo_pairs(data["steps"], info["live"])
     if pairs is None:
@@ -1896,7 +1915,7 @@ def in_progress(steps, work):
     """The page's in-progress rows, [{"id", "title", "lane", "pr"}], or None when the live file's threads list is unknown, never [].
     A row is a doing or active open step that a thread not done names (the thread's `step`), once per step, in step order.
     `lane` is that thread's title. `pr` is the thread's `pr` text, else "#N" of an open pull whose branch is the step's, else
-    None. The row's title is baked here because the block holds no step text."""
+    None. The row's title is baked here because the block holds no open-step record to read it from."""
     threads = (work or {}).get("threads")
     if threads is None:
         return None
@@ -1915,7 +1934,7 @@ def in_progress(steps, work):
 def stalled(steps, marks, work):
     """The page's stalled block: {"why", "steps", "paused", "badPause", "items", "itemsWhy", "active"}.
     `steps` is a list of next_act entries plus "fix" and "title", or None only when `why` says the live read is unknown, never [].
-    A step with a valid `paused` field moves to `paused` ({id, title, why, decides, at}: the block holds no step text, so the
+    A step with a valid `paused` field moves to `paused` ({id, title, why, decides, at}: the block holds no open-step record, so the
     page draws the row from this); a wrong-shaped one stays stalled and is listed in `badPause`. `items` is the open
     waiting-page items whose lane has no live work, or None with `itemsWhy`. `active` is in_progress(steps, work)."""
     why, rows = laneless(open_steps(steps), marks, work)
