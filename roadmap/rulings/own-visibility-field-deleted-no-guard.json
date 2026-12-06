@@ -1,0 +1,11 @@
+{
+ "id": "own-visibility-field-deleted-no-guard",
+ "at": "2026-12-06T13:06:00-06:00",
+ "title": "Delete the visibility field from layout-extras and read it from GitHub; no guard against the file",
+ "ruling": "Owner, 13:06 CST Dec 6, typed in the Coordinator's chat and relayed word for word by the Coordinator (RELAYED, not typed to triage; filed as his ruling under his standing rule that a relayed quote counts as his word): \"this is an unnecessary guard for a larger problem which is just prose lying about what code actually says\". The Coordinator's reading, NOT his words: delete the `visibility` field from layout-extras in every repo and from the template, and read visibility from GitHub where it is needed (one home per fact); no guard. Reshapes step start-reads-repo-visibility-from-github from \"the start hook reads GitHub and warns on a mismatch\" to that deletion.",
+ "quote": "this is an unnecessary guard for a larger problem which is just prose lying about what code actually says",
+ "source": "Owner, Coordinator's chat 13:06 CST Dec 6; relayed by the Coordinator to triage at 13:17 CST.",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "start-reads-repo-visibility-from-github"
+}

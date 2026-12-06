@@ -3,10 +3,10 @@
   "phase": "next",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-06T13:03:30-06:00",
+  "updatedAt": "2026-12-06T13:18:00-06:00",
   "id": "start-reads-repo-visibility-from-github",
-  "title": "The start hook reads a repo's visibility from GitHub, not from layout-extras.json",
-  "why": "Coordinator, 13:0x CST Dec 6: ios-adblock's .claude/layout-extras.json says \"visibility\": \"public\", but the GitHub REST API says the repo is private, so its session-start caution line is wrong. The coordinator told the ios-adblock coordinator.",
-  "note": "Fix: the session-start hook takes the visibility from GitHub (REST, the repo's `private` field) and warns when the extras file disagrees; a read that cannot run reads as unknown, never as the file's value (rule verification-report-unknown-reads). The start hook today prints \"repo caution\", \"repo fact\" and \"repo act\" lines from the extras `visibility` (this session's start printed \"unknown, the level could not be read\"). Guard or check: yes (a shared reader). Not started, no builder.",
-  "source": "Coordinator message to triage, 13:02 CST Dec 6 (relayed; REST read by the coordinator, not by triage)."
+  "title": "Delete the `visibility` field from layout-extras in every repo and from the template; read visibility from GitHub where it is needed",
+  "why": "Coordinator, 13:0x CST Dec 6: ios-adblock's .claude/layout-extras.json says \"visibility\": \"public\", but GitHub REST says the repo is private, so its session-start caution line is wrong. Owner, 13:06 CST Dec 6 (relayed by the coordinator; ruling own-visibility-field-deleted-no-guard): \"this is an unnecessary guard for a larger problem which is just prose lying about what code actually says\".",
+  "note": "RESHAPED 13:18 CST Dec 6 on the owner's words (the first version asked for a start-hook guard that reads GitHub and warns on a mismatch; he called that an unnecessary guard). Now: (1) delete the `visibility` key from `.claude/layout-extras.json` in every repo and from the template that writes it; (2) wherever a session needs a repo's visibility (the start hook's \"repo caution\", \"repo fact\" and \"repo act\" lines, the public-paths rule), read it from GitHub (REST `private` field); one home per fact; (3) a read that cannot run reads as unknown, never as a file's value (rule verification-report-unknown-reads). No guard, no check against the file: with the field gone there is nothing to disagree. The wider problem he names, prose that lies about what code says, is the reason to delete rather than to police. Builder reads first which readers use the extras `visibility` (the start hook and any lint). Not started, no builder.",
+  "source": "Coordinator messages to triage, 13:02 and 13:17 CST Dec 6 (relayed; owner words 13:06 CST; REST read by the coordinator, not by triage)."
 }

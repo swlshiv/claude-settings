@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T13:18:00-06:00",
+  "id": "page-write-reads-back",
+  "title": "Every waiting-page write is read back in the same turn, in its data and as drawn, and the report says what was read",
+  "why": "Coordinator, 13:17 CST Dec 6: triage's two page writes (the 13:06 CST rank and group batch, the 13:10 CST item 1006 master plan, version 9) were not read back. The owner had to ask whether the page draws the new order; triage had read the code and the data only and never opened the page.",
+  "note": "Rule: after a write to the page database, the same turn reads it back two ways. (1) Data: the written fields, by an ArtifactData read of the item. (2) Drawn page: how the page shows it, in a signed-in browser; where none is signed in, the report says \"drawn page unread\" and why, never silence. The report names what was read. Open points for the builder: whether the drawn read is a check (a Stop hook that sees a page write with no read-back) or practice in the skill (skills/waiting-page/SKILL.md, \"The writer\"); whether a signed-in headless read of a private artifact is possible at all (the built-in browser pane was not signed in, 13:11 CST). Triage's data read-back of the 13:06 and 13:10 writes passed at 13:17 CST (all 11 ranks and 3 groups as written; item 1006 recommended a, option e flagged widens). Guard or check: to decide. Not started, no builder.",
+  "source": "Coordinator message to triage, 13:17 CST Dec 6 (relayed); triage's read-back, 13:17 CST."
+}
