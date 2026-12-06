@@ -536,12 +536,18 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         # Bare `merge` is not on a cloud session's PATH, so the sentence gives the shim's full path.
         self.assertIn("~/.claude/bin/merge --role", merge_role_sentence(hook_role_line()))
 
-    # decision session-tiers: re-pointed from both tiers to the batch runner alone
-    def test_the_merge_role_sentence_names_only_the_batch_runner_tag(self):
-        role = [s for s in sentences(hook_role_line()) if "merge role" in s.lower()]
-        self.assertEqual(len(role), 1, role)
-        self.assertIn("cs-build:batch-runner", role[0])
-        self.assertNotIn("coordinator", role[0].lower(), role[0])
+    # ruling 992a (22:16 CST Dec 5, 2026): a cloud session takes its hat lease at start, the same command a local one runs. A tag names
+    # the session for finding it, and is no proof. Red on the old tier line, which names the batch-runner flag and the tag as proof.
+    def test_the_tier_line_names_the_hat_lease_take_command_word_for_word(self):
+        self.assertIn("~/.claude/bin/lease take", hook_role_line(), "the tier line does not name the hat lease take command")
+
+    def test_the_tier_line_no_longer_names_the_batch_runner_merge_role_flag(self):
+        self.assertNotIn("merge --role batch-runner", hook_role_line(), "the tier line still names the batch-runner role flag")
+
+    def test_the_hat_lease_sentence_takes_the_lease_and_names_no_tag_as_proof(self):
+        take = [s for s in sentences(hook_role_line()) if "lease take" in s]
+        self.assertEqual(len(take), 1, "expected one sentence that takes the hat lease, found %d: %r" % (len(take), take))
+        self.assertNotIn("cs-build:batch-runner", take[0], "the hat-lease sentence names a tag as the proof: %r" % take[0])
 
     # decision session-tiers: no sentence of the tier line says a coordinator merges; "never merges" is not a merge
     def test_no_sentence_of_the_tier_line_says_a_coordinator_merges(self):
@@ -591,10 +597,12 @@ class SessionStartMergeRoleTests(unittest.TestCase):
     def test_the_hand_off_sentence_does_not_say_any_other_session(self):
         self.assertNotIn("any other session", self.hand_off_sentence().lower(), "the hand-off sentence says any other session hands off")
 
-    def test_the_tier_line_says_the_role_is_recorded_again_after_a_resume(self):
-        # A resumed session keeps its id, but the role file may be gone (a fresh container): the line must not say the call is a one-time act.
-        sentence = merge_role_sentence(hook_role_line())
-        self.assertIn("resume", sentence.lower(), sentence)
+    def test_the_hat_lease_sentence_says_a_resumed_session_takes_its_lease_again(self):
+        # A resumed session keeps its id, and a resume may follow a fresh container: the take sentence says to take the lease again, so the
+        # take is not read as a one-time act. ruling 992a re-points the old role sentence to the take sentence. Scope first: one take sentence.
+        take = [s for s in sentences(hook_role_line()) if "lease take" in s]
+        self.assertEqual(len(take), 1, "expected one sentence that takes the hat lease, found %d: %r" % (len(take), take))
+        self.assertIn("resume", take[0].lower(), take[0])
 
     # ruling Q2 (decision draft-until-reviewed, owner, 12:58 CST Nov 16, 2026): a lane marks its own draft PR ready once. The role record is
     # still taken again after a resume, so every other "once" in the line stays out.
