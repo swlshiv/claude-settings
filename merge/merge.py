@@ -9371,7 +9371,8 @@ def idle_lanes(live, repo_dir=None):
 def idle_lanes_read(live, repo_dir=None):
     """merge --idle-lanes -> (exit code, whether the printed report holds an `unknown (` line, the number of lane lines). A report with an unknown line beside a lane or
     a hold exits 0 and is only partly read; idle_lanes_after_merge reads the flag and the lane count to print its owed line. The count includes a lane
-    flagged HOLD, which the summary's "N lanes to archive" leaves out.
+    flagged HOLD, which the summary's "N lanes to archive" leaves out, and a lane held inside the CI wake watch window (build.IDLE_WINDOW_MARK):
+    its merge is too young to archive from, so the pass is still owed for it.
     The report prints lane lines (a lane to archive; a lane whose handoff is not on the record branch ends with
     HOLD and counts only in the summary's "M held", not in "N lanes to archive") and `hold (` lines (a lane not to archive
     now: no cs-step tag, a step off the record branch with no Step trailer on main, or a step still doing under the lane;
@@ -9403,6 +9404,7 @@ def idle_lanes_read(live, repo_dir=None):
     holds = [x for x in entries if x.startswith("hold (")]
     lanes = [x for x in entries if not x.startswith("unknown (") and x not in holds]
     handoff_held = [x for x in lanes if build.IDLE_HOLD_MARK in x]  # lanes whose handoff is not on the record branch
+    windowed = [x for x in holds if build.IDLE_WINDOW_MARK in x]  # lanes whose merge is inside the watch window: the pass is owed for them
     # An unknown entry with no lane or hold beside it is the whole list unread: no summary, so it never reads as an empty list.
     unread = bool(entries) and not lanes and not holds  # exit 1 then, so a caller never reads exit 0 as "no lanes"
     if not unread:
@@ -9416,7 +9418,7 @@ def idle_lanes_read(live, repo_dir=None):
     # No unknown line ends bare: each names what to fix and to read the live file again, so a reader never meets a dead end. The checks above read the raw entries.
     entries = [x + IDLE_UNKNOWN_FIX if x.startswith("unknown (") and not IDLE_FIX_NAMED.search(x) else x for x in entries]
     say(*entries)
-    return (1 if unread else 0), any(x.startswith("unknown (") for x in entries), len(lanes)
+    return (1 if unread else 0), any(x.startswith("unknown (") for x in entries), len(lanes) + len(windowed)
 
 LIVE_PATH = "roadmap/live/live.json"  # triage commits the live file here on origin's roadmap branch at each batch merge
 # The owed line names the command. The could-not-read line deliberately does not (see IDLE_UNKNOWN_FIX) and never says "owed".
@@ -9543,8 +9545,10 @@ def idle_lanes_to_check(root, commit, host, n, body, raw, before=None):
     except (Exception, SystemExit) as e:
         say(f"unknown (the step records could not be read: {type(e).__name__}: {e}, so the merged lane is not named)")
         return
-    landed_marks, _strays, landed_why = build.landed_marks(pathlib.Path(root), commit, "the default branch", steps)  # steps whose Step trailer is on main
-    lines = build.lanes_to_check(steps, slugs, body, raw, None if landed_why else set(landed_marks), lambda: {p["head"]["ref"] for p in host.open_pulls() if p.get("number") != n})
+    landed_at = {}  # step id -> the merge's committer time, from the same log: a lane whose merge is inside the CI wake watch window is held
+    landed_marks, _strays, landed_why = build.landed_marks(pathlib.Path(root), commit, "the default branch", steps, landed_at=landed_at)  # steps whose Step trailer is on main
+    lines = build.lanes_to_check(steps, slugs, body, raw, None if landed_why else set(landed_marks), lambda: {p["head"]["ref"] for p in host.open_pulls() if p.get("number") != n},
+                                 landed_at)
     if lines:
         say(*lines)
 

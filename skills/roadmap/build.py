@@ -237,6 +237,10 @@ IDLE_LANES_LINE = "lanes to archive"
 IDLE_HANDOFF = "roadmap/outbox/%s-handoff.md"
 IDLE_HOLD = "HOLD: handoff %s is not on the record branch"
 IDLE_HOLD_MARK = " HOLD: handoff "
+# A lane whose newest merge is younger than the CI wake merge watch's budget (WATCH_BUDGET_SECONDS) is held, so no lane is
+# archived before the watch of its own merge can wake it. merge counts such a line among the lanes whose pass is still owed.
+IDLE_WINDOW_HOLD = "hold (merge still inside the CI wake watch window until %s; lane %s)"
+IDLE_WINDOW_MARK = "inside the CI wake watch window"
 # A readAt this far past the build time is clock skew; further than that is a bad stamp.
 FUTURE_MINUTES = 5
 # `ready` reads as todo.
@@ -286,6 +290,7 @@ import git_reads  # noqa: E402  the one home of a checkout's GitHub repo, shared
 from shared_names import (  # noqa: E402,F401  REPO_TAG: test_build pins build.REPO_TAG to the shared object  the one home of the tag names and lane head refs, shared with the guard (hooks/shared_names.py)
     ARCHIVE_READY_TAG, BUILD_TAG, LANE_TAG, REPO_TAG, STEP_TAG, TOPIC_TAG, lane_head_refs, repo_tag_names,
 )
+from ci_wake import DEFAULT_DEADLINE as WATCH_BUDGET_SECONDS  # noqa: E402  the one home of the CI wake merge watch's budget (hooks/ci_wake.py)
 sys.path.insert(0, str(LINT))
 try:
     from report_guard import DONE_REF_RE  # noqa: E402  the one home of a source ref in a Done line (lint/report_guard.py)
@@ -478,23 +483,34 @@ def main_ref(repo, branch):
     return None
 
 
+class TrailerLog(list):
+    """step_trailers' rows, with `landed_at`: {commit sha: committer time (epoch seconds) of the first-parent commit that put it
+    on the ref}. A commit a merge brought in takes the merge commit's time, never its own."""
+
+    def __init__(self, rows=(), landed_at=None):
+        super().__init__(rows)
+        self.landed_at = landed_at or {}
+
+
 def step_trailers(repo, ref):
-    """[(step id, commit, pull request or None)] for each `Step:` trailer on `ref`, from one git log.
+    """[(step id, commit, pull request or None)] for each `Step:` trailer on `ref`, from one git log (a TrailerLog).
 
     A commit's pull request is the one whose merge put it on the first-parent line of `ref`. Walking
     that line oldest first, each merge owns the commits its other parents bring that no earlier
     commit on the line already holds. None when git cannot read `ref`.
     """
-    out = git(repo, "log", ref, "--format=%H%x1f%P%x1f%s%x1f%(trailers:key=Step,valueonly,separator=%x2C)%x1e")
+    out = git(repo, "log", ref, "--format=%H%x1f%P%x1f%s%x1f%(trailers:key=Step,valueonly,separator=%x2C)%x1f%ct%x1e")
     if out is None:
         return None
-    parents, subject, steps = {}, {}, {}
+    parents, subject, steps, when = {}, {}, {}, {}
     for rec in out.split("\x1e"):
         fields = rec.strip("\n").split("\x1f")
-        if len(fields) != 4:
+        if len(fields) != 5:
             continue
-        sha, ps, subj, trail = fields
+        sha, ps, subj, trail, committed = fields
         parents[sha], subject[sha] = ps.split(), subj
+        if committed.isdigit():
+            when[sha] = int(committed)
         ids = [t for t in re.split(r"[,\s]+", trail) if t]
         if ids:
             steps[sha] = ids
@@ -502,7 +518,7 @@ def step_trailers(repo, ref):
     while at in parents:
         line.append(at)
         at = parents[at][0] if parents[at] else None
-    owner, seen = {}, set()
+    owner, seen, landed_at = {}, set(), {}
     for sha in reversed(line):
         hit = PR_SUBJECT.search(subject[sha])
         pr = "#" + (hit.group(1) or hit.group(2)) if hit else None
@@ -513,21 +529,29 @@ def step_trailers(repo, ref):
                 continue
             seen.add(x)
             owner[x] = pr
+            if sha in when:
+                landed_at[x] = when[sha]
             stack.extend(parents[x])
         seen.add(sha)
         owner[sha] = pr
-    return [(sid, sha, owner.get(sha)) for sha, ids in steps.items() for sid in ids]
+        if sha in when:
+            landed_at[sha] = when[sha]
+    return TrailerLog(((sid, sha, owner.get(sha)) for sha, ids in steps.items() for sid in ids), landed_at)
 
 
-def landed_marks(repo, ref, branch, steps, with_done=False):
+def landed_marks(repo, ref, branch, steps, with_done=False, landed_at=None):
     """({open step: [pull request or commit]}, [trailer that names no step], why or None). With `with_done` a step
     whose status is done is marked too, so status_drift can read a merged proof for it; the marks that drive the
-    landed rows never pass it."""
+    landed rows never pass it. A dict given as `landed_at` is filled with {step id: the newest committer time (epoch
+    seconds) of the commit that landed one of its trailers (TrailerLog.landed_at)}, for every trailer on `ref`."""
     found = step_trailers(repo, ref) if ref else None
     if found is None:
         return {}, [], "no %s branch in this checkout" % branch if ref is None else "git log failed on " + ref
     marks, strays = {}, []
+    times = getattr(found, "landed_at", {})
     for sid, sha, pr in reversed(found):
+        if landed_at is not None and sha in times:
+            landed_at[sid] = max(landed_at.get(sid, 0), times[sha])
         where = pr or sha[:7]
         if sid not in steps:
             strays.append("%s in %s%s" % (sid, sha[:7], " (%s)" % pr if pr else ""))
@@ -1201,7 +1225,8 @@ def main(argv=None):
         data = load(source)
     info = build_info(repo, source, why)
     ref = main_ref(repo, args.main_branch)
-    marks, strays, unread = landed_marks(repo, ref, args.main_branch, data["steps"] if data else {})
+    landed_at = {}
+    marks, strays, unread = landed_marks(repo, ref, args.main_branch, data["steps"] if data else {}, landed_at=landed_at)
     extra, where = extras(repo, source)
     slug, found = github_slug(repo, extra), homes(repo)
     info["records"] = records(repo, found, slug, args.main_branch)
@@ -1237,7 +1262,8 @@ def main(argv=None):
     for sid, mid, why in unread_files:
         print("%s: %s %s (%s)" % (MOCKUP_UNREAD_LINE, sid, mid, why))
     upkeep(data["steps"], added_at(source), marks, strays if not unread else ["unknown (%s)" % unread], info["live"],
-           slug, repo, args.main_branch, unread, ref, source.ref if source is not None else None, args.sessions_source)
+           slug, repo, args.main_branch, unread, ref, source.ref if source is not None else None, args.sessions_source,
+           landed_at)
     lines = stalled_lines(info["stalled"])
     if lines:
         print("\n".join(lines))
@@ -2093,7 +2119,22 @@ def kept_hold(reason, sid):
     return "hold (kept: %s; lane %s)" % (reason, sid)
 
 
-def idle_lanes(work, steps, marks, slug, repo, main_branch="main", marks_why=None, record_ref=None, trailer_ids=None):
+def watch_window_hold(mine, landed_at, sid, now):
+    """The hold line for lane `sid` when the newest landing among its steps `mine` ({step id}) is younger than the watch budget,
+    else None. `landed_at` is {step id: epoch seconds} (landed_marks); a step with no time is not aged, so a lane with no merge
+    commit to age is never held. A merge exactly the budget old is released."""
+    times = [landed_at[k] for k in mine if k in (landed_at or {})]
+    if not times:
+        return None
+    end = max(times) + WATCH_BUDGET_SECONDS
+    if now.timestamp() >= end:
+        return None
+    until = datetime.datetime.fromtimestamp(end, datetime.timezone.utc).strftime("%H:%M:%SZ")
+    return IDLE_WINDOW_HOLD % (until, sid)
+
+
+def idle_lanes(work, steps, marks, slug, repo, main_branch="main", marks_why=None, record_ref=None, trailer_ids=None,
+               landed_at=None):
     """Entries for each idle lane of this repo, sorted: `<session id> (<steps>; topic <topic or ->)` to archive, or
     `hold (<reason>; lane <session id>)` for a lane not to archive now: no cs-step tag, a step that is neither on the
     record branch nor named by a Step trailer on main (that reason ends `; also tagged <tags>` when the lane carries
@@ -2111,6 +2152,9 @@ def idle_lanes(work, steps, marks, slug, repo, main_branch="main", marks_why=Non
     lane row of this repo carries a SESSION_BUCKETS name, the list reads unknown. `marks_why` is landed_marks' why:
     when main could not be read, no step can be shown landed, so the list reads unknown. `trailer_ids` is the set of
     step ids named by a Step trailer on main; left out, it is read from main when a lane's step is off the record branch.
+    `landed_at` is landed_marks' {step id: epoch seconds of the merge that landed it}: a lane that would be listed, plain or
+    joint, reads `hold (merge still inside the CI wake watch window until <time>; lane <session id>)` instead when its
+    newest merge is younger than WATCH_BUDGET_SECONDS by the build's clock. It runs no process and reads no file.
 
     A listed lane tagged cs-archive-ready:<slug> is held, `HOLD: handoff <slug> is not on the record branch` after its
     entry, when roadmap/outbox/<slug>-handoff.md is no file on `record_ref` (the record branch as a git ref). A slug that
@@ -2171,6 +2215,7 @@ def idle_lanes(work, steps, marks, slug, repo, main_branch="main", marks_why=Non
         # A negative count is not a time that could be read as "nothing unarchived". Other wrong types stay as joint_pulls reads them (no joint line).
         if row["id"] not in kept and type(epoch) is int and epoch < 0:
             return ["unknown (session %s has an unarchived_epoch below 0: %r)" % (row["id"], epoch)]
+    now = datetime.datetime.now(datetime.timezone.utc)
     out, listed = [], []
     for row in ours:
         tags = [t.strip() for t in row["tags"] if isinstance(t, str)]
@@ -2218,6 +2263,10 @@ def idle_lanes(work, steps, marks, slug, repo, main_branch="main", marks_why=Non
             out.append("hold (step %s still doing under this lane; set the step's status to todo or done; lane %s)"
                        % (" ".join(doing), sid))
             continue
+        window = watch_window_hold(mine, landed_at, sid, now)
+        if window:
+            out.append(window)
+            continue
         if joint:
             entry = "joint (close %s; archive %s; archive lane %s)" % (
                 " ".join("#%d" % p["number"] for p in joint),
@@ -2264,18 +2313,19 @@ def idle_lanes_report(repo, live, record_branch=None, main_branch="main"):
     if source is None:
         return ["unknown (%s)" % why]
     ref = main_ref(repo, main_branch)
-    marks, _strays, unread = landed_marks(repo, ref, main_branch, steps)
+    landed_at = {}
+    marks, _strays, unread = landed_marks(repo, ref, main_branch, steps, landed_at=landed_at)
     extra, _where = extras(repo, source)
     slug = github_slug(repo, extra)
     work = live_work(live, steps, slug)
     marks = add_marks(marks, pull_landed_marks(repo, ref, steps, work))
-    return idle_lanes(work, steps, marks, slug, repo, main_branch, unread, source.ref)
+    return idle_lanes(work, steps, marks, slug, repo, main_branch, unread, source.ref, landed_at=landed_at)
 
 
 SESSION_LINK = re.compile(r"claude\.ai/code/(session_[A-Za-z0-9_]+)")
 
 
-def lanes_to_check(steps, slugs, body, raw, landed, open_heads):
+def lanes_to_check(steps, slugs, body, raw, landed, open_heads, landed_at=None):
     """Lines for the lanes behind the merged steps `slugs`, for a merge whose live file could not list the idle lanes
     (stale, missing or unreadable). The lane is the step record's `lane`, else the last session link in the pull request
     `body`. `raw` is the live file parsed, or None; `landed` is the set of steps whose Step trailer is on main (landed_marks), or None
@@ -2284,7 +2334,10 @@ def lanes_to_check(steps, slugs, body, raw, landed, open_heads):
     the lane is done. No line for a lane that is still working (its row is not completed or review ready, a step outside `slugs` is doing
     under it and has no Step trailer on main, or an open pull is on its head; a step in `slugs` just landed, so its doing record does not hold the lane) or archived. A session in keepSessions (read at any age) prints one hold
     line; a keepSessions that could not be read, or a live file that could not be read (`raw` None), prints an unknown line for a lane not already
-    skipped as working. Reads only what the caller loaded."""
+    skipped as working. A lane whose newest merge among its steps is younger than the watch budget (`landed_at`, landed_marks'
+    {step id: epoch seconds}) reads a window hold (watch_window_hold) in place of the check line, before the open pulls are
+    read. Reads only what the caller loaded."""
+    now = datetime.datetime.now(datetime.timezone.utc)
     keep, keep_why = keep_sessions(raw) if raw is not None else ({}, None)
     rows = {r["id"]: r for r in raw.get("sessions") or [] if isinstance(r, dict) and isinstance(r.get("id"), str)} \
         if raw is not None and isinstance(raw.get("sessions"), list) else {}
@@ -2329,6 +2382,10 @@ def lanes_to_check(steps, slugs, body, raw, landed, open_heads):
             out.append(kept_hold(keep[sid], sid))
             continue
         mine = {slug} | {k for k, d in steps.items() if isinstance(d.get("lane"), str) and d["lane"].strip() == sid}
+        window = watch_window_hold(mine, landed_at, sid, now)
+        if window:
+            out.append(window)
+            continue
         heads = heads_read()
         if heads is not None and {h for k in mine for h in lane_head_refs(k)} & heads:
             continue
@@ -2377,7 +2434,7 @@ def status_drift(steps, work, repo, main_branch, ref):
 
 
 def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_branch="main", unread=None, ref=None,
-           record_ref=None, sessions_source=LIVE_FILE_SOURCE):
+           record_ref=None, sessions_source=LIVE_FILE_SOURCE, landed_at=None):
     now = datetime.datetime.now(datetime.timezone.utc)
     open_ = open_steps(steps)
     live = {d.get("phase") for _, d in open_ if d.get("status") in LIVE_STATUS and d.get("phase")}
@@ -2418,7 +2475,7 @@ def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_br
             ("dated claims to re-check before a lane starts", dated_claims(open_, now.date())),
             ("page rulings not on their step", unfiled(steps, work)),
             (IDLE_LANES_LINE, idle_lanes(work or {"read": "unknown (no --live file)"}, steps, marks, slug, repo, main_branch, unread,
-                        record_ref)
+                        record_ref, landed_at=landed_at)
              if repo is not None else ["unknown (the checkout was not named)"]),
             ("landed, waiting for a device trial", waiting),
             ("landed, waiting for triage to close", closing),
