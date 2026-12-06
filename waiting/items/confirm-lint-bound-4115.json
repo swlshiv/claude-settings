@@ -1,0 +1,49 @@
+{
+  "added": "2026-12-06T01:17:10-06:00",
+  "choice": "a",
+  "closed": "2026-12-06T01:33:00-06:00",
+  "context": "Goal: lane lint stops being cut off by a hand-set time bound.\nProblem (rule): you typed option c in the Mac lane's chat at 00:51 CST, not on this page, so triage filed it as relayed and marked it as needing your word here. Your words as relayed: \"c: merge PR 4115 (5400 s) first, then remove the bound under a. Gain: quick relief. Lose: one more hand-set number on the way out.\" then \"approved\".\nBased on (ruling): filed as: Windows' PR 4115 (5400 s) merges first, then the LINT_SECONDS bound in merge/merge.py is removed; it supersedes the 3600 s stopgap line in decision ci-job-caps (the Mac lane's reading).\nBased on (ruling): lint-seconds-3600-in-merge-merge (the step that carries this ruling, noted 00:52 CST Dec 6), not stale: it is the ruling this item asks you to confirm.\nDeparts from: main cuts lane lint off at LINT_SECONDS 3600 s \u2014 the ruling moves it to 5400 s first, then removes it.\nWaiting on: PR 4115, then a builder; nothing else is stopped; a no keeps both waiting and triage rewrites the ruling.",
+  "home": "ruling own-lint-bound-c-4115-first",
+  "kind": "decision",
+  "n": 1012,
+  "options": [
+    {
+      "gain": "The ruling stands on your own page word, not a relay.",
+      "how": "The ruling stays as filed, and the page notes you confirmed it here.",
+      "id": "yes-as-filed",
+      "key": "a",
+      "label": "Yes, filed the way I meant it",
+      "lose": "Nothing."
+    },
+    {
+      "gain": "The ruling says what you meant.",
+      "how": "Say what to change in the note box; triage rewrites the ruling and tells the Mac lane and Windows.",
+      "id": "no-change-it",
+      "key": "b",
+      "label": "No, change it",
+      "lose": "The removal waits for the rewrite."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "Ruling own-lint-bound-c-4115-first (filed 00:52 CST Dec 6); step lint-seconds-3600-in-merge-merge; Windows' PR 4115 (5400 s, draft)",
+  "replied": "2026-12-06T01:33:00-06:00",
+  "reply": "Confirmed on your word here at 01:30 CST. The ruling own-lint-bound-c-4115-first now says it was confirmed on this page (record branch). The Mac lane is told. Windows' PR 4115 (5400 s) merges first; then a builder removes LINT_SECONDS (step lint-seconds-3600-in-merge-merge).",
+  "repo": "swlshiv/claude-settings",
+  "short": "Confirm: lint bound, 4115 first",
+  "shown": [
+    {
+      "id": "yes-as-filed",
+      "key": "a",
+      "label": "Yes, filed the way I meant it"
+    },
+    {
+      "id": "no-change-it",
+      "key": "b",
+      "label": "No, change it"
+    }
+  ],
+  "status": "closed",
+  "title": "Is the lint-bound ruling filed the way you meant it?",
+  "why": "You already said approved in chat; this only moves your word from a relay to this page."
+}

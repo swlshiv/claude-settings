@@ -1,0 +1,49 @@
+{
+  "added": "2026-12-06T01:21:00-06:00",
+  "choice": "a",
+  "closed": "2026-12-06T01:31:30-06:00",
+  "context": "Goal: you can see at once which items still wait on you.\nProblem (rule): the page puts any item with a saved answer under Answered, even when you saved \"none of these\" and a reply is owed (998, 1001, 1004 to 1007, 324). The page frees an item only when triage deletes your saved answer record for it (page.html releaseReopened, line 1307). Triage does not write or delete your answers unasked, so those items stay hidden among the answered ones.\nBased on (read): an audit read of page.html and the steps at 01:19 CST (not rechecked): the fix step answered-returns-waiting-question has sat ready with no lane since Nov 13; the page-side fold PRs 2317 and 2756 and the age-out PR 3327 were closed unmerged with no reason recorded.\nBased on (ruling): ruled:own-goal-dont-wait-on-me (2026-11-14), \"Nothing can't be undone don't wait on me\": not stale, and it may already cover option a, since deleting an answers record is undoable (your saved words are in the waiting copy in git, commit bb4e8407c7, and are copied into the item first). I still ask because my standing rule is never to write the page's answers records; if you say yes I act at once, and if you say no I leave them.\nDeparts from: main's page treats any saved answer as answered and triage never deletes one \u2014 option a lets triage delete it, after copying your words into the item.\nWaiting on: nothing is stopped; the page fix needs a lane the Sim Manager names; option a is done by triage at once.",
+  "home": "ruling own-1013-a-reopen-by-hand",
+  "kind": "decision",
+  "n": 1013,
+  "options": [
+    {
+      "gain": "The items that wait on you show up as waiting today, before any page fix.",
+      "how": "For each open item you answered with \"none of these\" or a note, triage copies your saved words into the item's text, then deletes your answers record so the item returns to its tier. Your words stay on the item.",
+      "id": "reopen-by-hand-keep-words",
+      "key": "a",
+      "label": "Yes, reopen them by hand now and copy your words into each item first",
+      "lose": "Your answers record is deleted (the words are kept on the item); this repeats after each of your answers until the page is fixed."
+    },
+    {
+      "gain": "Your records are never touched by hand.",
+      "how": "Triage deletes nothing; the page fix lane builds the open marker for answered items.",
+      "id": "wait-for-page-fix",
+      "key": "b",
+      "label": "No, leave them until the page is fixed",
+      "lose": "Eight items stay hidden among the answered ones until the fix lands, with no date."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "Your gripe at 01:15 CST Dec 6 (relayed by the Sim Manager, with a screenshot); step answered-returns-waiting-question (ready, no lane, unbuilt since Nov 13); steps answered-open-check, answered-section-folded, answered-lines-age-out; PRs 2317, 2756, 3327 (closed unmerged); audit agent ac9a151357337b0a0 (Explore, sonnet), 01:19 CST",
+  "replied": "2026-12-06T01:31:30-06:00",
+  "reply": "Done at 01:31 CST. Your saved words are copied into the text of items 324, 398, 998, 1001, 1004, 1005, 1006 and 1007, then your saved answer records for them are deleted, so each returns to its tier as open. Filed as ruling own-1013-a-reopen-by-hand. This repeats after each answer of yours until the page fix (step answered-returns-waiting-question, the Sim Manager's lane) lands. Item 398 holds your note asking the Sim Manager to review every question still posed to you for staleness; I have not seen that done, so it stays open.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Reopen answered items by hand",
+  "shown": [
+    {
+      "id": "reopen-by-hand-keep-words",
+      "key": "a",
+      "label": "Yes, reopen them by hand now and copy your words into each item first"
+    },
+    {
+      "id": "wait-for-page-fix",
+      "key": "b",
+      "label": "No, leave them until the page is fixed"
+    }
+  ],
+  "status": "closed",
+  "title": "May triage reopen the items that still wait on you, by hand, until the page is fixed?",
+  "why": "It shows what waits on you today, and your words stay on the item; the page fix has no lane and no date."
+}

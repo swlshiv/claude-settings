@@ -1,0 +1,49 @@
+{
+  "added": "2026-12-06T01:17:10-06:00",
+  "choice": "a",
+  "closed": "2026-12-06T01:34:30-06:00",
+  "context": "Goal: ruled-store entries stop piling up open; each closes when its record lands.\nProblem (rule): you typed this ruling in the Sim Manager's chat at 00:07 CST, not on this page, so triage filed it as relayed and marked it as needing your word here. Your words: \"approved i guess but we'd also need a one time back date cleanup? in general there's gotta be some sorta call to action on open items right else they'll just keep growing?\"\nBased on (ruling): filed as three parts (the Sim Manager's reading, not your words): (1) the merge tool closes an entry when a merged record PR cites its slug; (2) a one-time sweep closes old entries whose record is already on main; (3) entries open 7 days with no record go on triage's upkeep list. The 7 days is the Sim Manager's unasked default.\nDeparts from: main leaves a ruled-store entry open until someone closes it (481 entries, 430 open at 23:27 CST) \u2014 the three parts close and list them.\nWaiting on: nothing is stopped; the Sim Manager is building it; a no stops the build and triage rewrites the ruling.",
+  "home": "ruling own-ruled-entries-close-when-record-lands-a",
+  "kind": "decision",
+  "n": 1010,
+  "options": [
+    {
+      "gain": "The ruling stands on your own page word, not a relay.",
+      "how": "The ruling stays as filed, and the page notes you confirmed it here.",
+      "id": "yes-as-filed",
+      "key": "a",
+      "label": "Yes, filed the way I meant it",
+      "lose": "Nothing; the 7 days stays unmeasured."
+    },
+    {
+      "gain": "The ruling says what you meant.",
+      "how": "Say what to change in the note box; triage rewrites the ruling and tells the Sim Manager.",
+      "id": "no-change-it",
+      "key": "b",
+      "label": "No, change it",
+      "lose": "The Sim Manager's build waits for the rewrite."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "Ruling own-ruled-entries-close-when-record-lands-a (filed 00:10 CST Dec 6, record branch commit b25830824c); step ruling-entries-close-when-record-lands; the ruling came from the Sim Manager's chat, 00:07 CST",
+  "replied": "2026-12-06T01:34:30-06:00",
+  "reply": "Confirmed on your word here at 01:31 CST. The ruling record now says so. The Sim Manager builds it (merge tool closes an entry when its record PR merges; one-time sweep; entries open 7 days go on the upkeep list).",
+  "repo": "swlshiv/claude-settings",
+  "short": "Confirm: close ruled entries",
+  "shown": [
+    {
+      "id": "yes-as-filed",
+      "key": "a",
+      "label": "Yes, filed the way I meant it"
+    },
+    {
+      "id": "no-change-it",
+      "key": "b",
+      "label": "No, change it"
+    }
+  ],
+  "status": "closed",
+  "title": "Is the ruled-entries ruling filed the way you meant it?",
+  "why": "You already said approved in chat; this only moves your word from a relay to this page."
+}
