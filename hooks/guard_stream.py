@@ -13,7 +13,7 @@ import sys
 from guard_core import (
     ASSIGNMENT, DURATION, PATH_PREFIX, PLAYWRIGHT_PS_SHELLS, PosixScript, PowerShellScript, _absolute,
     _checkout_root_by_stat, _pwsh_script, _run_dir, _segment_cd_target, _skip_assignments_and_keywords,
-    _wrapper_flags, backgrounding_amp, basename, bare_words, command_indexes, inline_script, inner_commands,
+    _wrapper_flags, backgrounding_amp, backgrounding_amp_spots, basename, bare_words, command_indexes, inline_script, inner_commands,
     is_powershell, redirect_width, refuse, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
 )
 from guard_env import _substitutions
@@ -779,6 +779,7 @@ def _full_lint_stage(segment: str) -> str:
 HEAVY_SELECTOR_TAIL = (".github", "scripts", "touched-tests.py")
 GUARD_NARROWING = re.compile(r"(?:GUARD_FAMILY|MUTATE_ONLY)=.")   # GUARD_SHARD is a slice of the whole run, no narrowing
 SHELL_INTERPRETER = re.compile(r"(?:ba|da|z)?sh$")
+NO_EXEC_FLAG = re.compile(r"-[A-Za-z]*n[A-Za-z]*")
 FULL_LINT_WORDS = ("cheap-lints", "ci-job", "merge")
 _HEAVY_SUITES = []   # one entry once read: (HEAVY, GUARD_SUITE), or None when the list cannot be read
 
@@ -874,9 +875,14 @@ def _suite_stage(segment: str, folder_of=lambda: None, exported: bool = False) -
     index = _skip_uv_run(tokens, index)
     if index >= len(tokens):
         return ""
+    spots = backgrounding_amp_spots(segment, tokens, index)
+    if spots:   # the words after a job's `&` (`& echo $!`) belong to another command, never to this run's narrowing
+        tokens = spots[0][2]
     word = basename(tokens[index]).removesuffix(".exe")
     script = _script_run(tokens, index)
     if not script and SHELL_INTERPRETER.match(word):
+        if any(NO_EXEC_FLAG.fullmatch(token) for token in tokens[index + 1:]):   # `sh -n file` reads the script and runs no case
+            return ""
         script = _script_operand(tokens, index)
     if not script and word.endswith(".sh"):
         script = tokens[index]
