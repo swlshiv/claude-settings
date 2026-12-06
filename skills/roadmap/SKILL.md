@@ -7,8 +7,10 @@ A repo has one page. Its Status tab shows the repo's plan from its homes. This
 skill publishes no page. The script makes one marked roadmap block, and the page writer splices
 it into the live page (see "Publish the roadmap block"). The old roadmap URL retires: it gets no more
 publishes. The page's URL is the link of the `waiting-page` role entry in `artifacts` of the layout extras file. The old `waiting-page` key is the fallback. The `roadmap` key there
-is the `{map, github}` object build.py reads, never a URL. The tab stores
-no copy: each panel prints the commit it read, or "unknown" and why.
+is the `{map, github}` object build.py reads, never a URL. The Status tab shows three lists: work in progress,
+recently landed and open items. The block holds no step text: it holds the open step count, the work in progress,
+the landed log and the commit each list read, or "unknown" and why. The open steps are database rows
+(`--db-delta`, below).
 
 ## Build
 
@@ -21,9 +23,19 @@ With no flag, an extras file that cannot be read warns and reads `roadmap`. A `r
 not a plain git branch name stops the script.
 
 `--block` writes only the roadmap block, the text between `<!-- roadmap:data -->` and `<!-- /roadmap:data -->`. It holds
-`window.ROADMAP_DATA` and `window.ROADMAP_BUILD`, and never a database stand-in. With no record branch,
-`ROADMAP_DATA` is null and the Status tab says the plan is unknown. Without `--block` the roadmap build script writes
-the whole old read-only page. Nothing publishes it.
+`window.ROADMAP_DATA` and `window.ROADMAP_BUILD`, and never a database stand-in. `ROADMAP_DATA` is `{open, read}`: the count of
+steps whose status is not `done`, `dropped` or `done-obsolete`, and the commit the steps were read at. With no record branch,
+`ROADMAP_DATA` is null and the Status tab says the plan is unknown. `ROADMAP_BUILD` holds the stamps, the live work, the
+`stalled` read with its rows (`steps`, `paused` and `active`, each with the step's title, the paused ones with their
+pause details), the landed marks and `landedLog`. The health, records and ready reads are not in the block; the ready list
+stays on the printout. `landedLog` is the last 50 merged rows of the live file's `landedPulls`, newest merge first; with no live file or no
+`landedPulls` list it is the text "unknown (why)", never an empty list. Without `--block` the roadmap build script writes
+the whole old read-only page, with every read. Nothing publishes it.
+
+`--db-delta OUT_DIR --db-listing DIR` also writes what the page writer changes in the page's database
+(skill waiting-page, "Update the roadmap block", step 6): `<id>.json` for each open step that is new or whose record
+file differs from its file in DIR, and `deletes.json` for the ids in DIR that are no longer open. An empty DIR gives the
+full seed. A build that could not read the steps writes neither.
 
 - **On the record branch.** The checkout stands on the record branch: the roadmap build script reads the working
   tree. Build after each edit to `roadmap/data/`.
@@ -58,7 +70,7 @@ grant (decision `agent-model-cap`).
 
 ## Records and health
 
-The Records view shows Health, then each listed record kind (decisions, debts, plans): its count, as
+The full page's Records view (the old viewer; the Status tab has none, and `--block` leaves them out) shows Health, then each listed record kind (decisions, debts, plans): its count, as
 `ls | wc -l` counts it, and its newest five entries by add commit, linked to GitHub. In a shallow
 clone the newest list reads "unknown", because the history stops before the files were added.
 
@@ -69,9 +81,10 @@ home yet, and the session board's store lives on one machine, so both read "unkn
 
 ## Live work
 
-The Status tab's Live work line shows each open project thread's state (asking in its chat, working,
-ready for review, failed, stopped) and the open pull requests, folded to one line of counts. Its body
-lists the threads, the pull requests and the branches. The roadmap build script cannot reach project threads or
+The Status tab's "Threads and pull requests" line, closed under the work in progress steps, shows each open project thread's state
+(asking in its chat, working, ready for review, failed, stopped) and the open pull requests, folded to one line of counts. Its body
+lists the threads, the pull requests and the branches. A step that a thread (its `step` key) names and that is `doing` or `active`
+is in progress, with the thread's title as its lane. The roadmap build script cannot reach project threads or
 GitHub, so the publisher reads them just before the build and passes one file:
 
     merge --reviewed --json     # one run before the build; its whole output goes under live.json's "ledger" key
@@ -95,9 +108,11 @@ GitHub, so the publisher reads them just before the build and passes one file:
   the pull, `reviewLog` when the pull has a posted review log. The stale-draft row skips a draft with either
   true, matched by pull number. A present key must be a JSON bool (`null` counts as non-bool); a pull row with a non-bool value is skipped, so the
   stale-draft, pair, unlaned and lanes-to-archive rows read unknown. `branches`: lane branches with no open pull request.
-- `landedPulls` (optional, beside the keys above): `[{"number", "branch", "head"?, "merged"?, "replacedBy"?}]`, the repo's pull
+- `landedPulls` (optional, beside the keys above): `[{"number", "branch", "head"?, "merged"?, "replacedBy"?, "title"?, "mergedAt"?, "url"?}]`, the repo's pull
   requests closed in the last 14 days whose base is the default branch, each with its head ref (`branch`), head sha
-  (`head`), GitHub's `merged` flag and, for a pull closed as replaced, `replacedBy` (the replacing pull's number). Triage's live-file brief must fill it; see "A merge marks a step".
+  (`head`), GitHub's `merged` flag and, for a pull closed as replaced, `replacedBy` (the replacing pull's number). A merged pull also
+  carries `title`, `mergedAt` (GitHub's `merged_at`, an ISO time with a zone) and optionally `url` (https): the Recently landed list
+  draws them. A merged row with none of them still lists, as "title not read" or under "Merge time not read". Triage's live-file brief must fill it; see "A merge marks a step".
 - `sessions`: `list_sessions`, every page, each row copied as it comes with only these fields.
   `status_bucket` is the bucket list_sessions returns (`SESSION_STATUS_BUCKET_WORKING`, `_BLOCKED`, `_REVIEW_READY`, `_COMPLETED`, `_FAILED`);
   it is optional, and a row without it reads as not completed. The upkeep list reads the rows for steps

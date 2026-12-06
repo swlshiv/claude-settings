@@ -39,7 +39,9 @@ unmeasured.
 
 The roadmap build makes the Status tab's data, the roadmap block. The page writer alone
 publishes the page file, so the repo has one page and one publisher. The skill roadmap publishes nothing.
-The Status tab draws each phase id that its steps use, and a step with no phase goes under "No phase".
+The Status tab shows three lists: work in progress, recently landed and open items (owner, page item 988, 18:25 CST Dec 5).
+The block holds the first two and the open step count. The open steps themselves are database rows, one document
+`steps/<id>` each, which the page writer writes (step 6).
 
 1. Build the roadmap block: `python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --block --out <block file>`
    (add `--live <file>` as the skill roadmap says). The live file's pull rows carry `createdAt` (GitHub's
@@ -47,7 +49,7 @@ The Status tab draws each phase id that its steps use, and a step with no phase 
    A pull is `held` when the batch runner's hand-in or hold list names it.
    A pull is `reviewLog` when it has a posted review log. Both are JSON bools, omitted when false or unknown.
    Its item rows carry `lane` when the page item has one. Its `landedPulls` rows are the pull requests
-   closed in the last 14 days with the default branch as base, each with `number`, `branch`, `head` and `merged`, and `replacedBy` on a pull the tool closed as replaced (the number in its newest pointer comment, `Replaced by #N`). Exit 1 with `todo step with an open PR`
+   closed in the last 14 days with the default branch as base, each with `number`, `branch`, `head` and `merged`, `title` and `mergedAt` (GitHub's `merged_at`) on a merged pull, which the Recently landed list reads, and `replacedBy` on a pull the tool closed as replaced (the number in its newest pointer comment, `Replaced by #N`). A merged row with no `title` or `mergedAt` reads "not read" on the page, never a made-up value. Exit 1 with `todo step with an open PR`
    lines still writes a valid block: splice and publish as usual, then set each named step to `doing`. Exit 1
    with `stalled step:` lines does the same: splice, publish, then dispose each one (a step: set it `todo` or
    `done`, or write its `paused` field; an item: re-route it, close it, or resume its lane). The unknown
@@ -60,11 +62,29 @@ The Status tab draws each phase id that its steps use, and a step with no phase 
    unclosed one. A page that predates the roadmap block has none: first carry it into the template
    (`splice.py --page <skill folder>/page.html --carry <live page> --out <carried page>`), then splice
    the block into `<carried page>`.
-4. Publish `<new page>` to the same URL with the capabilities `db` and `{comments: {}}`. One publish
+4. Publish `<new page>` to the same URL with the capabilities `db` (with the `steps` write rule of step 6) and `{comments: {}}`. One publish
    at a time, never with `force`. Whether the database stays is unmeasured until the step 4 live
    check of "Update a repo's pages".
 5. A design republish ("Add a design", step 5) is the same act the other way: it changes only the
    `designData` block of the live page and keeps the roadmap block.
+6. Write the open steps to the database, so Open items has rows. The block holds none of their text.
+   - Make the delta: `python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --out <page file> --db-listing <listing folder> --db-delta <delta folder>`.
+     `<listing folder>` holds the step files the writer last wrote, `<id>.json` each, and is empty on a first seed.
+     `<delta folder>` gets `<id>.json` (the record file, byte for byte) for each open step that is new or differs from its
+     listing file, and `deletes.json`, the ids the listing holds that are no longer open (a step that is `done`, `dropped` or `done-obsolete`,
+     or gone from the record). A build that could not read the steps writes no delta and no delete list.
+     A step file over the database's 256 KiB document limit is named on the printout; it is still in the delta.
+   - Read each delta file first (the read rule: nothing is written that was not read; a busy day's delta is about 0.8 MB). Then write
+     with `ArtifactData` `batch`: a `set` of `steps/<id>` with the file's JSON for each file, and a `delete` of `steps/<id>` for each id in
+     `deletes.json`. A first seed is about 2.75 MB for 1,455 steps, so write it in slices of about 100 steps per wake. The page counts the
+     rows against the block's open count and says "N steps not loaded yet" until they match.
+   - After each slice, copy the files it wrote into `<listing folder>` and remove the listing files of the ids it deleted, so the next
+     delta is against what the database holds. A slice that failed copies nothing.
+   - The collection's write rule: the database lets Contributors and above write shared documents unless a rule raises the path, and
+     Viewers and Commenters never write. Publish with the rule `{path: "steps", read: "view", write: "admin"}` in the `db` capability, so only
+     Editors and above write `steps`. The caps the capability states: a document body of at most 256 KiB, 25,000 documents in all. The
+     total size cap of an artifact's database is not stated, so whether 2.75 MB fits it is unmeasured: a write refused with
+     `quota_exceeded` is reported to the owner, never retried and never read as written.
 
 Page URL keys and the retired roadmap URL: skill `roadmap`, first paragraph.
 
@@ -99,7 +119,7 @@ else their old `waiting-page` keys, read by `live_pages()` in `~/.claude/lint/la
    the `items` and `answers` of that page's own artifact, fetched as "Keep a copy in the repo" step 2 does (`ArtifactData list`
    on that page's `url`, `.complete` after each last page), never this repo's copy. It writes nothing. Hold the republish on any exit but 0, as in the other two
    republish routes (exit 4 a held item, exit 3 `checks unknown`, exit 2 no page file). Republish `<new page>` to the same URL
-   with the capabilities `db` and `{comments: {}}`, one publish at a time, never with `force`. A
+   with the capabilities `db` (with the `steps` write rule of "Update the roadmap block", step 6) and `{comments: {}}`, one publish at a time, never with `force`. A
    republish of plain `page.html` drops the open items' designs and the Status tab.
    `stale_pages.py` empties both blocks before it compares, so it cannot tell that `designData` was lost: it
    reads such a page current. It does flag an empty roadmap block (`roadmap block: empty on <owner> page`, exit 1):
