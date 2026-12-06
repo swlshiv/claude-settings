@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T03:19:00-06:00",
+  "id": "worktree-agent-base-not-main",
+  "title": "An agent spawned with worktree isolation starts from the spawning checkout's HEAD, not from main",
+  "why": "Windows mails c724bd7c32de (02:48 CST) and 680a359b5071 (02:57 CST), Dec 6, not read first-hand. Sighting 1, about 02:30 CST: PC lane guard-split built step agent-whole-heavy-suite-barred on PR 4397's head and had to cherry-pick five commits onto main as branch agent-heavy-suite-clean before opening PR 4419. Sighting 2: PC lane roles, a builder for step nothing-acts-on-a-red-main lane 2 (ci-wake-merge-commit), started its worktree from the lane's checkout on PR 4414's branch, so its branch carried PR 4414's commits; the lane rebuilt a clean branch (02:57 CST). A lane standing on a PR branch gives its new agent that PR's commits.",
+  "source": "Windows mails c724bd7c32de and 680a359b5071 (lanes guard-split and roles, PC); not read first-hand by triage.",
+  "note": "Wanted: a check or a brief rule so an agent's new branch is cut from origin/main unless the brief names another base. Prior-work check by triage 03:19 CST (grep of the steps for worktree isolation and the spawning checkout): no existing home; nearest are harness-worktree-git-probe (the harness's own refusal, a different gap) and resume-finished-builder. Windows names the same class as step one-pusher-per-branch (no step file by that slug on the record branch; unknown). The builder checks first whether the harness fixes the base (then raise it upstream, like harness-worktree-git-probe) or a brief rule or a spawn check can set it; measure how often a lane stands on a PR branch when it spawns. Not started; no builder."
+}
