@@ -6,6 +6,8 @@ Modes:
   session's inbox file (decision owner-feedback-inbox).
   A prompt whose first word is `override` also grants a one-act owner override, and the rest is the
   reason, logged to guard.log. `override <n>[m|h]` and `override off` mean that only as the whole prompt.
+  The owner's `in service <name>`, `in service here <name>` and `in service off [<name>]` words print one line too
+  (override.grant_service; decision in-service).
   A plain typed ask that holds the word `override` may grant one too, after a model call
   (decision owner-override; hooks/override.py). It prints one more line.
   When the session's folder is gone, it also prints a line that says so.
@@ -142,11 +144,28 @@ def fill(text, at):
     return text
 
 
+def service_line(result):
+    """The context line for an in service result (override.grant_service): the grant, its end, or the name no grant may
+    take. Each names the name, so the owner sees every change to what is in service."""
+    kind, name = result[0], result[2]
+    if kind == "service":
+        reach = "this session and its agents" if result[3] else "every session"
+        return ("In service: %s is off for %s until you type `in service off %s`. Each lift prints `in service: %s`."
+                % (name, reach, name, name))
+    if kind == "service-off":
+        if not name:
+            return "In service: all ended (%d)." % result[3]
+        return "In service: %s ended." % name if result[3] else "In service: %s was not in service." % name
+    return "In service: %s grants nothing: %s." % (name, result[3])
+
+
 def override_line(result):
     """The context line for a grant() result: names the override and when it ends, Central time."""
     kind, until = result[:2]
     if kind == "off":
         return "Override: ended."
+    if kind in ("service", "service-off", "service-refused"):
+        return service_line(result)
     if kind == "opus-off":
         return "Opus override: ended."
     if kind == "model-off":
@@ -414,6 +433,9 @@ def grant_override(raw, at):
         import override
         result = override.grant(hook.get("session_id"), hook.get("prompt"), at,
                                 transcript=hook.get("transcript_path"), source=hook.get("source"))
+        if result is None:  # the owner's `in service ...` words: no override form reads them, and no judge is called
+            result = override.grant_service(hook.get("session_id"), hook.get("prompt"), at,
+                                            transcript=hook.get("transcript_path"), source=hook.get("source"))
         if result is None:
             result = override.grant_model_ask(hook.get("session_id"), hook.get("prompt"), at,
                                               transcript=hook.get("transcript_path"),

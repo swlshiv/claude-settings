@@ -196,7 +196,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `glossary-meets-owner-halfway` | Owner, 2026-11-01 18:46 CST: a session reads what the owner types by meaning, and the glossary keeps one name per thing. | [`docs/decisions/glossary-meets-owner-halfway.md`](../docs/decisions/glossary-meets-owner-halfway.md) |
 | `gone-workspace-derived-data` | The machine-wide sweep (`the-janitor-is-one-machine-wide-sweep`) removes an Xcode DerivedData folder whose project no longer exists. | [`docs/decisions/gone-workspace-derived-data.md`](../docs/decisions/gone-workspace-derived-data.md) |
 | `gripe-loop` | Gripe loop and the checked ledger push | [`docs/decisions/gripe-loop.md`](../docs/decisions/gripe-loop.md) |
-| `gripe-solved-by-noncompliance` | Owner, 2026-11-22 23:28 CST. | [`docs/decisions/gripe-solved-by-noncompliance.md`](../docs/decisions/gripe-solved-by-noncompliance.md) |
 | `guard-command-position` | One resolver in `hooks/guard_core.py` finds the command word for every rule. | [`docs/decisions/guard-command-position.md`](../docs/decisions/guard-command-position.md) |
 | `guard-guards-mistakes-only` | Owner, 2026-10-17 09:07 CDT, "widen": every guard and check stops Claude's mistakes, never an attacker. | [`docs/decisions/guard-guards-mistakes-only.md`](../docs/decisions/guard-guards-mistakes-only.md) |
 | `guard-hooks-fail-closed` | Owner, 2026-10-12: a guard whose script or python is missing refuses the call. | [`docs/decisions/guard-hooks-fail-closed.md`](../docs/decisions/guard-hooks-fail-closed.md) |
