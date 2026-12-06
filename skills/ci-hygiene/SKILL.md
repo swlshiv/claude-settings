@@ -54,6 +54,7 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    Decision `test-strategy-reset` (a test must not fail on runner speed) holds that split.
 6. **After a merge, read every run the push starts.** A deploy or nightly workflow is not a required
    check. So its failure shows on no PR. See `snippets.md`, section 6.
+   A `merge N --confirm` also starts a watch of its merge commit's push run (the CI wake hook; the CI wait decision, `ci-wait-reads-run-status`). The watch wakes the session only on a verdict that needs a person. On first red, rerun the failed jobs as the line names them (`gh run rerun <id> --failed`), and set one check-in at the rerun's end. On a new break, find an open fix with `merge --touches --run <id>`; with none, open a revert PR as a draft through the normal path. The revert-or-fix pick stays the session's.
 7. **Pin and audit actions.** Pin each third-party action by full commit SHA. Put its version in a
    comment. Set `persist-credentials: false` on each checkout. Run an audit tool in CI, and run the
    same command locally. See `snippets.md`, section 7, for the zizmor command.
