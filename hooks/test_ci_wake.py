@@ -29,6 +29,11 @@ Decision ci-wait-reads-run-status, section "The CI wake-up":
 - Any uncaught error exits 2 with one "unknown" line, never exit 1.
 - A repo with no active workflow wakes once, exit 2, with one CI line on the head sha7. That line is
   what closes the CI wait in the transcript. An unreadable workflow list writes no such line.
+- `merge N --confirm` on a merged PR watches the push run of the merge commit, not the PR head. The
+  merge tool's verdict on that commit (merge/merge.py main_run_verdict, faked by VERDICT_LAUNCHER here)
+  decides the wake: exit 2 with the line `main run <sha9>: <outcome>` for the five outcomes that need a
+  person, exit 0 with no output for the other four. An unmerged PR, or a merge that is not `--confirm`,
+  reads one PR at most and starts no run watch.
 
 Decision ci-wait-reads-run-status ("CI waits read the run status"): the hook never runs
 `gh run watch` (one watch made 131 API calls in 60 s). `watch_run` reads `gh run view <id> --json
@@ -331,10 +336,13 @@ def ready_ping():
         socket.create_connection(("127.0.0.1", int(port)), timeout=10).close()
 
 def rest_pr(p):
-    """One fixture PR as the REST pulls API prints it: REST names only, no GraphQL name."""
-    return {"number": p["number"], "draft": p["isDraft"], "state": p["state"].lower(),
+    """One fixture PR as the REST pulls API prints it: REST names only, no GraphQL name. A merged PR (merge_commit_sha
+    set in the fixture) reads closed, with merged true and its merge commit's sha."""
+    merged = bool(p.get("merge_commit_sha"))
+    return {"number": p["number"], "draft": p["isDraft"], "state": "closed" if merged else p["state"].lower(),
             "html_url": p["url"], "head": {"ref": p["headRefName"], "sha": p["headRefOid"]},
-            "merged": False, "merged_at": None}
+            "merged": merged, "merged_at": "2026-12-05T23:00:00Z" if merged else None,
+            "merge_commit_sha": p.get("merge_commit_sha")}
 
 def job_log(job_id, fx):
     """The job log read, `repos/O/R/actions/jobs/<id>/logs`: the fixture's text for that job (job_logs, keyed by the
@@ -547,13 +555,37 @@ FAST_SLEEP_LAUNCHER = os.path.join(TMP, "fast_sleep.py")
 with open(FAST_SLEEP_LAUNCHER, "w", encoding="utf-8") as f:
     f.write(FAST_SLEEP_SRC)
 
+# The merge tool's verdict on a merge commit (main_run_verdict, merge/merge.py), faked. The hook reaches the merge tool
+# through guard_merge.merge_module(), which caches one module, so this launcher replaces main_run_verdict on that cached
+# object before the hook runs. The fake answers (outcome, line) from the env, and logs its string arguments to a file.
+VERDICT_SRC = r'''
+import json, os, runpy, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[1])))
+import guard_merge
 
-def pr(number, draft=False, branch="hook-wave-2", sha=SHA, repo=None):
+def fake_main_run_verdict(*args, **kwargs):
+    strings = [a for a in args if isinstance(a, str)] + [v for v in kwargs.values() if isinstance(v, str)]
+    with open(os.environ["MAIN_VERDICT_LOG"], "a", encoding="utf-8") as f:
+        f.write(json.dumps(strings) + "\n")
+    return os.environ["MAIN_VERDICT_OUTCOME"], os.environ["MAIN_VERDICT_LINE"]
+
+guard_merge.merge_module().main_run_verdict = fake_main_run_verdict
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+'''
+VERDICT_LAUNCHER = os.path.join(TMP, "main_run_verdict_fake.py")
+with open(VERDICT_LAUNCHER, "w", encoding="utf-8") as f:
+    f.write(VERDICT_SRC)
+
+
+def pr(number, draft=False, branch="hook-wave-2", sha=SHA, repo=None, merge_commit=None):
     out = {"number": number, "isDraft": draft, "headRefName": branch, "headRefOid": sha,
            "state": "OPEN",
            "url": "https://github.com/%s/pull/%d" % (repo or "swlshiv/claude-settings", number)}
     if repo:
         out["repo"] = repo   # answers only a gh call that reaches this repo (the stub's here())
+    if merge_commit:   # a merged PR: its state is MERGED, and merge_commit is the sha the merge put on the base branch
+        out.update(state="MERGED", merge_commit_sha=merge_commit)
     return out
 
 
@@ -563,9 +595,9 @@ def job(name, conclusion):
 
 def run(run_id, name, conclusion, jobs, in_progress_at_list=False, sha=SHA,
         status="completed", ping=False, fail_status=False, in_progress_reads=0,
-        appears_at_list=1, unfinished_to_list=0, early_status=None):
+        appears_at_list=1, unfinished_to_list=0, early_status=None, event="pull_request"):
     out = {"databaseId": run_id, "name": name, "workflowName": name, "headSha": sha,
-           "event": "pull_request", "status": status, "conclusion": conclusion,
+           "event": event, "status": status, "conclusion": conclusion,
            "jobs": jobs, "in_progress_at_list": in_progress_at_list}
     if appears_at_list > 1:
         out["appears_at_list"] = appears_at_list
@@ -715,6 +747,93 @@ PUSH_FORMS = [
     "git add -A && git commit -m ci && git push origin HEAD:hook-wave-2",
 ]
 
+# Commands that start no watch, though they name a merge: a merge without --confirm, or a `--confirm` that is only text
+# (quoted, a heredoc body, a comment). Each is run with a ready PR, a merged PR and a green run in the fixture.
+NON_CONFIRM_FORMS = [
+    "merge 4399 --fast-checks",
+    "merge 4399",
+    "echo \"merge 4399 --confirm\"",
+    "echo 'merge 4399 --confirm'",
+    "# merge 4399 --confirm",
+    "cat <<'EOF'\nmerge 4399 --confirm\nEOF",
+    "ls -la",
+]
+
+# A merge that lands on main (`merge N --confirm`). The watch reads the push run of the merge commit, not the PR head.
+MERGE_SHA = "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f"
+SHA9 = MERGE_SHA[:9]
+MERGE_CMD = "merge 4399 --confirm"
+MERGED_PR = pr(4399, merge_commit=MERGE_SHA)
+# A push run's all-jobs-passed job is skipped, never passed: only the run's own completion or a failed job can end the watch.
+PUSH_GREEN = run(930, "checks", "success", [job("lint", "success"), job("unit", "success"), job(REQUIRED_CHECK, "skipped")],
+                 sha=MERGE_SHA, event="push")
+PUSH_HOLD = run(932, "checks", None, [], status="in_progress", ping=True, sha=MERGE_SHA, event="push")
+PUSH_RUNNING = run(931, "checks", None, [], status="in_progress", sha=MERGE_SHA, event="push")
+PUSH_RED = run(933, "checks", "failure", [job("lint", "success"), job("unit", "failure"), job(REQUIRED_CHECK, "skipped")],
+               sha=MERGE_SHA, event="push")
+
+
+def merge_sha(i):
+    """The sha of the i-th merge commit: MERGE_SHA moved by i, so each merge has its own push run."""
+    return "%040x" % (int(MERGE_SHA, 16) + i)
+
+
+def merge_tool_outcome(name):
+    """One main-run outcome word, read by its constant name from the merge tool (merge/merge.py RUN_*); None when the
+    tool does not load. The words are never copied into this file."""
+    import guard_merge
+    return getattr(guard_merge.merge_module(), name, None)
+
+
+def verdict_env(outcome, line):
+    """The fake merge verdict of one hook run (VERDICT_LAUNCHER): the outcome and line it answers, and the log of its calls."""
+    folder = tempfile.mkdtemp(prefix="verdict-", dir=TMP)
+    return {"MAIN_VERDICT_OUTCOME": outcome, "MAIN_VERDICT_LINE": line,
+            "MAIN_VERDICT_LOG": os.path.join(folder, "calls.jsonl")}
+
+
+def verdict_calls(env):
+    """The calls the fake verdict took in the run that `env` belongs to: each call's string arguments, in order."""
+    path = env["MAIN_VERDICT_LOG"]
+    if not os.path.isfile(path):
+        return []
+    return [json.loads(x) for x in read_text(path).splitlines() if x.strip()]
+
+
+def merge_line(outcome, sha=MERGE_SHA):
+    """The line the merge tool gives for an outcome, in its form `main run <sha9>: <outcome>. <detail>`."""
+    detail = "run 933 is the first red run after a green one: `gh run rerun 933 --failed` re-runs its failed jobs"
+    return "main run %s: %s. %s" % (sha[:9], outcome, detail)
+
+
+def first_line(res):
+    """The first output line of a run, or "" when it printed none."""
+    return res.lines[0] if res.lines else ""
+
+
+def pr_reads(res, number):
+    """The REST reads of pull request `number` (`api repos/O/R/pulls/<n>`), in order."""
+    return [c for c in api_reads(res) if c.split()[0].endswith("/pulls/%d" % number)]
+
+
+def expect_main_run_wake(label, res, outcome, sha=MERGE_SHA):
+    """One wake: exit 2, and its first line is the verdict line `main run <sha9>: <outcome>`."""
+    want = "main run %s: %s" % (sha[:9], outcome)
+    check("%s: exit 2, first line is the verdict line %r" % (label, want),
+          res.rc == 2 and not res.hung and first_line(res).startswith(want), why(res))
+
+
+def merge_watch_footprint(label, res, run_ids, sha=MERGE_SHA, number=4399):
+    """What a watch on a merge commit reads: one REST read of PR `number`, one status read per push run of the merge
+    commit (`run_ids`, as strings), no run watch, and the run list for the merge commit's sha, at most twice."""
+    lists = [c for c in map(GH.strip_repo, res.calls) if c[:2] == ["run", "list"]]
+    check("%s: one REST read of PR %d" % (label, number), len(pr_reads(res, number)) == 1, why(res))
+    check("%s: status reads are %s, no run watch" % (label, run_ids),
+          sorted(watched(res)) == sorted(run_ids) and run_watches(res) == [], why(res))
+    check("%s: run list for the merge commit, at most twice" % label,
+          bool(lists) and all(sha in c for c in lists) and len(lists) <= 2, why(res))
+
+
 FAILS = []
 COUNT = [0]
 CALL_LOGS = []  # (the fixture's api_writes_ok, the call log) of every case, swept once at the end of the run
@@ -828,13 +947,14 @@ def run_hook(payload, scen, path="stub", extra=None, lock=None, stdin=None, modu
     return Result(rc, read_text(out_p), read_text(err_p), read_calls(log), hung, elapsed)
 
 
-def start_watcher(payload, scen, extra=None):
-    """Start the real hook and return without waiting. -> (process, lock folder)."""
+def start_watcher(payload, scen, extra=None, launcher=None):
+    """Start the real hook and return without waiting. launcher: as for run_hook. -> (process, lock folder)."""
     case, fixture_path, log = new_case(scen)
     env = base_env(BIN, fixture_path, log, case, extra)
     payload = dict(payload)
     payload.setdefault("cwd", case)
-    proc = subprocess.Popen([PY, MODULE], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+    cmd = [PY, launcher, MODULE] if launcher else [PY, MODULE]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, env=env, cwd=case, encoding="utf-8")
     try:
         proc.stdin.write(json.dumps(payload))
@@ -2973,6 +3093,183 @@ def case_startup_failure_run_names_its_conclusion_in_the_detail():
           any("startup_failure" in x for x in d), "details=%r" % d[:3])
 
 
+def case_commands_that_start_no_watch_make_no_gh_call():
+    """A push in any form, and a merge that is not a `--confirm` (or names one only in text), starts no watch and makes
+    no gh call. The fixture holds a ready PR, a merged PR and a green run of each, so a hook that watched any of them
+    would read it. Green on main: the mutant record in the commit names the defect this guards."""
+    scen = fixture([pr(12), MERGED_PR], [GREEN, PUSH_GREEN])
+    for command in PUSH_FORMS + NON_CONFIRM_FORMS:
+        res = run_hook(bash(command), scen)
+        expect_silent("starts no watch: %s" % command, res)
+        expect_no_gh("starts no watch: %s" % command, res)
+    res = run_hook(powershell("git push origin hook-wave-2"), scen)
+    expect_silent("PowerShell push starts no watch", res)
+    expect_no_gh("PowerShell push starts no watch", res)
+    res = run_hook(powershell("merge 4399 --fast-checks"), scen)
+    expect_silent("PowerShell merge without --confirm starts no watch", res)
+    expect_no_gh("PowerShell merge without --confirm starts no watch", res)
+
+
+def case_merge_confirm_watches_the_push_run_of_the_merge_commit():
+    """`merge N --confirm` on a merged PR watches the push run of the merge commit, not the PR head: one REST read of
+    the PR, one status read of the push run, and the merge tool judges the merge commit's sha. A green push run ends the
+    watch silently, though its all-jobs-passed job is skipped on a push."""
+    shapes = [(bash, MERGE_CMD), (bash, "~/.claude/bin/merge 4399 --confirm"), (powershell, MERGE_CMD)]
+    for tool, command in shapes:
+        label = "%s (%s tool)" % (command, "PowerShell" if tool is powershell else "Bash")
+        env = verdict_env(merge_tool_outcome("RUN_GREEN"), merge_line(merge_tool_outcome("RUN_GREEN")))
+        res = run_hook(tool(command), fixture([MERGED_PR], [PUSH_GREEN]), extra=env, launcher=VERDICT_LAUNCHER)
+        merge_watch_footprint(label, res, [str(PUSH_GREEN["databaseId"])])
+        expect_silent("%s: a green push run ends the watch silently" % label, res)
+        calls = verdict_calls(env)
+        check("%s: the merge tool judges the merge commit's sha, once" % label,
+              len(calls) == 1 and MERGE_SHA in calls[0] and SHA not in calls[0], "calls=%r %s" % (calls, why(res)))
+
+
+def case_each_main_run_outcome_wakes_or_stays_silent():
+    """The merge tool's main-run outcomes, read by constant name, split into the five that wake a person and the four
+    that end silently. Every outcome sits in exactly one set. A wake is exit 2 with the verdict line first. A silent
+    outcome is exit 0 with no output."""
+    import guard_merge
+    merge = guard_merge.merge_module()
+    if merge is None:
+        check("merge tool loads for the outcome words", False, "guard_merge.merge_module() is None")
+        return
+    wake = [merge_tool_outcome(n) for n in ("RUN_FIRST_RED", "RUN_NEW_BREAK", "RUN_UNKNOWN", "RUN_CLEARED", "RUN_DID_NOT_CLEAR")]
+    silent = [merge_tool_outcome(n) for n in ("RUN_GREEN", "RUN_NO_VERDICT", "RUN_CARRIED", "RUN_SUPERSEDED")]
+    outcomes = getattr(merge, "RUN_OUTCOMES", ())
+    check("main-run outcomes: the wake and silent sets together are RUN_OUTCOMES, with no overlap",
+          sorted(wake + silent) == sorted(outcomes) and not set(wake) & set(silent),
+          "wake=%r silent=%r outcomes=%r" % (wake, silent, outcomes))
+    for outcome in wake:
+        label = "main run outcome %r" % outcome
+        env = verdict_env(outcome, merge_line(outcome))
+        res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_RED]), extra=env, launcher=VERDICT_LAUNCHER)
+        expect_main_run_wake(label, res, outcome)
+        merge_watch_footprint(label, res, [str(PUSH_RED["databaseId"])])
+        if outcome == merge.RUN_FIRST_RED:
+            check("%s: the line names the re-run command" % label,
+                  "gh run rerun 933 --failed" in first_line(res), why(res))
+        check("%s: the merge tool judges the merge commit's sha, once" % label,
+              len(verdict_calls(env)) == 1 and MERGE_SHA in verdict_calls(env)[0], why(res))
+    for outcome in silent:
+        label = "main run outcome %r" % outcome
+        env = verdict_env(outcome, merge_line(outcome))
+        res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN]), extra=env, launcher=VERDICT_LAUNCHER)
+        expect_silent("%s: exit 0, no output" % label, res)
+        merge_watch_footprint(label, res, [str(PUSH_GREEN["databaseId"])])
+        check("%s: the merge tool judges the merge commit's sha, once" % label,
+              len(verdict_calls(env)) == 1 and MERGE_SHA in verdict_calls(env)[0], why(res))
+
+
+def case_carried_merges_stay_silent_and_a_new_break_wakes_once():
+    """Three merges onto a red main, each carried (the red name is an older merge's), stay silent. The next merge's run
+    adds a new red name: that one wakes, once. A wake is per break, not per merge."""
+    carried, new = merge_tool_outcome("RUN_CARRIED"), merge_tool_outcome("RUN_NEW_BREAK")
+    if carried is None or new is None:
+        check("merge tool loads for the carried and new break words", False, "guard_merge.merge_module() is None")
+        return
+    results = []
+    for i, outcome in enumerate([carried, carried, carried, new]):
+        sha = merge_sha(i)
+        number = 4400 + i
+        scen = fixture([pr(number, merge_commit=sha)],
+                       [run(940 + i, "checks", "failure", [job("unit", "failure")], sha=sha, event="push")])
+        env = verdict_env(outcome, merge_line(outcome, sha))
+        res = run_hook(bash("merge %d --confirm" % number), scen, extra=env, launcher=VERDICT_LAUNCHER)
+        results.append(res)
+        merge_watch_footprint("merge %d" % number, res, [str(940 + i)], sha=sha, number=number)
+        check("merge %d: the merge tool judges its own merge commit, once" % number,
+              len(verdict_calls(env)) == 1 and sha in verdict_calls(env)[0], why(res))
+        if outcome == new:
+            expect_main_run_wake("merge %d (new break)" % number, res, outcome, sha)
+        else:
+            expect_silent("merge %d (carried): exit 0, no output" % number, res)
+    check("four merges onto the red main: exactly one wake, the new break",
+          sum(1 for r in results if r.rc == 2) == 1, "rcs=%r" % [r.rc for r in results])
+
+
+def case_push_run_still_going_at_the_deadline_wakes_unknown():
+    """A merge's push run still going at the watch's deadline wakes once, exit 2, with the verdict line of outcome
+    unknown. The deadline is 4 s here."""
+    unknown = merge_tool_outcome("RUN_UNKNOWN")
+    if unknown is None:
+        check("merge tool loads for the unknown word", False, "guard_merge.merge_module() is None")
+        return
+    env = dict(verdict_env(unknown, merge_line(unknown)), CI_WAKE_DEADLINE="4")
+    res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_RUNNING]), extra=env, launcher=VERDICT_LAUNCHER)
+    expect_main_run_wake("push run still going at the deadline", res, unknown)
+    check("push run still going at the deadline: the one status read is of the push run",
+          sorted(watched(res)) == ["931"] and run_watches(res) == [], why(res))
+
+
+def case_confirm_of_a_pr_not_merged_starts_no_watch():
+    """`merge N --confirm` whose PR is still open (the merge did not land: "Nothing was merged"): one REST read of the
+    PR, no run read, no run watch, no merge-tool verdict, and exit 0 with no output."""
+    env = verdict_env("unused", "unused")
+    res = run_hook(bash(MERGE_CMD), fixture([pr(4399)], [PUSH_GREEN]), extra=env, launcher=VERDICT_LAUNCHER)
+    expect_silent("merge 4399 --confirm, PR still open", res)
+    check("merge 4399 --confirm, PR still open: one REST read of the PR", len(pr_reads(res, 4399)) == 1, why(res))
+    check("merge 4399 --confirm, PR still open: no run read, no run watch",
+          count(res, "run") == 0 and run_watches(res) == [], why(res))
+    check("merge 4399 --confirm, PR still open: the merge tool is not asked", verdict_calls(env) == [], why(res))
+
+
+def case_merge_watch_that_ends_green_costs_one_pr_read_and_its_status_reads():
+    """The cost of a merge watch that ends green (rule outcomes-mechanize-rules, record: one REST read of the PR; one
+    status read of the push run, which completes at its first read so no pause runs; at most one judged run read; no run
+    watch; no job-log read; at most two run lists; one merge-tool verdict). The merge tool's own reads are pinned by
+    its MainRunVerdict tests, not here."""
+    env = verdict_env(merge_tool_outcome("RUN_GREEN"), merge_line(merge_tool_outcome("RUN_GREEN")))
+    res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN]), extra=env, launcher=VERDICT_LAUNCHER)
+    check("merge watch, green: one REST read of the PR", len(pr_reads(res, 4399)) == 1, why(res))
+    check("merge watch, green: one status read of the push run", watched(res) == ["930"], why(res))
+    check("merge watch, green: at most two run views (the status read and one judged read)",
+          count(res, "run", "view") <= 2, why(res))
+    check("merge watch, green: no run watch, no job-log read", run_watches(res) == [] and log_reads(res) == [], why(res))
+    check("merge watch, green: at most two run lists", count(res, "run", "list") <= 2, why(res))
+    check("merge watch, green: one merge-tool verdict", len(verdict_calls(env)) == 1, why(res))
+
+
+def case_one_watcher_per_merge_sha():
+    """A live push watch on a merge commit holds that sha: a second merge watch on the same sha exits at once, and a
+    killed or finished watch releases it. The handshake is the holder's first status read, which pings the port. The
+    same pattern as case_one_watcher_per_pr, keyed by the merge commit's sha."""
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    srv.settimeout(20)
+    proc, lock = None, None
+    holder_env = verdict_env(merge_tool_outcome("RUN_GREEN"), merge_line(merge_tool_outcome("RUN_GREEN")))
+    try:
+        proc, lock = start_watcher(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_HOLD]), launcher=VERDICT_LAUNCHER,
+                                   extra=dict(holder_env, GH_STUB_READY_PORT=str(srv.getsockname()[1])))
+        try:
+            conn, _ = srv.accept()
+            conn.close()
+            reached = True
+        except OSError:
+            reached = False
+        check("first merge watch reached its first status read (handshake within 20 s)", reached,
+              "no connection from the stub")
+        if reached:
+            second = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN]), lock=lock,
+                              launcher=VERDICT_LAUNCHER, extra=verdict_env("unused", "unused"))
+            check("second merge watch on the same sha: exit 0, no output",
+                  second.rc == 0 and not second.hung and second.lines == [], why(second))
+            check("second merge watch on the same sha: no status read, exits at once",
+                  watched(second) == [] and run_watches(second) == [] and second.elapsed < 5, why(second))
+    finally:
+        if proc is not None:
+            proc.kill()
+            proc.wait()
+        srv.close()
+    after = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN]), lock=lock, launcher=VERDICT_LAUNCHER,
+                     extra=verdict_env(merge_tool_outcome("RUN_GREEN"), merge_line(merge_tool_outcome("RUN_GREEN"))))
+    check("merge watch after the holder was killed (its lock is released): status read of the push run",
+          watched(after) == ["930"], why(after))
+
+
 def main():
     hook_exists = os.path.isfile(MODULE)
     check("module under test exists (missing module = red for this reason)", hook_exists, MODULE)
@@ -3004,15 +3301,8 @@ def main():
     check("gh pr ready 12 && gh pr ready 13: run list read at most four times (one list and one re-list per PR)",
           count(res, "run", "list") <= 4, why(res))
 
-    # A push starts no watch, in any form, and makes no gh call.
-    for command in PUSH_FORMS:
-        res = run_hook(bash(command), fixture(READY, [GREEN]))
-        expect_silent("push starts no watch: %s" % command, res)
-        expect_no_gh("push starts no watch: %s" % command, res)
-
-    res = run_hook(powershell("git push origin hook-wave-2"), fixture(READY, [GREEN]))
-    expect_silent("PowerShell push starts no watch", res)
-    expect_no_gh("PowerShell push starts no watch", res)
+    # A push starts no watch, in any form, and a merge that is not a --confirm starts none either.
+    case_commands_that_start_no_watch_make_no_gh_call()
 
     res = run_hook(bash("git push origin hook-wave-2 && gh pr ready 12"), fixture(READY, [GREEN]))
     expect_verdict("push, then gh pr ready 12: verdict for PR 12", res, "green")
@@ -3233,6 +3523,15 @@ def main():
     case_rollup_job_listed_first_reads_the_real_failed_jobs_log()
     case_timed_out_job_names_its_conclusion_in_the_detail()
     case_startup_failure_run_names_its_conclusion_in_the_detail()
+    # The merge: `merge N --confirm` watches the push run of the merge commit, and the merge tool judges it.
+    case_merge_confirm_watches_the_push_run_of_the_merge_commit()
+    case_each_main_run_outcome_wakes_or_stays_silent()
+    case_carried_merges_stay_silent_and_a_new_break_wakes_once()
+    case_push_run_still_going_at_the_deadline_wakes_unknown()
+    case_confirm_of_a_pr_not_merged_starts_no_watch()
+    case_merge_watch_that_ends_green_costs_one_pr_read_and_its_status_reads()
+    case_one_watcher_per_merge_sha()
+
     if not cost_probe.run_class(CostTests):
         FAILS.append("CostTests")
     check_api_reads()
