@@ -194,7 +194,7 @@ class RecipeDetector(unittest.TestCase):
     """The detector is a check of its own: it must flag a recipe and pass a pointer, or the template cases prove nothing."""
 
     def test_the_detector_flags_the_title_form_and_passes_a_pointer(self):
-        recipe = "It starts each lane with `model` and `source_url` (the repo), effort `medium` and `title` `Lane <branch slug>: <task>`."
+        recipe = "It starts each lane with `model` and `source_url` (the repo), effort `high` and `title` `Lane <branch slug>: <task>`."
         pointer = "It starts each lane with `bin/lane-start`, which prints the start's fields."
         self.assertTrue(recipe_markers(recipe), "the detector passes a lane start that names its title form and effort")
         self.assertEqual(recipe_markers(pointer), [], "the detector flags a pointer to the helper as a recipe")
