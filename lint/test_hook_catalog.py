@@ -2803,6 +2803,16 @@ class ConceptPage(unittest.TestCase):
         self.assertIn("orphan-decision", out, "--concepts --check should name the decision on no page, got %r" % out)
         self.assertNotIn("shared-decision", out, "a decision on two pages is on a page, so the check should not name it (stdout %r)" % out)
 
+    # CI runs the plain check (checks.yml), which reaches the same decision check as --concepts --check does.
+    def test_plain_check_exits_1_and_names_a_decision_on_no_page(self):
+        root = self.decisions_store({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
+                                    {"orphan-decision": concept_decision([MERGE_BULLET])})
+        self.assertEqual(generator(root)[0], 0, "scope: the plain write should write the records page")
+        code, out, err = generator(root, "--check")
+        self.assertNotIn("is stale", out + err, "scope: the pages and the records page are fresh, so the check fails on the decision alone (output %r)" % (out + err))
+        self.assertEqual(code, 1, "plain --check with a decision on no page should exit 1, got %d (output %r)" % (code, out + err))
+        self.assertIn("orphan-decision", out + err, "plain --check should name the decision on no page, got %r" % (out + err))
+
     def test_concepts_rewrites_only_the_block(self):
         tail = "Tail text the rewrite must keep.\n"
         text = concept_page(["ruling: r-one"], block="STALE JUNK\n", tail=tail)
