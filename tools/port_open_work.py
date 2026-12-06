@@ -9,12 +9,14 @@ of one bucket or note. --write puts each new step in CHECKOUT/roadmap/data/steps
 commits or pushes. The done sheet makes no step: each of its rows is cited against a done step, or dropped. The
 owner-decisions sheet makes no step either: it logs the owner's words, and its gripe entries are only counted. Open
 gripes are rows of the open sheet (decision gripe-loop).
+A row the sheet left untitled costs one GitHub REST read of its PR's title. Home folders are cut from written text.
 """
 import argparse
 import collections
 import json
 import os
 import re
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -39,6 +41,14 @@ FINISHED = re.compile(r"(?:done|closed|dropped|landed|folded|superseded|merged)\
 GRIPE_ENTRY = re.compile(r"## .*\(T\d[^()]*\) - (.+)")
 # The PR a row is about: its head starts `PR <n>` or `step:pr-<n>`. A PR named later in a row is not its subject.
 SUBJECT_PR = re.compile(r"- (?:step:pr-?|PR )(\d+)\b")
+# A row that names its own step in its text: `(step <slug>)` or `(step:<slug>)`, the slug alone in the brackets.
+NAMED_STEP = re.compile(r"\(step[ :]+(?:step:)?`?([a-z0-9][a-z0-9\-]*)`?\)")
+# A home folder carries the account name and a step file is public, so each form of it is cut: a path, and the
+# dashed form a project folder's name takes.
+HOME_PATH = re.compile(r"(?:[A-Za-z]:)?[\\/]Users[\\/][^\\/\s`'\"),;:|]+")
+DASHED_HOME = re.compile(r"-Users-[A-Za-z0-9._]+")
+NO_TITLE = "(title not on the sheet)"
+PULL_TITLE_TIMEOUT = 60  # time-pinned-ok: a hang guard on one REST read
 STILL_OWED = re.compile(r"\bleft:|\bdrop once\b", re.I)  # a "merged ..." state that still names work
 NEXT = {"queued": "todo", "no item on the sheet": "todo", "held": "blocked", "in build": "doing"}
 # Read in order; the first match wins. A state that matches none is skipped, never guessed.
@@ -115,6 +125,40 @@ def step_of(row_id, slug, status, parts, text, also, line, commit, blocked_by, s
             "repo": shared_names.SETTINGS_REPO, "updatedAt": stamp, "why": why, "note": note, "source": source}
 
 
+def no_home_paths(text):
+    return DASHED_HOME.sub("-Users-NAME", HOME_PATH.sub("~", text))
+
+
+def pull_title(number):
+    """The pull request's title from GitHub (one REST read), or None when it cannot be read."""
+    try:
+        done = _nowindow.run(["gh", "api", "repos/%s/pulls/%d" % (shared_names.SETTINGS_REPO, number), "--jq", ".title"],
+                             capture_output=True, text=True, encoding="utf-8", timeout=PULL_TITLE_TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return " ".join(done.stdout.split()) or None if done.returncode == 0 else None
+
+
+def fill_titles(lines, read=pull_title):
+    """-> (lines, {line number filled}, [PR numbers unread]): a row the sheet left untitled takes its PR's title."""
+    out, filled, unread = list(lines), set(), []
+    for number, line in enumerate(lines, 1):
+        about = SUBJECT_PR.match(line)
+        if about and NO_TITLE in line:
+            title = read(int(about.group(1)))
+            if title:
+                # `|` splits the row's tail, so a title may not carry one into the head.
+                out[number - 1] = line.replace(NO_TITLE, title.replace("|", "/"), 1)
+                filled.add(number)
+            else:
+                unread.append(int(about.group(1)))
+    return out, filled, unread
+
+
+def named_step(head, steps):
+    return next((slug for slug in NAMED_STEP.findall(head) if slug in steps), None)
+
+
 def plain_title(text):
     """A title or row body as it is compared: lower case, words only, with no leading `PR <n>`."""
     return re.sub(r"^pr ?\d+ ", "", re.sub(r"[^a-z0-9]+", " ", text.lower()).strip())
@@ -149,6 +193,7 @@ def pr_groups(lines, parsed, steps):
         stands.update({row[0]: first[0] for row in found})
         twins = [item_id[len("step:"):] for _, item_id, _ in found if item_id[len("step:"):] in steps
                  and item_id.startswith("step:")]
+        twins += [named_step(head, steps) for _, _, head in found]
         twins += [repeated_step(pull, row_names(head, item_id)[2], steps) for _, item_id, head in found]
         twin = next((slug for slug in twins if slug), None)
         if twin:
@@ -176,6 +221,7 @@ def shape(line):
 
 def port_open(lines, steps, commit, stamp):
     """-> [Row], one per line of the open sheet."""
+    lines = [no_home_paths(line) for line in lines]
     parsed = {n: check_ledger.parse_item(line) for n, line in enumerate(lines, 1)}
     # The step: slugs are the sheet's own cites, so a derived slug gives way to them.
     named = {item[0][len("step:"):] for item in parsed.values() if item and item[0].startswith("step:")}
@@ -208,6 +254,9 @@ def port_open(lines, steps, commit, stamp):
             bucket, slug = "second-row-of-pr", repeats.get(stands[number], slug)
         elif number in repeats:
             slug = repeats[number]
+            bucket = "match:%s" % steps[slug].get("status")
+        elif named_step(parts[0], steps):
+            slug = named_step(parts[0], steps)
             bucket = "match:%s" % steps[slug].get("status")
         elif own and slug in taken:
             bucket = "duplicate"
@@ -298,6 +347,8 @@ def notes(rows, steps):
     pulls = {pull_number(step.get("pr")) for step in steps.values()}
     return {
         "unplanned-gripe": unplanned_gripes(rows),
+        "names-missing-step": [row for row in rows if row.bucket != "heading"
+                               and any(name not in steps for name in NAMED_STEP.findall(row.text))],
         "long-slug": [row for row in new if len(row.slug) > SLUG_CAP],
         "suffixed": [row for row in new if row.suffixed],
         "why-cut": [row for row in new if row.step["why"].endswith(" [cut]")],
@@ -420,7 +471,11 @@ def main(argv):
     args = ap.parse_args(argv)
     commit, steps_commit, (open_lines, done_lines, gripe_lines), steps = read_inputs(args.repo, args.sheets_ref, args.steps_ref)
     stamp = local_time.central_iso(local_time.clock())
+    open_lines, filled, unread = fill_titles(open_lines)
     rows = port_open(open_lines, steps, commit, stamp)
+    for row in rows:
+        if row.step and row.line in filled:
+            row.step["note"] += " The PR title is read from GitHub."
     done_rows = port_done(done_lines, steps)
     gripe_rows = port_gripes(gripe_lines)
     unknown = {row.step["status"] for row in rows if row.step} - set(build.KNOWN_STATUS)
@@ -430,6 +485,8 @@ def main(argv):
         print("\n".join(listing(args.list, rows, done_rows, gripe_rows, steps)))
     else:
         print(report(args.sheets_ref, args.steps_ref, commit, steps_commit, rows, done_rows, gripe_rows, steps))
+        print("PR titles the sheet lacked: read from GitHub %d, unread %d %s"
+              % (len(filled), len(unread), " ".join(map(str, unread))))
     if args.write:
         written, kept = write(args.write, rows)
         print("written: %d step files; left alone, file already there: %d %s" % (written, len(kept), " ".join(kept)))
