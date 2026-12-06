@@ -2171,9 +2171,9 @@ STANDING_HOLDERS = lease.STANDING_HATS  # the hats whose lease proves the standi
 LANE_MERGE_REPO = SETTINGS_REPO  # the one repo whose lanes hold the lane merge role; merge.py LANE_MERGE_REPO reads the same constant
 ROLE_TAG_PREFIX = BUILD_TAG
 ROLE_REASON = (
-    "merge-role-proof: this session's own record does not prove the merge tier it claims. "
+    "merge-role-proof: this session's own record does not prove the merge role it claims. "
     "A batch runner, a coordinator, a triage and a consultant prove their merge right with the hat lease each holds, which the merge tool reads itself, so none of them records a role. "
-    "A lane: run get_session (no argument) alone in its own turn, then retry; or post the review record on the PR for your branch, and the batch runner finds it "
+    "A lane: run get_session (no argument) alone in its own turn, then retry; or post the review log on the PR for your branch, and the batch runner finds it "
     "(list_sessions, tag cs-build:batch-runner, same cs-repo, names the runner)."
 )
 
