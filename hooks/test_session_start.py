@@ -259,6 +259,13 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
             self.assertIn(str(LIMIT + 1), extra[0], "the notice does not state the count: %r" % extra[0])
             self.assertRegex(extra[0], NOTICE, "the notice does not name agent worktrees: %r" % extra[0])
 
+    def kill_group(self, proc):
+        """Kills the process group a case started with start_new_session, so no shim sleep outlives the case."""
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
 class SessionStartCautionTests(SessionStartAgentWorktreeNoticeTests):
     """The repo's caution level prints once at session start (decision repo-kind-and-caution)."""
 
@@ -1879,7 +1886,7 @@ class GitFixtureMixin:
 
         The slow step is the caution call. The hook makes it after the grant block and before the wp and rs steps. The hook's
         exit status is kept in self.last_returncode.
-        A shim stands in for python3: at that call it writes one line down a pipe the hook inherits, then sleeps. This
+        A shim stands in for python3: at that call it writes one line down a pipe the hook inherits, then execs sleep, so no fork is left for a group TERM to miss. This
         reads the line, then signals the hook's own process group with `stop`. The output printed before the step is kept and the
         rest is dropped, as a killed hook loses its later output. No clock decides the cut: it lands at the step. EOF
         before the line means the hook ended without reaching the step, so reached is False. `tmpdir` is the hook's TMPDIR,
@@ -1896,7 +1903,7 @@ class GitFixtureMixin:
                 'case "$*" in',
                 "  */lint/layout.py\\ caution*)",
                 "    printf 'reached\\n' >&%d" % marker_write,
-                "    sleep 600",
+                "    exec sleep 600",
                 "    ;;",
                 '  *) exec "%s" "$@" ;;' % sys.executable,
                 "esac",
@@ -1925,7 +1932,13 @@ class GitFixtureMixin:
                 os.killpg(proc.pid, stop)
             except ProcessLookupError:
                 pass
-        out, err = proc.communicate(timeout=HOOK_WAIT)
+        try:
+            out, err = proc.communicate(timeout=HOOK_WAIT)
+        except subprocess.TimeoutExpired:
+            self.kill_group(proc)
+            proc.communicate()
+            self.fail("the hook did not end within %d s of its stop: a process it started still holds its output" % HOOK_WAIT)
+        self.kill_group(proc)  # reaps any process the hook left in its group
         self.last_stderr = err
         self.last_returncode = proc.returncode
         return out.splitlines(), reached
@@ -3558,13 +3571,6 @@ class SessionStartMainRefTests(SessionStartAgentWorktreeNoticeTests):
             for name in names:
                 os.utime(os.path.join(dirpath, name), (OLD_MTIME, OLD_MTIME))
         self.session(where)
-
-    def kill_group(self, proc):
-        """Kills the process group a case started with start_new_session, so no shim sleep outlives the case."""
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
 
     def heredoc_installer(self, name, body_line):
         """The real installer with its marker line taken out, then a no-op heredoc at its end whose body is `body_line`.
