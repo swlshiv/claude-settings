@@ -5,8 +5,8 @@
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-06T03:56:00-06:00",
   "why": "roles' proposal: quick rows run the retired-names check (STATE UNCLEAR in the Dec 2 scan)",
-  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none. Dec 6 03:56 CST (Sim Manager, relayed; not read first-hand): on PR 4417 three record-writers ran check_glossary and `cheap-lints --diff origin/main` and all passed, then the merge tool's ready check \"Retired names, one word per meaning\" (lint/test_retired_names.py) failed on a quoted owner word in the new decision record; cheap-lints does not run the retired-names scan on changed files. The miss cost one ready-check round (about 4 min, one sample). Proposed fix: cheap-lints runs test_retired_names on the diff's text files. Same gap as this step, so no new step; the Sim Manager's suggested slug was cheap-lints-run-retired-names. Neighbours: cheap-lints-run-in-an-agent-work, lane-lint-cheap-checks-first.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 186, row id step:quick-rows-run-retired-names"
 }
