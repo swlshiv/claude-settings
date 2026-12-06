@@ -1,12 +1,12 @@
 {
   "id": "feedback-inbox-stop-check",
   "title": "Feedback-inbox Stop check (`owner-feedback-inbox`, hooks/feedback_guard.py:1719) misreads non-owner input and demands",
-  "status": "todo",
+  "status": "done",
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-06T12:59:00-06:00",
   "why": "Feedback-inbox Stop check (`owner-feedback-inbox`, hooks/feedback_guard.py:1719) misreads non-owner input and demands items it should not. SORTED 2026-11-24 (Sim Manager pick, from the facts file): READY. Owner words kept: \"merge ... under grant own-everyone-merges\" ; for example \"Sonnet is allowed if Haiku fails on you\"",
-  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
-  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 254, row id step:feedback-inbox-stop-check"
+  "note": "DONE 12:59 CST Dec 6 (Windows' machine lane, mail c7db72efdbf0, measured 12:52 CST): the peer-input half is fixed. A bare cross-session tag is skipped at capture, and today's framed peer messages are not saved (0 of 68 blocks). The open half is step:inbox-skips-scheduled-prompts. Ported once from the open-work sheet. Lane: Roles lane. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 254, row id step:feedback-inbox-stop-check; Windows mail c7db72efdbf0, 12:52 CST Dec 6"
 }

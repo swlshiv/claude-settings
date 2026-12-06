@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "doing",
+  "updatedAt": "2026-12-06T12:59:00-06:00",
+  "id": "inbox-skips-scheduled-prompts",
+  "title": "The feedback inbox saves a scheduled check-in as an owner message; it should skip a prompt whose transcript record says it is not the owner's",
+  "why": "Windows' machine lane, mail c7db72efdbf0 (12:52 CST Dec 6): every one-time check-in becomes an inbox block that the Stop check makes the session file as an item, about 30 in its session today.",
+  "note": "Fix (Windows): the UserPromptSubmit capture in hooks/feedback_guard.py skips a prompt whose own transcript record is marked non-owner. Scheduled check-ins carry promptSource \"system\" and turnOrigin \"scheduled\" (measured on 15 check-ins). Reuse hooks/override.py's own-record test (:623-629, :715-725), not a second one. A record it cannot find or read still saves. Owner: Windows machine lane (doing; the lane runs there). Follows step:feedback-inbox-stop-check (done: the peer-input half).",
+  "source": "Windows mail c7db72efdbf0, 12:52 CST Dec 6 (relayed)."
+}
