@@ -536,6 +536,14 @@ class Cli(BriefCase):
         first = done.stdout.splitlines()[0] if done.stdout.strip() else ""
         self.assertEqual(first, "Round 2 of 3", "the try 2 builder brief does not open with its round marker")
 
+    def test_lane_refusal_of_round_names_the_round_flag_once(self):
+        # The lane takes no --round. The refusal is exit 2 (control), and it names --round one time, not two.
+        repo = self.make_repo(step=step_doc())
+        done = cli(*role_args(repo, "lane", "--round", "2"))
+        self.assertEqual(done.returncode, 2, "--role lane --round 2 did not exit 2 (exit %d)" % done.returncode)
+        named = done.stderr.count("--round")
+        self.assertEqual(named, 1, "the refusal names --round %d times, not once: %s" % (named, done.stderr.strip()))
+
     def test_json_names_the_agent_type_model_and_effort_of_the_role(self):
         repo = self.make_repo(step=step_doc())
         done = cli(*role_args(repo, "builder", "--prior-work", PRIOR, "--json"))
