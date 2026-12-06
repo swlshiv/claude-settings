@@ -32,6 +32,7 @@ Building covers four principles: one home per capability, a port keeps behaviour
 - ruling: r44
 - ruling: ow-01-r42-part-2-the-mer
 - ruling: own-degen-home-switch-now
+- record: outsider-fixed-numbers
 
 ## Rulings
 

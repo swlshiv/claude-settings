@@ -36,6 +36,7 @@ Guard overrides covers the overrides that lift a refusal or an ask, the false al
 - ruling: explore-veto-override
 - ruling: override-status-block-320
 - ruling: own-879-a-record-print-override
+- record: in-service
 
 ## Rulings
 

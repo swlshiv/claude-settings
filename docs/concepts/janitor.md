@@ -21,6 +21,7 @@ Janitor covers sweeps, reaping, and temp files. A rule belongs here when it says
 - ruling: dead-host-lock-keeps-tree
 - ruling: own-828-a-sessionend-this-repo-only
 - ruling: watchers-sessionend-250a
+- record: gone-workspace-derived-data
 
 ## Rulings
 

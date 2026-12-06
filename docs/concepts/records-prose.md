@@ -78,6 +78,10 @@ Records and prose covers how written records and prose are shaped, placed, cited
 - ruling: own-855-a-keep-debt-close-route-a
 - ruling: keep-merge-commit-skips-debt
 - ruling: retire-run-lane-tip-deferred
+- record: open-work-to-roadmap
+- record: public-paths-no-scrub
+- record: speak-rule-reads-one-way
+- record: stalled-steps
 
 ## Rulings
 

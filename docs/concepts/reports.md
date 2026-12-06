@@ -18,6 +18,7 @@ Reports covers the report shape, the labels, and the pace numbers. It holds each
 - ruling: r10
 - ruling: r20
 - ruling: r36
+- record: clock-fill-mark-only
 
 ## Rulings
 

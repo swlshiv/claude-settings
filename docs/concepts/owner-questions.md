@@ -68,6 +68,7 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 - ruling: press-row-narrow-reflow
 - ruling: reply-form-close-first
 - ruling: widening-guideline-278
+- record: answered-returns-waiting
 
 ## Rulings
 

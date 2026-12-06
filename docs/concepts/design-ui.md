@@ -19,6 +19,7 @@ Design-ui covers screens, mockups, designers, and design review. A member belong
 - ruling: page-rows-depart-520
 - ruling: reply-form-close-first
 - ruling: page-pics-grow-phone
+- record: feel-fix-waits-device-check
 
 ## Rulings
 

@@ -54,6 +54,8 @@ Agents covers a spawned agent's role, brief, standing rules, tools and model. Th
 - ruling: own-ids-by-harness-roster
 - ruling: own-search-before-spawn
 - ruling: ack-check-reads-briefs
+- record: agent-tree-scratch
+- record: readonly-agent-moves-no-checkout
 
 ## Rulings
 

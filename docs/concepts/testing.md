@@ -27,6 +27,7 @@ Testing covers test practices, red runs, and mutants. A record or ruling belongs
 - ruling: builder-test-comments
 - ruling: r31
 - ruling: mutation-harness-lane-run
+- record: verified-trailer
 
 ## Rulings
 

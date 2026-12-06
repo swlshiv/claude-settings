@@ -1229,6 +1229,24 @@ def _deleted_members(page_text):
             if ruled_store.last_commit_touching(ROOT, "HEAD", record_paths_of([slug]))[0]]
 
 
+def decisions_on_no_page(pages):
+    """The slug of each decision file that no page in `pages` lists as a `- record:` member, in folder order: Read C of
+    decision shared-savings-every-surface. A decision folder's README.md is no decision. A decision that two pages list is on a page."""
+    listed = {i for rel in pages for kind, i in concept_members(read(rel)) if kind == "record"}
+    found = {}
+    for folder in dict.fromkeys(layout.candidates(ROOT, "decisions")):
+        base = os.path.join(ROOT, *folder.split("/"))
+        try:
+            names = sorted(os.listdir(base)) if os.path.isdir(base) else []
+        except OSError as err:
+            raise Unreadable(folder) from err
+        for name in names:
+            slug = name[:-len(".md")] if name.endswith(".md") else ""
+            if slug and name != "README.md" and os.path.isfile(os.path.join(base, name)):
+                found.setdefault(slug, folder)
+    return [slug for slug in found if slug not in listed]
+
+
 def run_concepts(check):
     """The exit code of `--concepts` (see _run_concepts), with the run's layout and git reads held for its length only."""
     _begin_reads()
@@ -1354,6 +1372,11 @@ def _run_concepts(check):
             with open(os.path.join(ROOT, *rel.split("/")), "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(page)
             emit("wrote %s\n" % rel)
+    if check:
+        for slug in decisions_on_no_page(pages):
+            emit("decision %s is a member of no concept page: add `- record: %s` to the Members list of the page that fits it, "
+                 "then run %s --concepts\n" % (slug, slug, REGEN))
+            code = max(code, 1)
     return code
 
 

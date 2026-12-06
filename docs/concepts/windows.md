@@ -18,6 +18,7 @@ Windows covers Windows support, its shells, and its console windows. A ruling be
 - record: windows-temp-sweep
 - ruling: session-start-tmpdir-no-windows
 - ruling: r62
+- record: windows-shell-job-keeper
 
 ## Rulings
 

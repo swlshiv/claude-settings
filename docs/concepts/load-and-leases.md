@@ -20,6 +20,7 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 - ruling: sim-lease-pid-expiry
 - ruling: own-3381-a
 - ruling: merge-lock-gitlock-on-mac
+- record: resource-manager
 
 ## Rulings
 

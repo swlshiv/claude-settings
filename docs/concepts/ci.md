@@ -56,6 +56,10 @@ CI covers the CI jobs themselves: which jobs exist and where they run, what scop
 - ruling: coordinator-mailaudit-suite-fan-in-a
 - ruling: mailaudit-322-not-worth-it
 - ruling: own-732-b-keep-322
+- record: ci-checkout-cut
+- record: ci-container-earns-its-pull
+- record: dispatch-not-on-pr-head
+- record: run-cancel
 
 ## Rulings
 

@@ -37,6 +37,7 @@ Install-stable covers install, the stable branch, and pins. It says how a sessio
 - ruling: r11
 - ruling: r42
 - ruling: r44
+- record: all-jobs-passed-pins-stable
 
 ## Rulings
 

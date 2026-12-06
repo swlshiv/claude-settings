@@ -38,6 +38,7 @@ Git shared trees covers branches, worktrees, pushes, deletes and archive branche
 - ruling: handed-in-push-fourth-way
 - ruling: push-batch-held-is-a-refusal
 - ruling: own-agent-owned-processes
+- record: readonly-agent-moves-no-checkout
 
 ## Rulings
 

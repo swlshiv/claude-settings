@@ -20,6 +20,7 @@ iOS apps, phone simulators, and Xcode builds. A ruling or record belongs here wh
 - ruling: sim-lease-pid-expiry
 - ruling: ios-27-2-duo
 - ruling: load-def-memory-disk-309a
+- record: gone-workspace-derived-data
 
 ## Rulings
 

@@ -37,6 +37,7 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 - ruling: stall-watch-exceptions-180a
 - ruling: watchers-log-reader-249b
 - ruling: r41
+- record: outsider-fixed-numbers
 
 ## Rulings
 

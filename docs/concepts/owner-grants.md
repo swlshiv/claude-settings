@@ -79,6 +79,8 @@ Owner grants covers the permissions the owner gives, the owner's typed overrides
 - ruling: own-856-b-overrule-791-2
 - ruling: ow-15-q-max-past-rates-a
 - ruling: ow-32-q-max-past-rates-a
+- record: github-apps-keep-access
+- record: in-service
 
 ## Rulings
 
