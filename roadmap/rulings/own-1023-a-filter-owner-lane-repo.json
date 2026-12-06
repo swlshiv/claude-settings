@@ -1,0 +1,11 @@
+{
+ "id": "own-1023-a-filter-owner-lane-repo",
+ "at": "2026-12-06T14:15:19-06:00",
+ "title": "The page filters and sorts by owner, lane and repo now; a concept view comes later",
+ "ruling": "Owner, 14:14 CST Dec 6, typed in the Lucidity lane's chat and relayed by the lane, answering page item 1023 (how far the page's sort and filter go) on option a: \"i do agree with this breakout though\". Reading (the lane's, triage agrees): option a, a page filter and sort over owner, lane and repo now with no data change; a concept view later. Floated by him, not ruled: a `Concept:` line in the question form that the asking session fills in, checked against docs/concepts page names, with the writer correcting it (decision lucidity-design, variant 7c). Home: decision lucidity-design (draft PR 4439).",
+ "quote": "i do agree with this breakout though",
+ "source": "Owner, Lucidity lane chat 14:14 CST Dec 6, relayed by the lane (cross-session message 14:15 CST); relayed ruling counts as his word (page:1011 note).",
+ "status": "open",
+ "supersedes_none": true,
+ "lands_in": "decision lucidity-design (draft PR 4439)"
+}
