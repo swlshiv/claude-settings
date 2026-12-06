@@ -3261,6 +3261,146 @@ test("reopen: a record the writer deletes, then an added moved past the owner's 
   assert.notEqual(await sectionOf(page, it), "tier-answered", `No. ${it.n} stayed in the Answered section after its added moved past its answer`);
 });
 
+// The owner's question is a `none` answer with a note. The writer answers it with a reply newer than the answer, and leaves the item open:
+// the question is open again, so the card leaves the Answered section at load, with no answered pill and no sent chip, and it can be answered.
+test("reopen: a reply newer than the owner's question answer takes its card out of the Answered section at load, and the card can be answered", async (t) => {
+  const it = mk("reopen-asked", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("reopen-asked-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], answers: answerOf(it, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
+  assert.notEqual(await sectionOf(page, it), "tier-answered", `No. ${it.n} is in the Answered section, though the writer's reply to its question is newer than the answer`);
+  assert.notEqual(await sentChip(page, it), true, `No. ${it.n}'s chip shows as sent`);
+  assert.equal(await card(page, it).locator(".ans").count(), 0, `No. ${it.n} shows an answered pill`);
+  await choose(page, it, "b");
+  assert.equal(await page.locator("#send").textContent(), "Send 1 answer", `No. ${it.n} cannot be answered again`);
+});
+
+// The same state on a live snapshot: the reply lands on the open page after the question was answered, and the card leaves the section.
+test("reopen: a reply that lands on the open page after a question answer takes the card out of the Answered section, with no reload", async (t) => {
+  const it = mk("reopen-asked-live", 1, { added: at(5) }), other = mk("reopen-asked-live-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], answers: answerOf(it, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
+  assert.equal(await sectionOf(page, it), "tier-answered", `precondition: No. ${it.n} is not in the Answered section at load`);
+  await page.evaluate((x) => window.__putItem(x), { ...it, reply: "Red, not grey.", replied: REPLIED_AT });
+  assert.notEqual(await sectionOf(page, it), "tier-answered", `No. ${it.n} stayed in the Answered section after the writer's reply landed`);
+});
+
+// Controls, green on the old code: each state below keeps its card in the Answered section, whatever its reply.
+// A reply older than the question answer is no reply to it.
+test("reopen: a reply older than the owner's question answer leaves the card in the Answered section", async (t) => {
+  const it = mk("reopen-asked-old", 1, { added: at(5), reply: "Red, not grey.", replied: "2026-10-25T09:00:00Z" }), other = mk("reopen-asked-old-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], answers: answerOf(it, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
+  assert.equal(await sectionOf(page, it), "tier-answered", `No. ${it.n} left the Answered section, though its reply is older than its answer`);
+});
+
+// An item that waits on a CI run keeps its answer's place: its wait, not its reply, decides what it shows.
+test("reopen: a question answer with a newer reply, on an item that waits on a CI run, stays in the Answered section", async (t) => {
+  const it = mk("reopen-asked-wait", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT, waits: { repo: "swlshiv/claude-settings", run: 123 } }), other = mk("reopen-asked-wait-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], answers: answerOf(it, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
+  assert.equal(await sectionOf(page, it), "tier-answered", `No. ${it.n} left the Answered section, though it waits on a CI run`);
+});
+
+// The line of a routed item: its id is line-<n>, not item-<id>, so the section is read from the line.
+const lineSection = (page, it) => page.evaluate((n) => { const el = document.getElementById("line-" + n); const s = el && el.closest("section.tier"); return s ? s.id : null; }, it.n);
+// A routed answer (filed) is one line in the Answered section, and a reply newer than the answer does not move it.
+test("reopen: a routed question answer with a newer reply stays in the Answered section as its line", async (t) => {
+  const it = mk("reopen-asked-routed", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("reopen-asked-routed-o", 2, { added: NEW_ADDED });
+  // open() waits for its first item's card, and a routed item draws as a line, so the open card leads.
+  const page = await open(t, { items: [other, it], answers: answerOf(it, "none", { note: "Which shade?" }), receipts: { [it.id]: { read: REPLIED_AT, filed: REPLIED_AT } }, clock: LOAD_AT }); if (!page) return;
+  assert.equal(await lineSection(page, it), "tier-answered", `No. ${it.n}'s routed line is not in the Answered section`);
+});
+
+// An arbiter ruling is not a question the owner waits on: a reply to it leaves it in the Arbiter rulings section.
+test("reopen: an arbiter ruling with a newer reply stays in the Arbiter rulings section", async (t) => {
+  const it = mk("reopen-ruling", 1, { status: "closed", arbiter: true, closed: "2026-10-30T17:40:00Z", home: "D-901", pick: "a", why: "The arbiter ruled Red.", ruled: "2026-10-30T17:40:00Z", reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("reopen-ruling-o", 2, { added: NEW_ADDED });
+  // open() waits for its first item's card, so the open card leads.
+  const page = await open(t, { items: [other, it], answers: answerOf(it, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
+  assert.equal(await sectionOf(page, it), "tier-ruled", `No. ${it.n} is not in the Arbiter rulings section, though it is a ruling`);
+});
+
+// A reply to an answer that asks nothing is no question, so the card stays in the Answered section: an option pick with a note, and a
+// plain option pick with no note (the owner's answer asks nothing back in either).
+test("reopen: a reply to an option pick that asks nothing leaves the card in the Answered section, with or without a note", async (t) => {
+  for (const [label, over] of [["with a note", { note: "Kept the red one." }], ["plain, no note", {}]]) {
+    await t.test(label, async (st) => {
+      const it = mk("reopen-noask", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("reopen-noask-o", 2, { added: NEW_ADDED });
+      const page = await open(st, { items: [it, other], answers: answerOf(it, "a", over), clock: LOAD_AT }); if (!page) return;
+      assert.equal(await sectionOf(page, it), "tier-answered", `No. ${it.n} left the Answered section, though its answer (a pick, ${label}) asks nothing`);
+    });
+  }
+});
+
+// A task's note with no `done` asks back, so a reply newer than the note takes its card out of the Answered section into its tier.
+// A task answer has no choice: each record here is written by hand, and the note, `done` or `act` is all a case varies.
+test("reopen: a task's note with no done leaves the Answered section for its tier when the writer's reply is newer", async (t) => {
+  // The live record page.html writes carries `done: false`, which asks back the same way as no `done` at all.
+  for (const [label, extra] of [["no done key", {}], ["done false", { done: false }]]) {
+    await t.test(label, async (st) => {
+      const it = { ...TASK, id: "reopen-task", n: 28, added: at(5), reply: "Use the other cable.", replied: REPLIED_AT }, other = mk("reopen-task-o", 2, { added: NEW_ADDED });
+      const page = await open(st, { items: [it, other], answers: { [it.id]: { item: it.id, n: it.n, at: ANSWERED_AT, note: "Plugged it in.", ...extra } }, clock: LOAD_AT }); if (!page) return;
+      const section = await sectionOf(page, it);
+      assert.notEqual(section, "tier-answered", `No. ${it.n} is in the Answered section, though its note asks back and the writer's reply is newer (${label})`);
+      assert.ok(["tier-holds", "tier-due", "tier-calm"].includes(section), `No. ${it.n} is in no tier (${section}) after it leaves the Answered section`);
+      assert.equal(await card(page, it).locator(".ans").count(), 0, `No. ${it.n} shows an answered pill`);
+    });
+  }
+});
+
+// Controls, green on the old code: a task answer that asks nothing back keeps its card in the Answered section, whatever the reply.
+// Each control names one clause of the rule: `done`, the park act, and the old accepted pick note.
+test("reopen: a task answer marked done stays in the Answered section when the writer's reply is newer", async (t) => {
+  const it = { ...TASK, id: "reopen-task-done", n: 28, added: at(5), reply: "Use the other cable.", replied: REPLIED_AT }, other = mk("reopen-task-done-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], answers: { [it.id]: { item: it.id, n: it.n, at: ANSWERED_AT, done: true, note: "Plugged it in." } }, clock: LOAD_AT }); if (!page) return;
+  assert.equal(await sectionOf(page, it), "tier-answered", `No. ${it.n} left the Answered section, though its answer is marked done`);
+});
+
+test("reopen: a task's park answer stays in the Answered section when the writer's reply is newer", async (t) => {
+  const it = { ...TASK, id: "reopen-task-park", n: 28, added: at(5), reply: "Use the other cable.", replied: REPLIED_AT }, other = mk("reopen-task-park-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], answers: { [it.id]: { item: it.id, n: it.n, at: ANSWERED_AT, act: "park", note: "Wait for the cable." } }, clock: LOAD_AT }); if (!page) return;
+  assert.equal(await sectionOf(page, it), "tier-answered", `No. ${it.n} left the Answered section, though its answer is a park`);
+});
+
+test("reopen: a task's accepted-pick note stays in the Answered section when the writer's reply is newer", async (t) => {
+  const it = { ...TASK, id: "reopen-task-legacy", n: 28, added: at(5), reply: "Use the other cable.", replied: REPLIED_AT }, other = mk("reopen-task-legacy-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], answers: { [it.id]: { item: it.id, n: it.n, at: ANSWERED_AT, note: "accepted pick" } }, clock: LOAD_AT }); if (!page) return;
+  assert.equal(await sectionOf(page, it), "tier-answered", `No. ${it.n} left the Answered section, though its note is the old accepted pick`);
+});
+
+// A lane item is routed only when its lastAnswer is the answer the reply answers (stale_pages.py routed_answer). Another time is no routing, so the
+// reply sends the card back to its tier, as the Python layer names it.
+test("reopen: a lane item whose lastAnswer is another time than the answer leaves the Answered section when the writer's reply is newer", async (t) => {
+  const it = mk("reopen-lane-other", 1, { added: at(5), lane: "ci-done-comment", lastAnswer: { choice: "a", note: "Kept it.", at: "2026-10-27T00:00:00Z" }, reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("reopen-lane-other-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], answers: answerOf(it, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
+  assert.notEqual(await sectionOf(page, it), "tier-answered", `No. ${it.n} is in the Answered section, though its lastAnswer is not the answer its reply answers`);
+});
+
+// Control, green on the old code: a lane item whose lastAnswer is the answer its reply answers keeps its card in the Answered section.
+test("reopen: a lane item whose lastAnswer is the answer its reply answers stays in the Answered section", async (t) => {
+  const it = mk("reopen-lane-same", 1, { added: at(5), lane: "ci-done-comment", lastAnswer: { choice: "a", note: "Kept it.", at: ANSWERED_AT }, reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("reopen-lane-same-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], answers: answerOf(it, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
+  assert.equal(await sectionOf(page, it), "tier-answered", `No. ${it.n} left the Answered section, though its lastAnswer is the answer its reply answers`);
+});
+
+// Malformed waits: the page reads no wait from a waits that is not one, but stale_pages.py counts any `waits` key as a wait. Both hold the card in
+// the Answered section, so the reply does not move it.
+test("reopen: an item whose waits is a string stays in the Answered section when the writer's reply is newer", async (t) => {
+  const it = mk("reopen-waits-str", 1, { added: at(5), waits: "soon", reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("reopen-waits-str-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], answers: answerOf(it, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
+  assert.equal(await sectionOf(page, it), "tier-answered", `No. ${it.n} left the Answered section, though its waits is a string and the writer's reply is newer`);
+});
+
+test("reopen: an item whose waits names a repo and no run or PR stays in the Answered section when the writer's reply is newer", async (t) => {
+  const it = mk("reopen-waits-repo", 1, { added: at(5), waits: { repo: "swlshiv/claude-settings" }, reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("reopen-waits-repo-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], answers: answerOf(it, "none", { note: "Which shade?" }), clock: LOAD_AT }); if (!page) return;
+  assert.equal(await sectionOf(page, it), "tier-answered", `No. ${it.n} left the Answered section, though its waits names no run or PR and the writer's reply is newer`);
+});
+
+// The page says nothing waits on the owner whenever no tier holds an item, not only when the page holds no item at all. A page whose one
+// item is answered (it sits in the Answered section, no tier card) has no waiting item, so it shows the line.
+test("empty state: a page whose only item is answered shows 'Nothing on this page waits on you'", async (t) => {
+  const it = mk("empty-answered", 1, { added: at(5) });
+  const page = await open(t, { items: [it], answers: answerOf(it), clock: LOAD_AT }); if (!page) return;
+  assert.equal(await sectionOf(page, it), "tier-answered", `precondition: No. ${it.n} is not in the Answered section`);
+  assert.equal(await page.getByText("Nothing on this page waits on you").count(), 1, "the page with no waiting item shows no 'Nothing on this page waits on you' line");
+});
+
 // ---------------------------------------------------------------- answered sink: fold lock, rail chip, freeze gate, group title
 
 test("Answered section: a sunk card whose saved answer has a restored draft keeps its fold unlocked, and the press opens it", async (t) => {
@@ -3328,6 +3468,33 @@ test("Answered section: a Send made before the first receipts snapshot keeps its
   await page.waitForFunction(() => feed.receipts === true);
   assert.equal(await sectionOf(page, it), "tier-calm", `No. ${it.n}, answered before the receipts came, left its tier when they arrived`);
   assert.deepEqual(await cardsIn(page, "#tier-calm"), [other.id, it.id], "the open page re-sorted when the receipts arrived");
+});
+
+// With the receipts held, only an item whose reply to its question is newer waits for them. Every other saved answer sorts at once, as on main:
+// a hold on the whole page would keep a plain pick in its tier, though no receipt can move a plain pick.
+test("Answered section: with the receipts held, a saved plain pick sits in Answered at once, though another item's reply to its question is newer", async (t) => {
+  const asked = mk("held-asked", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), plain = mk("held-plain", 2, { added: at(5) }), other = mk("held-other", 3, { added: NEW_ADDED });
+  const page = await open(t, { items: [asked, plain, other], answers: { ...answerOf(asked, "none", { note: "Which shade?" }), ...answerOf(plain) }, holdReceipts: true, clock: LOAD_AT }); if (!page) return;
+  assert.equal(await sectionOf(page, plain), "tier-answered", `No. ${plain.n}, a saved plain pick, is not in the Answered section while the receipts are held`);
+});
+
+// Control, green on the old code: with the receipts held and no reply newer than its answer, a saved plain pick sits in Answered at once, as on main.
+test("Answered section: with the receipts held, a saved plain pick with no newer reply sits in Answered at once", async (t) => {
+  const plain = mk("held-plain-only", 1, { added: at(5) }), other = mk("held-other-only", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [plain, other], answers: answerOf(plain), holdReceipts: true, clock: LOAD_AT }); if (!page) return;
+  assert.equal(await sectionOf(page, plain), "tier-answered", `No. ${plain.n}, a saved plain pick, is not in the Answered section while the receipts are held`);
+});
+
+// Control, green on the old code: an item whose reply to its question is newer waits in its tier while the receipts are held, and stays there when
+// they arrive, since no receipt files it.
+test("Answered section: with the receipts held, an item whose reply to its question is newer waits in its tier until the receipts arrive", async (t) => {
+  const asked = mk("held-asked-wait", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("held-other-wait", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [asked, other], answers: answerOf(asked, "none", { note: "Which shade?" }), holdReceipts: true, clock: LOAD_AT }); if (!page) return;
+  const held = await sectionOf(page, asked);
+  assert.notEqual(held, "tier-answered", `No. ${asked.n} is in the Answered section while the receipts are held, though its reply to its question is newer`);
+  await page.evaluate(() => window.__releaseReceipts());
+  await page.waitForFunction(() => feed.receipts === true);
+  assert.equal(await sectionOf(page, asked), held, `No. ${asked.n} moved when the receipts arrived, though no receipt files it`);
 });
 
 test("Answered section: a fully answered group's bundle head reads Answered together, not Answer these together", async (t) => {

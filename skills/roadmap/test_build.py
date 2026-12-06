@@ -34,6 +34,7 @@ import build  # noqa: E402
 import layout  # noqa: E402  the waiting page and record branch readers (lint/layout.py)
 import shared_names  # noqa: E402  the one home of the tag names (hooks/shared_names.py), on the path build set
 import guard_merge  # noqa: E402  the guard's lane-form rule (_on_lane_form), which the ready-pull case reads (hooks/guard_merge.py)
+import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
 
 # Made in setUpModule, not at import, so a helper that imports make_repo leaks no folder.
 RUN_FOLDER = None
@@ -3037,6 +3038,66 @@ class PageRulings(UpkeepFixture):
         page, out = self.build_from_main("--live", str(self.live))
         self.assertIn("session 2", build_info(page)["live"]["skipped"])
         self.assertEqual(self.rulings(out), (1, "c153 (page item 9)"))
+
+
+class RulingsWithNoStep(UpkeepFixture):
+    """The upkeep row `rulings with no step`: each open ruling in the store on origin/roadmap that names no step. A
+    ruling that names a step, or is closed, is not listed. The row reads each ruling id, or 0 with no detail."""
+
+    ROW = "rulings with no step"
+
+    def commit_rulings(self, entries):
+        """Write the ruling files on the record branch and commit them, then point origin/roadmap at that commit, so
+        the steps and the rulings come from one tree. build_from_main leaves HEAD on main, so this checks roadmap out."""
+        git(self.repo, "checkout", "-q", "roadmap")
+        for path, text in fixture.ruling_files(entries).items():
+            target = self.repo / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "rulings")
+        self.set_origin("roadmap", git(self.repo, "rev-parse", "HEAD").strip())
+
+    def test_an_open_ruling_naming_no_step_is_listed_and_a_step_backed_one_is_not(self):
+        self.commit_rulings({
+            "bare": fixture.entry("bare"),
+            "stepped": fixture.entry("stepped", steps=["c1"]),  # c1 is a todo step, so this ruling stays open
+            "shut": fixture.entry("shut", status="closed"),
+        })
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual((count, self.entries(detail)), (1, ["bare"]), "the row lists the wrong rulings:\n%s" % out)
+
+    def test_when_every_open_ruling_names_a_step_the_row_is_empty(self):
+        self.commit_rulings({"stepped": fixture.entry("stepped", steps=["c1"])})
+        _, out = self.build_from_main()
+        self.assertEqual(self.row(out, self.ROW), (0, ""), "the row lists a ruling that names a step:\n%s" % out)
+
+    UNKNOWN = r"unknown \((?:[^()]|\([^()]*\))*\)"  # one entry, with at most one level of parentheses inside
+
+    def remove_object(self, sha):
+        """Delete the loose object `sha` from the fixture repo, so git cannot read it. The file must exist first, so a
+        removal that does nothing fails the case."""
+        path = self.repo / ".git" / "objects" / sha[:2] / sha[2:]
+        self.assertTrue(path.exists(), "control: the ruling blob %s is not a loose object to remove" % sha)
+        path.unlink()
+
+    def test_a_ruling_file_that_cannot_be_read_says_unknown_not_empty(self):
+        # Two ruling files are listed on origin/roadmap and the object of "lost" is gone, so only "bare" reads. A read
+        # that drops a listed file cannot tell which ruling it missed, so the row reads one unknown entry, not the list
+        # that "bare" alone gives (decision report-unknown-reads).
+        self.commit_rulings({"bare": fixture.entry("bare"), "lost": fixture.entry("lost")})
+        self.remove_object(git(self.repo, "rev-parse", "origin/roadmap:roadmap/rulings/lost.json").strip())
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, "the row reads %r, not one unknown entry, when a listed ruling cannot be read:\n%s"
+                         % (detail, out))
+        self.assertIsNotNone(re.fullmatch(self.UNKNOWN, detail), "the row's one entry is not an unknown entry: %r" % detail)
+
+    def test_an_absent_store_reads_an_empty_row(self):
+        # No origin/roadmap ref is a repo with no rulings yet, so the row reads empty, as it did before the row existed.
+        _, out = self.build_from_main()
+        self.assertEqual(self.row(out, self.ROW), (0, ""), "an absent store did not read as an empty row:\n%s" % out)
 
 
 class DatedClaims(UpkeepFixture):

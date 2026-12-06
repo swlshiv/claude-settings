@@ -51,7 +51,7 @@ original word is a new clause beside the old, but only in a prose file (.md, .tx
 negation voids it (`retry = 3` became `retry = 3 if not CI else 0`; see `extends`).
 
 Blank lines and whitespace never count. The escape is a trailer in a commit message, one per
-path: `Drops-lines: <path> -- <reason>`. The PR body is read too: the same line in it
+path: `Drops-lines: <path> -- <reason>`. The PR body is read too: the same line in its last paragraph
 excuses its path. Among commits the oldest reason for a path wins, and a later commit does not replace it. In the merge tool (the CLI and CI pass no body) a PR-body line wins over the commits. A trailer or line with no reason excuses nothing. A deleted debt file is also excused by a
 `Retire-run: <slug> -- <run URL>` line in the PR body's last paragraph that the debt-close check
 (check_debt_retire.retired) accepts: a green run on the PR head or above, a Retire that holds. It needs a
@@ -150,11 +150,11 @@ def is_attribution(text):
     return text.removeprefix("\U0001F916 ") == ATTRIBUTION
 
 
-def last_paragraph(pr_body):
-    """The paragraph of a PR body that counts for a key line. The body reads as git reads a message: fenced blocks and
-    <!-- --> comments drop out, then only the last paragraph counts, skipping closing paragraphs that hold only the
-    Claude Code attribution line, the session URL line after it (its own paragraph or the attribution's next line), or the
-    posting footer (a --- rule, then the Generated-by line, as one paragraph or two)."""
+def body_paragraphs(pr_body):
+    """The paragraphs of a PR body as a key line reads them. The body reads as git reads a message: fenced blocks and
+    <!-- --> comments drop out, then closing paragraphs that hold only the Claude Code attribution line, the session URL
+    line after it (its own paragraph or the attribution's next line), or the posting footer (a --- rule, then the
+    Generated-by line, as one paragraph or two) are skipped. The last paragraph left is the one that counts."""
     prose = FENCE.sub("", pr_body)
     prose = re.sub(r"<!--.*?(?:-->|\Z)", "", prose, flags=re.S)
     paras = re.split(r"\n[ \t]*\n", prose.replace("\r\n", "\n").strip())
@@ -172,7 +172,12 @@ def last_paragraph(pr_body):
             paras.pop()  # the URL's own paragraph: only an attribution ending the paragraph above makes it closing text
         else:
             break
-    return paras[-1]
+    return paras
+
+
+def last_paragraph(pr_body):
+    """The paragraph of a PR body that counts for a key line (see body_paragraphs)."""
+    return body_paragraphs(pr_body)[-1]
 
 
 def allowed(cwd, rng, pr_body=""):
@@ -207,6 +212,15 @@ def misplaced(cwd, rng):
     return ["%s has a %s: line, read not as a trailer: put it in the last paragraph, with Co-Authored-By." % (sha[:9], TRAILER)
             for sha, got, body in zip(f[0::3], f[1::3], f[2::3])  # a record short of 3 fields (the closing NUL) drops out
             if len(key.findall(body)) > len(key.findall(got))]
+
+
+def misplaced_body(pr_body):
+    """The hint lines for a PR body with a line that starts `Drops-lines:` in a paragraph other than the last one that
+    counts. It is one line however many there are, and it excuses nothing."""
+    key = re.compile(r"^" + TRAILER + r":", re.I | re.M | re.ASCII)  # the same match as misplaced()
+    if not any(key.search(p) for p in body_paragraphs(pr_body)[:-1]):
+        return []
+    return ["the PR body has a %s: line outside its last paragraph, so it excuses nothing: put it in the PR body's last paragraph." % TRAILER]
 
 
 def judge(items, ok):
@@ -1321,7 +1335,7 @@ def check_run(cwd, upstream, head, blobs, default, tool, pr_body, run_state, ret
     bad, notes = judge(items, ok)
     lost, excused = lost_quotes(cwd, old, new, files, ok, blobs)  # this read takes only a superseded-by reason from `ok`; a plain reason excuses nothing here
     bad, notes = bad + lost, notes + excused
-    notes += misplaced(cwd, "%s..%s" % (upstream, h)) if bad else []
+    notes += misplaced(cwd, "%s..%s" % (upstream, h)) + misplaced_body(pr_body) if bad else []
     return bad, notes
 
 
@@ -1360,7 +1374,8 @@ def remedy_text():
         "put the work back, or add the trailer `%s: <path> -- <reason>` to a commit message, in its last paragraph."
         " The two marker lines are not part of the message: drop them when you copy it." % TRAILER,
         "The scan keeps the oldest commit's reason for a path and prints it. A later commit does not replace it, so write"
-        " the reason right the first time. A PR-body line replaces it only where the merge tool reads the body:",
+        " the reason right the first time. A PR-body line replaces it only where the merge tool reads the body, and it counts"
+        " only in the last paragraph of the PR body:",
         REMEDY_BEGIN,
         "Drop lines from <path> on purpose",
         "",
