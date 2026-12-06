@@ -2025,26 +2025,47 @@ def brief_destructive_hit(tool: str, tool_input) -> str:
     return ""
 
 
-def spawn_brief_hits(tool_input, transcript, tool: str = "Agent") -> list:
-    """[(rule, reason, matched)] for each brief check an Agent or Task call breaks, in judge order, or []. The one home
-    of the three checks, read by judge() (which refuses on the first hit) and by the brief printer, so a printed brief is
-    one the guard lets through. Order: brief-claim-has-probe (a builder's or test-author's brief that claims what main or
-    today does with an input and shows no probe), spawn-searches-existing-builds (a build spawn names the prior work it
-    searched; the lane-brief check is the fallback) and brief-destructive-git (any writing role). An override lifts each:
-    the owner may mean the brief as it stands."""
-    hits = []
+def brief_claim_check(tool: str, tool_input):
+    """(reason, matched) when a builder's or test-author's brief claims what main or today does with an input and shows
+    no probe (rule brief-claim-has-probe), else None."""
     claimed = brief_claim_hit(tool, tool_input)
-    if claimed:
-        named = ", ".join("`" + item[:120].replace("`", "'") + "`" for item in claimed)
-        hits.append(("brief-claim-has-probe", BRIEF_CLAIM_REASON % named, named[:120]))
+    if not claimed:
+        return None
+    named = ", ".join("`" + item[:120].replace("`", "'") + "`" for item in claimed)
+    return BRIEF_CLAIM_REASON % named, named
+
+
+def spawn_search_check(tool: str, tool_input, transcript):
+    """(reason, matched) when a build spawn names no prior work it searched (rule spawn-searches-existing-builds; the
+    lane-brief check is the fallback), else None."""
     unsearched = prior_work_agent_hit(tool, tool_input, BRIEF_CLAIM_ROLES, transcript)
     if not unsearched:  # two plain bindings, so the refusal audit reads both reasons (an `or` it cannot read)
         unsearched = prior_work_lane_hit(tool, tool_input, transcript)
-    if unsearched:
-        hits.append(("spawn-searches-existing-builds", unsearched[1], unsearched[0]))
+    if not unsearched:
+        return None
+    return unsearched[1], unsearched[0]
+
+
+def brief_destructive_check(tool: str, tool_input):
+    """(reason, matched) when a brief of any writing role orders a discard of a working tree (rule
+    brief-destructive-git), else None."""
     ordered = brief_destructive_hit(tool, tool_input)
-    if ordered:
-        hits.append(("brief-destructive-git", BRIEF_DESTRUCTIVE_REASON, ordered[:120]))
+    if not ordered:
+        return None
+    return BRIEF_DESTRUCTIVE_REASON, ordered
+
+
+def spawn_brief_hits(tool_input, transcript, tool: str = "Agent") -> list:
+    """[(rule, reason, matched)] for each brief check an Agent or Task call breaks, in judge order, or []. The three
+    checks above are the one home, read by judge() (which refuses on the first hit, each at its own literal-id site)
+    and by the brief printer, so a printed brief is one the guard lets through. An override lifts each: the owner may
+    mean the brief as it stands."""
+    hits = []
+    for rule, found in (("brief-claim-has-probe", brief_claim_check(tool, tool_input)),
+                        ("spawn-searches-existing-builds", spawn_search_check(tool, tool_input, transcript)),
+                        ("brief-destructive-git", brief_destructive_check(tool, tool_input))):
+        if found:
+            hits.append((rule, found[0], found[1][:120]))
     return hits
 
 
@@ -4000,16 +4021,21 @@ def judge(payload) -> None:
 
     # 9e. A builder's or test-author's brief that claims what main or today does with an input carries the probe that
     # showed it (rule brief-claim-has-probe). An override lifts it: the owner may mean the brief as it stands.
-    # 9e1 and 9e2 (rules spawn-searches-existing-builds and brief-destructive-git) are judged in the same call; the refusal
-    # audit reads each literal id below.
-    brief_hits = spawn_brief_hits(tool_input, trust_transcript, tool)
-    if brief_hits:
-        rule, reason, matched = brief_hits[0]
-        if rule == "brief-claim-has-probe":
-            refuse(tool, "deny", "brief-claim-has-probe", reason, matched)
-        if rule == "spawn-searches-existing-builds":
-            refuse(tool, "deny", "spawn-searches-existing-builds", reason, matched)
-        refuse(tool, "deny", "brief-destructive-git", reason, matched)
+    claim = brief_claim_check(tool, tool_input)
+    if claim:
+        refuse(tool, "deny", "brief-claim-has-probe", claim[0], claim[1][:120])
+
+    # 9e1. A build spawn names the prior work it searched (rule spawn-searches-existing-builds): a builder or test-author
+    # spawn, a lane start, a lane brief. An override lifts it: the owner may mean the spawn as it stands.
+    unsearched = spawn_search_check(tool, tool_input, trust_transcript)
+    if unsearched:
+        refuse(tool, "deny", "spawn-searches-existing-builds", unsearched[0], unsearched[1])
+
+    # 9e2. A brief that orders a discard of a working tree (rule brief-destructive-git). Any role; an override lifts it,
+    # because the owner may mean the brief as it stands.
+    ordered = brief_destructive_check(tool, tool_input)
+    if ordered:
+        refuse(tool, "deny", "brief-destructive-git", ordered[0], ordered[1][:120])
 
     # A merge through the MCP tool is judged by the same merge guard as `gh pr merge`.
     if tool in MERGE_TOOLS and merge_tool_merges(tool, tool_input):
