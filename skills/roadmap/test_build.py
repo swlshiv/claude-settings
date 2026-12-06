@@ -4997,16 +4997,27 @@ class BlockOnly(Fixture):
         self.assertFalse((self.repo / "roadmap" / "roadmap.html").exists(), "the page was written too")
 
     def test_markup_in_a_landed_title_cannot_end_the_block_early(self):
-        # A closing script tag, comment openers, a lone quote and a second line, all in one landed title.
-        title = "</script><!-- x --> it's \"q\"\nline two // # /* `tick`"
-        self.live_file(landedPulls=[{"number": 9, "branch": "lane-x", "merged": True, "title": title,
-                                     "mergedAt": "2026-10-26T20:00:00Z"}])
-        block = self.block_from_main("--live", str(self.live))
-        self.assertEqual(block.count("</script>"), 1)
+        # Markup in the data: a closing script tag, comment openers, the block's end marker, a lone quote and a second line,
+        # in one landed title and in one paused step's why. Each reaches the block's build part as written, and the block closes once.
+        title = "</script><!-- x --> %s it's \"q\"\nline two // # /* `tick`" % CLOSE
+        why = "</script><!-- y --> %s waits on the owner" % CLOSE
+        self.commit_step("p1", status="doing", order=3, title="Paused title p1",
+                         paused={"why": why, "decides": "owner", "at": "2026-10-26T18:00:00Z", "by": "triage"})
+        self.use_origin("owner/fixture")  # the GitHub name the cs-repo tags carry; without it the sessions read unknown
+        flag = self.live_file(sessions=[], landedPulls=[{"number": 9, "branch": "lane-x", "merged": True, "title": title,
+                                                         "mergedAt": "2026-10-26T20:00:00Z"}])
+        # The build's clock is fixed one minute after the live file's readAt (test-practices P5): no case reads the real date.
+        with mock.patch.object(build, "datetime", fixed_clock("2026-10-26T21:01:00Z")):
+            block = self.block_from_main(*flag, expect=(0, 1))
+        info = baked(block, "window.ROADMAP_BUILD = ")
+        self.assertIn("landedLog", info, "the block has no landed log, so the title never reached the block")
+        self.assertEqual(info["landedLog"][0]["title"], title, "a landed title with markup did not reach the block as written")
+        paused = (info.get("stalled") or {}).get("paused") or []
+        self.assertTrue(paused and isinstance(paused[0], dict), "the paused step never reached the block: %r" % (paused,))
+        self.assertEqual(paused[0].get("why"), why, "a paused why with markup did not reach the block as written")
+        self.assertEqual(block.count("</script>"), 1, "markup in the data ended the block early")
+        self.assertEqual(block.count(CLOSE), 1, "the block's end marker in the data closed the block early")
         self.assertEqual(block.count("<!--"), 2, "a comment opener from the data reached the block")
-        build = baked(block, "window.ROADMAP_BUILD = ")
-        self.assertIn("landedLog", build, "the block has no landed log, so the title never reached the block")
-        self.assertEqual(build["landedLog"][0]["title"], title)
 
 
     def test_block_bakes_no_step_text_and_no_steps_topics_or_meta_key(self):
@@ -5075,9 +5086,16 @@ class BlockOnly(Fixture):
 
     def test_landed_row_with_no_title_stays_in_the_log_with_no_made_up_title(self):
         # Row 9 has no mergedAt and row 7 has no title. Row 9 comes first in the input, so a log that keeps input order fails too.
+        # Rows 17 and 18 have a merged that is not a JSON bool, so they stay in the log unread; row 19 is merged false and stays out.
         flag = self.live_file(landedPulls=[{"number": 9, "branch": "lane-9", "merged": True, "title": "Landed title 9"},
                                            {"number": 7, "branch": "lane-7", "merged": True,
-                                            "mergedAt": "2026-10-02T09:00:00Z"}])
+                                            "mergedAt": "2026-10-02T09:00:00Z"},
+                                           {"number": 17, "branch": "lane-17", "merged": "true", "title": "Landed title 17",
+                                            "mergedAt": "2026-10-03T09:00:00Z"},
+                                           {"number": 18, "branch": "lane-18", "merged": 1, "title": "Landed title 18",
+                                            "mergedAt": "2026-10-03T10:00:00Z"},
+                                           {"number": 19, "branch": "lane-19", "merged": False, "title": "Landed title 19",
+                                            "mergedAt": "2026-10-03T11:00:00Z"}])
         build = baked(self.block_from_main(*flag), "window.ROADMAP_BUILD = ")
         self.assertIn("landedLog", build, "the block has no landed log")
         row = next((r for r in build["landedLog"] if r.get("number") == 7), None)
@@ -5087,6 +5105,11 @@ class BlockOnly(Fixture):
         self.assertIn(9, numbers, "a landed row with no mergedAt was dropped from the log")
         self.assertLess(numbers.index(7), numbers.index(9), "a landed row with no mergedAt sorts before a row that has one")
         self.assertIsNone(build["landedLog"][numbers.index(9)].get("mergedAt"), "a landed row with no mergedAt got a made-up one")
+        for number in (17, 18):
+            entry = next((r for r in build["landedLog"] if r.get("number") == number), None)
+            self.assertIsNotNone(entry, "a landed row whose merged is not a JSON bool (row %d) was dropped from the log unseen" % number)
+            self.assertIn("unknown", json.dumps(entry), "a landed row whose merged is not a JSON bool (row %d) does not read unknown" % number)
+        self.assertNotIn(19, numbers, "a landed row merged false is in the landed log")
 
     def test_block_stays_under_its_size_bound_at_full_size(self):
         # 1,455 open steps, the real count the page's Open items lists. The block holds none of their text: 70 KB is the
@@ -5139,6 +5162,52 @@ class BlockOnly(Fixture):
         for sid in ("c1", "chg", "same"):
             self.assertTrue((empty_out / (sid + ".json")).exists(), "an empty listing did not seed the open step " + sid)
         self.assertFalse((empty_out / "gone.json").exists(), "an empty listing seeded a closed step")
+
+        # An open step the build cannot read is not a closed one, so it stays off the delete list. The record branch checked
+        # out (the Tree reader) and main with the record branch read by git (the Ref reader) each get one run. Each run's
+        # read raises an OSError at the reader's own call, and the scope line proves it fired before any subject is asserted.
+        def delete_list(folder):
+            return json.loads((folder / "deletes.json").read_text(encoding="utf-8")) if (folder / "deletes.json").exists() else []
+
+        (listing / "a2.json").write_text(json.dumps(dict(STEP, title="Unreadable", order=5)), encoding="utf-8")
+        self.on_roadmap()
+        self.write_step("a2", dict(STEP, title="Unreadable", order=5))
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "a step the build cannot read")
+        real_read_text, tree_hits = pathlib.Path.read_text, []
+
+        def unreadable_a2(path, *args, **kwargs):
+            if path.name == "a2.json" and path.parent.name == "steps":
+                tree_hits.append(path.name)
+                raise PermissionError(13, "Permission denied", str(path))
+            return real_read_text(path, *args, **kwargs)
+
+        tree_out = pathlib.Path(self.tmp.name) / "tree-delta"
+        with self.subTest(reader="the record branch checked out"):
+            with mock.patch.object(pathlib.Path, "read_text", unreadable_a2):
+                code, out = run_build("--repo", str(self.repo), "--out", str(self.out),
+                                      "--db-listing", str(listing), "--db-delta", str(tree_out))
+            self.assertIn("a2.json", tree_hits, "scope: the read of a2 never failed, so the case proves nothing: " + out)
+            self.assertEqual(delete_list(tree_out), ["gone"],
+                             "an open step whose file the build cannot read is in the delete list (a2 is not closed)")
+
+        ref_hits, real_run = [], build._nowindow.run
+
+        def cat_file_fails(argv, *args, **kwargs):
+            if "cat-file" in argv:
+                ref_hits.append("cat-file")
+                raise OSError("cat-file cannot run")
+            return real_run(argv, *args, **kwargs)
+
+        self.on_main()
+        ref_out = pathlib.Path(self.tmp.name) / "ref-delta"
+        with self.subTest(reader="the record branch read by git"):
+            with mock.patch.object(build._nowindow, "run", cat_file_fails):
+                code, out = run_build("--repo", str(self.repo), "--out", str(self.out),
+                                      "--db-listing", str(listing), "--db-delta", str(ref_out))
+            self.assertIn("cat-file", ref_hits, "scope: the record branch was read without git cat-file, so the case proves nothing: " + out)
+            self.assertEqual(delete_list(ref_out), [],
+                             "steps the build could not read by git are in the delete list, so a failed read would empty the database")
 
 
 class ForkRecord(Fixture):
