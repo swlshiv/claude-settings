@@ -35,7 +35,8 @@ The git and line helpers come from hooks/test_mutate_js.py, the one home of them
 the run folder of lint/_test_temp.py. The sweep of old run folders is proven once, in
 hooks/test_mutate_js.py (TempRunFolderTests).
 
-Process checks use `ps` and so run on POSIX only, as the CI step does (ubuntu-latest).
+Process checks read the process table: `ps` on POSIX (the CI step runs them on ubuntu-latest), and the
+Toolhelp table of hooks/_nowindow.py on Windows, where there is no `ps`.
 """
 import contextlib
 import inspect
@@ -56,6 +57,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(REPO, "lint"))
+import _nowindow  # noqa: E402  the process table on Windows (hooks/_nowindow.py, the one home of it)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import mutate_guard  # noqa: E402  REPLAY_PROFILES, the banchi per-module runner among them
@@ -1053,6 +1055,11 @@ def survivor_set(row):
 
 def live_pids():
     """Pid -> parent pid for each process that is not a zombie. The `ps` run itself is left out."""
+    if os.name == "nt":
+        rows, _, note = _nowindow.proc_table()  # Windows has no ps; its rows are all live, as Windows has no zombie
+        if note:
+            raise AssertionError("cannot list processes: %s" % note)
+        return {int(row[0]): int(row[1]) for row in rows.values()}
     done = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,stat=,comm="], capture_output=True, text=True)
     if done.returncode != 0:
         raise AssertionError("cannot list processes: %s" % done.stderr.strip())
