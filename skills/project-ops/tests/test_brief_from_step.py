@@ -874,6 +874,29 @@ class DoneCheckFields(BriefCase):
         self.assertFalse(any(line.startswith("Guard or check:") for line in plain_lines),
                          "a brief for %s, not a guard module, has a Guard or check: line" % PLAIN_FILE)
 
+    def fix_verifier_lines(self):
+        """The lines of a fix-verifier brief for PLAIN_FILE, after its control: the brief opens with Fix check."""
+        repo = self.make_repo(step=step_doc())
+        done = cli(*role_args(repo, "fix-verifier", "--files", PLAIN_FILE))
+        self.assertEqual(done.returncode, 0, "--role fix-verifier --files did not exit 0 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        lines = done.stdout.splitlines()
+        self.assertEqual(lines[0].strip() if lines else "", "Fix check",
+                         "control: the fix-verifier brief does not open with its Fix check marker")
+        return lines[1:]
+
+    def test_fix_verifier_brief_names_guard_or_check_for_a_plain_file(self):
+        # The line's yes or no is not pinned: a yes on a plain file would lift the reviewer onto the guard row.
+        after = self.fix_verifier_lines()
+        self.assertTrue(any(line.strip().startswith("Guard or check:") for line in after),
+                        "a fix-verifier brief for %s, a plain file, has no Guard or check: line" % PLAIN_FILE)
+
+    def test_fix_verifier_brief_names_a_finding_below_its_marker(self):
+        # A placeholder line that names the finding follows Fix check, so the verifier's brief names what it checks.
+        after = "\n".join(self.fix_verifier_lines())
+        self.assertIsNotNone(re.search(r"^\s*\W*finding\b.*<[^<>]+>", after, re.I | re.M),
+                             "the fix-verifier brief has no named-finding placeholder line after Fix check")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
