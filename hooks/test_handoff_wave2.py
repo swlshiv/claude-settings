@@ -3503,7 +3503,7 @@ def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseli
         text = rewrite_text if rewrite_text is not None else full_handoff(work=tok_lines(tokens))
         write = guard_proc(c, sid, "Write", {"file_path": c.handoff(sid), "content": text})
         put(c.handoff(sid), text)
-        c.read(sid, c.handoff(sid))   # a read before Stop, owed by no rewrite (owner ruling, 16:34 CST Dec 6, 2026); it keeps each Stop case on the judgment it tests
+        c.read(sid, c.handoff(sid))   # a read before Stop, owed by no rewrite (ruling of 16:34 CST Dec 6, 2026); it keeps each Stop case on the judgment it tests
     else:
         put(c.handoff(sid), handoff_with(tokens))
     if before_stop is not None:
@@ -4113,7 +4113,7 @@ def case_audit_reply_skips_request_blob():
 # The checkpoint flag (decision precompact-handoff, rule 3). The Stop-hook checkpoint block leaves <sid>.checkpoint for
 # the handoff write it asks for. That one write owes no read, and it consumes the flag. An agent's other handoff writes
 # owe their read. PostCompact drops the flag. The SessionEnd clear and the sweep are in part 1, and the nudge's own drop
-# and write are in hooks/test_precompact_handoff.py. The main session's own rewrite owes no read (owner ruling, 16:34 CST
+# and write are in hooks/test_precompact_handoff.py. The main session's own rewrite owes no read (ruling of 16:34 CST
 # Dec 6, 2026): tests/guard/s43741-compaction-audit-hold.py, _ah_rewrite_after_report_sets_no_read_flag and its twin
 # _ah_second_rewrite_same_window_sets_no_flag, which run under hooks/test_guard.py.
 
@@ -4149,7 +4149,7 @@ def case_main_checkpoint_write_in_rewrite_window_owes_nothing():
     """Inside the post-compaction window (the rewrite flag on disk), the main session's Write of the handoff that the
     checkpoint asked for owes no read: no reread flag, the checkpoint flag consumed, and the rewrite flag left as it was.
     Green on the old code and the new: take_checkpoint consumes the checkpoint flag before the rewrite owes anything,
-    so this write owes no read on either (owner ruling, 16:34 CST Dec 6, 2026, drops the rewrite's own read)."""
+    so this write owes no read on either (ruling of 16:34 CST Dec 6, 2026, drops the rewrite's own read)."""
     c = Case("main-checkpoint-window")
     try:
         seed_window_flag(rewrite_flag(c, SID))

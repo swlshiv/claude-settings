@@ -525,7 +525,7 @@ def _ah_parse_count():
 
 @ah_timed
 def _ah_rewrite_after_report_sets_no_read_flag():
-    """RED (owner ruling, 16:34 CST Dec 6, 2026): the session's own rewrite after the report sets no read flag, so the next
+    """RED (ruling of 16:34 CST Dec 6, 2026): the session's own rewrite after the report sets no read flag, so the next
     Bash call passes with no Read. Red on the old code, which sets the read flag, so that call is refused by handoff-unread."""
     folder, cfg, where, _handoff, why = ah_rewrite_flow("r5-set", [ah_spawn("t1", AH_RUNNING)])
     if why:
@@ -541,7 +541,7 @@ def _ah_rewrite_after_report_sets_no_read_flag():
 
 @ah_timed
 def _ah_second_rewrite_same_window_sets_no_flag():
-    """A first and a second rewrite in the same window set no read flag, and the next Bash call passes (owner ruling,
+    """A first and a second rewrite in the same window set no read flag, and the next Bash call passes (ruling of
     16:34 CST Dec 6, 2026). Red on the old code, whose first rewrite sets the flag."""
     folder, cfg, where, handoff, why = ah_rewrite_flow("r5-second", [ah_spawn("t1", AH_RUNNING)])
     if why:
@@ -565,7 +565,7 @@ def _ah_second_rewrite_same_window_sets_no_flag():
 @ah_timed
 def _ah_partial_read_keeps_read_flag():
     """A partial Read keeps the read flag that PostCompact sets, and the whole Read clears it. The session's own rewrite
-    owes no read now (owner ruling, 16:34 CST Dec 6, 2026), so the claim is checked on the compaction, which still owes
+    owes no read now (ruling of 16:34 CST Dec 6, 2026), so the claim is checked on the compaction, which still owes
     one. Green on the old code and the new: PostCompact's read is unchanged."""
     folder = ca_copy("partial", drop_layout=False)
     cfg = ca_config("partial-cfg", None)
@@ -587,7 +587,7 @@ def _ah_partial_read_keeps_read_flag():
 
 @ah_timed
 def _ah_failopen_rewrite_sets_no_read_flag():
-    """A rewrite the guard fails open on sets no read flag, and the next Bash call passes (owner ruling, 16:34 CST Dec 6,
+    """A rewrite the guard fails open on sets no read flag, and the next Bash call passes (ruling of 16:34 CST Dec 6,
     2026). Red on the old code, whose fail-open path sets the flag."""
     folder, why = ah_crash_copy()
     if why:
