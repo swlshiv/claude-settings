@@ -2,7 +2,7 @@
 
 ## The ruling
 
-Git is each artifact's home (owner ruling fb-1458-1, 2026-11-02 14:58 CST, option A). A mockup that a waiting item or a roadmap step names is a file in the repo's design folder: layout kind `design`, `docs/design/` by default. Git carries that file to every computer and account.
+Git is each artifact's home (owner ruling fb-1458-1, 2026-11-02 14:58 CST, option A). A mockup that a waiting item or a roadmap step names is a file in the repo's design folder: layout kind `design` (`kinds.design.path` in `lint/layout.json`, `docs/design/` by default), which `lint/layout.py` `mockup_homes` reads through `path`. A repo's `legacy-repos` entry for `design` moves that folder. Git carries that file to every computer and account.
 
 - Refused: a path outside the design folder, a link, a folder path (text that ends in `/` or `\`), or no path. A machine folder is outside it.
 - Guard rule `mockup-home` (`hooks/guard.py`, `mockup_home_hit`). An `ArtifactData` set or update of a waiting item that carries `designs` is denied when a design has no `file`, or a `file` that is refused (see Refused above). The judge is `lint/layout.py` `mockup_home_problem`, through `hooks/question_form.py` `design_file_problems`. It judges path shape only. It reads no mockup file and asks no origin. A closed item, or a write with no `designs`, is not judged.
