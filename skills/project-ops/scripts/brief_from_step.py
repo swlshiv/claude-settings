@@ -15,7 +15,7 @@ An absent or unreadable store prints `Rulings: unknown (store ...)`, never "no r
 `--role lane` (the default) prints the lane brief above. `--role builder|test-author|reviewer|fix-verifier` prints that
 agent's brief instead: the `## ` headings are BRIEF_FIELDS (hooks/shared_names.py), their bodies the matching sections of
 the same template, and the lane-only lines stay out. Its first line is the marker the role needs (`Round N of 3` from
-`--round N` for a builder or reviewer past round 1, `Fix check` for a fix verifier, `Guard or check: yes` when a `--files`
+`--round N` for a builder or reviewer when N is 2 or 3, `Fix check` for a fix verifier, `Guard or check: yes` when a `--files`
 path is a guard module). `--files` lists the paths under Files and puts the suites `mutate_guard.py --tests-for` names
 for each under Done-check. `--prior-work` fills the Prior work line. `--json` prints {prompt, subagent_type, model,
 effort}, the model and effort from the round rows and the role rows of decision agent-model-cap. The brief is judged by
@@ -295,7 +295,7 @@ def refused(role, text):
 
 def role_row(role, rnd, files):
     """(subagent_type, model, effort) of one role. The round row wins over the role row (decision agent-model-cap); a
-    reviewer's round 1 row follows the guard marker. Any part the record does not give is "unknown"."""
+    reviewer's first-round row follows the guard marker. Any part the record does not give is "unknown"."""
     import guard
     agent = ROLE_AGENT[role]
     if role == "fix-verifier":
