@@ -1526,9 +1526,11 @@ def record_push_cost_case():
     update, one more `git for-each-ref` of the local branches (the all-agent test). A glob refspec reads the URL and
     the same two for-each-ref reads, and no branch. A local-path origin stops after the URL read. No push spawns
     `ls-remote` or `push`. A stray push (rule push-stray-branch) is allowed and adds no read of its own. The octopus-push
-    rule (decision octopus-push-refused) adds one `git rev-list` for each pushed ref whose destination is not
-    main or master, with or without a remote-tracking ref. On a hit under a configured remote's name, it adds one
-    `git fetch` of that remote and one more `git rev-list` (section 17974 pins the counts). The conflict-markers
+    rule (decision octopus-push-refused) adds one `git log` for each pushed ref whose destination is not
+    main or master, with or without a remote-tracking ref. That one read also carries the Drops-lines trailers of each
+    commit, so the drops-lines-trailer rule adds no process to a push with no Drops-lines line. On a hit under a
+    configured remote's name, it adds one `git fetch` of that remote and one more `git log` (section 17974 pins the
+    counts). The conflict-markers
     push check (decision commit-refuses-conflict-markers) runs one `git diff --check` for each base it reads, in
     order: the remote-tracking ref, then the upstream, then the default base (a three-dot range, so git
     finds the merge base itself). A push with a tracking ref reads one base. A push with no tracking ref
@@ -1538,7 +1540,8 @@ def record_push_cost_case():
     runs only when a marker finding needs its line read. The layout and extras files
     are read once each. A spawn log cannot show a file read, so that cost is unmeasured here. The red-run
     check (rule red-run, decision red-run-trailer-on-test-commits) adds one `git log` per push that reaches a
-    readable base, and no diff read of its own, so each row above that reaches a base counts one `log`.
+    readable base, and no diff read of its own, so each row above that reaches a base counts one `log` for it, and
+    one more for the octopus-push range read.
     The transcript is read only when the push reaches the record branch: a push to another branch passes
     with an unreadable transcript, and a push to the record branch with one is refused. A stand-in git
     on PATH logs each spawn."""
@@ -1549,22 +1552,22 @@ def record_push_cost_case():
         return False, "no git on PATH"
     problems = _push_cost_problems((
         ("a refspec push to lane/foo", "push origin lane/foo",
-         {"rev-parse": 1, "symbolic-ref": 1, "diff": 1, "rev-list": 1, "log": 1}),
+         {"rev-parse": 1, "symbolic-ref": 1, "diff": 1, "log": 2}),
         ("a HEAD push", "push origin HEAD",
-         {"rev-parse": 1, "symbolic-ref": 2, "diff": 1, "rev-list": 1, "log": 1}),
-        ("a bare push", "push", {"rev-parse": 1, "symbolic-ref": 2, "config": 2, "diff": 1, "rev-list": 1, "log": 1}),
+         {"rev-parse": 1, "symbolic-ref": 2, "diff": 1, "log": 2}),
+        ("a bare push", "push", {"rev-parse": 1, "symbolic-ref": 2, "config": 2, "diff": 1, "log": 2}),
         ("a literal destination, origin main", "push origin main", {"rev-parse": 1, "config": 1, "diff": 1, "log": 1}),
         ("a literal destination, HEAD:main", "push origin HEAD:main",
          {"rev-parse": 1, "config": 1, "diff": 1, "log": 1}),
         ("a literal destination, HEAD:lane/foo", "push origin HEAD:lane/foo",
-         {"rev-parse": 1, "diff": 1, "rev-list": 1, "log": 1}),
+         {"rev-parse": 1, "diff": 1, "log": 2}),
         ("a push with no remote-tracking ref and no upstream", "push origin HEAD:lane/bar",
-         {"rev-parse": 2, "symbolic-ref": 1, "diff": 3, "rev-list": 1, "log": 1}),
+         {"rev-parse": 2, "symbolic-ref": 1, "diff": 3, "log": 2}),
         # A stray push: HEAD on a branch tracking another name. It is allowed, so push_ask_hit reads no upstream. The
         # conflict check finds no tracking ref for the destination and reads the upstream: two diff reads. The red-run
         # base is that upstream, so one rev-parse reads its full name to see whether it sits on another remote.
         ("a stray push, HEAD on a branch tracking another name", "push origin HEAD",
-         {"rev-parse": 2, "symbolic-ref": 2, "diff": 2, "rev-list": 1, "log": 1}, PUSHSTRAY),
+         {"rev-parse": 2, "symbolic-ref": 2, "diff": 2, "log": 2}, PUSHSTRAY),
         # rule push-all-main. push_ask_hit alone reads, for a --all push to a network remote, the remote's config, the
         # current branch (the agent test), one for-each-ref of the tracking refs, and one for-each-ref of the local
         # branches when the tracking refs show no update. A glob reads the config and the same two for-each-ref reads.
@@ -1575,14 +1578,15 @@ def record_push_cost_case():
         ("a --all push to a network remote", "push --all origin",
          {"rev-parse": 1, "symbolic-ref": 2, "config": 2, "for-each-ref": 2}),
         ("a glob push to a network remote", "push origin refs/heads/*:refs/heads/*",
-         {"rev-parse": 2, "symbolic-ref": 1, "config": 1, "for-each-ref": 2, "diff": 3, "rev-list": 1, "log": 1}),
+         {"rev-parse": 2, "symbolic-ref": 1, "config": 1, "for-each-ref": 2, "diff": 3, "log": 2}),
         ("a --all push to a local-path origin", "push --all origin",
          {"rev-parse": 1, "symbolic-ref": 1, "config": 2}, PUSHLOCALAHEAD),
         # rule red-run (decision red-run-trailer-on-test-commits): a push that sends a docs commit and no test path adds
-        # one `git log` for the rule's check, and no diff read of its own: the one diff is the conflict-markers base.
+        # one `git log` for the rule's check, and no diff read of its own: the one diff is the conflict-markers base. The
+        # octopus-push range read adds the second `log`.
         # RR_DOCS is built in section 43400, which loads after this one.
         ("a push of a docs-only commit, no test path", "push origin topic",
-         {"diff": 1, "rev-list": 1, "rev-parse": 1, "symbolic-ref": 1, "log": 1}, RR_DOCS),
+         {"diff": 1, "rev-parse": 1, "symbolic-ref": 1, "log": 2}, RR_DOCS),
     ), log, path)
     unreadable = role_path("unreadable")
     for tail in ("push origin lane/foo", "push origin HEAD", "push"):
@@ -1594,9 +1598,10 @@ def record_push_cost_case():
         problems.append("a push to roadmap with an unreadable transcript: %s, want deny" % got)
     if problems:
         return False, "; ".join(problems)
-    return True, "one rev-parse per push, one git log for red-run, " \
+    return True, "one rev-parse per push, one git log for red-run and one for each pushed ref's octopus-push range " \
+                 "not to main or master, " \
                  "symbolic-ref for HEAD and bare, " \
-                 "push.default for bare only, one rev-list per pushed ref not to main or master; " \
+                 "push.default for bare only; " \
                  "the transcript is read only at the record branch"
 
 

@@ -208,14 +208,16 @@ def octopus_fetch_cost_case():
     materialize(OCT_NEWDEST)
     _oct_must(OCT_NEWDEST_CTRL, "lane --not --remotes=origin", [3], "the octopus sits in the push range")
     _oct_must(OCT_NEWDEST, "lane --not --remotes=origin", [], "no octopus sits in the push range")
-    # The two rows differ by one fetch and one more rev-list, the range read again after the refresh. Every other count
-    # is the same on both rows, and the table pins each count, so a new read anywhere in the push shows here.
+    # The octopus-push range is one `git log` (octopus-push's range read, which also carries the Drops-lines trailers). The
+    # two rows differ by one fetch and one more log, the range read again after the refresh. The red-run check's log is the
+    # third on a hit and the second on a clean push. Every other count is the same on both rows, and the table pins each
+    # count, so a new read anywhere in the push shows here.
     problems = _push_cost_problems((
         ("an octopus-push hit", "push origin lane",
-         {"diff": 3, "fetch": 1, "log": 1, "rev-list": 2, "rev-parse": 3, "symbolic-ref": 2},
+         {"diff": 3, "fetch": 1, "log": 3, "rev-parse": 3, "symbolic-ref": 2},
          OCT_NEWDEST_CTRL),
         ("a clean push", "push origin lane",
-         {"diff": 3, "log": 1, "rev-list": 1, "rev-parse": 3, "symbolic-ref": 2},
+         {"diff": 3, "log": 2, "rev-parse": 3, "symbolic-ref": 2},
          OCT_NEWDEST),
     ), log, path)
     if problems:
