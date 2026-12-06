@@ -3154,7 +3154,9 @@ class CodeCheckFromCopiedInstall(Job):
     """A cloud install copies bin/ci-job into ~/.claude/bin, with no symlink and no actions/ beside it. A remote uses:
     reaches code_check.py through the checkout the global rules file names, or reads unknown. A local uses: runs the
     repo under test's own code_check.py: from a copy it never borrows another checkout's, and in the repo under test
-    with no actions/code-check it must FAIL."""
+    with no actions/code-check it must FAIL. The last rows: a remote claude-md-cites or silent-undo uses: runs that action's
+    steps from the copy's own actions/ folder, with the real action.yml and the real probe or script beside it; a uses: of
+    another repo's action still prints `not run`."""
 
     # The branch builder and the git helper are LintTools' (one home): this class calls them, it does not copy them.
     git = LintTools.git
@@ -3164,6 +3166,11 @@ class CodeCheckFromCopiedInstall(Job):
     LOCAL_DOT = step("Code check", uses="./actions/code-check")
     LOCAL_DOLLAR = step("Code check", uses="$/actions/code-check")  # local: the form checks.yml writes
     LINT = ("--lint", "--base", "origin/main")
+    REMOTE_CITES = step("CLAUDE.md cites", uses="swlshiv/claude-settings/actions/claude-md-cites@stable")
+    REMOTE_UNDO = step("Silent undo", uses="swlshiv/claude-settings/actions/silent-undo@stable")
+    OTHER_REPO = step("Check out", uses="actions/checkout@v4")
+    RULES_A = "rule one\nrule two\n"  # rules.md before the reword
+    RULES_B = "rule one\nrule two, reworded\nrule three\n"  # the reword: main's tip
     # The in-repo run's tree: what ci-job imports, plus the root ruff.toml that sets ruff's rules. No actions/ and no
     # shell files, so code_check's run over the tree stays small.
     IN_REPO = ("bin/ci-job", "bin/verdict", "hooks/*.py", "lint/workflow_steps.py", "ruff.toml")
@@ -3229,6 +3236,101 @@ class CodeCheckFromCopiedInstall(Job):
             log = f.read()
         self.assertEqual((rc, self.verdicts(lines)), (1, ["FAIL"]), out + log)
         self.assertNotRegex(log, r"(?m)^code-check: ", out + log)  # the good copy's code_check never ran
+
+    @staticmethod
+    def not_run(lines):
+        """The lines --lint prints as `not run`: a step it does not run, with no verdict."""
+        return [ln for ln in lines if NOT_RUN.match(ln)]
+
+    def read_log(self):
+        """The run's verdict log, or "" when no step wrote one: a step --lint does not run makes no log."""
+        try:
+            with open(self.log, encoding="utf-8") as f:
+                return f.read()
+        except OSError:
+            return ""
+
+    def empty_pointer_install(self):
+        """A copied install whose global rules file names an empty checkout, so only the copy's own actions/ can supply an action."""
+        os.makedirs(os.path.join(self.root, "empty-checkout"))
+        return self.install(os.path.join(self.root, "empty-checkout"))
+
+    def copied_action(self, cfg, name):
+        """The real actions/<name> folder, copied into the copied install's actions/ (the root tool_roots() finds first)."""
+        shutil.copytree(os.path.join(CHECKOUT, "actions", name), os.path.join(cfg, "actions", name),
+                        ignore=shutil.ignore_patterns("__pycache__"))
+
+    def commit_file(self, rel, text, message):
+        """One commit of `text` at `rel` on the checked-out branch."""
+        os.makedirs(os.path.join(self.root, os.path.dirname(rel) or "."), exist_ok=True)
+        with open(os.path.join(self.root, rel), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        self.git("add", rel)
+        self.git("commit", "-qm", message)
+
+    def rules_history(self):
+        """main: rules.md holds RULES_A, then a commit rewords it to RULES_B. origin/main is that tip; the lane branch is cut from it."""
+        self.commit_file("rules.md", self.RULES_A, "A: add the rules")
+        self.commit_file("rules.md", self.RULES_B, "B: reword the rules")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "-qb", "lane")
+
+    def test_a_remote_claude_md_cites_runs_its_steps_from_the_copy(self):
+        self.lane({"a.py": 'print("fine")\n'})
+        ci_job, cfg = self.empty_pointer_install()
+        self.copied_action(cfg, "claude-md-cites")
+        rc, lines, out = self.run_job(self.REMOTE_CITES, args=self.LINT, script=ci_job, env={"CLAUDE_CONFIG_DIR": cfg})
+        log = self.read_log()
+        self.assertEqual(self.not_run(lines), [], "the remote claude-md-cites step printed not run, so its action did not run\n" + out)
+        self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), out + log)
+        for probe in ("restates", "aligned", "facts", "supersede"):  # each of the action's four steps reached its probe
+            self.assertRegex(log, r"(?m)^%s: in shape" % probe, out + log)
+
+    def test_a_claude_md_cites_fact_that_is_false_fails_the_row(self):
+        self.lane({"a.py": 'print("fine")\n'})
+        ci_job, cfg = self.empty_pointer_install()
+        self.copied_action(cfg, "claude-md-cites")
+        decisions = os.path.join(cfg, "docs", "decisions")
+        os.makedirs(decisions)
+        with open(os.path.join(decisions, "fixture-fact.md"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("# Fixture record\n\nState: accepted\nFacts: pr 7 open\n")  # the copy's record says PR 7 is open
+        facts = os.path.join(self.root, "facts.json")
+        with open(facts, "w", encoding="utf-8") as f:
+            json.dump({"pr:7": "merged"}, f)  # the live value: the claim is false, so the facts probe reports a gap
+        rc, lines, out = self.run_job(self.REMOTE_CITES, args=self.LINT, script=ci_job,
+                                      env={"CLAUDE_CONFIG_DIR": cfg, "FACTS_FIXTURE": facts})
+        log = self.read_log()
+        self.assertEqual(self.not_run(lines), [], "the remote claude-md-cites step printed not run, so its action did not run\n" + out)
+        self.assertEqual((rc, self.verdicts(lines)), (1, ["FAIL"]), out + log)
+        self.assertIn("pr 7 open", log, out + log)  # the copy's facts probe named the false claim
+
+    def test_a_remote_silent_undo_runs_its_step_from_the_copy(self):
+        self.rules_history()
+        self.commit_file("notes/unrelated.txt", "an unrelated note\n", "add an unrelated note")
+        ci_job, cfg = self.empty_pointer_install()
+        self.copied_action(cfg, "silent-undo")
+        rc, lines, out = self.run_job(self.REMOTE_UNDO, args=self.LINT, script=ci_job, env={"CLAUDE_CONFIG_DIR": cfg})
+        log = self.read_log()
+        self.assertEqual(self.not_run(lines), [], "the remote silent-undo step printed not run, so its action did not run\n" + out)
+        self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), out + log)
+
+    def test_a_silent_undo_revert_fails_the_row(self):
+        self.rules_history()
+        self.commit_file("rules.md", self.RULES_A, "restore the rules file")  # the lane puts rules.md back to its content before B
+        ci_job, cfg = self.empty_pointer_install()
+        self.copied_action(cfg, "silent-undo")
+        rc, lines, out = self.run_job(self.REMOTE_UNDO, args=self.LINT, script=ci_job, env={"CLAUDE_CONFIG_DIR": cfg})
+        log = self.read_log()
+        self.assertEqual(self.not_run(lines), [], "the remote silent-undo step printed not run, so its action did not run\n" + out)
+        self.assertEqual((rc, self.verdicts(lines)), (1, ["FAIL"]), out + log)
+        self.assertIn("rules.md", out + log, out + log)  # the reversal names the file it puts back
+
+    def test_a_remote_actions_checkout_uses_still_prints_not_run(self):  # the control: another repo's action is no claude-settings copy
+        self.lane({"a.py": 'print("fine")\n'})
+        ci_job, cfg = self.empty_pointer_install()
+        rc, lines, out = self.run_job(self.OTHER_REPO, args=self.LINT, script=ci_job, env={"CLAUDE_CONFIG_DIR": cfg})
+        named = [ln for ln in self.not_run(lines) if "Check out" in ln]
+        self.assertEqual(len(named), 1, "actions/checkout did not print one not-run line of its own\n" + out)
 
 
 class ZizmorBranches(Job):
