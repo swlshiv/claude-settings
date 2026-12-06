@@ -10997,3 +10997,67 @@ test("page-tier-key: with no placing time the page says it cannot tell what arri
   assert.match(text, /cannot tell/i, "the page does not say it cannot tell what arrived, though no placing time is stamped");
   assert.doesNotMatch(text, /\b0 (?:items? )?arrived\b/i, "the page says 0 arrived with no placing time");
 });
+
+// ---------------------------------------------------------------- lucidity: filter bar
+
+// The bar's selects are native and labelled Asked by, Lane and Repo. Each option shows its count over all open items.
+const filterOf = (page, label) => page.getByRole("combobox", { name: new RegExp("^" + label) });
+const optionTexts = (sel) => sel.locator("option").allTextContents();
+const countIn = (texts, name) => {
+  const hit = texts.find((x) => new RegExp("^" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + " \\(\\d+\\)$").test(x.trim()));
+  return hit ? Number(/\((\d+)\)$/.exec(hit.trim())[1]) : null;
+};
+// Picks the option whose text starts with the name, by its value, so a test does not depend on the value attribute.
+const pickFilter = async (sel, name) => {
+  const opt = sel.locator("option").filter({ hasText: new RegExp("^" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b") });
+  assert.equal(await opt.count(), 1, `the filter has no ${name} option`);
+  await sel.selectOption(await opt.evaluate((o) => o.value));
+};
+const gone = (page, it) => holds(page, (id) => !document.getElementById("item-" + id), it.id);
+
+test("page-filter-bar: the bar holds Asked by, Lane and Repo selects, each option with its count over all open items", async (t) => {
+  const F1 = mk("flt-1", 100, { owner: "sess-a", repo: "acme/alpha", lane: "lane-x" });
+  const F2 = mk("flt-2", 101, { owner: "sess-a", repo: "acme/beta", lane: "lane-y" });
+  const F3 = mk("flt-3", 102, { owner: "sess-b", repo: "acme/alpha" });
+  const page = await open(t, { items: [F1, F2, F3] }); if (!page) return;
+  const owner = filterOf(page, "Asked by"), lane = filterOf(page, "Lane"), repo = filterOf(page, "Repo");
+  await need(owner, "the filter bar has no Asked by select");
+  await need(lane, "the filter bar has no Lane select");
+  await need(repo, "the filter bar has no Repo select");
+  assert.equal(countIn(await optionTexts(owner), "sess-a"), 2, "Asked by does not count sess-a's two open items");
+  assert.equal(countIn(await optionTexts(owner), "sess-b"), 1, "Asked by does not count sess-b's one open item");
+  assert.equal(countIn(await optionTexts(lane), "No lane"), 1, "Lane does not count the one item with no lane");
+  assert.equal(countIn(await optionTexts(repo), "acme/alpha"), 2, "Repo does not count the two open items in acme/alpha");
+  // A count is over all open items, so a second filter leaves the owner counts where they were.
+  await pickFilter(lane, "lane-x");
+  assert.equal(await gone(page, F2), true, `No. ${F2.n} is still drawn under a lane-x filter`);
+  assert.equal(countIn(await optionTexts(owner), "sess-a"), 2, "the Asked by count moved when a Lane filter was set");
+});
+
+// A group never splits under a filter: a member that matches keeps its group whole, and the other member is marked Outside your filter.
+test("page-filter-bar: a filter narrows the list, and a group with one matching member shows whole, marked Outside your filter", async (t) => {
+  const G1 = mk("flt-g1", 103, { owner: "sess-a", group: "g-release", repo: "acme/alpha" });
+  const G2 = mk("flt-g2", 104, { owner: "sess-b", group: "g-release", repo: "acme/alpha" });
+  const SOLO = mk("flt-solo", 105, { owner: "sess-b", repo: "acme/alpha" });
+  const page = await open(t, { items: [G1, G2, SOLO] }); if (!page) return;
+  await need(filterOf(page, "Asked by"), "the filter bar has no Asked by select");
+  await pickFilter(filterOf(page, "Asked by"), "sess-a");
+  assert.equal(await gone(page, SOLO), true, `No. ${SOLO.n}, asked by sess-b, is still drawn under a sess-a filter`);
+  await need(card(page, G1), `No. ${G1.n}, which matches, is not drawn`);
+  await need(card(page, G2), `No. ${G2.n} is split from its group, which has a match under the filter`);
+  assert.match(await card(page, G2).innerText(), /Outside your filter/, `No. ${G2.n} is not marked Outside your filter`);
+  assert.doesNotMatch(await card(page, G1).innerText(), /Outside your filter/, `No. ${G1.n} matches the filter and is marked Outside it`);
+});
+
+// A filter that would change nothing is absent, not disabled. The scope is asserted first: the page with two sessions draws Asked by.
+test("page-filter-bar: a filter that would change nothing is absent, and one session or one repo draws no such filter", async (t) => {
+  const A1 = mk("flt-a1", 106, { owner: "sess-a", repo: "acme/alpha" }), A2 = mk("flt-a2", 107, { owner: "sess-b", repo: "acme/alpha" });
+  const page = await open(t, { items: [A1, A2] }); if (!page) return;
+  await need(filterOf(page, "Asked by"), "the one-repo page with two sessions has no Asked by select");
+  assert.equal(await filterOf(page, "Repo").count(), 0, "a Repo filter is drawn on a page with one repo");
+  assert.equal(await filterOf(page, "Lane").count(), 0, "a Lane filter is drawn on a page where no item has a lane");
+  const B1 = mk("flt-b1", 108, { owner: "sess-a", repo: "acme/alpha" }), B2 = mk("flt-b2", 109, { owner: "sess-a", repo: "acme/beta" });
+  const two = await open(t, { items: [B1, B2] }); if (!two) return;
+  await need(filterOf(two, "Repo"), "the two-repo page asked by one session has no Repo select");
+  assert.equal(await filterOf(two, "Asked by").count(), 0, "an Asked by filter is drawn when one session asked every item");
+});
