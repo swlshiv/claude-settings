@@ -17,9 +17,9 @@ FAMILY = "agent-full-lint"
 # hooks/test_install_src.sh. A run passes when its command segment names a narrowing: GUARD_FAMILY or MUTATE_ONLY for
 # hooks/test_guard.py, a class or a test for the unittest suites, a case or --list for the shell suite. An earlier
 # segment that exports the word counts too, `export GUARD_FAMILY=stream && ...`, but a bare assignment does not. A shard
-# (GUARD_SHARD, INSTALL_SRC_SHARD) is a slice of the whole, so it is no narrowing. The suite is the file the run names, so a
-# cd before the run changes nothing. The refusal's reason may not name
-# hooks/test_guard.py, since FORBIDDEN_IN_A_REASON holds guard.py. A section file under tests/guard/ has no case: it has
+# (GUARD_SHARD, INSTALL_SRC_SHARD) is a slice of the whole, so it is no narrowing. The suite is the file the run names.
+# Block E pins that a cd before the run is read, and that an earlier export or `$env:` assignment is read.
+# The refusal's reason may not name hooks/test_guard.py, since FORBIDDEN_IN_A_REASON holds guard.py. A section file under tests/guard/ has no case: it has
 # no main block and names fixtures that other sections define, so it cannot run alone.
 #
 # Fixtures: AGENTWT (section 00442), the agent's own linked worktree, as agent-tree-scratch uses it. Each refused case
@@ -157,6 +157,11 @@ AL_SUITE_FORMS = (
     # A quoted word that reads as an export is text, and runs nothing.
     ("hooks/test_guard.py after a quoted export that is no export", "Bash", 'echo "export GUARD_FAMILY=stream" && python3 hooks/test_guard.py',
      False, SUITE_GUARD),
+    # A trailing `&` detaches the run. The word after it is no narrowing: `cmd & echo $!` is the detached-launch remedy, and it still runs the whole file.
+    ("merge/test_merge.py by python3 with a trailing & then echo $!", "Bash", "python3 merge/test_merge.py & echo $!", False, SUITE_CLASS),
+    ("janitor/test_sweep.py by python3 with its output redirected and a trailing & then echo $!", "Bash",
+     "python3 janitor/test_sweep.py > /tmp/x 2>&1 & echo $!", False, SUITE_CLASS),
+    ("hooks/test_install_src.sh by sh with a trailing & then echo $!", "Bash", "sh hooks/test_install_src.sh & echo $!", False, SUITE_CASE),
 )
 
 # A run that names its narrowing, and text that only names a suite. Each is allowed from an agent.
@@ -182,6 +187,11 @@ AL_SUITE_ALLOWED = (
     ("a grep for the suite name", "Bash", "grep test_guard.py x"),
     ("a commit message that names the suite", "Bash", 'git commit --allow-empty -m "barred: python3 hooks/test_guard.py"'),
     ("a PowerShell string that names the suite", "PowerShell", 'Write-Output "python3 hooks/test_guard.py"'),
+    # A named class before a trailing `&` is still a narrowing: the word before the `&` names the run's class.
+    ("merge/test_merge.py narrowed to a class, then a trailing & and echo $!", "Bash", "python3 merge/test_merge.py SomeClass & echo $!"),
+    # A syntax check runs no case, so it names no run of the shell suite: `sh -n` and `bash -n` read the script and stop.
+    ("hooks/test_install_src.sh syntax-checked by sh -n", "Bash", "sh -n hooks/test_install_src.sh"),
+    ("hooks/test_install_src.sh syntax-checked by bash -n", "Bash", "bash -n hooks/test_install_src.sh"),
     ("a cat of the suite file", "Bash", "cat hooks/test_guard.py"),
     ("a git diff of the suite file", "Bash", "git diff -- hooks/test_guard.py"),
     # A narrowing reached through a cd into the suite's folder, or through an export or a PowerShell assignment in an earlier segment.
