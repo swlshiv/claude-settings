@@ -2,7 +2,7 @@
 
 ## Status
 
-Design, filed before any build. Owner picks open: Q3 (item 1021), Q9, Q10, and the "Ask to place" button. Ruled: Q1, Q4, Q6, Q7. Q2 (age threshold) is withdrawn: age is not the test. Q5 is filed with the page writer as step `held-picture-reaches-live-page`. Nothing here is built.
+Design, filed before any build. Owner picks open: Q3 (item 1021, where the handoff re-read rule lives), Q9 (whether the check on claims made from memory refuses or only notes; see the plan for step `report-claim-from-unchecked-premise`), Q10 (whether rank and a reason alone count as placed), and the "Ask to place" button. Ruled: Q1, Q4, Q6, Q7. Q2 (age threshold) is withdrawn: age is not the test. Q5 is filed with the page writer as step `held-picture-reaches-live-page`. Nothing here is built.
 
 ## The ruling
 
@@ -33,7 +33,7 @@ Q1 ruling (owner, 13:47 CST Dec 6, "correct" to a group also needing a ranked me
 
 Deleting `check_ledger.py` also drops the only enforcement that a session re-reads the group plans its handoff names (rule HANDOFF). Q3 picks its new home (plan agent: extend `reread_check` with a pointer line). `gripe-loop`'s L1, L2 and HANDOFF text is rewritten in the same slice.
 
-## Sort and filter by lane, concept and session (owner ask, relayed by the Coordinator, afternoon of Dec 6; his exact words are not in this lane's notes)
+## Sort and filter by lane, concept and session (owner ask, relayed by the Coordinator from the message-guards lane, afternoon of Dec 6; his exact words are not in this lane's notes)
 
 Data today (`skills/waiting-page/page.html`, `itemFields`; SKILL.md field list): `owner` is the asking session and is on every item; `lane` is the receiver's branch slug or tier, set when posted and dropped when the receiver reports its act done (SKILL.md line 159); `repo`, `group` and `home` exist, and `home` is free text in most items. No `concept` field exists, and no sort or filter by these. Design, pending the owner's pick (Q7): the page gains a filter and sort over `owner` (session), `lane` and `repo` now, with no data change. A `concept` field, set by the page writer from the item's record slug read against the concept pages' member lists (`docs/concepts/*.md`), comes after, because `home` free text cannot be read reliably.
 
