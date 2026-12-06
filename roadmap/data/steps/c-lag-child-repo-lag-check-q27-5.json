@@ -5,8 +5,8 @@
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-06T01:50:30-06:00",
   "why": "C-lag child-repo lag check (Q27.5 approved 18:39 CST Nov 25) [gate: order 11] Plan: group-plans/child-sync-plan.md",
-  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none. Dec 6 01:50 CST (triage, Sim Manager's push-down read, not read first-hand): the plan group-plans/child-sync-plan.md is on none of main, the record branch or the ledger branch, so this step has no readable spec. It is the `lag` half of step child-repo-gap (R44 part 2).",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 327, row id C-lag"
 }

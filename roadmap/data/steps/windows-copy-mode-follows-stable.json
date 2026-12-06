@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T01:51:00-06:00",
+  "id": "windows-copy-mode-follows-stable",
+  "title": "On Windows, the copy that stands in for ~/.claude follows main, not stable",
+  "why": "R44 part 1 sends every child repo to the stable branch (step child-ci-actions-follow-stable). The Sim Manager's push-down read found that Windows copy mode tracks main, so a Windows machine would run a claude-settings change before it was tested to stable.",
+  "source": "Sim Manager's push-down read, relayed 01:50 CST Dec 6 (Plan opus, refuter opus HOLDS WITH CHANGES); not read first-hand by triage.",
+  "note": "Not read first-hand: the builder finds where Windows copy mode picks its ref (install script or hook), confirms it reads main, and decides with Windows whether it should read stable; measure which ref a Windows run uses today before changing it. Related: step:child-ci-actions-follow-stable, step:stable-switch-map-check, decision stable-branch. Not started."
+}
