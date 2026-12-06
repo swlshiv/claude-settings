@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "doing",
+  "updatedAt": "2026-12-05T19:45:00-06:00",
+  "id": "item-search-reads-code",
+  "title": "item-search reads the .py cases in --in folders",
+  "why": "shared-job-finder waits on it.",
+  "source": "Sim Manager relay 19:44 CST Dec 5; PR 4383, open at 19:44.",
+  "note": "PR 4383 (branch item-search-reads-code), which the Sim Manager reported as merging. Its review findings are a repo note."
+}
