@@ -1,0 +1,11 @@
+{
+ "id": "own-1022-a-placement-paired-copies",
+ "at": "2026-12-06T14:22:48-06:00",
+ "title": "Item placement is checked by a Python presence rule and the page's placementProblem, tied by one shared case file",
+ "ruling": "Owner, 14:21 CST Dec 6, typed in the Lucidity lane's chat and relayed by the lane, answering page item 1022 (how placement is held): \"as long as they're paired together like two peas in a pod i dont see aporblem with it\". Reading (the lane's, triage agrees on content): page option a, a Python presence rule `item-placed` in hooks/question_form.py plus the page's placementProblem, two copies tied by one shared case file (the lane's 6c; its letter c is not the page's key a). Home: decision lucidity-design (draft PR 4439).",
+ "quote": "as long as they're paired together like two peas in a pod i dont see aporblem with it",
+ "source": "Owner, Lucidity lane chat 14:21 CST Dec 6, relayed by the lane (cross-session message 14:22 CST); relayed ruling counts as his word (page:1011 note).",
+ "status": "open",
+ "supersedes_none": true,
+ "lands_in": "decision lucidity-design (draft PR 4439)"
+}
