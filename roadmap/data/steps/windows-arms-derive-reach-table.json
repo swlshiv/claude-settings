@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T13:06:50-06:00",
+  "id": "windows-arms-derive-reach-table",
+  "title": "Main's arm scanner derives each platform's reach from the code, replacing the hand list of Windows checkers",
+  "why": "Owner's question, 12:58 CST Dec 6 (relayed by the coordinator): how platform-only tests are scoped. Pick taken by the coordinator after a refuter (opus, 13:04 CST): extend main's arm scanner to Windows arms.",
+  "note": "Pick: extend `macos_arm_problems` (hooks/test_guard.py, with its `MACOS_REACH` table) to Windows arms, so the derived table replaces the hand list `WINDOWS_CHECKERS` and closes debt windows-slice-marks-incomplete. Skip reasons fold into the existing `only_on` vocabulary (hooks/mutate_shared.py `skip_reason`). No new `platform_only` marker: that would be a third home beside the guard tags and `only_on`. It touches Windows' slice, so the Mac lane tells Windows. Guard or check: yes (a shared scanner's verdict; reviewer reads it; tests red first). No build yet, no builder.",
+  "source": "Coordinator message to triage, 13:05 CST Dec 6 (the pick; the refuter's report is the coordinator's, not read by triage)."
+}

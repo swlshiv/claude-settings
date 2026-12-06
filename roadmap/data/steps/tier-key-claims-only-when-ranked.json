@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T13:06:50-06:00",
+  "id": "tier-key-claims-only-when-ranked",
+  "title": "The page's tier key says \"triage's order\" only when the tier holds a ranked item",
+  "why": "Owner, 12:56 CST Dec 6 (relayed by the coordinator): he doubts that triage ranks or groups items. Measured by the coordinator: 2 of 63 claude-settings items carried `rank`. The skill (skills/waiting-page/SKILL.md, \"The writer ranks\") already says to rank every item and re-rank at each add or update, and to set `group`; `repoPlan` in page.html keeps a group together. The gap was practice, not tooling. Triage ranked all 11 open items and grouped 8 of them at 13:06 CST Dec 6 (groups pr-tagging-one-rule, main-run-proof, lane-lint-proof).",
+  "note": "Fix (the coordinator's pick, taken after a refuter, 13:04 CST): in skills/waiting-page/page.html, `TIER_KEY` names \"triage's order\" only when the tier holds a ranked item. A text fix with no new check. Until then the key claims an order that an unranked tier does not have. Not started, no builder. Related: the writer's duty to re-rank at each add, update or close is in the skill; triage re-ranks the open items at each write it makes.",
+  "source": "Coordinator message to triage, 13:05 CST Dec 6 (relayed owner words, 12:56 CST); triage's batch of 14 page writes, 13:06 CST."
+}
