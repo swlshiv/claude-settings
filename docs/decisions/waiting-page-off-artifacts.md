@@ -16,7 +16,7 @@ Why: each Claude account sees only its own artifacts, so a switch of account bre
 - Items, meta and the Status JSON for every repo go to a separate ref, `refs/heads/pages`, so `mail wait` never fetches them.
 - The phone holds one fine-grained token for the mailbox only. A box on the page takes it once per device. It is stored on the device, never in a commit.
 - Designs stay in each repo's `docs/design` (decision `mockup-home`), not on the pages ref. The `waiting/` copies on each `roadmap` branch are retired or justified in a later slice.
-- Hosting: not chosen. GitHub Pages ("deploy from branch" on `stable`, `.nojekyll`, no workflow) was the lane's first lean, taken before the owner's other hosts were surveyed. Owner, 2026-12-06 13:50 CST, typed in the lane's chat: he keeps Cloudflare, Neon, Render, bespoke servers and Home Assistant connections as known items, and asked why Pages was picked at once. Q1 is reopened over all of them.
+- Hosting (round 3 plan, 14:00 CST, refuter verdict revise, 14:02 CST): one Cloudflare Worker on its own `workers.dev` origin, not GitHub Pages. Owner, 13:50 CST: he runs Cloudflare, Neon, Render, bespoke servers and Home Assistant, and asked why Pages was picked unsurveyed. Survey: Neon is a database and wakes nothing; Home Assistant was rejected for a sync server in mailaudit (`sync-revamp-cloudflare`); Render is a process we run; Pages shares `swlshiv.github.io` with mailaudit (debts `shared-origin-needs-namespace`, `token-sits-on-shared-origin`). Q1 asks the owner for a yes.
 - The page's JS builds the message text. A contract test holds it to `mail.HEADER`: Node runs the builder, then `HEADER` must parse the output and `open_messages` must list it.
 
 ### What round 2 of the refuter changed (verdict: holds with changes)
@@ -49,7 +49,7 @@ Also found: every Pages site under one account's `github.io` shares one origin, 
 
 ### Open questions
 
-- Q1: where the page code deploys, over every host the owner already runs. Not asked again yet. Known leads: Cloudflare (serves the joyous worker, `github-apps-keep-access`; `session-messages`: "Cloudflare stays a later swap behind `MAILBOX_REPO`"; `restart-plan` line 562: a Worker that holds the token and writes git keeps the token off the phone), Render, Neon, Home Assistant, GitHub Pages. Needs a survey of what is live.
+- Q1: a Cloudflare Worker as the host (recommended yes). Known leads: Cloudflare (serves the joyous worker, `github-apps-keep-access`; `session-messages`: "Cloudflare stays a later swap behind `MAILBOX_REPO`"; `restart-plan` line 562: a Worker that holds the token and writes git keeps the token off the phone), Render, Neon, Home Assistant, GitHub Pages. Needs a survey of what is live.
 - Q2: the token. Recommended a: fine-grained, mailbox only, Contents read and write.
 - Q3: reword the Relayed Grant entry in `settings.json` to name "an answer `page_grant.py` reads".
 - Probe 0.
@@ -60,6 +60,15 @@ Also found: every Pages site under one account's `github.io` shares one origin, 
 - iOS may clear the stored token without the home-screen install. Unmeasured.
 - Whether a cloud session on the second account reaches the mailbox is unmeasured (`session-messages.md`, "Reach across GitHub accounts").
 - The page writer no longer learns of an answer from a comment. The wake is `mail wait`; who runs `mail take` is slice 1's step 3.
+
+### Round 3 changes (host plan and its refuter)
+
+- The Worker reads `skills/waiting-page/page.html` from `stable` at request and caches it, so a page edit needs no deploy and the repo file is the page's one home.
+- The Worker writes mail with a GitHub App installation token, so page answers carry a `[bot]` committer that `page_grant.py` can check. Open: the owner creates the App.
+- The phone holds a device key (hash on the Worker), pasted by hand: a QR scan reaches Safari, not the home-screen app. A leaked key can still post answers, so it can forge grants; the Worker only stops reading and rewriting mail.
+- Address: page answers go to a host-less address added once in `own_addrs`, read only by the page writer (the triage lease holder), because a host-bearing address wakes one machine and a repo-wide address wakes and races every session.
+- Needs a GET route for items and Status in slice 2. mailaudit's Worker holds no token and writes no git, so this pattern has not run before.
+- Unknown: whether the saved wrangler login works, deploys from cloud or Windows, free-tier limits.
 
 Kind: build
 Plan: docs/decisions/waiting-page-off-artifacts.md#the-ruling (all)
