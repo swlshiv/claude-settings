@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T04:23:30-06:00",
+  "id": "ready-head-last-run-is-draft",
+  "title": "A PR marked ready can reach merge with all-jobs-passed skipped on its proof head, because the head's last CI run was a draft run",
+  "why": "Mac lane, 04:20 CST Dec 6 (relayed, not read first-hand): PRs 4408 and 4410 both showed all-jobs-passed skipped on the proof head (4410: 2de0cb3df), because the head's CI was a draft run. The merge tool refuses an all-skipped head (step all-skipped-reads-green), so each needed `merge --lane-lint` (4408: 2631 s PASS; 4410: 1994 s PASS), costing about 30 to 45 min before the merge.",
+  "source": "Mac lane message 04:20 CST Dec 6 after PR 4410 merged as 0cb0a4f3ac; triage's own flow for both PRs (`merge N --ready`, then `gh pr ready N`, then the head to the Mac lane).",
+  "note": "Not started; no builder. Unknown: why the Mac lane's proof head for 4410 (2de0cb3df, the record-writer's merge commit) differs from the head triage sent (0d73d3bc7, the merge tool's records-page commit on top); the watcher read CI green on 0d73d3b at 03:59 CST. Candidates for the builder to test: `merge --ready` leaves the PR a draft, and the ready run starts only after `gh pr ready`, so the head needs a run after the ready flip (a push by the tool after the flip, or the merge tool waiting for it); or the tool's records-page push lands after the ready run and moves the head. Measure first: for the next ready PR, record the head, the run's draft flag and when each started. Related: all-skipped-reads-green (done: the refusal is correct), push-skip-main-run."
+}
