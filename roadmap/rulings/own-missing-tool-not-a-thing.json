@@ -1,0 +1,11 @@
+{
+ "id": "own-missing-tool-not-a-thing",
+ "at": "2026-12-06T13:21:00-06:00",
+ "title": "A required tool is never missing in a test; a platform marker skips only for a tool that cannot exist on that platform",
+ "ruling": "Owner, 13:21 CST Dec 6, typed in the Mac lane's chat and relayed word for word by the Mac lane (RELAYED, not typed to triage; filed as his ruling under his standing rule that a relayed quote counts as his word), on Windows' note that a missing tool (jq, pipx, node) should skip through the platform marker with its reason: \"a missing tool should firstly jsut not be a thing\". The Mac lane's reading, NOT his words: a required tool is present by setup, so a test never meets one missing; the marker skip stays only for a tool that cannot exist on that platform; a setup-time list of required tools per platform, with install or a loud setup failure. Home: step windows-arms-derive-reach-table. How Windows installs tools today is not yet read.",
+ "quote": "a missing tool should firstly jsut not be a thing",
+ "source": "Owner, Mac lane's chat 13:21 CST Dec 6; relayed by the Mac lane (local_9723b333-434c-40c2-b9c2-3a8dcbf30db4) to triage at about 13:22 CST.",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "windows-arms-derive-reach-table"
+}

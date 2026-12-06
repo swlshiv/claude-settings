@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T13:23:00-06:00",
+  "id": "gripe-relay-passes-mid-task-talk",
+  "title": "A gripe relayed from the Resource Manager to triage is refused by the parallelism-no-mid-task-talk guard; let it through, or send gripes by mail",
+  "why": "Coordinator, 13:22 CST Dec 6: the Resource Manager's temporary gripe intake (owner, 13:06 CST) relays gripes from the repo coordinators to triage. The guard parallelism-no-mid-task-talk refused one relay at 13:19 CST (false alarm recorded; the owner typed an override).",
+  "note": "Fix (the Coordinator's): the guard lets a relay from the Resource Manager to Triage through, or gripes go by mail (bin/mail, the Mac to Windows line already works; a Mac-to-Mac mail address for triage is unread). The rule's own text allows a message only when a branch must hear something that changes its work; a gripe-to-step relay is not that, so the choice is between widening the guard for one named sender and moving the traffic to a channel the guard does not read. The Resource Manager's intake is temporary, so the cheaper fix may be mail. Guard or check: to decide. Not started, no builder.",
+  "source": "Coordinator message to triage, 13:22 CST Dec 6 (relayed; the refusal was the Resource Manager's)."
+}

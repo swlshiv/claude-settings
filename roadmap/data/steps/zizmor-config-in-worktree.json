@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T13:23:00-06:00",
+  "id": "zizmor-config-in-worktree",
+  "title": "Lane lint step 7 (zizmor) fails in a git worktree even when .github/zizmor.yml exists, because zizmor looks for the config at the main checkout root",
+  "why": "Coordinator, 13:2x CST Dec 6 (the joyous lane's measure, 13:20 CST, relayed): in a git worktree, lane lint step 7 (zizmor) FAILs even when .github/zizmor.yml exists, because zizmor looks for the config at the main checkout root. `--config .github/zizmor.yml` gives no findings. Joyous PR 102 (zizmor policy) merged as 11875e1, so the joyous break itself is fixed.",
+  "note": "Fix (the Coordinator's): actions/zizmor/run.sh passes `--config` when the tree under test has the file. Triage did not read run.sh; the measure and the fix are the joyous lane's, relayed. Related: step:pushdown-runs-child-lane-lint (the lane lint on a child head). Guard or check: yes (a shared action's verdict; test red first on a worktree). Not started, no builder.",
+  "source": "Coordinator message to triage, 13:22 CST Dec 6 (relayed from the joyous lane)."
+}
