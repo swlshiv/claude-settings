@@ -10,6 +10,8 @@ commits or pushes. The done sheet makes no step: each of its rows is cited again
 owner-decisions sheet makes no step either: it logs the owner's words, and its gripe entries are only counted. Open
 gripes are rows of the open sheet (decision gripe-loop).
 A row the sheet left untitled costs one GitHub REST read of its PR's title. Home folders are cut from written text.
+A new row that names a step, or shares a PR with one, is judged in SAME_ROW, PARTLY or APART. `--list unjudged` shows
+those no table holds: read them before --write.
 """
 import argparse
 import collections
@@ -64,7 +66,79 @@ SAME_WORK = {
     3421: "root-clause-done-at-fix-check",
     3470: "check-glossary-installed-root",
     3478: "base-red-ok-checks-revert",
+    3519: "review-carries-live-head",  # the step records this PR, though the PR's text names a step with no file
 }
+# The judgments below are of rows by the slug the script derives, each read against the step it names or shares a PR with.
+# SAME_ROW: the live step covers the whole row, so the row matches it.
+SAME_ROW = {
+    "g15-b-step-state-reads-live": "step-state-reads-live",
+    "g16-i-queue-score-plus-agent-no": "queue-score-plus-agent",
+    "g18-f-build-from-the-last-dry": "combine-tournament",
+    "g5-fix-brief-suite-scope-may-be": "fix-brief-suite-scope",
+    "k13-heartbeat-rebase-b16-2-pr": "ready-step-hang-no-timeout",
+    "k26-question-form-widening": "widening-rule-guideline",
+    "k29-fence-marker-skip-b19-2-pr": "spawn-guard-marker-any-line",
+    "k38-starter-revive-reopen-pr": "ios-apps-test-shapes",
+    "k39-pr-template-copies-b15-4-pr": "pr-3579-pr-template-copies-equal",
+    "k41-time-pinned-tests-b16-4": "time-pinned-tests-go",
+    "k42-stale-snapshot-warning-b19-3": "cloud-snapshot-age-check",
+    "page-item-540-usage-brake": "usage-brake",
+    "r-brake-b14-3-l2-usage-brake": "usage-brake",
+}
+_ROLE_ROWS = "model-layout-to-table role-md-no-override-opus"
+# PARTLY: the step covers part of the row, or the row follows one up. The row stays new and its note names the step.
+PARTLY = {
+    "answered-needs-source-refuses-a": "answered-needs-source",
+    "b15-7-d-pr-3471-record-gate": "child-repos-decision-claude-md-gap",
+    "checked-stamp-terminal-reads": "handoff-checked-stamp",
+    "cite-resolver-one-home": "brief-claim-has-probe spawn-searches-existing-builds",
+    "g14-step-states-triage-retitles": "usage-brake",
+    "g20-lane-a-records-close-pr-3231": "one-owner-per-pr",
+    "gripe-ready-pass-redirected-not": "ready-mcp-mark-guard",
+    "gs-report-re-port-stale-drafts-3": _ROLE_ROWS + " pr-3575-deadline-ask-census spawn-guard-marker-any-line",
+    "k1-archive-branch-lease-remedy": "lease-remedy-form pr-3580-lease-remedy-form step-done-check-field",
+    "k19-close-batch-prs-3478-3097-as": "allow-merge-base-red-ok base-red-ok-checks-revert batch-label-setter "
+                                        "check-glossary-installed-root hold-names-its-end "
+                                        "lane-lint-names-clashing-open-pr step-done-check-field",
+    "k21-dirty-copies-label-in-the": "pr-3572-path-cap-census",
+    "lint-seconds-3600-in-merge-merge": "time-pinned-tests-go",
+    "merge-py-drafts-on-no-list": "live-rebuild-named-limits lock-refusal-names-holder review-carries-live-head",
+    "n1-roadmap-and-page-writer": _ROLE_ROWS,
+    "n18-each-owner-question-split": "pr-3581-lane-ack-question-revive pr-3582-task-options-departs",
+    "n19-unstarted-check-spawner-s": "pr-3581-lane-ack-question-revive",
+    "n23-revive-mailbox-prs-3137-3211": "mail-guards-read-send-message mail-read-receipt",
+    "n29-90-93-97-weekly-usage": "usage-brake",
+    "n9-how-a-session-takes-a-hat": _ROLE_ROWS,
+    "note-usage-brake-account-scope": "usage-brake",
+    "open-draft-prs-on-no-list-found": "ci-batch-mac-runner open-asks-listed-at-wake pr-3578-revive-open-asks-at-wake",
+    "pr-3354": "stylisms-apply-six-changes",
+    "pr-3471-rewrite-stale-switch-and": "child-repos-decision-claude-md-gap",
+    "pr-3702-a-stale-live-file-is": "live-rebuild-named-limits",
+    "q26-b-close-pr-2869-ledger-round": "pr-ledger-round-ages",
+    "q26-c-rebuild-pr-2851-from-main": "base-hash-on-base pass-claim-cites-verdict pre-existing-needs-main-run",
+    "r-rul-record-five-owner-rulings": _ROLE_ROWS + " pr-3575-deadline-ask-census",
+    "ready-mark-hook": "ready-mcp-mark-guard",
+    "ready-mcp-mark-guard-misses-the": "ready-mcp-mark-guard",
+    "ready-mcp-mark-guard-refuses-gh": "ready-mcp-mark-guard",
+    "roadmap-writer-refuses-triage": "roadmap-one-writer",
+    "session-start-card-is-back-owner": "start-session-not-pretooluse",
+    "spend-log-on-demand-report-for-n": "spend-line-format spend-log-per-batch",
+    "stale-idle-drafts-nobody-revives": _ROLE_ROWS + " pr-3581-lane-ack-question-revive pr-3582-task-options-departs",
+    "start-session-decision-narrow": "start-session-not-pretooluse",
+    "step-writes-that-need-the-triage": "check-glossary-installed-root",
+}
+# APART: the row only mentions the step, or shares a PR number for other work.
+APART = {
+    "a-debts-retire-check-that-is-a-w": "debt-close-runs-retire",
+    "b14-5-archive-the-branches-of": "spend-log-per-batch",
+    "b9-3-order-against-pr-3270-page": "page-data-one-store waiting-copy-age-read",
+    "e7-queued-guards-a-read-only": "answered-needs-source",
+    "k1-archive-branch-lease-remedy": "brief-from-step",
+    "local-hats-work-only-partly": "local-triage-tier-proof",
+    "override-window-warns-unrelated": "spawn-searches-existing-builds",
+    "stale-allow-batch-label": "batch-label-setter",
+}
+CLOSED = ("done", "done-obsolete", "dropped", "folded")  # an open row never matches a step in one of these
 STILL_OWED = re.compile(r"\bleft:|\bdrop once\b", re.I)  # a "merged ..." state that still names work
 NEXT = {"queued": "todo", "no item on the sheet": "todo", "held": "blocked", "in build": "doing"}
 # Read in order; the first match wins. A state that matches none is skipped, never guessed.
@@ -171,8 +245,19 @@ def fill_titles(lines, read=pull_title):
     return out, filled, unread
 
 
+def is_live(step):
+    return step.get("status") not in CLOSED
+
+
+def judged_step(slug, steps, why):
+    """The step a table names, which must be there and live: writing the row as new instead would file it twice."""
+    if slug not in steps or not is_live(steps[slug]):
+        raise SystemExit("%s names step %s, and there is no such live step" % (why, slug))
+    return slug
+
+
 def named_step(head, steps):
-    return next((slug for slug in NAMED_STEP.findall(head) if slug in steps), None)
+    return next((slug for slug in NAMED_STEP.findall(head) if slug in steps and is_live(steps[slug])), None)
 
 
 def plain_title(text):
@@ -184,7 +269,8 @@ def repeated_step(pull, body, steps):
     """-> the slug of the existing step a PR row repeats, else None: the same title, or the same PR with a title that
     one side cuts short (the sheet cuts titles)."""
     mine = plain_title(body)
-    titles = {slug: plain_title(str(step.get("title", ""))) for slug, step in sorted(steps.items())}
+    titles = {slug: plain_title(str(step.get("title", "")))
+              for slug, step in sorted(steps.items()) if is_live(step)}
     same = [slug for slug, theirs in titles.items() if theirs == mine]
     if not same:
         same = [slug for slug, theirs in titles.items()
@@ -205,10 +291,7 @@ def pr_groups(lines, parsed, steps):
                 groups[int(about.group(1))].append((number, parsed[number][0], parts[0]))
     stands, repeats = {}, {}
     for pull, found in groups.items():
-        judged = SAME_WORK.get(pull)
-        if judged and judged not in steps:
-            # Writing the row as new instead would repeat the work the table says is already filed.
-            raise SystemExit("SAME_WORK names step %s for PR %d, and there is no such step" % (judged, pull))
+        judged = SAME_WORK.get(pull) and judged_step(SAME_WORK[pull], steps, "SAME_WORK for PR %d" % pull)
         first = next((row for row in found if row[1].startswith("step:")), found[0])
         stands.update({row[0]: first[0] for row in found})
         twins = [judged] + [item_id[len("step:"):] for _, item_id, _ in found if item_id[len("step:"):] in steps
@@ -251,7 +334,7 @@ def port_open(lines, steps, commit, stamp):
         if number != first:
             body = row_names(lines[number - 1].rstrip().rsplit(" | ", 3)[0], parsed[number][0])[2]
             also[first] += " Also on the sheet, line %d: %s" % (number, body)
-    rows, taken = [], set()
+    rows, taken, used = [], set(), set()
     for number, line in enumerate(lines, 1):
         item = parsed[number]
         bucket = shape(line) or (None if item else "unparsed")
@@ -278,6 +361,10 @@ def port_open(lines, steps, commit, stamp):
         elif named_step(parts[0], steps):
             slug = named_step(parts[0], steps)
             bucket = "match:%s" % steps[slug].get("status")
+        elif slug in SAME_ROW:
+            used.add(slug)
+            slug = judged_step(SAME_ROW[slug], steps, "SAME_ROW for line %d" % number)
+            bucket = "match:%s" % steps[slug].get("status")
         elif own and slug in taken:
             bucket = "duplicate"
         elif not own and slug in steps:
@@ -293,7 +380,25 @@ def port_open(lines, steps, commit, stamp):
             step = step_of(row_id, slug, status, parts, text, also[number], number, commit, after, stamp)
             bucket = "new:%s" % status
         rows.append(Row(number, bucket, row_id, slug, line, step, suffixed))
+    unused = sorted(set(SAME_ROW) - used)
+    if unused:
+        raise SystemExit("SAME_ROW keys no row has: %s" % ", ".join(unused))
+    finish_steps(rows, steps)
     return rows
+
+
+def finish_steps(rows, steps):
+    """What a new step can say only once every row has its slug: its related steps, and its blockers."""
+    written = {row.slug for row in rows if row.step}
+    for step in (row.step for row in rows if row.step):
+        related = PARTLY.get(step["id"], "").split()
+        if related:
+            step["note"] += " Related step, only partly the same work: %s." % ", ".join(
+                "%s (%s)" % (name, steps[name].get("status") if name in steps else "no step file") for name in related)
+        gone = [name for name in step["blockedBy"] if name not in steps and name not in written]
+        if gone:
+            step["blockedBy"] = [name for name in step["blockedBy"] if name not in gone]
+            step["note"] += " It waits on %s, which has no step file." % ", ".join(gone)
 
 
 def port_done(lines, steps):
@@ -361,12 +466,59 @@ def unplanned_gripes(rows):
     return found
 
 
+def pulls_named(text, field):
+    """The PR numbers a row names: its PR field, and each number written after `PR` or in a list that follows it."""
+    found = {int(n) for n in re.findall(r"\d{3,4}", field)}
+    for match in re.finditer(r"\bPRs?[ -]#?(\d{3,4})((?:(?:, | and |, and |/| to )(?:PR )?#?\d{3,4})*)", text):
+        found.add(int(match.group(1)))
+        found.update(int(n) for n in re.findall(r"\d{3,4}", match.group(2)))
+    return found
+
+
+def ties(rows, steps):
+    """-> {new row's line: the existing steps it names, or shares a PR with}. A step holds a PR by its `pr` field, its
+    slug or its title, and a matched row's PR field gives its step that PR."""
+    by_pull = collections.defaultdict(set)
+    for slug, step in steps.items():
+        repo = step.get("repo")
+        if repo is None or str(repo).endswith("claude-settings"):
+            numbers = re.findall(r"^pr-(\d+)-", slug) + re.findall(r"(?:PR ?#?|#)(\d{3,4})\b", str(step.get("title", "")))
+            for number in [pull_number(step.get("pr"))] + [int(n) for n in numbers]:
+                by_pull[number].add(slug)
+    by_pull.pop(None, None)
+    for row in rows:
+        if row.bucket.startswith("match:"):
+            for number in re.findall(r"\d{3,4}", row.text.rstrip().rsplit(" | ", 1)[1]):
+                by_pull[int(number)].add(row.slug)
+    found = {}
+    for row in rows:
+        if row.step:
+            low = row.text.lower()
+            named = set(re.findall(r"(?<![a-z0-9_\-])([a-z0-9]+(?:-[a-z0-9]+)+)(?![a-z0-9_\-])", low))
+            named |= {name.rstrip("-") for name in re.findall(r"\bsteps?[ :]+`?([a-z0-9][a-z0-9\-]*)", low)}
+            for number in pulls_named(row.text, row.text.rstrip().rsplit(" | ", 1)[1]):
+                named |= by_pull.get(number, set())
+            named = {name for name in named if name in steps and name != row.slug}
+            if named:
+                found[row.line] = named
+    return found
+
+
+def unjudged(rows, steps):
+    """The new rows tied to a step that neither PARTLY nor APART has judged: read them before any write."""
+    tied = ties(rows, steps)
+    return [row for row in rows if tied.get(row.line, set())
+            - set(PARTLY.get(row.slug, "").split()) - set(APART.get(row.slug, "").split())]
+
+
 def notes(rows, steps):
     """Overlapping lists a reader should check; they are not buckets."""
     new = [row for row in rows if row.step]
     pulls = {pull_number(step.get("pr")) for step in steps.values()}
     return {
         "unplanned-gripe": unplanned_gripes(rows),
+        "partly": [row for row in new if row.slug in PARTLY],
+        "unjudged": unjudged(rows, steps),
         "names-missing-step": [row for row in rows if row.bucket != "heading"
                                and any(name not in steps for name in NAMED_STEP.findall(row.text))],
         "long-slug": [row for row in new if len(row.slug) > SLUG_CAP],
