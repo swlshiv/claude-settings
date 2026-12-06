@@ -1207,10 +1207,15 @@ def concept_pages():
     return [rel for rel in ("%s/%s" % (CONCEPTS_DIR, n) for n in names) if is_concept_page(rel)]
 
 
+def listed_record_slugs(pages):
+    """The slug of each `- record:` member of a page in `pages`, once each, in page order."""
+    return list(dict.fromkeys(i for rel in pages for kind, i in concept_members(read(rel)) if kind == "record"))
+
+
 def listed_record_paths(pages):
     """The repo-relative path of each record file that a page in `pages` lists as a `- record:` member, in each listed
     record folder that could hold it (a path with no file is still named, so a deleted record counts)."""
-    return record_paths_of(i for rel in pages for kind, i in concept_members(read(rel)) if kind == "record")
+    return record_paths_of(listed_record_slugs(pages))
 
 
 def record_paths_of(slugs):
@@ -1232,7 +1237,7 @@ def _deleted_members(page_text):
 def decisions_on_no_page(pages):
     """The slug of each decision file that no page in `pages` lists as a `- record:` member, in folder order: Read C of
     decision shared-savings-every-surface. A decision folder's README.md is no decision. A decision that two pages list is on a page."""
-    listed = {i for rel in pages for kind, i in concept_members(read(rel)) if kind == "record"}
+    listed = set(listed_record_slugs(pages))
     found = {}
     for folder in dict.fromkeys(layout.candidates(ROOT, "decisions")):
         base = os.path.join(ROOT, *folder.split("/"))
@@ -1267,7 +1272,9 @@ def _run_concepts(check):
     mode, when the clone is shallow and a page lists records (git log would name the boundary commit, not the last
     toucher) or when a page's git log of its member files fails. A page whose recorded commits are behind the
     store's tip or the live records passes, with a note. A page with no records commit line reads the live record
-    files."""
+    files. With `check`, a decision file under the decisions folder that no page lists as a `- record:` member is also
+    a 1, named (Read C of decision shared-savings-every-surface). That check is opt-in: a repo with no concept page
+    returns 0 before it, so a repo that keeps no concept pages is not subject to the index."""
     pages = concept_pages()
     if not pages:
         return 0
@@ -1415,7 +1422,7 @@ def main(argv):
     parser = argparse.ArgumentParser(description="Write docs/catalog.md and docs/records.md.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--print", action="store_true", dest="show", help="write the catalog page to stdout, exit 1 on a problem")
-    mode.add_argument("--check", action="store_true", help="exit 1 when a page is stale or a source is empty or keeps overruled text; it also checks each docs/concepts page, as --concepts --check does")
+    mode.add_argument("--check", action="store_true", help="exit 1 when a page is stale or a source is empty or keeps overruled text; it also checks each docs/concepts page, as --concepts --check does, and names each decision that no concept page lists. A repo with no docs/concepts page is not checked for either")
     parser.add_argument("--concepts", action="store_true", help="rewrite the block of each docs/concepts page; with --check, exit 1 when one is stale. It writes no other page")
     parser.add_argument("--records-only", action="store_true", help="write or check docs/records.md alone: no catalog, no settings.json read. The merge tool runs this mode")
     parser.add_argument("--root", help="the repo root. The default is the environment variable HOOK_CATALOG_ROOT, else the repo this script is in")
