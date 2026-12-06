@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T17:23:22-06:00",
+  "id": "brief-limits-cite-source",
+  "title": "bin/lane-start refuses a brief line that limits the lane ('only', 'never', 'build nothing until', 'wait for') unless the line cites a rule anchor, a ruling slug, or his quoted words with a time",
+  "why": "Owner, 17:21 CST Dec 6, relayed by the Coordinator (not typed to triage): \"weird that the breifs you make can be in deep conflict with the rules on the repo ie u can enforce stricter stuff than actuallypart of owners asks\".",
+  "source": "Coordinator message to triage, 17:22 CST Dec 6 (the incident and the owner's words are its account); step titles and notes read by triage on the record branch.",
+  "note": "Not started; no builder. Incident (Coordinator's account, not read by triage): it wrote 'Plan first: build nothing until the owner approves the plan' into the account-switch lane's brief; the owner never asked for it and no rule requires it; the lane dropped it. The same line went into the waiting-page, session-start and coordinator-role briefs: for session-start and waiting-page he did ask ('we need a plan first', 14:41 CST), for the others there was no source. GUARD IDEA (the Coordinator's): bin/lane-start refuses a brief line that limits the lane ('only', 'never', 'build nothing until', 'wait for' and the like) unless the line cites its source: a rule anchor, a ruling slug, or his quoted words with a time. PRIOR WORK (read by triage 17:23 CST, titles and notes only): step brief-matches-rulings (folded) and brief-reads-owner-rulings (todo) flag a brief that contradicts or narrows an EXISTING ruling; this gap is the reverse, a brief that ADDS a limit with no ruling behind it, so neither covers it. Also near: brief-claim-has-probe, brief-numbers-name-no-source-or, lane-brief-cites-grant, a-rule-in-a-brief-record-or-hand. Decision brief-claim-has-probe and step brief-checks-answered-claims-match-page were named by the Coordinator, not re-read. RISK to measure first: restating a rule is not a new limit, so the check must not flag a line that quotes a rule anchor; count how many lines in past briefs match the words and cite nothing (unmeasured). A guard change: up to three review rounds. First act: read bin/lane-start and the brief template (skills/project-ops/templates/brief.md)."
+}
