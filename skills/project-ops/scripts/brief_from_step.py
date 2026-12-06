@@ -45,6 +45,7 @@ import ruled_store  # noqa: E402  the one reader of the ruled store
 
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.append(os.path.join(ROOT, "hooks"))
+import _nowindow  # noqa: E402  the one home for starting a child process with no console window
 from shared_names import BRIEF_FIELDS, FIX_CHECK_MARKER, REVIEW_GUARD_MARKER  # noqa: E402  glossary-ok: the name is the code's own; the rename to fix verifier is not built
 
 TEMPLATE = os.path.join(HERE, "..", "templates", "brief.md")  # the one template
@@ -230,13 +231,12 @@ def guard_module_files(files):
 def suites_for(files):
     """The sorted suites `mutate_guard.py --tests-for` names for the `--files` paths, each once. A run that fails adds
     `unknown (...)` for that path, never a silent gap."""
-    import subprocess
     suites, unknown = set(), []
     for path in files:
         # No timeout here: each caller bounds the run (the printer's test runs the CLI with timeout=60; an agent's
         # shell tool has its own cut-off), and a pinned number would only guess at the machine's speed.
-        done = subprocess.run([sys.executable, os.path.join(ROOT, "hooks", "mutate_guard.py"), "--tests-for", path],
-                              capture_output=True, text=True, cwd=ROOT)
+        done = _nowindow.run([sys.executable, os.path.join(ROOT, "hooks", "mutate_guard.py"), "--tests-for", path],
+                             capture_output=True, text=True, cwd=ROOT)
         lines = [l.strip() for l in done.stdout.splitlines() if l.strip()]
         if done.returncode != 0 or any(l.startswith("ERROR") for l in lines):
             unknown.append("unknown (suites for %s)" % path)
