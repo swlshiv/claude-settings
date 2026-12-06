@@ -1358,27 +1358,40 @@ case33() {
 origin_calls() { grep -cE " $1( -[^ ]+)* origin( |\$)" "$2" 2>/dev/null; }
 origin_call_line() { grep -E " $1( -[^ ]+)* origin( |\$)" "$2" 2>/dev/null | head -n 1; }
 
-# narrow_fetch_problem LINE: prints why the logged fetch LINE is not the narrowed SessionStart fetch, and nothing when it
-# is. The narrowed fetch names origin and then exactly two refs, refs/heads/main and refs/heads/stable: no bare origin
-# (which fetches every branch), no other branch such as roadmap, no wildcard. Flags are not pinned.
+# wanted_refs GIT_DIR: the refs the narrowed SessionStart fetch names for the origin in GIT_DIR. main is always named;
+# stable and roadmap are named only when origin holds them, since git fails a whole fetch on a refspec the remote lacks.
+wanted_refs() {
+  wr_out="refs/heads/main"
+  for wr_r in stable roadmap; do
+    git -C "$1" show-ref --verify -q "refs/heads/$wr_r" && wr_out="$wr_out refs/heads/$wr_r"
+  done
+  printf '%s\n' "$wr_out"
+}
+
+# narrow_fetch_problem LINE WANT: prints why the logged fetch LINE does not name exactly the full ref names WANT (as
+# wanted_refs prints them), and nothing when it does. A fetch that names no refspec fetches every branch of origin.
+# Flags are not pinned.
 narrow_fetch_problem() {
   python3 -c '
 import sys
 tokens = sys.argv[1].split()
 rest = tokens[tokens.index("fetch") + 1:] if "fetch" in tokens else []
 refspecs = [token for token in rest if not token.startswith("-")][1:]
+got = sorted(token.lstrip("+").split(":")[0] for token in refspecs)
+want = sorted(sys.argv[2].split())
 if not refspecs:
     sys.stdout.write("the fetch names no refspec, so it fetches every branch of origin: [%s]" % sys.argv[1])
-elif sorted(token.lstrip("+").split(":")[0] for token in refspecs) != ["refs/heads/main", "refs/heads/stable"]:
-    sys.stdout.write("the fetch names [%s], want refs/heads/main and refs/heads/stable only: [%s]"
-                     % (" ".join(refspecs), sys.argv[1]))
-' "$1"
+elif got != want:
+    sys.stdout.write("the fetch names [%s], want [%s]: [%s]" % (" ".join(got), " ".join(want), sys.argv[1]))
+' "$1" "$2"
 }
 
 # ---- Case 34: nothing moves -> the install log is unchanged, no installer starts, one ls-remote and one narrowed fetch ----
 case34() {
-  name="case34: when nothing moves the hook writes nothing to the install log, starts no installer, and makes one ls-remote and one fetch of origin that names only main and stable"
+  name="case34: when nothing moves the hook writes nothing to the install log, starts no installer, and makes one ls-remote and one fetch of origin that names each of main, stable and roadmap that origin holds"
   d="$work/case34"; hook_fixture "$d" main same
+  # origin also holds roadmap, which the roster reads, so the one fetch must keep naming it.
+  git -C "$d/origin.git" update-ref refs/heads/roadmap "$c0"
   # A git that logs its fetch and ls-remote calls and then runs the real git.
   real=$(command -v git)
   cat > "$d/shim/git" <<EOF
@@ -1400,7 +1413,7 @@ EOF
   if [ "${fetches:-0}" -ne 1 ]; then why="$why; the hook ran ${fetches:-0} fetches of origin, want exactly 1"
   elif [ "${lsr:-0}" -ne 1 ]; then why="$why; the hook ran ${lsr:-0} ls-remote calls of origin, want exactly 1"
   else
-    prob=$(narrow_fetch_problem "$(origin_call_line fetch "$net")")
+    prob=$(narrow_fetch_problem "$(origin_call_line fetch "$net")" "$(wanted_refs "$d/origin.git")")
     [ -z "$prob" ] || why="$why; $prob"
   fi
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
@@ -1681,8 +1694,10 @@ case46() {
 # ---- Case 47: the pin at origin's stable tip, main one commit past it -> one narrowed fetch of origin, no helper, no move ----
 # The hook's compare is with stable, not main: main is ahead here, so a compare with main would start the helper.
 case47() {
-  name="case47: SessionStart hook with the pin at origin's stable tip and main one commit ahead runs one fetch of origin that names only main and stable, no helper, no move"
+  name="case47: SessionStart hook with the pin at origin's stable tip and main one commit ahead runs one fetch of origin that names each of main, stable and roadmap that origin holds, no helper, no move"
   d="$work/case47"; hook_fixture "$d" trunk same
+  # origin also holds roadmap, which the roster reads, so the one fetch must keep naming it.
+  git -C "$d/origin.git" update-ref refs/heads/roadmap "$c0"
   git clone -q "$d/origin.git" "$d/pusher47"
   git -C "$d/pusher47" config user.email t@example.com
   git -C "$d/pusher47" config user.name t
@@ -1710,7 +1725,7 @@ EOF
   # The local main move is a fetch from the clone itself ("fetch -q . ..."), not from origin, so only origin's fetches count.
   fetches=$(origin_calls fetch "$d/home/git-fetches.txt")
   last=$(origin_call_line fetch "$d/home/git-fetches.txt")
-  prob=$(narrow_fetch_problem "$last")
+  prob=$(narrow_fetch_problem "$last" "$(wanted_refs "$d/origin.git")")
   if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
   elif [ -e "$d/home/ran-install.txt" ]; then bad "$name" "the helper ran an install from $(tail -n 1 "$d/home/ran-install.txt"), want no helper with the pin at stable $c0"
   elif [ "$(git -C "$d/clone-live" rev-parse HEAD)" != "$c0" ]; then bad "$name" "the pinned checkout moved to $(git -C "$d/clone-live" rev-parse HEAD), want stable $c0"
@@ -2386,7 +2401,31 @@ case73() {
   fi
 }
 
-ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73"
+# ---- Case 74: origin holds a roadmap one commit past the clone's copy -> the one narrowed fetch moves origin/roadmap ----
+# The roster reads origin/roadmap, so the refresh must keep naming it. The clone's copy starts at c0 and origin's roadmap
+# is one commit past it, so the refresh has to move the copy.
+case74() {
+  name="case74: SessionStart hook with origin's roadmap one commit past the clone's origin/roadmap moves origin/roadmap in its one fetch"
+  d="$work/case74"; hook_fixture "$d" main same
+  git clone -q "$d/origin.git" "$d/pusher74"
+  git -C "$d/pusher74" config user.email t@example.com
+  git -C "$d/pusher74" config user.name t
+  git -C "$d/pusher74" commit -q --allow-empty -m "roadmap moves on"
+  git -C "$d/pusher74" push -q origin HEAD:refs/heads/roadmap
+  r1=$(git -C "$d/pusher74" rev-parse HEAD)
+  git -C "$d/clone" update-ref refs/remotes/origin/roadmap "$c0"
+  if [ "$(git -C "$d/origin.git" rev-parse refs/heads/roadmap)" != "$r1" ] || [ "$r1" = "$c0" ]; then
+    bad "$name" "FIXTURE origin's roadmap is not $r1, one commit past $c0"
+    return
+  fi
+  run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
+  got=$(git -C "$d/clone" rev-parse -q --verify refs/remotes/origin/roadmap)
+  if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
+  elif [ "$got" != "$r1" ]; then bad "$name" "origin/roadmap is ${got:-absent} after the refresh, want origin's roadmap $r1"
+  else ok "$name"; fi
+}
+
+ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73 case74"
 # A name that is no case never runs, and a case that is not in ALL never runs: each fails the suite, so a typo in this
 # list cannot pass as a smaller suite.
 is_case() { case "$(type "$1" 2>&1)" in *function*) return 0 ;; *) return 1 ;; esac; }
