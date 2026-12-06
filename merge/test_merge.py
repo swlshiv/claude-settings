@@ -33287,44 +33287,42 @@ class LocalSessionRoleCheck(CloudSession):
     assert_refused = MergeRoleCheck.assert_refused
     assert_reaches_host = MergeRoleCheck.assert_reaches_host
 
-    # RED on main: main reads the role file, not the lease, so a session that holds lease/batch-runner and confirms with no --head reaches
-    # the host. The refusal is the one that names the head (BATCH_RUNNER_NEEDS_HEAD).
+    # Refused: the session holds lease/batch-runner and confirms with no --head. The refusal names the head (BATCH_RUNNER_NEEDS_HEAD).
     def test_a_batch_runner_lease_refuses_a_local_confirm_with_no_head(self):
         self.take_local_lease()
         err = self.assert_refused()
         self.assertIn("--head", err, "the refusal does not name the head: %r" % err)
 
-    # CONTROL, green on main: the lease holder that names its head reaches the host.
+    # Pins that the lease holder who names its head reaches the host.
     def test_a_batch_runner_lease_with_a_head_passes_the_check(self):
         self.take_local_lease()
         self.assert_reaches_host("7", "--confirm", "--head", self.head())
 
-    # CONTROL, green on main: with no lease, a local confirm with no --head goes unjudged and reaches the host.
+    # Pins that with no lease a local confirm with no --head goes unjudged and reaches the host.
     def test_no_lease_leaves_a_local_confirm_unjudged(self):
         self.assert_reaches_host("7", "--confirm")
 
-    # CONTROL, green on main: no lease and no id keeps today's local confirm as it is.
+    # Pins that no lease and no id keep the local confirm unjudged.
     def test_no_lease_and_no_id_keeps_the_local_confirm_as_it_is(self):
         self.assert_reaches_host("7", "--confirm", CLAUDE_CODE_SESSION_ID=None)
 
-    # CONTROL, green on main: another session's batch-runner lease does not judge this session, which holds none.
+    # Pins that another session's batch-runner lease does not judge this session, which holds none.
     def test_another_sessions_lease_leaves_the_local_confirm_unjudged(self):
         self.take_local_lease(holder=LOCAL_OTHER)
         self.assert_reaches_host("7", "--confirm")
 
-    # CONTROL, green on main: with no id this session reads no lease, so the lease held under LOCAL_SID does not judge it.
+    # Pins that with no id this session reads no lease, so the lease held under LOCAL_SID does not judge it.
     def test_an_absent_id_leaves_the_session_unjudged_with_the_lease_held(self):
         self.take_local_lease()
         self.assert_reaches_host("7", "--confirm", CLAUDE_CODE_SESSION_ID=None)
 
-    # RED on main, rule (c): CS_SESSION_ROLE set with no role file refuses the confirm. After the flag is gone it judges nothing, with an
-    # id and with no id.
+    # Rule (c) is gone: CS_SESSION_ROLE set with no role file must not refuse the confirm, with an id and with no id.
     def test_a_launcher_flag_with_no_role_file_does_not_refuse_the_confirm(self):
         for sid in (LOCAL_SID, None):
             with self.subTest(session=sid):
                 self.assert_reaches_host("7", "--confirm", CLAUDE_CODE_SESSION_ID=sid, CS_SESSION_ROLE="batch-runner")
 
-    # RED on main: a malformed launcher file refuses; after the change no file is read.
+    # A malformed launcher file must not refuse: no role file is read.
     def test_a_malformed_role_file_does_not_refuse_the_local_confirm(self):
         put(os.path.join(self.cfg, "state", "session-roles", LOCAL_SID + ".json"), '{"session": ')
         self.assert_reaches_host("7", "--confirm")
