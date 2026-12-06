@@ -37,7 +37,7 @@ class RefusalRoute(unittest.TestCase):
         guard = reason_texts(os.path.join(REPO, "hooks", "guard_merge.py"))
         merge = reason_texts(os.path.join(REPO, "merge", "merge.py"))
         self.assertIn("LOCAL_REPO_REASON", guard, "the scan does not reach guard_merge.py's LOCAL_REPO_REASON")
-        self.assertIn("LOCAL_ROLE_REFUSAL", merge, "the scan does not reach merge.py's LOCAL_ROLE_REFUSAL")
+        self.assertIn("ROLE_CITE", merge, "the scan does not reach merge.py's ROLE_CITE")
 
     def test_no_refusal_reason_names_the_launcher_route(self):
         found = []
