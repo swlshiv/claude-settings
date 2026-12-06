@@ -20,11 +20,29 @@
       "key": "b",
       "label": "Rerun on the open PRs, and publish nothing while any row is unread",
       "lose": "No ledger while any read has no source; the tool stays as it is today."
+    },
+    {
+      "gain": "A slow, steady record of the claude-settings PRs with no change to the tool; Windows runs it, not this session.",
+      "how": "Windows' plan (a refuter revised it; full text ledger/group-plans/pr-tags-haiku-plan.md; Windows runs nothing before your word). One row per PR. Closed PRs get the existing status words plus one new word, lost (closed unmerged and its change is not on main); open PRs get keep, rebuild or close with the live head; each row names the step or lane and a one-line reason. One file per 100 on the record branch (pr-tags/<newest>-<oldest>.tsv), no PR, no CI. Haiku judges only the step and reason for closed unmerged PRs; merged PRs need no Haiku call. Check: for set 1 a Sonnet audit re-tags 20 blind, later sets 10, 90% agreement to pass; every lost row is checked by Sonnet. merge --ledger is not changed. GitHub labels stay unwritten, so question 37's gate (PRs closed before Nov 14 stay status:unknown) stays closed.",
+      "id": "haiku-tags-prs-sets-of-100",
+      "key": "c",
+      "label": "Tag the PRs in sets of 100, newest back, run by the Windows session; tag files only, no GitHub labels",
+      "lose": "Haiku tags are guesses until the Sonnet checks pass; pre-Nov-14 PRs get real words in files though question 37 left them unknown; a closed PR gets no ledger row and lost is dropped there silently (the files say so in their header)."
+    },
+    {
+      "gain": "The tags show on each PR in GitHub.",
+      "how": "Everything in c, plus the status labels are written to GitHub from the tag files.",
+      "id": "haiku-tags-prs-and-write-labels",
+      "key": "d",
+      "label": "Tag as in c, and also write the GitHub labels from the tag files",
+      "lose": "It reopens question 37's gate on writing labels (ruled 08:52 CST Dec 2); a wrong haiku tag is then visible on GitHub."
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "recommended": "a",
+  "recommended": "c",
   "ref": "Replaces stale item 962 (ledger-unknown-rows); audit read of origin/main c2448fea at 23:21 CST Dec 5; coordinator relay 05:43 CST Nov 18",
+  "replied": "2026-12-06T00:10:40-06:00",
+  "reply": "Update. The Windows session answered with a plan (a refuter revised it), now in option c: tags per PR in files on the record branch, 100 per file, haiku only for the step and the reason on closed unmerged PRs, Sonnet checks 20 blind per first set and every lost row, merge --ledger untouched. What a tag says is now settled in the plan: the existing status words plus lost. It reopens one earlier ruling (question 37, 08:52 CST Dec 2: PRs closed before Nov 14 stay status:unknown, no labels written), so I added option d to ask whether GitHub labels are written too; the plan's pick, and mine, is c: files only. Windows runs nothing before your word.",
   "repo": "swlshiv/claude-settings",
   "short": "Ledger with unknown rows",
   "shown": [
@@ -37,9 +55,19 @@
       "id": "rerun-publish-nothing-if-unknown",
       "key": "b",
       "label": "Rerun on the open PRs, and publish nothing while any row is unread"
+    },
+    {
+      "id": "haiku-tags-prs-sets-of-100",
+      "key": "c",
+      "label": "Tag the PRs in sets of 100, newest back, run by the Windows session; tag files only, no GitHub labels"
+    },
+    {
+      "id": "haiku-tags-prs-and-write-labels",
+      "key": "d",
+      "label": "Tag as in c, and also write the GitHub labels from the tag files"
     }
   ],
   "status": "open",
   "title": "Rerun the lost-work ledger on the open PRs, and publish any rows still unread as unknown?",
-  "why": "Your own rule is to report an unread as unknown, so publishing the rows we can read with the gaps marked fits it."
+  "why": "It is your idea and changes no tool; Windows' plan checks the tags before anyone trusts them and keeps question 37's gate on GitHub labels closed."
 }

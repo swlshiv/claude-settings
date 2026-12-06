@@ -1,7 +1,8 @@
 {
   "added": "2026-12-05T23:23:05-06:00",
+  "closed": "2026-12-05T23:39:08-06:00",
   "context": "Goal: each repo's page shows a roadmap block built from its own steps.\nProblem (rule): the old item asked who publishes the blocks for banchi, q_max and joyous. Your 22:28 CST ruling (own-997) makes the triage lease the right to write the page and the roadmap, and any session may take it when no triage session runs. Whether that covers child-repo pages is unknown: the ruling's text names this project. Runner 11, option a of the old item, is still archived.\nBased on (notes): an audit agent's read at 23:21 CST, not rechecked: banchi's roadmap branch has 169 steps (last commit Dec 6 05:01Z) and a page link in .claude/layout-extras.json; q_max has 1 step (Nov 10) and joyous 2 (Nov 18), and neither lists a waiting-page link. What the three pages show now is unknown; the other-account pages were not read.\nDeparts from: main has no rule on who builds a child repo's roadmap block \u2014 adds one: the lease holder builds it, only for a repo that has steps.\nWaiting on: step roadmap-blank-pages waits on this; nothing else is stopped.",
-  "home": "step roadmap-blank-pages",
+  "home": "step repo-page-made-by-command; ruling own-1008-per-repo-leases-mechanize-pages",
   "kind": "decision",
   "n": 1008,
   "options": [
@@ -25,6 +26,8 @@
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
   "recommended": "a",
   "ref": "Replaces stale item 970 (roadmap-pages-publisher); audit read of each repo's roadmap branch at 23:21 CST Dec 5; ruling own-997-a-one-lease-page-writer; coordinator relay 11:41 CST Nov 18",
+  "replied": "2026-12-05T23:39:08-06:00",
+  "reply": "You are right, and the question was wrong: I wrote as if one lease holder could rebuild banchi's, q_max's and joyous's pages. Each repo has its own leases, so no claude-settings session writes another repo's page, and each repo's own triage writes its page (claude-settings may differ). Banchi Triage already exists; I am messaging it to check whether banchi's page is behind and rebuild it with the skill if so. I filed what you called more important as step repo-page-made-by-command: one mechanical way to make or rebuild the correct page and roadmap block in any repo, run by that repo's own triage. Filed as a ruling; this item is closed.",
   "repo": "swlshiv/claude-settings",
   "short": "Roadmap blocks for child pages",
   "shown": [
@@ -39,7 +42,7 @@
       "label": "Rebuild all three blocks now under the lease"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Skip the q_max and joyous roadmap blocks until those repos have steps?",
   "why": "Only banchi has steps worth a block today, and the other two have no recorded page."
 }

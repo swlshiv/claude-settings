@@ -1,0 +1,8 @@
+{
+  "at": "2026-12-06T05:56:28.963Z",
+  "choice": "none",
+  "item": "mailaudit-suite-push-skip-name",
+  "label": "none of these",
+  "n": 1006,
+  "note": "why would we have something in q_max that then goes to mailaudit? either it comes to claude-settings and gets allowed for all, or we dont allow it -- get me a plan+refuter on this to explain why q_max had something unique and it didnt make its way up or if it was a problem of q_max and it shouldnt be allowed there"
+}

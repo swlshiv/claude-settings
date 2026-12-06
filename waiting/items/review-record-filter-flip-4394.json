@@ -1,8 +1,10 @@
 {
   "added": "2026-12-05T22:00:59-06:00",
+  "choice": "b",
+  "closed": "2026-12-06T01:14:00-06:00",
   "context": "Goal: end a false alarm that blocks review records, without opening a real hole.\nProblem (rule): today the guard refuses `merge --review-record` piped into a filter (`| head`, `| tail`, `| grep`). PR 4394 flips that refusal to allow. No ruling of yours covers the flip; it was Windows' pick, so the stale-test rule needs your word.\nBased on (read): a record cut by a filter is still caught at the merge. parse_review (merge/merge.py:7376) reads a record as unreadable unless its marker is the first line and its CI line the last, and the merge refuses with \"newest review record cannot be read\" (merge/merge.py:9314).\nBased on (read): the round 1 reviewer (haiku) flagged the flip; the lane checked the code itself.\nDeparts from: main refuses `--review-record` into any filter \u2014 PR 4394 allows it.\nWaiting on: PR 4394 waits on your word; the Mac lane relays it to Windows.\nRelayed word for word from Windows' mail d271ef01c5da by the Mac lane (the owner has seen it in the Mac lane's chat only: \"are these questions reaching the triage page?\", 21:58 CST Dec 5). Windows' question number: 114.",
   "holds": "PR 4394 (the review-record filter flip) waits on this answer.",
-  "home": "PR 4394",
+  "home": "ruling own-995-b-keep-filter-refusal",
   "kind": "decision",
   "n": 995,
   "options": [
@@ -26,8 +28,8 @@
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
   "recommended": "a",
   "ref": "Windows' question 114; PR 4394 (guard-split step 7); merge/merge.py:7376 and :9314",
-  "replied": "2026-12-05T22:08:00-06:00",
-  "reply": "Your two questions, answered. 1) A review record is text the merge tool prints and a session posts as a PR comment; it must start with its marker line and end with its CI line, or the merge says \"newest review record cannot be read\" and refuses. Today the guard refuses at the moment a session pipes that print into head, tail or grep, so the session sees it at once. Option a lets the pipe through. Pros: the refusal was a false alarm when the filter only trims what the session reads, and it blocked honest work; a record that really was cut still fails loudly at the merge. Cons: a cut record can be posted, and the lane learns only when the merge refuses, one reposted record later. No harm lands in that gap, only lost time. Option b keeps the early refusal and allows a plain call or `| tee <file>`: the early check stays, but it costs more guard code and the tests are redone. 2) Read from main today: the rule check-tail refuses a named check piped into any filter except a lone tee or Out-File. The named checks are `merge --lane-lint`, `merge --review-record`, `merge --release-check` and background `ci-job`. A lint script under lint/ counts only when a commit or push follows in the same call. Any other command piped into head, tail or grep is allowed by this rule. A separate rule (pipe-hides-git-failure) covers git writes; I did not re-read it today. Option a flips only `--review-record`, as Windows describes PR 4394; I did not read that diff, so that point is Windows' word.",
+  "replied": "2026-12-06T01:14:00-06:00",
+  "reply": "Closed on your option b, typed in the Mac lane's chat at 01:12 CST Dec 6 and relayed (not saved on this page): keep refusing `merge --review-record` piped into a filter, allow a plain call or `| tee <file>`. Filed as ruling own-995-b-keep-filter-refusal. PR 4394 (the flip to allow) is a draft and is not to be merged as built; Windows is mailed the words by the Mac lane and reworks it to option b.",
   "repo": "swlshiv/claude-settings",
   "short": "Review record into a filter",
   "shown": [
@@ -42,7 +44,7 @@
       "label": "Keep refusing filter pipes; allow a plain call or `| tee <file>`"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "stops": [
     "PR #4394"
   ],

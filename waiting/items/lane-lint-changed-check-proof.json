@@ -1,6 +1,6 @@
 {
   "added": "2026-12-05T23:23:05-06:00",
-  "context": "Goal: a lane cannot make a check pass by editing the check.\nProblem (rule): lane lint's tree is a merge of base and head, so a check the lane changed is judged by the lane's own copy (merge/merge.py:4985). The hole is still open: step check-judged-by-main-copy is blocked with no PR, and the two lane branches sit unmerged.\nBased on (notes): an audit agent's read at 23:21 CST, not rechecked: main has mutation testing on changed guard lines, but it only reports (hooks/mutate_guard.py --changed); of the last 150 non-merge commits on main, 48 touch lint/ or hooks/test_ files and 8 touch non-test lint/*.py checks (the old item's 53 of 150 was a reviewer's count, not re-run).\nBased on (read): the old item 952's own reply called leaving it a bandaid and offered an outcome gate; you had not answered it. You called it stale at 23:12 CST.\nDeparts from: main judges a lane that changes a check by the lane's own copy \u2014 options a and b change that.\nWaiting on: step check-judged-by-main-copy stays blocked; nothing else is stopped; a builder drafts the change once you pick.",
+  "context": "Goal: land the finding you asked for on Nov 17: a change must not be able to weaken the check that judges it. (The earlier Goal line, \"a lane cannot make a check pass by editing the check\", was triage's wording of the blog's finding, not your words.)\nProblem (rule): lane lint's tree is a merge of base and head, so a check the lane changed is judged by the lane's own copy (merge/merge.py:4985). The hole is still open: step check-judged-by-main-copy is blocked with no PR, and the two lane branches sit unmerged. No lane has been seen editing a check to pass it; the harm is unmeasured (the step says \"not measured yet\").\nBased on (notes): an audit agent's read at 23:21 CST, not rechecked: main has mutation testing on changed guard lines, but it only reports (hooks/mutate_guard.py --changed); of the last 150 non-merge commits on main, 48 touch lint/ or hooks/test_ files and 8 touch non-test lint/*.py checks (the old item's 53 of 150 was a reviewer's count, not re-run).\nBased on (read): your 19:45 CST Nov 17 chat, relayed by the consultant: land the findings of the Claude Code team's verification blog; triage read it through a page summary, not word for word.\nDeparts from: main judges a lane that changes a check by the lane's own copy \u2014 options a, b and c change that; option d changes nothing and closes the step.\nWaiting on: step check-judged-by-main-copy stays blocked; nothing else is stopped; a builder drafts the change once you pick a, b or c.",
   "home": "step check-judged-by-main-copy",
   "kind": "decision",
   "n": 1004,
@@ -23,16 +23,26 @@
     },
     {
       "gain": "Nothing to build.",
-      "how": "No change.",
+      "how": "No change; the step stays blocked.",
       "id": "leave-it",
       "key": "c",
       "label": "Leave it as it is",
       "lose": "The hole stays: a lane can edit a check until it passes."
+    },
+    {
+      "gain": "No build for a harm nobody has measured; it fits your rule that a guard answers a mistake Claude has made or is likely to make.",
+      "how": "No change to lane lint. The step closes now. The first time a lane is seen editing a check to pass it, a new step opens with that incident as its proof.",
+      "id": "close-unmeasured-reopen-on-incident",
+      "key": "d",
+      "label": "Close the step as unmeasured; reopen it on the first incident",
+      "lose": "A lane can still weaken a check until an incident shows it; mutation testing on changed guard lines only reports (audit read, not rechecked)."
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "recommended": "a",
+  "recommended": "d",
   "ref": "Replaces stale item 952 (lane-lint-main-copy); audit read of origin/main c2448fea at 23:21 CST Dec 5; owner chat 19:45 CST Nov 17 (relayed by the consultant)",
+  "replied": "2026-12-06T00:05:00-06:00",
+  "reply": "You asked why that goal. It came from your 19:45 CST Nov 17 chat (relayed by the consultant): land the findings of the Claude Code team's verification blog, whose finding is that if a change can modify the check that judges it, the check is broken. Triage read the blog through a page summary, not word for word, and wrote the Goal line from that: the line was triage's phrasing, not your words, and I rewrote it above. The harm is unmeasured: the step says \"not measured yet\" and neither it nor this item names a lane that edited a check to pass it. I changed my recommendation to the new option d, close as unmeasured and reopen on the first incident, because your rule is to build a guard against a mistake Claude has made or is likely to make. Options a to c stay if you want the hole closed anyway. Your pick is still yours.",
   "repo": "swlshiv/claude-settings",
   "short": "Lane lint and changed checks",
   "shown": [
@@ -50,9 +60,14 @@
       "id": "leave-it",
       "key": "c",
       "label": "Leave it as it is"
+    },
+    {
+      "id": "close-unmeasured-reopen-on-incident",
+      "key": "d",
+      "label": "Close the step as unmeasured; reopen it on the first incident"
     }
   ],
   "status": "open",
   "title": "How should lane lint judge a lane that changes a check?",
-  "why": "It proves the check works whichever copy is read; its cost, checks with no fixture, is uncounted."
+  "why": "No lane has been seen weakening a check, so the harm is unmeasured; your rule is to build a guard against a real mistake, and d reopens on the first one."
 }

@@ -1,6 +1,6 @@
 {
   "added": "2026-12-05T23:23:05-06:00",
-  "context": "Goal: a main push skips test jobs that already passed on the pull request, in every repo alike.\nProblem (rule): the shared push-skip tool matches job names exactly (actions/push-skip/push-skip.py:168, :202, :232), so mailaudit's sharded job suite (1, 2, 3) is never found. Mailaudit's checks.yml has one suite job with matrix shard [1,2,3] and no push-skip step at all.\nBased on (notes): an audit agent's read at 23:21 CST, not rechecked and its run ids not verified: q_max has a working form in checks.yml (line 138: a name that adds a suffix on one shard, plus the shared push-skip@stable step at lines 509-512); a bare name on a matrix job still gets the suffix, so the old reply's \"name each plainly suite\" was incomplete.\nDeparts from: mailaudit's suite job has no push-skip step today \u2014 option a adds q_max's name form and the shared step; the shared tool does not change.\nWaiting on: nothing is stopped; the mailaudit coordinator builds option a once you pick.",
+  "context": "Goal: a main push skips test jobs that already passed on the pull request, in every repo the same way.\nProblem (rule): you asked why q_max has a form mailaudit lacks, and whether it should come up for every repo or not be allowed. Answer from the record: it is not an exception to the shared tool. The tool has one rule, a check run's name must equal its job key (actions/push-skip/push-skip.py:168, :202, :232). q_max met that rule in its own workflow (name expression at checks.yml:512, commit 5066a54be, merged Nov 14). It never reached claude-settings because step push-skip-needs-constant-job-names, which would document one form for every repo, has sat at ready since Nov 14 and was never built. Meanwhile the CI skill's snippet (skills/ci-hygiene/snippets.md:87-88) tells a repo to put a matrix behind one fan-in job, a different form. Mailaudit followed the snippet and its lane failed review round 3 of 3 (the reason was not read).\nBased on (read): a plan agent and a refuter (both opus-class) at 00:07 CST Dec 6, reading claude-settings c2448fea56, q_max 2f0c086e7 and mailaudit 06fd02f8. Correction to the old item: q_max's push-skip step is at line 138 and its name expression at line 512. Not re-read: the two GitHub runs that measured the suffix rule.\nBased on (ruling): item 734 (decision uniform-over-variants): a repo changes to fit a shared tool, never the tool to fit a repo, and a repo makes no exception to excuse itself from the golden standard claude-settings sets; claude-settings' own form is one job key per check, no matrix.\nUnknown: whether q_max's skip ever fired (run 43729349012's push-skip log came back empty); why mailaudit's fan-in lane failed round 3.\nDeparts from: main has no stated standard form for a matrix suite, q_max uses its own name expression, and mailaudit has no push-skip step; options c to f set one standard.\nWaiting on: nothing is stopped (mailaudit's suite takes about 236 s per push and its lane stays parked); a builder starts the option you pick.",
   "home": "step push-skip-main-run",
   "kind": "decision",
   "n": 1006,
@@ -11,7 +11,7 @@
       "id": "add-q-max-form-to-mailaudit",
       "key": "a",
       "label": "Add q_max's name form and the shared push-skip step to mailaudit's suite job",
-      "lose": "One line, one step and one proving run; the form is untested in mailaudit."
+      "lose": "The form stays a two-repo idiom nobody documents; it departs from claude-settings' own one-key-per-check form; the tool judges only one of q_max's twelve same-named rows (the rollup covers it today)."
     },
     {
       "gain": "Nothing to build.",
@@ -19,12 +19,47 @@
       "id": "leave-parked",
       "key": "b",
       "label": "Leave mailaudit parked",
-      "lose": "Mailaudit's suite shards run again on each main push."
+      "lose": "Mailaudit's suite shards run again on each main push, about 236 s each (a comment's figure, unrechecked)."
+    },
+    {
+      "gain": "No tool change and no name trick; it is already the advice in the CI skill.",
+      "how": "The shards keep their own names and sit behind one fan-in job; the rollup lists only the fan-in job, so the tool finds one exact name. Mailaudit adopts it (its parked lane wired the rollup to need both jobs, which is the likely fault); q_max moves to it when it next touches CI. No tool change.",
+      "id": "fan-in-form-is-standard",
+      "key": "c",
+      "label": "Make the CI skill's fan-in form the standard: shards behind one job named suite that the rollup needs alone",
+      "lose": "One extra job per matrix suite; why the first mailaudit try failed is unread, so a first run must prove it."
+    },
+    {
+      "gain": "The form comes to claude-settings and holds for every repo; q_max changes nothing.",
+      "how": "Build step push-skip-needs-constant-job-names: put q_max's form in the CI skill as the one form for a matrix suite, fix the snippet, add a line to the decision; the tool also changes to judge all rows of one name, not the newest, for every repo; mailaudit adopts it.",
+      "id": "q-max-form-is-standard",
+      "key": "d",
+      "label": "Make q_max's name form the standard and document it",
+      "lose": "It rests on a GitHub name rule measured once; a tool change plus a test with twelve same-named rows; it departs from claude-settings' own one-key form."
+    },
+    {
+      "gain": "Any matrix works with no workflow change.",
+      "how": "The tool accepts a second name shape at its three match sites, for every repo.",
+      "id": "tool-matches-suffixed-rows",
+      "key": "e",
+      "label": "Change the shared tool to match rows named like suite (1) to the job suite",
+      "lose": "The tool takes a second accepted form so mailaudit's form passes.",
+      "widens": true
+    },
+    {
+      "gain": "One form in every repo, relying on no GitHub quirk.",
+      "how": "Mailaudit goes to 3 job keys and q_max to 12; each repo's decision, names test and rollup list change.",
+      "id": "one-key-per-shard-like-claude-settings",
+      "key": "f",
+      "label": "Use claude-settings' own form everywhere: one job key per shard, no matrix",
+      "lose": "The most rework: q_max's workflow, decision and tests change for a skip that works today."
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "recommended": "a",
+  "recommended": "c",
   "ref": "Replaces stale item 917 (mailaudit-matrix-push-skip); audit read of mailaudit checks.yml and q_max checks.yml at 23:21 CST Dec 5; mailaudit lane push-skip-main-run failed review round 3 of 3",
+  "replied": "2026-12-06T00:10:30-06:00",
+  "reply": "Answer to your question. q_max did not get a special allowance: the shared tool has one rule (a check's name must equal its job key), and q_max changed its own workflow to meet it, as your item 734 ruling asks. It never came up to claude-settings because the step that would document one form for every repo was filed Nov 14 and never built; and the CI skill meanwhile teaches a different form (shards behind one fan-in job). Mailaudit followed the skill and its lane failed review round 3 (cause unread). So the gap is ours: there is no stated standard. A plan agent and a refuter read the record; the refuter corrected the plan: option d also needs a tool change, option e is the one your item 734 ruling bars (labelled), and the fan-in form is simpler. I recommend c. Unknown: whether q_max's skip ever fired. Your pick is still yours.",
   "repo": "swlshiv/claude-settings",
   "short": "Mailaudit suite matrix skip",
   "shown": [
@@ -37,9 +72,29 @@
       "id": "leave-parked",
       "key": "b",
       "label": "Leave mailaudit parked"
+    },
+    {
+      "id": "fan-in-form-is-standard",
+      "key": "c",
+      "label": "Make the CI skill's fan-in form the standard: shards behind one job named suite that the rollup needs alone"
+    },
+    {
+      "id": "q-max-form-is-standard",
+      "key": "d",
+      "label": "Make q_max's name form the standard and document it"
+    },
+    {
+      "id": "tool-matches-suffixed-rows",
+      "key": "e",
+      "label": "Change the shared tool to match rows named like suite (1) to the job suite"
+    },
+    {
+      "id": "one-key-per-shard-like-claude-settings",
+      "key": "f",
+      "label": "Use claude-settings' own form everywhere: one job key per shard, no matrix"
     }
   ],
   "status": "open",
-  "title": "Wire q_max's push-skip name form into mailaudit's suite matrix, or leave it parked?",
-  "why": "The same form already works in q_max, and the shared tool stays as it is."
+  "title": "Which push-skip form is the standard for a matrix test suite, and does mailaudit get it?",
+  "why": "It needs no tool change and no name trick, and it is the form the CI skill already teaches; the first mailaudit try must be re-read to be sure."
 }

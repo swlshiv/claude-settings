@@ -1,0 +1,8 @@
+{
+  "at": "2026-12-06T05:56:28.963Z",
+  "choice": "none",
+  "item": "lane-lint-changed-check-proof",
+  "label": "none of these",
+  "n": 1004,
+  "note": "\"Goal: a lane cannot make a check pass by editing the check.\" why's this the goal btw?"
+}

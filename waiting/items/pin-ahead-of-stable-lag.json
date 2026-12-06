@@ -6,12 +6,12 @@
   "n": 1007,
   "options": [
     {
-      "gain": "No false red in the lag.",
-      "how": "Rebase or redo PR 3551's compare so an ahead pin passes when main already has it.",
+      "gain": "No false red for a repo that pins ahead of stable, and no unsafe pass.",
+      "how": "Close PR 3551 (it passes any pin ahead of stable, even a commit that never reached main, which is a safety hole as written). Add a small fix in bin/ste-changed: pass an ahead pin only if main already has that commit.",
       "id": "pass-ahead-pin-once-main-has-it",
       "key": "a",
       "label": "Pass an ahead pin once main has that commit",
-      "lose": "A code change; PR 3551 is a stale 22-commit draft and main's tool lacks the compare."
+      "lose": "About 3 to 6 lines in bin/ste-changed and two flipped tests plus one new case in lint/test_ci_job.py (the Sim Manager's estimate, nothing written); low priority, since no repo pins ahead today."
     },
     {
       "gain": "Nothing to build; the rule is simple.",
@@ -19,12 +19,14 @@
       "id": "accept-false-red-close-3551",
       "key": "b",
       "label": "Accept the false red in the lag and close PR 3551",
-      "lose": "Tens of minutes after a busy merge, a repo that pins main's newest commit reads red."
+      "lose": "A repo that pins a fixed commit newer than stable sees a false red in its ready checks until stable catches up; that happens zero times today (the Sim Manager's read)."
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "recommended": "b",
+  "recommended": "a",
   "ref": "Replaces stale item 954 (pin-ahead-of-stable); audit read of origin/main c2448fea at 23:21 CST Dec 5; consultant relay 21:45 CST Nov 17 (pull request 3551); ruling own-727-a-pin-tree-drop-pinned",
+  "replied": "2026-12-05T23:53:00-06:00",
+  "reply": "The Sim Manager answered (an Explore read at 23:47 CST Dec 5, not rechecked by me). Does PR 3551 still matter? Barely: nothing is blocked behind it and nothing is red because of it (no open PR mentions it, 90 scanned; all 37 checks on its head are skipped, not failed); it conflicts with main. The problem it targets is real but nothing triggers it today: of 7 local repos, 6 pin the lint to stable, which is never judged this way, and joyous pins a fixed commit behind stable, not ahead; zero repos pin ahead. What goes wrong under B: only a repo that pins a fixed commit newer than stable sees a false red in its ready checks, until stable catches up and someone reruns it; claude-settings never sees it; it happens zero times today. What A costs: about 3 to 6 lines in bin/ste-changed and two flipped tests plus one new case (an estimate, nothing written). Also, PR 3551 as written passes any pin ahead of stable, even a commit that never reached main, which is a safety hole, so it should not merge. The Sim Manager's recommendation matches your lean: A is right in principle; close PR 3551 and archive its branch; keep the step as a small low-priority fix built when a repo first pins ahead of stable. I changed my recommendation to A. Your pick is still yours.",
   "repo": "swlshiv/claude-settings",
   "short": "Pin ahead of stable",
   "shown": [
@@ -41,5 +43,5 @@
   ],
   "status": "open",
   "title": "A repo's pin is ahead of stable for a while after each main merge: accept a false red, or pass it?",
-  "why": "The gap is short and fixes itself, and the compare is a stale draft that main's tool never got."
+  "why": "Nothing is blocked or red today, so it is low priority; a is the right rule, and PR 3551 as written should not merge."
 }

@@ -1,0 +1,63 @@
+{
+  "added": "2026-12-06T00:58:30-06:00",
+  "choice": "b",
+  "closed": "2026-12-06T01:11:30-06:00",
+  "context": "Goal: any session takes a role by grabbing its lease, cloud and local alike (rulings 992a and 994).\nProblem (rule): the merge tool still accepts the roster's standing file as proof of a standing role. Under 992a and 993a only a lease should prove a role, so the file has to stop counting, and that changes ruling 942.\nBased on (ruling): 942 says the start hook records the standing role from the roster with no network. It may be stale because 992a and 993a made the lease the proof.\nBased on (read): `sync_standing_merge_role` (hooks/own_session.py:423, run at session start) writes that file today; a second lease take by the same holder returns `own` (hooks/lease.py:351-363), so taking it on every start is safe. Windows' read, not rechecked by triage.\nDeparts from: main reads the roster's standing file as standing merge proof \u2014 only a lease proves a standing role.\nWaiting on: the hats part 3b-1 builder, for this one part only; the Windows session builds the option you pick.\nMeanwhile: 3b-1's tests go on without this part.",
+  "holds": "The builder of hats part 3b-1 waits on this one part; its tests go on without it.",
+  "home": "ruling own-1009-b-lease-by-hand",
+  "kind": "decision",
+  "n": 1009,
+  "options": [
+    {
+      "gain": "A standing session still gets its role at start with no step by hand, which keeps ruling 942's outcome; one proof for every role.",
+      "how": "The start hook takes the standing hat lease for a standing session (a second take by the same holder is safe) and no longer writes the roster file.",
+      "id": "start-hook-takes-lease",
+      "key": "a",
+      "label": "At session start, the hook takes the standing role's lease instead of writing the file",
+      "lose": "A git push at session start, which drops 942's \"no network\"; whether a cloud session can push a lease is unmeasured (the cloud measure you OK'd covers it)."
+    },
+    {
+      "gain": "No network at session start.",
+      "how": "No change to the start hook; the merge tool ignores the file, and a standing session grabs its lease as any session does.",
+      "id": "file-stops-counting-take-by-hand",
+      "key": "b",
+      "label": "The file stops being proof, and a standing session takes its lease by hand",
+      "lose": "Each standing session needs one more step before it can merge."
+    },
+    {
+      "gain": "Nothing changes now.",
+      "how": "Nothing changes now; the file stays a proof beside the lease.",
+      "id": "keep-file-until-3b2",
+      "key": "c",
+      "label": "Keep the file as proof until hats part 3b-2",
+      "lose": "Two proofs stay for one more PR, against ruling 992a."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "hats part 3b-1 (page item 999, your go a at 23:10 CST Dec 5); rulings 992a (22:16 CST Dec 5) and 993a (any session takes a role by grabbing its lease); ruling 942 (the start hook records the standing role from the roster, no network); refuter a360585664e616065 (opus, 00:52 CST Dec 6); Windows' full text ledger/group-plans/hats-pr3b1-author-questions.md on ledger/sim-manager (not read first-hand by triage)",
+  "replied": "2026-12-06T01:11:30-06:00",
+  "reply": "Filed as ruling own-1009-b-lease-by-hand (pushed cb335bb8f4): option b, the roster's standing file stops being proof of a standing role and a standing session takes its lease by hand. It changes ruling 942. Windows is mailed your pick and builds it in hats part 3b-1.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Standing role proof (hats 3b-1)",
+  "shown": [
+    {
+      "id": "start-hook-takes-lease",
+      "key": "a",
+      "label": "At session start, the hook takes the standing role's lease instead of writing the file"
+    },
+    {
+      "id": "file-stops-counting-take-by-hand",
+      "key": "b",
+      "label": "The file stops being proof, and a standing session takes its lease by hand"
+    },
+    {
+      "id": "keep-file-until-3b2",
+      "key": "c",
+      "label": "Keep the file as proof until hats part 3b-2"
+    }
+  ],
+  "status": "closed",
+  "title": "How should a standing session get its role at start, once only a lease proves a role?",
+  "why": "A standing session keeps its role with no step by hand and there is one proof for every role; its cost is a push at start, unmeasured in the cloud."
+}
