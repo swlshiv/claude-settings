@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-06T05:10:44.123Z",
+  "choice": "a",
+  "item": "held-model-ends-with-flow",
+  "label": "A: A model named for one flow holds for that flow's spawns only",
+  "n": 1000,
+  "note": "",
+  "optionId": "hold-ends-with-flow"
+}

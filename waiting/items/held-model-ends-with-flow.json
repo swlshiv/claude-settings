@@ -1,0 +1,49 @@
+{
+  "added": "2026-12-05T22:35:22-06:00",
+  "choice": "a",
+  "closed": "2026-12-05T23:11:00-06:00",
+  "context": "Goal: a model word you type for one task does not keep nagging you after the task ends.\nProblem (rule): at 22:18 CST Dec 5 you asked Banchi to \"send a haiku flow\" for one task. The held-model hook made it a 2-hour hold (\"every agent run on haiku until the next report or 00:18 CST\"), and a turn-end check then put \"Model haiku is on for\u2026; say 'no haiku' to end it\" on every reply long after the flow ended. Your words: \"what is this and why am i getting alerts about this when the request has already ended?\" The decision says a hold with no stated length ends at the next report; part 1 narrows that.\nBased on (read): decision owner-override, section The held model: the file gets `end` `report` when no length is stated (I read the record; the Sim Manager relayed the Banchi case).\nDeparts from: main holds a named model until the next report or a stated length \u2014 option a ends it with the flow's last spawn.\nWaiting on: nothing is stopped; a builder drafts the change once you pick.\nPart 2 (the reminder line shows only on turns that spawn an agent) is a plain fix I file as a step; it needs no ruling.",
+  "home": "decision owner-override; ruling own-1000-a-held-model-ends-with-flow; step held-model-reminder-only-on-spawn-turns",
+  "kind": "decision",
+  "n": 1000,
+  "options": [
+    {
+      "gain": "No stray reminders after the task is done.",
+      "how": "The hold ends when the flow ends, not by a time window or the next report.",
+      "id": "hold-ends-with-flow",
+      "key": "a",
+      "label": "A model named for one flow holds for that flow's spawns only",
+      "lose": "How the hook knows the flow ended must be built; a missed end leaves a hold on."
+    },
+    {
+      "gain": "No new end logic.",
+      "how": "Only the reminder line changes (part 2).",
+      "id": "keep-report-or-time-hold",
+      "key": "b",
+      "label": "Keep it as it is: until the next report or the stated time",
+      "lose": "A one-task model word can hold for hours."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "decision owner-override, section The held model (default end: report); decision agent-model-cap; your 22:18 CST Dec 5 \"send a haiku flow\" to Banchi, relayed by the Sim Manager",
+  "replied": "2026-12-05T23:11:00-06:00",
+  "reply": "You picked a (saved 23:10 CST Dec 5): a model you name for one flow holds for that flow's spawns only, and ends with the flow. Filed as a ruling; it narrows the owner-override held-model default (ends at the next report). Part 2, the reminder line only on turns that spawn an agent, is step held-model-reminder-only-on-spawn-turns; I tell the Sim Manager.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Held model ends with the flow?",
+  "shown": [
+    {
+      "id": "hold-ends-with-flow",
+      "key": "a",
+      "label": "A model named for one flow holds for that flow's spawns only"
+    },
+    {
+      "id": "keep-report-or-time-hold",
+      "key": "b",
+      "label": "Keep it as it is: until the next report or the stated time"
+    }
+  ],
+  "status": "closed",
+  "title": "Should a model you name for one flow hold only for that flow, not until the next report?",
+  "why": "Your own words say the request ended; a hold that outlives it is the alert you did not want."
+}

@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-06T05:10:44.123Z",
+  "choice": "a",
+  "item": "hats-3b1-go",
+  "label": "A: Go: build 3b-1, and measure a cloud take first",
+  "n": 999,
+  "note": "",
+  "optionId": "go-with-measure-first"
+}

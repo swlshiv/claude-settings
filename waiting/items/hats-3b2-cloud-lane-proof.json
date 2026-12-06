@@ -1,0 +1,74 @@
+{
+  "added": "2026-12-05T22:35:22-06:00",
+  "context": "Goal: one proof for every session, lanes included (your 992a pick).\nProblem (rule): a lease has one holder, and many lanes run at once, so a per-hat lease cannot prove a lane.\nBased on (read): hooks/lease.py gives a second taker `held` (Windows' read; I did not re-read it).\nBased on (ruling): your 22:16 CST Dec 5 pick 992a, relayed by the Mac lane: cloud uses leases exactly like local.\nDeparts from: main proves a cloud lane by its `cs-build:lane` tag \u2014 part 3b-2 drops that tag proof.\nWaiting on: part 3b-2 waits on this; Windows builds part 3b-1 meanwhile (item 999).\nRelayed word for word from Windows' mail 7342ffc4d8d6 by the triage page writer, 22:35 CST Dec 5.",
+  "holds": "Windows' hats part 3b-2 waits on this answer.",
+  "home": "decision lease",
+  "kind": "decision",
+  "n": 998,
+  "options": [
+    {
+      "gain": "Same tool as the hats.",
+      "how": "The lane takes lease/<step> with the same tool as the hats.",
+      "id": "lease-per-step",
+      "key": "a",
+      "label": "One lease per step, taken at lane start",
+      "lose": "One push per lane start."
+    },
+    {
+      "gain": "No new state, same as local.",
+      "how": "The local proof that part 3a already uses; no new state.",
+      "id": "branch-is-a-step-lane-branch",
+      "key": "b",
+      "label": "The lane's branch is one of its step's lane branches",
+      "lose": "The cloud harness picks cloud branch names, which may not match; unmeasured."
+    },
+    {
+      "gain": "Nothing to build.",
+      "how": "Nothing to build.",
+      "id": "keep-lane-tag",
+      "key": "c",
+      "label": "Keep the lane tag as the one remaining tag proof",
+      "lose": "Departs from your 992a pick."
+    },
+    {
+      "gain": "Stronger, since triage or the spawner writes it.",
+      "how": "Triage or the spawner writes the session id into the step.",
+      "id": "step-record-names-session",
+      "key": "d",
+      "label": "The step record names the lane's session id, written at lane start",
+      "lose": "No code writes that field today; a writer must be built."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "b",
+  "ref": "Windows' hats part 3b-2 question, mail 7342ffc4d8d6 (22:30 CST Dec 5); your 992a pick; plan ledger/group-plans/hats-pr3b-plan.md",
+  "replied": "2026-12-05T23:10:17-06:00",
+  "reply": "You asked whether a lane needs a lease; a lane is the basic unit of work. You are right: a lane needs no lease to exist. A lease is a claim on a role that one session holds at a time (triage, coordinator). The question here is narrower: when a lane runs in the cloud, how does the guard know that session is a lane of step X? Today it reads a tag on the session, and part 3b-2 removes tags. Option a would give each lane a lease on its step, which is what you doubt. Option b needs no lease: the guard checks that the branch the lane works on is one of its step's lane branches, the check local lanes already use. Option c keeps the tag. Option d writes the lane's session id into the step. My read: b fits \"a lane is a basic unit\"; its cost is unmeasured (cloud branch names might not match). I send Windows your question and this answer. Pick again when you are ready.",
+  "repo": "swlshiv/claude-settings",
+  "short": "What proves a cloud lane?",
+  "shown": [
+    {
+      "id": "lease-per-step",
+      "key": "a",
+      "label": "One lease per step, taken at lane start"
+    },
+    {
+      "id": "branch-is-a-step-lane-branch",
+      "key": "b",
+      "label": "The lane's branch is one of its step's lane branches"
+    },
+    {
+      "id": "keep-lane-tag",
+      "key": "c",
+      "label": "Keep the lane tag as the one remaining tag proof"
+    },
+    {
+      "id": "step-record-names-session",
+      "key": "d",
+      "label": "The step record names the lane's session id, written at lane start"
+    }
+  ],
+  "status": "open",
+  "title": "What proves a cloud lane now that tags stop being a proof?",
+  "why": "Windows' pick: no new state, and it is the proof local lanes already use; its cost (cloud branch names) is unmeasured."
+}

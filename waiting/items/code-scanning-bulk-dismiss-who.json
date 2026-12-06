@@ -1,0 +1,49 @@
+{
+  "added": "2026-12-05T22:37:00-06:00",
+  "choice": "b",
+  "closed": "2026-12-05T23:10:17-06:00",
+  "context": "Goal: nobody wipes real security alerts by accident.\nProblem (cannot undo): a bulk dismiss is an act on GitHub. Per GitHub's docs (research agent, 22:36 CST, not confirmed first-hand here) the web page can dismiss every alert in a filtered list at once, the interface API handles one alert per call, a dismissal covers all branches, and a closed alert can be reopened one at a time; no bulk reopen was found. A dismissal needs write access to the repo.\nBased on (read): the same docs read; the Sim Manager's note that a bulk dismiss is hard to undo (it is reversible per alert, by hand).\nDeparts from: main has no record on who dismisses alerts \u2014 adds a rule.\nWaiting on: item 1001's pick decides whether bulk dismissals are needed at all; nothing is stopped.",
+  "home": "ruling own-1002-b-session-dismisses-after-grant; record code-scanning-non-shipped (to be written after item 1001)",
+  "kind": "decision",
+  "n": 1002,
+  "options": [
+    {
+      "gain": "Nothing is dismissed without your eyes on the list.",
+      "how": "A session lists the alerts and the filter; you press Dismiss on GitHub.",
+      "id": "owner-only-dismisses",
+      "key": "a",
+      "label": "Only you dismiss in bulk",
+      "lose": "You do a click-through on GitHub for each repo."
+    },
+    {
+      "gain": "No clicking for you; each dismissal carries a comment.",
+      "how": "You grant it in words; the session dismisses with the reason used in tests and a comment on each, then lists what it did.",
+      "id": "grant-then-session-dismisses",
+      "key": "b",
+      "label": "A session dismisses after your grant that names the repo, the folder and the reason",
+      "lose": "A wrong filter dismisses real alerts until someone reopens them one by one."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "b",
+  "ref": "Mailaudit page item 164 (22:25 CST Dec 5), relayed by the Sim Manager; item 1001 (the same record, code-scanning-non-shipped)",
+  "replied": "2026-12-05T23:10:17-06:00",
+  "reply": "You picked b (saved 23:09 CST Dec 5): a session may dismiss alerts in bulk after your grant that names the repo, the folder and the reason, and each dismissal carries a comment; the session then lists what it did. Filed as a ruling. The record code-scanning-non-shipped is written once item 1001 is answered, since 1001 decides whether any bulk dismissal is needed.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Who may bulk-dismiss alerts?",
+  "shown": [
+    {
+      "id": "owner-only-dismisses",
+      "key": "a",
+      "label": "Only you dismiss in bulk"
+    },
+    {
+      "id": "grant-then-session-dismisses",
+      "key": "b",
+      "label": "A session dismisses after your grant that names the repo, the folder and the reason"
+    }
+  ],
+  "status": "closed",
+  "title": "Who may dismiss code scanning alerts in bulk?",
+  "why": "It keeps your grant on each bulk act and takes the clicking off you; a wrong filter is the cost."
+}

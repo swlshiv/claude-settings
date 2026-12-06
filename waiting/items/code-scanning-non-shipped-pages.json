@@ -1,0 +1,60 @@
+{
+  "added": "2026-12-05T22:37:00-06:00",
+  "context": "Goal: a mockup move is not blocked by alerts on code that never ships.\nProblem (rule): GitHub code scanning (CodeQL) re-reported 100 alerts in mailaudit PR 453, mostly cross-site scripting (js/xss) in throwaway mockups, and you said that blocks the mockup move. You did not know code scanning did this. No record in this repo says how repos treat it.\nBased on (read): GitHub's docs, read by a research agent at 22:36 CST (not confirmed first-hand here): a CodeQL config file can exclude paths, with `paths-ignore` in advanced setup, and default setup accepts a config file too through the `github-codeql-config-file` repository property (which keys it honours is unconfirmed); excluded paths apply to analysis that needs no build, which covers JavaScript and Python; a merge-blocking rule, if a repo set one, counts only alerts on lines the PR changes. This repo's code scanning is on default setup (measured today: languages actions, javascript, python; weekly).\nBased on (notes): the Sim Manager's belief that default setup cannot exclude paths is partly wrong on the docs' word; unconfirmed here.\nDeparts from: main has no record on code scanning \u2014 adds one that every repo follows.\nWaiting on: mailaudit's mockup move waits on this. Also linked, 23:14 CST Dec 5 (Sim Manager): this repo's Status tab PR 4396 is blocked by a red CodeQL check, 7 alerts (1 high js/xss-through-dom at skills/waiting-page/page.html, 6 medium js/bad-code-sanitization in tests/page.test.mjs), all already open on main at shifted lines; CodeQL counts them as new because the lines moved. Triage's reading, not rechecked: these are not mockups, so option a (skip the design folder) would not clear them; the six test-file alerts fit option b's reason (used in tests); the one page.html alert is on a page that ships. The Sim Manager asks you in its chat; PR 4384 waits behind 4396.",
+  "home": "new record code-scanning-non-shipped",
+  "kind": "decision",
+  "n": 1001,
+  "options": [
+    {
+      "gain": "Alerts never appear for mockups, pictures and pages that never ship.",
+      "how": "Each repo adds a config file with `paths-ignore` for its design folder (the mockup-home constant) and points the scan at it.",
+      "id": "scan-excludes-design-folder",
+      "key": "a",
+      "label": "Keep the design folder out of the scan with a CodeQL config file",
+      "lose": "A real flaw in a page that does ship from that folder is not scanned; each repo must change its scan setup."
+    },
+    {
+      "gain": "No change to the scan setup.",
+      "how": "Alerts on non-shipped pages are dismissed with that reason and a comment.",
+      "id": "scan-dismiss-used-in-tests",
+      "key": "b",
+      "label": "Leave the scan on and dismiss those alerts as used in tests",
+      "lose": "Each new mockup raises new alerts to dismiss; the dismiss is a bulk act on GitHub."
+    },
+    {
+      "gain": "Scan stays clean with no exceptions.",
+      "how": "Edit the throwaway pages until the scan is clean.",
+      "id": "scan-fix-the-code",
+      "key": "c",
+      "label": "Fix the alerted code in the mockups",
+      "lose": "Work spent on code that never ships; mailaudit would carry 100 edits."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "Mailaudit page item 164 (22:25 CST Dec 5), relayed by the Sim Manager; mailaudit PR 453; decision mockup-home (the design folder constant)",
+  "replied": "2026-12-05T23:10:17-06:00",
+  "reply": "You asked what was scanned and flagged. Measured 23:10 CST on mailaudit PR 453 (it moves 359 files under docs/design): GitHub's built-in security scanner (CodeQL) reads the JavaScript in a repo and flags patterns that look unsafe. It flagged 100 alerts, all in the HTML mockup pages the designers draw (docs/design/design-churn/mockups/*.html), not in pictures: 48 \"xss\" and 24 \"xss through DOM\" (text written into a page without cleaning it), 11 \"prototype pollution\", 7 \"unvalidated dynamic method call\" and 10 smaller ones. A mockup is a throwaway page with a little script so you can click it; only you look at it. My reading: the alerts appeared on the PR because the move made every mockup count as a changed file. So the choice is only whether the scanner skips the mockup folder (a), stays on and each alert is marked \"used in tests\" (b), or someone edits 100 pages (c). Nothing in a shipped product is involved. Pick again, or tell me what else you want to know.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Code scanning on mockups",
+  "shown": [
+    {
+      "id": "scan-excludes-design-folder",
+      "key": "a",
+      "label": "Keep the design folder out of the scan with a CodeQL config file"
+    },
+    {
+      "id": "scan-dismiss-used-in-tests",
+      "key": "b",
+      "label": "Leave the scan on and dismiss those alerts as used in tests"
+    },
+    {
+      "id": "scan-fix-the-code",
+      "key": "c",
+      "label": "Fix the alerted code in the mockups"
+    }
+  ],
+  "status": "open",
+  "title": "How should every repo treat GitHub code scanning alerts on mockups and other pages that never ship?",
+  "why": "The folder is a named constant, so one config line covers every mockup, and nothing that ships lives there."
+}

@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-06T05:09:56.308Z",
+  "choice": "b",
+  "item": "code-scanning-bulk-dismiss-who",
+  "label": "B: A session dismisses after your grant that names the repo, the folder and the reason",
+  "n": 1002,
+  "note": "",
+  "optionId": "grant-then-session-dismisses"
+}

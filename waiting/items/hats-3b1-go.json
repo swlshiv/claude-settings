@@ -1,0 +1,49 @@
+{
+  "added": "2026-12-05T22:35:22-06:00",
+  "choice": "a",
+  "closed": "2026-12-05T23:11:00-06:00",
+  "context": "Goal: cloud uses leases exactly like local (your 992a pick).\nProblem (risk): the plan changes who may merge in the cloud. The rule match against the cloud classifier is not proven (a batch runner was once refused with an allow rule in place), and no cloud lease push has been measured yet.\nBased on (read): Windows' plan, in its words: cloud and local read the same hat lease; the merge tool is the one reader and checks it at each confirm; tags stop being a merge proof for batch runner, standing sessions and triage; each standing start takes its hat lease once; the cloud allow list gets one exact rule per hat for `lease take <hat>` and `give back <hat>` and drops the old `--role` rules; allow entries and CLAUDE.md grants keyed on `cs-build:*` tags re-key to \"holds lease/<hat>\"; records lease, session-tiers and project-ops briefs change. A refuter reviewed it (its simpler route is taken: one lease read, not two).\nBased on (ruling): your 22:05 CST Dec 5 answer on item 993: coordinator and consultant leases are standing, no expiry.\nDeparts from: main proves a cloud batch runner, standing sessions and triage by tag \u2014 part 3b-1 makes the lease the only proof.\nWaiting on: Windows measures one cloud take and give-back of the batch-runner lease before it ships; nothing ships on this answer alone.\nRisk Windows names: with no expiry, a dead holder blocks its hat until you lift the lease; the start line prints the holder and the lift command.",
+  "home": "decision lease; ruling own-999-a-go-hats-3b1",
+  "kind": "decision",
+  "n": 999,
+  "options": [
+    {
+      "gain": "Cloud and local share one proof; the F7 gap (a batch runner that gives its lease back) closes.",
+      "how": "Windows builds the slice; one cloud session takes and gives back the batch-runner lease before it ships.",
+      "id": "go-with-measure-first",
+      "key": "a",
+      "label": "Go: build 3b-1, and measure a cloud take first",
+      "lose": "A dead holder blocks its hat until you lift the lease."
+    },
+    {
+      "gain": "Nothing changes in cloud merges.",
+      "how": "Windows waits for your next word.",
+      "id": "hold-3b1",
+      "key": "b",
+      "label": "Hold: no build yet",
+      "lose": "The tag proof, and its hole, stay."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "Windows' plan ledger/group-plans/hats-pr3b-plan.md, mail 7342ffc4d8d6; your 992a pick; refuter verdict in the plan",
+  "replied": "2026-12-05T23:11:00-06:00",
+  "reply": "You picked a (saved 23:10 CST Dec 5): go, Windows builds hats part 3b-1 and measures one cloud take and give-back of the batch-runner lease before it ships. I mail Windows your pick. Nothing ships on this answer alone.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Go for hats part 3b-1?",
+  "shown": [
+    {
+      "id": "go-with-measure-first",
+      "key": "a",
+      "label": "Go: build 3b-1, and measure a cloud take first"
+    },
+    {
+      "id": "hold-3b1",
+      "key": "b",
+      "label": "Hold: no build yet"
+    }
+  ],
+  "status": "closed",
+  "title": "Should Windows build hats part 3b-1 (leases replace tags as the cloud merge proof)?",
+  "why": "It carries out your 992a pick, and nothing ships before the cloud measure."
+}
