@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T05:46:30-06:00",
+  "id": "extras-page-urls-not-found",
+  "title": "The repo extras files name waiting-page URLs that read not found, so the start hook and the republish checks point at nothing",
+  "why": "Sim Manager, 05:40 CST Dec 6: the extras files name RddcgXbB6SvTrFZHPmsvFx (claude-settings), 5aR1eX1uJHnyyLZmBCrKe2 (degen) and 2Bzyq4DJpKMk6KXnsrusTn (mailaudit); all three read not found and are absent from a full list. The live pages look like 9bia4YZRso3r194PnvMmmh (claude-settings, republished by triage at 05:45 CST), HRhJAmAm... (degen) and SUuQ8v7D... (mailaudit).",
+  "source": "Sim Manager message to triage, 05:40 CST Dec 6 (relayed, not read first-hand by triage for degen and mailaudit); triage read RddcgXbB6SvTrFZHPmsvFx not found on this account (Artifact read, Dec 5).",
+  "note": "Repointing is the owner's call per repo for each page (reference/repo-pages.md, skill waiting-page). Not started, no builder, no page item yet. Next act: triage confirms the three live URLs by Artifact read, then writes one page item with the three repoint options. Related: step:layout-extras-queue-link-stale (the same stale link in the layout extras) and step:start-hook-page-link-per-account."
+}
