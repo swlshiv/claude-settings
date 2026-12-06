@@ -956,7 +956,8 @@ function unavailable(){
   };
   const mark = k => `<span class="g">${G[k]}</span>`;
   const DECIDES = {owner:'Owner', coordinator:'Coordinator', triage:'Triage'};
-  const ids = v => Array.isArray(v) ? v.filter(x => typeof x === 'string') : [];
+  // The build lists a paused step as {id, title, why, decides, at}; an older build listed its id.
+  const ids = v => Array.isArray(v) ? v.map(x => x && typeof x === 'object' ? x.id : x).filter(x => typeof x === 'string') : [];
   const read = r && typeof r === 'object' && Array.isArray(r.steps)
     ? {steps: r.steps.filter(x => x && typeof x.id === 'string'), paused: ids(r.paused),
        bad: Object.fromEntries((Array.isArray(r.badPause) ? r.badPause : []).filter(b => b && typeof b.id === 'string').map(b => [b.id, String(b.why == null ? '' : b.why)])),
