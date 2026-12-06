@@ -10,7 +10,7 @@ Three reads. Each surface calls them at its own moment. Nothing runs on every to
 
 1. **Read A, prior work, by depth.** One tool, `bin/item-search`, with a flag that searches every source in one bounded run: pull requests in every state, branches including `archive/*`, commit messages, decisions, debts, notes, concept pages, the glossary, the roadmap ref and the child-repo list. It prints every hit, then `sources searched: N/N`, then its existing last line. A `Prior work:` line passes only after that run in the session, with words that share roots with the brief. One keyword hit or a bare name does not pass. The model is `handoff-unread`, which enforces what a session read, not that it said so.
 2. **Read B, a ruling with a home.** A ruling, grant or premise a session leans on must resolve to a record by id. The question box and the handoff both use one id reader. Which reader is the one home is open (Open, 1).
-3. **Read C, the concept index.** Every decision is a member of a concept page. A lint in `hook_catalog.py --check` fails a decision on no page. Measured at origin/main, 13:39 CST Dec 6: 25 of 300 decisions on no page, among them `check-before-add`.
+3. **Read C, the concept index.** Every decision is a member of a concept page. A lint in `hook_catalog.py --check` fails a decision on no page. Measured by the lint on the S1 branch at 16:13 CST Dec 6: 23 of 301 decisions on no page (the coordinator's 13:39 CST read was 25 of 300), among them `check-before-add`.
 
 Homes are remolded, not added: Read A in `lint/search_claims.py` behind `bin/item-search` (the prior-work verdict moves out of `hooks/guard_merge.py` into it); Read C in `lint/hook_catalog.py`; the concept page is `docs/concepts/shared-savings.md` once the owner picks it (Open, 2).
 
@@ -29,7 +29,7 @@ Homes are remolded, not added: Read A in `lint/search_claims.py` behind `bin/ite
 
 | Slice | Change | Stops (measured) | Cost |
 |---|---|---|---|
-| S1 `concept-index-lint` | Read C lint plus the 25 placements in the same PR | 25 of 300 decisions on no page | CI read, no hook |
+| S1 `concept-index-lint` | Read C lint plus the 23 placements in the same PR; a repo with no concept pages is not subject (opt-in, tested) | 23 of 301 decisions on no page, measured by the lint at 16:13 CST Dec 6 | CI read, no hook |
 | S2 `prior-work-search-depth` | Read A in `bin/item-search`, the spawn check reads the run, remolds step `cite-resolver-one-home`; adds the saved index (ruling 1) | 304 spawn denials on presence only; one-keyword passes | about 6 processes per full run, then 3 cheap git reads plus the changed part; written only when a session runs the tool |
 | S3 `ruling-premise-home` | A `[ruling]` handoff premise whose Source does not resolve is refused; edits `premise-format` (ruling 2); is Triage's step `handoff-ruling-guard` | the 13:13 CST over-ask | file reads on a handoff write |
 | S4 `prior-work-at-answer` | The question box reads Read A and folds `past_rulings` into it | no prior-work read at answer time | one transcript read per question |
