@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T13:22:00-06:00",
+  "id": "feedback-inbox-closed-page-item-loops",
+  "title": "The feedback-inbox Stop check blocks every turn on a closed page item that a read-back cannot clear",
+  "why": "Triage, 13:22 CST Dec 6 (its own measure): feedback fb-2213-1 names page item 398, closed at 01:41 CST. The Stop check says to read item 398 back from the page or to export the waiting copy. Triage read it back by query and by get in at least ten turns (every read: closed, version 5), and the check fired again each time. The export cannot clear it: the export mirrors deletions and drops closed items (items 324 and 398 went that way), so the waiting copy never holds item 398.",
+  "note": "Fix to decide: (a) the check treats a page item closed on the live page, read back once after the feedback, as answered, and stops asking; or (b) the export keeps closed items named by an open feedback id. Triage did not read hooks/feedback_guard.py; the cause above is from the check's own text and the export's behaviour (handoff premise P8). Harm: one blocked Stop per turn and a repeated 6 KB page read, about a dozen times so far. Guard or check: yes (a shared hook). Not started, no builder.",
+  "source": "Stop-hook text of decision owner-feedback-inbox, 13:2x CST Dec 6, and triage's read-backs of item 398 (banchi-page-roadmap-block)."
+}
