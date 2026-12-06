@@ -31,6 +31,7 @@ sys.path.insert(1, str(HERE.parent.parent / "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 import build  # noqa: E402
+from ci_wake import DEFAULT_DEADLINE as WATCH_BUDGET_SECONDS  # noqa: E402  the CI wake merge watch's budget, as build.py reads it (hooks/ci_wake.py; build put hooks/ on the path)
 import layout  # noqa: E402  the waiting page and record branch readers (lint/layout.py)
 import shared_names  # noqa: E402  the one home of the tag names (hooks/shared_names.py), on the path build set
 import guard_merge  # noqa: E402  the guard's lane-form rule (_on_lane_form), which the ready-pull case reads (hooks/guard_merge.py)
@@ -6973,10 +6974,11 @@ class IdleLanes(UpkeepFixture):
         self.assertEqual(opened, [], "the joint decision opened %r" % (opened,))
 
     # The watch-window hold. A case that holds a lane fixes the build's clock at FIXED_NOW and takes the live read at it, so a
-    # merge's age reads the same from readAt or from the clock. BUDGET is the CI wake merge watch (hooks/ci_wake.py
-    # DEFAULT_DEADLINE, in seconds): a merge younger than it holds its lane.
+    # merge's age reads the same from readAt or from the clock. BUDGET is the CI wake merge watch's budget, read from
+    # hooks/ci_wake.py (DEFAULT_DEADLINE, in seconds), so a change to the budget moves these cases with it. A merge younger
+    # than it holds its lane.
     FIXED_NOW = "2026-12-06T17:00:00Z"
-    BUDGET = 3300
+    BUDGET = WATCH_BUDGET_SECONDS
 
     def fixed_now(self):
         """The build's clock reads FIXED_NOW for this case (test-practices P5). Only the build's own datetime is patched."""
@@ -7013,8 +7015,9 @@ class IdleLanes(UpkeepFixture):
         self.assertEqual(count, 0, "a lane whose merge is 60 s old is counted to archive: %r" % (entries,))
         line = self.line_for(entries, "session_a")
         self.assert_held(line, "session_a")
-        # The release is the merge's committer time (FIXED_NOW less 60 s, 16:59:00Z) plus the 3300 s budget: 17:54:00Z.
-        self.assertEqual(line, "hold (merge still inside the CI wake watch window until 17:54:00Z; lane session_a)",
+        # The release is the merge's committer time (FIXED_NOW less 60 s) plus the budget, so the expected time is derived from both.
+        release = (self.now() - datetime.timedelta(seconds=60) + datetime.timedelta(seconds=self.BUDGET)).strftime("%H:%M:%SZ")
+        self.assertEqual(line, "hold (merge still inside the CI wake watch window until %s; lane session_a)" % release,
                          "the hold line does not name the release time the budget gives: %r" % (line,))
 
     def test_a_lane_whose_merge_is_past_the_budget_plus_a_margin_is_listed(self):
@@ -7027,8 +7030,8 @@ class IdleLanes(UpkeepFixture):
         self.assertEqual((count, self.ids(entries)), (1, ["session_a"]),
                          "a lane whose merge is an hour old is not listed: %r" % (entries,))
 
-    def test_a_merge_3299_seconds_old_is_held_and_one_3300_seconds_old_is_released(self):
-        # Younger than the budget holds: 3299 s holds, and exactly 3300 s is no longer younger, so it is released.
+    def test_a_merge_one_second_inside_the_budget_is_held_and_one_at_the_budget_is_released(self):
+        # Younger than the budget holds: BUDGET - 1 s holds, and exactly BUDGET s is no longer younger, so it is released.
         self.fixed_now()
         self.land({"c1": {"status": "done", "order": 1}, "c2": {"status": "done", "order": 2}})
         self.merged_on_main("c1", 41, self.now() - datetime.timedelta(hours=2),
@@ -7038,9 +7041,9 @@ class IdleLanes(UpkeepFixture):
         self.publish(sessions=[self.lane("session_a", "c1"), self.lane("session_b", "c2")], read_at=self.FIXED_NOW)
         count, entries = self.archive()
         self.assertTrue(self.line_for(entries, "session_a").startswith("hold ("),
-                        "the lane whose merge is 3299 s old is not held: %r" % (entries,))
+                        "the lane whose merge is %d s old is not held: %r" % (self.BUDGET - 1, entries))
         self.assertTrue(self.line_for(entries, "session_b").startswith("session_b ("),
-                        "the lane whose merge is 3300 s old is held, not released: %r" % (entries,))
+                        "the lane whose merge is %d s old is held, not released: %r" % (self.BUDGET, entries))
 
     def test_a_lane_with_no_merged_pull_is_unlisted_and_unheld(self):
         # session_a's step is todo with no Step trailer on main, so it has no merged pull: no line in the row or the report.
