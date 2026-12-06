@@ -10980,22 +10980,42 @@ test("page-tier-key: a tier holding a ranked item names triage's order, and a ti
 
 // One line above the tiers counts the open items added after the page writer placed the list (design point 4).
 test("page-tier-key: the page says how many open items arrived since it placed the list, and says nothing when none did", async (t) => {
-  const OLD = mk("arr-old", 95, { added: "2026-10-26T00:00:00Z" }), NEW = mk("arr-new", 96, { added: "2026-10-28T00:00:00Z" });
-  const page = await open(t, { items: [OLD, NEW], meta: { placed: "2026-10-27T00:00:00Z" } }); if (!page) return;
+  const OLD = mk("arr-old", 95, { added: "2026-10-26T00:00:00Z" }), NEW = mk("arr-new", 96, { added: "2026-10-28T00:00:00Z" }), NEW2 = mk("arr-new2", 98, { added: "2026-10-28T00:00:00Z" });
+  const page = await open(t, { items: [OLD, NEW, NEW2], meta: { placed: "2026-10-27T00:00:00Z" } }); if (!page) return;
   await need(page.locator("#tier-calm"), "no tier is drawn");
-  assert.match(flat(await page.locator("#qView").innerText()), /\b1 (?:items? )?arrived\b/, "the page does not count the one open item added after it placed the list");
+  assert.match(flat(await page.locator("#qView").innerText()), /\b2 (?:items? )?arrived\b/, "the page does not count the two open items added after it placed the list");
+  // One link per arrived item, each to its own item. The line's text is prose: no raw URL and no stray comma.
+  assert.deepEqual(await page.locator("#placed-line a").evaluateAll((as) => as.map((a) => a.getAttribute("href")).sort()), ["#item-" + NEW.id, "#item-" + NEW2.id].sort(), "the arrival line holds no link to each arrived item: its links print as raw text");
+  const line = flat(await page.locator("#placed-line").innerText());
+  assert.doesNotMatch(line, /http/, "the arrival line prints a raw URL where its links should be");
+  assert.doesNotMatch(line, /:\s*,|,\s*,|,\s*\./, "the arrival line has a stray comma");
   const quiet = await open(t, { items: [OLD], meta: { placed: "2026-10-27T00:00:00Z" } }); if (!quiet) return;
   await need(quiet.locator("#tier-calm"), "no tier is drawn on the quiet page");
   assert.doesNotMatch(flat(await quiet.locator("#qView").innerText()), /arrived/i, "the page names an arrival though no open item was added after it placed the list");
 });
 
+// Under an Asked by filter the arrival line counts and links only the arrived items that filter shows. Scope first: unfiltered, it counts both.
+test("page-tier-key: under an Asked by filter the arrival line counts and links only the arrived items that filter shows", async (t) => {
+  const OLD = mk("arrf-old", 118, { owner: "sess-a", added: "2026-10-26T00:00:00Z" }), MINE = mk("arrf-mine", 119, { owner: "sess-a", added: "2026-10-28T00:00:00Z" }), OTHER = mk("arrf-other", 120, { owner: "sess-b", added: "2026-10-28T00:00:00Z" });
+  const page = await open(t, { items: [OLD, MINE, OTHER], meta: { placed: "2026-10-27T00:00:00Z" } }); if (!page) return;
+  await need(filterOf(page, "Asked by"), "the page with two sessions has no Asked by select");
+  assert.match(flat(await page.locator("#placed-line").innerText()), /\b2 items arrived\b/, "scope: the unfiltered arrival line does not count both arrived items");
+  await pickFilter(filterOf(page, "Asked by"), "sess-a");
+  await need(card(page, MINE), `No. ${MINE.n}, asked by sess-a, is not drawn under the sess-a filter`);
+  assert.match(flat(await page.locator("#placed-line").innerText()), /\b1 items? arrived\b/, "the arrival line counts an arrived item the Asked by filter hides: it does not say 1 arrived under sess-a");
+  assert.deepEqual(await page.locator("#placed-line a").evaluateAll((as) => as.map((a) => a.getAttribute("href"))), ["#item-" + MINE.id], "the arrival line links an arrived item the Asked by filter hides, or no item it shows");
+});
+
 // With no placing time the page cannot tell what arrived. It says so, and never says 0 arrived (design point 4).
+// Two rows: a meta/page record with no placing time, and no meta/page record at all. Neither may leave the line silent.
 test("page-tier-key: with no placing time the page says it cannot tell what arrived, and never says 0 arrived", async (t) => {
-  const page = await open(t, { items: [mk("arr-untimed", 97)], meta: SAMPLE }); if (!page) return;
-  await need(page.locator("#tier-calm"), "no tier is drawn");
-  const text = flat(await page.locator("#qView").innerText());
-  assert.match(text, /cannot tell/i, "the page does not say it cannot tell what arrived, though no placing time is stamped");
-  assert.doesNotMatch(text, /\b0 (?:items? )?arrived\b/i, "the page says 0 arrived with no placing time");
+  for (const [why, meta] of [["a meta/page record with no placing time", SAMPLE], ["no meta/page record at all", null]]) {
+    const page = await open(t, { items: [mk("arr-untimed", 97)], meta }); if (!page) return;
+    await need(page.locator("#tier-calm"), `no tier is drawn with ${why}`);
+    const text = flat(await page.locator("#qView").innerText());
+    assert.match(text, /cannot tell/i, `the page does not say it cannot tell what arrived, with ${why}`);
+    assert.doesNotMatch(text, /\b0 (?:items? )?arrived\b/i, `the page says 0 arrived with ${why}`);
+  }
 });
 
 // ---------------------------------------------------------------- lucidity: filter bar
@@ -11060,4 +11080,31 @@ test("page-filter-bar: a filter that would change nothing is absent, and one ses
   const two = await open(t, { items: [B1, B2] }); if (!two) return;
   await need(filterOf(two, "Repo"), "the two-repo page asked by one session has no Repo select");
   assert.equal(await filterOf(two, "Asked by").count(), 0, "an Asked by filter is drawn when one session asked every item");
+});
+
+// Under a Lane filter a group mate it excludes is marked by that filter, not by who asked it.
+test("page-filter-bar: under a Lane filter a group mate is marked Outside your filter by its lane, never asked by", async (t) => {
+  const L1 = mk("flt-l1", 113, { owner: "sess-a", group: "g-lane", lane: "lane-x" });
+  const L2 = mk("flt-l2", 114, { owner: "sess-b", group: "g-lane", lane: "lane-y" });
+  const page = await open(t, { items: [L1, L2] }); if (!page) return;
+  await need(filterOf(page, "Lane"), "the page with two lanes has no Lane select");
+  await pickFilter(filterOf(page, "Lane"), "lane-x");
+  await need(card(page, L1), `No. ${L1.n}, which matches the Lane filter, is not drawn`);
+  await need(card(page, L2), `No. ${L2.n} is split from its group, which has a match under the Lane filter`);
+  const tag = card(page, L2).locator(".outtag");
+  assert.equal(await tag.count(), 1, `No. ${L2.n} is not marked Outside your filter under a Lane filter`);
+  assert.doesNotMatch(await tag.innerText(), /asked by/i, `the Outside your filter tag on No. ${L2.n} says asked by, though a Lane filter excluded it`);
+  assert.match(await tag.innerText(), /\blane\b/i, `the Outside your filter tag on No. ${L2.n} does not name the Lane filter that excluded it`);
+});
+
+// By lane files a group under its first member's lane. A member whose own lane differs keeps its lane mark.
+test("page-filter-bar: under By lane a group member keeps its lane mark when its group head has no lane", async (t) => {
+  const HEAD = mk("lmk-head", 115, { owner: "sess-a", group: "g-lane-mark" });
+  const MATE = mk("lmk-mate", 116, { owner: "sess-a", group: "g-lane-mark", lane: "theme-pass" });
+  const OTHER = mk("lmk-other", 117, { owner: "sess-b", lane: "lane-z" });
+  const page = await open(t, { items: [HEAD, MATE, OTHER] }); if (!page) return;
+  await need(filterOf(page, "Order"), "the page with two lanes has no Order select");
+  await pickFilter(filterOf(page, "Order"), "By lane");
+  await need(card(page, MATE), `No. ${MATE.n} is not drawn under By lane`);
+  assert.match(flat(await card(page, MATE).innerText()), /waits on lane theme-pass/, `No. ${MATE.n} shows no lane mark under By lane, though its lane is theme-pass`);
 });
