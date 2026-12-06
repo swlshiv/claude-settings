@@ -1397,6 +1397,11 @@ class CiWakeFilter(unittest.TestCase):
         self.assertIsInstance(word, str, "hooks/ci_wake.py defines no READY_WORD string to build the filter from")
         return word
 
+    def confirm_word(self):
+        word = getattr(self.ci_wake, "CONFIRM_WORD", None)
+        self.assertIsInstance(word, str, "hooks/ci_wake.py defines no CONFIRM_WORD string to build the merge filter from")
+        return word
+
     def covering(self, tool):
         return [row for row in rows_running(self.settings, "ci_wake.py") if pre_tool_covers(row[2], tool)]
 
@@ -1405,8 +1410,35 @@ class CiWakeFilter(unittest.TestCase):
         for tool in ("Bash", "PowerShell"):
             with self.subTest(tool=tool):
                 got = {row[3].get("if") for row in self.covering(tool)}
-                self.assertEqual(got, {"%s(*%s*)" % (tool, word)},
-                                 "ci_wake runs on %s through handlers with if %s" % (tool, sorted(map(str, got))))
+                self.assertIn("%s(*%s*)" % (tool, word), got,
+                              "no ci_wake handler runs on %s for a ready call; if values %s" % (tool, sorted(map(str, got))))
+
+    def test_bash_and_powershell_filters_also_run_on_merge_confirm(self):
+        """`merge N --confirm` starts the watch of the merge commit's push run, through a handler filtered by CONFIRM_WORD,
+        so an ordinary tool call starts no process."""
+        word = self.confirm_word()
+        for tool in ("Bash", "PowerShell"):
+            with self.subTest(tool=tool):
+                got = {row[3].get("if") for row in self.covering(tool)}
+                self.assertIn("%s(*%s*)" % (tool, word), got,
+                              "no ci_wake handler runs on %s for a merge --confirm; if values %s"
+                              % (tool, sorted(map(str, got))))
+
+    def test_the_confirm_filter_matches_a_merge_confirm_and_no_ordinary_call(self):
+        rule = "Bash(*%s*)" % self.confirm_word()
+        self.assertTrue(if_matches(rule, "Bash", "merge 4399 --confirm"),
+                        "the confirm filter %s does not run for merge 4399 --confirm" % rule)
+        for command in ("ls -la", "merge 4399 --fast-checks", "gh pr ready 12"):
+            with self.subTest(command=command):
+                self.assertFalse(if_matches(rule, "Bash", command),
+                                 "the confirm filter %s runs for %r, an ordinary call" % (rule, command))
+
+    def test_no_bash_or_powershell_handler_runs_ci_wake_unfiltered(self):
+        for tool in ("Bash", "PowerShell"):
+            with self.subTest(tool=tool):
+                rows = self.covering(tool)
+                self.assertTrue(rows and all(row[3].get("if") for row in rows),
+                                "a ci_wake handler on %s has no if, so it runs on every call" % tool)
 
     def test_the_mcp_ready_route_stays_unfiltered(self):
         rows = self.covering("mcp__github__update_pull_request")
