@@ -14,8 +14,9 @@ triage has not read it yet), and optionally `quote` (the owner's own words), `st
 ruling), `lands_in` ({"path", "contains"}) and `scope` ({"visibility": "public" or "private", "repos": [names]}).
 check_entry validates the whole scope. in_scope(entry, repo) reads only the visibility; no reader uses `repos` yet.
 
-An entry is open until its ruling is on main. It closes when `status` is "closed", or when the text of
-`lands_in.contains` is found, whitespace-normalised, in the blob of `lands_in.path` on origin/main. Triage writes
+An entry is open until its ruling is on main. It closes when `status` is "closed", when the text of
+`lands_in.contains` is found, whitespace-normalised, in the blob of `lands_in.path` on origin/main, or when every step it
+names (`step`, or each of `steps`) is done on origin/roadmap (open_entries). Triage writes
 the entries, and the restart plan cites them. The decision record is ruled-store-one-home.
 
 ENTRIES_LIFT_GUARDS is the one switch. True (decision ruled-store-one-home) lets an entry govern the guard rules it
@@ -33,8 +34,8 @@ only what it adds to the store ref's main line. A pure rename (same text, new na
 like an unreadable store; `check` then names the cause in its unknown line.
 
 Cost: this module keeps no process and no timer and writes no file. ruled_entries starts two read-only git processes
-(one ls-tree, one cat-file --batch). open_entries starts one more cat-file --batch, and only when an open entry names
-`lands_in`. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
+(one ls-tree, one cat-file --batch). open_entries starts one more cat-file --batch when an open entry names
+`lands_in`, and one more when a kept entry names a step. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
 rev-parse, to tell a missing ref from a lost commit or tree. A missing ref, a missing folder or a failed git start
 gives [], never an error. store_commit starts one rev-parse; read_store reads the store at any ref, a commit included. read_store_at_commit adds, only when the recorded
@@ -307,12 +308,12 @@ def read_store_at_commit(repo_dir, commit):
     return read_store(repo_dir, commit)
 
 
-def read_store(repo_dir, ref=STORE_REF):
+def read_store(repo_dir, ref=STORE_REF, strict=False):
     """(entries, state) of the store at `ref` in repo_dir, oldest first by instant. state is "ok" (also an empty
     folder that exists), "absent" (no such ref, folder or repo) or "unreadable" (git cannot start, or fails after the
-    listing worked; `check` also reads a lost commit, tree or single blob so, see _load). A file that is not a JSON
-    object is skipped. Never raises."""
-    return _load(repo_dir, ref)[:2]
+    listing worked). With `strict` (the `check` read, see _load) a lost commit, tree or single blob reads "unreadable"
+    too; without it a lost single blob is skipped. A file that is not a JSON object is skipped. Never raises."""
+    return _load(repo_dir, ref, strict)[:2]
 
 
 def ruled_entries(repo_dir, ref=STORE_REF):
@@ -329,9 +330,9 @@ def _lands(entry):
     return isinstance(lands, dict) and isinstance(lands.get("path"), str) and isinstance(lands.get("contains"), str)
 
 
-def open_entries(entries, repo_dir, main_ref=MAIN_REF):
-    """The entries main has not taken in: not closed, and no `lands_in.contains` text, whitespace-normalised, in the
-    blob at `lands_in.path` on main_ref. A path missing on main_ref leaves the entry open."""
+def _not_landed(entries, repo_dir, main_ref=MAIN_REF):
+    """The entries whose status is not "closed" and whose `lands_in.contains` text, whitespace-normalised, is not in
+    the blob at `lands_in.path` on main_ref. A path missing on main_ref leaves the entry in."""
     live = [e for e in entries if e.get("status") != "closed"]
     wanted = []
     for entry in live:
@@ -350,6 +351,20 @@ def open_entries(entries, repo_dir, main_ref=MAIN_REF):
                 continue
         kept.append(entry)
     return kept
+
+
+def open_entries(entries, repo_dir, main_ref=MAIN_REF):
+    """The entries main has not taken in: not closed, not landed (_not_landed), and not every step it names done on
+    STORE_REF (an entry that names no step, or one step not done, stays)."""
+    return _drop_done(_not_landed(entries, repo_dir, main_ref), repo_dir)
+
+
+def _drop_done(kept, repo_dir):
+    """`kept` without each entry that names a step and has every step it names done on STORE_REF."""
+    stepped = [(e, steps_of(e)) for e in kept]
+    statuses = step_statuses(repo_dir, {slug for _e, slugs in stepped for slug in slugs}) if any(
+        slugs for _e, slugs in stepped) else {}
+    return [e for e, slugs in stepped if not (slugs and all(step_done(statuses, slug) for slug in slugs))]
 
 
 def _supersedes(entry):
@@ -693,7 +708,8 @@ def _check_state(repo_dir):
             state, cause = "unreadable", log_cause
         else:
             problems += _ruling_ref_problems(entries, files, recent)
-    opened = open_entries(entries, repo_dir)
+    unlanded = _not_landed(entries, repo_dir)
+    opened = _drop_done(unlanded, repo_dir)
     shared = {}
     for entry in opened:
         for item in _supersedes(entry):
@@ -705,13 +721,16 @@ def _check_state(repo_dir):
     for (_kind, name), ids in shared.items():
         if len(ids) > 1:
             problems.append("entries %s both supersede %s" % (_joined(ids), name))
-    stepped = [(e, steps_of(e)) for e in opened]
+    # An entry whose steps are all done is no longer in open_entries, so this reads each entry that is not closed and not
+    # landed on main (main closes a landed one, so it is quiet here).
+    stepped = [(e, steps_of(e)) for e in unlanded]
     statuses = step_statuses(repo_dir, {slug for _e, slugs in stepped for slug in slugs})
 
     for entry, slugs in stepped:
         if slugs and all(step_done(statuses, slug) for slug in slugs):
             noun = "step %s is" % slugs[0] if len(slugs) == 1 else "steps %s are" % _joined(slugs)
-            problems.append("%s done but entry %s is still open" % (noun, entry.get("id", "?")))
+            problems.append("%s done but entry %s is still open (its status field reads open)"
+                            % (noun, entry.get("id", "?")))
     return problems, state, cause
 
 

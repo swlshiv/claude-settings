@@ -61,7 +61,7 @@ malformed `waits`; also an item past the WAIT_CAP-th call, which is not asked). 
 loader (a list entry names its item in `item`, or is {"id", "data"}; a folder doc by its file name). After the wait and lane lines, one line per open or closed item,
 in item order, whose answer is still kept: `kept-answer: item <n> (<id>) is closed and answers/<id> is kept`, then the remedy (delete
 the answer; a routed item stays closed). A closed item with `waits` prints `kept-answer: item <n> (<id>) is closed with waits and
-answers/<id> is kept`, then the remedy: when its wait has ended, drop `waits` and delete the answer; no gh call. An open item whose kept answer is older than its `added` (reopened or reworded, record left) prints `kept-answer: item <n> (<id>) is open and answers/<id> is older than its added`, then the remedy: re-read the answer, route it if new, then delete it. These lines come before the closed items' lines. Never named: an open item whose answer is not older than its `added` (awaiting filing), an item with no status,
+answers/<id> is kept`, then the remedy: when its wait has ended, drop `waits` and delete the answer; no gh call. An open item whose kept answer is older than its `added` (reopened or reworded, record left) prints `kept-answer: item <n> (<id>) is open and answers/<id> is older than its added`, then the remedy: re-read the answer, route it if new, then delete it. An open item with no `waits` key, not routed, whose saved answer asks something back (a `none` pick with a note, or a task note with `done` not true) and whose reply text is newer than the answer's `at` (or has no `replied`) prints `kept-answer: item <n> (<id>) is open and its reply is newer than answers/<id>`, then the remedy: delete it in the same batch as the reply. These lines come before the closed items' lines. Never named: an open item whose answer is not older than its `added` and whose reply is not newer (awaiting filing), an item with no status,
 a closed item with a `lane` and a `lastAnswer` (routed: its answer stays until the done report), an item with `arbiter` true, a park answer (`park.<id>`, `parked: true` or `act: "park"`), an answer with no item. An unreadable file, a folder without the marker,
 unreadable items, an items folder without the marker, or --answers without --items print one `kept-answer: unknown (...)` line, with no other kept-answer line.
 The folder loader is export_page.docs_in, the one home of reading that folder.
@@ -681,7 +681,8 @@ def kept_answer_lines(items, answers, complete=True, answers_complete=True):
     (SKILL.md, "Route and close"). `items` and `answers` are (doc id, data) pairs from load_docs. A closed item with `waits` and a kept answer (a chat
     answer can close an item during a wait) gets its own line, "is closed with waits", whose remedy waits for the wait to end; no gh call. An open
     item gets a line, "is open", only when its kept answer is older than its `added` (a reopened item the writer left a stale record on); an open item
-    with a newer record is awaiting filing and is never named. The "is open" lines come first, then the closed lines; each group is in item order.
+    with a newer record is awaiting filing and is never named, unless the record asks back (a `none` pick with a note, or a task note with `done` not true), the item's reply is newer than it (or has text and no `replied`) and no `waits`
+    or routing holds it: the line then says "its reply is newer", since the page would sink the card. The "is open" lines come first, then the closed lines; each group is in item order.
     Never an arbiter ruling (its overturn answer is read by its own route), a park answer, an answer with no item, or a routed closed item (a
     non-empty string `lane` and a `lastAnswer` object: its answer stays until the done report).
     With `complete` or `answers_complete` False (that folder may be cut short), one unknown line naming it."""
@@ -710,6 +711,11 @@ def kept_answer_lines(items, answers, complete=True, answers_complete=True):
             if item.get("status") == "open" and answered is not None and added is not None and answered < added:
                 reopened.append('kept-answer: item %s (%s) is open and answers/%s is older than its added; re-read answers/%s, route it if new, then delete it '
                              '(SKILL.md, "Route and close")' % (item.get("n", item_id), item_id, item_id, item_id))
+            elif (item.get("status") == "open" and answered is not None and asks_back(item, kept[item_id]) and reply_newer_than(item, answered)
+                  and "waits" not in item and not routed_answer(item, answered)):
+                # The writer's reply came after the kept answer and nothing holds the item, so the page reads the answer as the owner's and sinks the card.
+                reopened.append('kept-answer: item %s (%s) is open and its reply is newer than answers/%s; delete answers/%s in the same batch as the reply '
+                                '(SKILL.md, "Route and close")' % (item.get("n", item_id), item_id, item_id, item_id))
             continue
         if isinstance(item.get("lane"), str) and item["lane"] and isinstance(item.get("lastAnswer"), dict):
             continue  # routed: closed at routing, answer kept until the receiver's done report
@@ -1031,6 +1037,17 @@ def routed_answer(item, at):
     return has_text(item.get("lane")) and isinstance(last, dict) and at is not None and parse_utc(last.get("at")) == at
 
 
+def reply_newer_than(item, answered):
+    """True when the item has reply text and its `replied` time is after `answered` (a parsed time), or it has reply text and no `replied` key.
+    A `replied` that cannot be read is no reply to the answer."""
+    if not has_text(item.get("reply")):
+        return False
+    if "replied" not in item or item["replied"] is None:
+        return True
+    replied = parse_utc(item["replied"])
+    return replied is not None and replied > answered
+
+
 def has_text(value):
     """True for a string with a non-blank character."""
     return isinstance(value, str) and bool(value.strip())
@@ -1039,6 +1056,18 @@ def has_text(value):
 def asks_question(answer):
     """True for a `none` answer whose note says something: it needs a written reply on the item (SKILL.md, "Route and close")."""
     return answer.get("choice") == "none" and has_text(answer.get("note"))
+
+
+LEGACY_NOTE = "accepted pick"  # page.html LEGACY_NOTE: the note an old pick carried; it says nothing
+
+
+def asks_back(item, answer):
+    """True when the saved answer asked something back, as page.html asksBack reads it: a note with text (not the legacy one), and either a decision's
+    `none` pick or a task whose `done` is not true. A plain pick, and a task note marked done, ask nothing, so a newer reply does not name them."""
+    note = answer.get("note")
+    if not has_text(note) or note == LEGACY_NOTE or answer.get("act") == "park":
+        return False
+    return answer.get("done") is not True if item.get("kind") == "task" else answer.get("choice") == "none"
 
 
 def read_doc(path):
