@@ -72,9 +72,9 @@ Roles covers the session roles: coordinator, triage, batch runner, consultant, l
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit af0e0879907a96c9b90d8c5b9b42a868d8dd88d4
+Built from store commit a99f6ab77ea655fdcb2961beb522b1cf1de08380
 
-Built from records commit 89194c5d448d1081875fe454faae37b367730f68
+Built from records commit 2de0cb3df88b11dbefb835cb8392c690fee5c50a
 
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
 - owner, 2026-11-16T12:58:00-06:00: `"No now everyone merges message consultant, ensure it gives you the shpeal, and then spread the message to your lanes"` — store own-everyone-merges, step rewrite-merge-decisions-for-lane-merge
@@ -195,6 +195,6 @@ Built from records commit 89194c5d448d1081875fe454faae37b367730f68
 - record, no date: "The lost-work list skips lease branches" — lease, no step
 - record, no date: "Cost." — lease, no step
 - record, 2026-11-13: A brief names a slug or a role, never a session id; every session knows the right ids from the harness, ruling text: `` Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. `` — brief-ids-in-roster, no step
-- record, 2026-11-15: A build spawn names the prior work it searched, ruling text: `` Rule `spawn-searches-existing-builds` in `hooks/guard.py` refuses a build spawn whose brief has no `Prior work:` line that names something, or whose none rests … `` — spawn-searches-existing-builds, no step
+- record, 2026-11-15: A spawn names the prior work it searched, unless exempt or blind, ruling text: `` Rule `spawn-searches-existing-builds` (the search-before-spawn rule) in `hooks/guard.py` refuses a spawn whose brief has no `Prior work:` line that names someth… `` — spawn-searches-existing-builds, no step
 - unknown: record gripe-loop has no ruling section
 <!-- concept-rulings:end -->

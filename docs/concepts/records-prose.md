@@ -82,9 +82,9 @@ Records and prose covers how written records and prose are shaped, placed, cited
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit af0e0879907a96c9b90d8c5b9b42a868d8dd88d4
+Built from store commit a99f6ab77ea655fdcb2961beb522b1cf1de08380
 
-Built from records commit 89194c5d448d1081875fe454faae37b367730f68
+Built from records commit b74bd5fb941cd820e94843df3f2b3c223dce4590
 
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
 - owner, 2026-11-15T19:13:00-06:00: `"Freeze the old file; new notes only get their own files"` — store own-notes-new-only, step notes-new-only-layout

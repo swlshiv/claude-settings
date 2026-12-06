@@ -40,9 +40,9 @@ Guard overrides covers the overrides that lift a refusal or an ask, the false al
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit af0e0879907a96c9b90d8c5b9b42a868d8dd88d4
+Built from store commit a99f6ab77ea655fdcb2961beb522b1cf1de08380
 
-Built from records commit 8ac69e586a9bc032a81c34e3f7edc335aea9059e
+Built from records commit 04ad9af4d3f53cc41bea4e08e60efdb0001b19e5
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-15T11:52:54-06:00: `"a"` — store own-879-a-record-print-override, step merge-role-raw-paths

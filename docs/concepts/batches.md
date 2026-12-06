@@ -41,7 +41,7 @@ Batches covers how lanes are batched and combined until the cutover. This page i
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit af0e0879907a96c9b90d8c5b9b42a868d8dd88d4
+Built from store commit a99f6ab77ea655fdcb2961beb522b1cf1de08380
 
 Built from records commit 25af72ec0490a3f700d945d262de99df3a016a91
 

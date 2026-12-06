@@ -83,9 +83,9 @@ Owner grants covers the permissions the owner gives, the owner's typed overrides
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit af0e0879907a96c9b90d8c5b9b42a868d8dd88d4
+Built from store commit a99f6ab77ea655fdcb2961beb522b1cf1de08380
 
-Built from records commit f3fa6d4266326f9e4765c100df0e1eed1dd06a63
+Built from records commit 21d54d8ee5d155e97d5af792529850538cdada97
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
