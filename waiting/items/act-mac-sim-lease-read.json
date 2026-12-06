@@ -28,7 +28,7 @@
   "ref": "coordinator message 05:37 CST Nov 15; PR 3482",
   "replied": "2026-12-05T23:23:05-06:00",
   "reply": "Stale, as you said at 23:12 CST Dec 5. Closed. PR 3482 was closed unmerged on Nov 19, and the per-CPU load brake replaced its load-bar design on Dec 4, so there is no command to run. (An audit agent's read of main at 23:21 CST, not rechecked.) Left for the record, not for you: step sim-lease-gaps still reads doing with PR 3482.",
-  "repo": "shivinate7/claude-settings",
+  "repo": "swlshiv/claude-settings",
   "short": "Run a read-only sim-lease command on your Mac",
   "shown": [
     {

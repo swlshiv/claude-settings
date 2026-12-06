@@ -13,7 +13,7 @@
   "ref": "runner 11 22:10 CST Nov 13",
   "replied": "2026-12-05T23:23:05-06:00",
   "reply": "Stale, as you said at 23:12 CST Dec 5. Closed. Seven of the nine branches are already gone. The last two (claude-settings saved-comment-owner-cut, q_max claude/int-batch-qmax-r5) each have an archive copy at the same tip, so any Mac session may delete them under the standing grant when a coordinator asks. Nothing needs you. (An audit agent's read of origin at 23:21 CST, not rechecked.)",
-  "repo": "shivinate7/claude-settings",
+  "repo": "swlshiv/claude-settings",
   "short": "Mac: delete nine merged remote branches",
   "status": "closed",
   "steps": [

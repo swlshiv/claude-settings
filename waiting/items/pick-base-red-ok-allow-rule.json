@@ -41,7 +41,7 @@
   "ref": "lane report 18:37 CST Nov 13",
   "replied": "2026-12-06T00:14:41Z",
   "reply": "Closed on rebuild, Dec 5: ruled, record own-786-c-base-red-ok-settings; not built (PR 3097 open).",
-  "repo": "shivinate7/claude-settings",
+  "repo": "swlshiv/claude-settings",
   "short": "PR 3097: allow rule for --base-red-ok, and where?",
   "status": "closed",
   "title": "May a merge allow rule cover --base-red-ok, so a red-main revert never stops for a prompt? If so, where does it live?",

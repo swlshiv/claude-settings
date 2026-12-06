@@ -1,5 +1,7 @@
 {
   "added": "2026-12-06T04:23:00-06:00",
+  "choice": "a",
+  "closed": "2026-12-06T13:31:30-06:00",
   "context": "Goal: when a merge turns main red for the first time, the session knows what to do first and nothing red sits on main unnoticed.\nProblem (rule): your 10:42 CST Nov 20 ruling says a red main becomes the top lane at once (a revert or a fix), and the plan for the new watch says rerun the failed jobs first, then check in. The two can read as different first acts, and only your ruling settles which one the records may say.\nBased on (ruling): Q5 v (your ruling 10:42 CST Nov 20, 2026; decision no-merge-onto-red-main), which may be stale: it was ruled before any watch told a session a break had happened, so it may not have meant no rerun first.\nBased on (read): docs/decisions/no-merge-onto-red-main.md and the red-main plan (rerun failed jobs, one check-in at the rerun's end), both read by the roles lane at 04:10 CST Dec 6, not by triage. Tonight's red main from PR 4402 sat 1 h 45 min with nothing reading main (the Sim Manager).\nDeparts from: main has no first-red act at all after a merge (nothing reads main's run) \u2014 the records now name the first act and the wake that starts it.\nWaiting on: nothing is stopped; the roles lane runs on option a meanwhile; either answer is a records wording change only; the roles lane acts next.",
   "home": "step nothing-acts-on-a-red-main",
   "kind": "decision",
@@ -31,8 +33,11 @@
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 6,
   "recommended": "a",
   "ref": "Windows lane roles, mail 1d2d43ffc290 at 04:11 CST Dec 6 (question 1 of 2; draft PR 4420, lane 2 of step nothing-acts-on-a-red-main); decision no-merge-onto-red-main; the Sim Manager leans a. Relayed, not read first-hand by triage",
+  "replied": "2026-12-06T13:31:30-06:00",
+  "reply": "Your pick a is recorded (13:30 CST): when a merge first turns main red, rerun the failed jobs first; the revert-or-fix lane stays the top priority and opens if the rerun stays red. I am telling Windows' roles lane (draft PR 4420). The three smaller asks I left on this item (what counts as flaky, whether a cancelled attempt counts, where a flaky list lives) are not settled by this pick; they ride on the step until you say.",
   "repo": "swlshiv/claude-settings",
   "short": "Red main: first act",
   "shown": [
@@ -52,7 +57,7 @@
       "label": "Rerun and open the revert-or-fix lane at once in parallel; drop the lane if the rerun goes green"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "When a merge turns main red for the first time, rerun the failed jobs first, or open the revert-or-fix lane first?",
   "why": "The roles lane and the Sim Manager both pick it: a flaky job costs one rerun, and the lane still opens if the rerun stays red."
 }

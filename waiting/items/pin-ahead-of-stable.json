@@ -44,7 +44,7 @@
   "ref": "consultant relay 21:45 CST Nov 17 (pull request 3551, lane lane-lint-runs-local-tools)",
   "replied": "2026-12-05T23:23:05-06:00",
   "reply": "Stale, as you said at 23:12 CST Dec 5. Closed and replaced by item 1007: PR 3551 is still a stale draft and main's tool has no stable compare, so the question is whether to accept a short false red after each main merge or build the compare.",
-  "repo": "shivinate7/claude-settings",
+  "repo": "swlshiv/claude-settings",
   "short": "Tool pin ahead of the stable branch: pass?",
   "shown": [
     {

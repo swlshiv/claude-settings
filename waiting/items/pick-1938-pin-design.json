@@ -34,7 +34,7 @@
   "ref": "coordinator 12:02 CST Nov 13, lane R67-drain",
   "replied": "2026-12-06T00:14:41Z",
   "reply": "Closed on rebuild, Dec 5: ruled, record own-727-a-pin-tree-drop-pinned; not built (PR 3551 open).",
-  "repo": "shivinate7/claude-settings",
+  "repo": "swlshiv/claude-settings",
   "short": "#1938: one pinned path, drop --pinned",
   "shown": [
     {

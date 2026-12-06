@@ -31,7 +31,7 @@
   "ref": "lane batch-label-setter, 14:12 CST Nov 13; replaces item 618 on the new command name",
   "replied": "2026-12-06T00:14:41Z",
   "reply": "Closed on rebuild, Dec 5: ruled, record own-759-b-label-allow-entry; not built (PR 3252 closed).",
-  "repo": "shivinate7/claude-settings",
+  "repo": "swlshiv/claude-settings",
   "short": "Allow-list entry for merge --batch-label?",
   "status": "closed",
   "title": "Should the auto-mode allow list get an entry for the new `merge --batch-label` write?",

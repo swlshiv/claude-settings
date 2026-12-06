@@ -1,8 +1,8 @@
 {
-  "at": "2026-12-06T05:39:45.727Z",
+  "at": "2026-12-06T18:41:59.122Z",
   "choice": "none",
   "item": "pin-ahead-of-stable-lag",
   "label": "none of these",
   "n": 1007,
-  "note": "does this pr still matter? i haven't heard this asked to me in ages? i feel like A's the right answer and/or i cant understand the problem with B? can you ask sim manager\n"
+  "note": "\"stable (origin/stable) moves on each green main push run,\" i remember discussing with the windows whether or not stable moves should occurs after a full run of all jobs of main or just a push -- i need that context first please ask it for it (it may have to go through its transcript as it may have forgotten)"
 }

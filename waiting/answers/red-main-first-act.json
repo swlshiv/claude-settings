@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-06T19:28:33.211Z",
+  "choice": "a",
+  "item": "red-main-first-act",
+  "label": "A: Rerun the failed jobs first; the revert-or-fix lane stays the top priority and opens if the rerun stays red",
+  "n": 1015,
+  "note": "",
+  "optionId": "rerun-first"
+}

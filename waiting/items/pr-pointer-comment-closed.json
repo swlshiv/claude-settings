@@ -1,0 +1,49 @@
+{
+  "added": "2026-12-06T12:59:20-06:00",
+  "context": "Goal: a reader who opens a closed, superseded PR finds the PR that replaced it.\nProblem (cannot undo): a comment on GitHub is public to the repo's readers and notifies anyone watching the PR; a deleted comment may still be seen in notification mail. It writes to GitHub, so it needs your word.\nBased on (notes): mailaudit's proposal, not yet answered by you: superseded PRs get a label plus a one-line pointer comment; wrapped and dead-end PRs get a label only; live PRs are left alone. Mailaudit counts 18 superseded.\nBased on (ruling): your Dec 2 08:52 CST ruling (question 37) keeps GitHub labels unwritten; item 1005 asks whether to reopen it. Nothing has been written to GitHub.\nDeparts from: main has no rule for comments on closed PRs \u2014 option a lets a session write one pointer line on each superseded PR once the tag decision (item 1018) is filed.\nWaiting on: nothing stopped now; Mailaudit Triage tags files only until you answer, and I tell it your pick.\nGrouped with items 1005 and 1018: one rule for tagging pull requests in every repo.",
+  "group": "pr-tagging-one-rule",
+  "home": "step ledger-tag-prs-haiku-sets-of-100",
+  "kind": "decision",
+  "n": 1019,
+  "options": [
+    {
+      "gain": "A reader on a superseded PR is sent straight to the PR that replaced it; 18 comments in mailaudit.",
+      "how": "After the tag decision is filed, a session writes one line on each superseded PR: the replacing PR's number and link. No comment on wrapped, dead-end or live PRs. The rule goes into the same decision as the statuses.",
+      "id": "pointer-on-superseded-only",
+      "key": "a",
+      "label": "Allow one pointer line on each closed superseded PR, naming the replacing PR",
+      "lose": "Public writes you cannot take back, and each one notifies watchers; it also needs the label-writing gate from item 1005 settled for the labels that go with it."
+    },
+    {
+      "gain": "Nothing public is written beyond the labels you allow; nothing to undo.",
+      "how": "Superseded PRs are tagged like the rest; the replacing PR's number sits in the tag file, not on the PR.",
+      "id": "no-comments-labels-only",
+      "key": "b",
+      "label": "Allow no comments; tag with labels or files only",
+      "lose": "A reader on the closed PR on GitHub gets no pointer; they must open the tag file."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 3,
+  "recommended": "a",
+  "ref": "Mailaudit Triage's proposal through the Sim Manager, 12:53 CST Dec 6; item 1018; item 1005",
+  "replied": "2026-12-06T13:29:30-06:00",
+  "reply": "You asked me to first check all the prose rulings on PR tagging and the PRs of every state (open, draft, closed, merged) on this concept, find the gaps, and then ask you more educated plan questions so tagging lands for all repos, not just mailaudit's pitch. An audit agent (sonnet) is reading the rulings, decisions, steps and PRs of every state now. I bring you its gaps and better questions here and rewrite this item. Nothing is written to GitHub meanwhile.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Pointer on closed PR",
+  "shown": [
+    {
+      "id": "pointer-on-superseded-only",
+      "key": "a",
+      "label": "Allow one pointer line on each closed superseded PR, naming the replacing PR"
+    },
+    {
+      "id": "no-comments-labels-only",
+      "key": "b",
+      "label": "Allow no comments; tag with labels or files only"
+    }
+  ],
+  "status": "open",
+  "title": "May a session write a one-line pointer comment on a closed superseded PR, to name the PR that replaced it?",
+  "why": "It is the one case where a reader loses the trail without a pointer, and it is one line on 18 PRs; it waits for your word."
+}

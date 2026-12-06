@@ -41,7 +41,7 @@
   "ref": "item 889 pick b (read sessions from a named source), PR #3531",
   "replied": "2026-12-06T00:14:41Z",
   "reply": "Closed on rebuild, Dec 5: done, step stale-row-reads-rest and record stale-drafts-sessions-source.",
-  "repo": "shivinate7/claude-settings",
+  "repo": "swlshiv/claude-settings",
   "short": "Stale-draft row: sessions source",
   "shown": [
     {

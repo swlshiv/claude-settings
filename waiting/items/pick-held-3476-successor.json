@@ -34,7 +34,7 @@
   "ref": "PR 3476 (held, net value negative); step question-checks-rulings-first; decision hold-unsafe-after-round-3; ruling own-3381-a (precedent for a held change); page item 865",
   "replied": "2026-12-06T00:14:41Z",
   "reply": "Closed on rebuild, Dec 5: ruled, record own-3476-successor-a; build not checked.",
-  "repo": "shivinate7/claude-settings",
+  "repo": "swlshiv/claude-settings",
   "short": "Held 3476: successor?",
   "shown": [
     {

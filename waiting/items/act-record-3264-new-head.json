@@ -32,7 +32,7 @@
   "ref": "coordinator 19:28 CST Nov 13",
   "replied": "2026-12-06T00:14:41Z",
   "reply": "Closed on rebuild, Dec 5: ruled, record own-790-a-any-head-3264.",
-  "repo": "shivinate7/claude-settings",
+  "repo": "swlshiv/claude-settings",
   "short": "774 b follow-up: does it cover PR 3264's new head?",
   "status": "closed",
   "title": "Your 774 b let PR #3264's record command run unwrapped. The PR has a new head. Does the grant cover the new head too?",

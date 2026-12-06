@@ -31,7 +31,7 @@
   "ref": "coordinator 18:32 CST Nov 13",
   "replied": "2026-12-06T00:14:41Z",
   "reply": "Closed on rebuild, Dec 5: parked, record runner-repos-parallel-park.",
-  "repo": "shivinate7/claude-settings",
+  "repo": "swlshiv/claude-settings",
   "short": "715 follow-up: what counts as a small build for the guard?",
   "status": "closed",
   "title": "Your pick keeps the merge-roots guard only if its build is small. It is about 275 lines. Drop it, or say what small means?",

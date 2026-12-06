@@ -1,0 +1,4 @@
+{
+  "title": "When a main run may be skipped",
+  "why": "Items 1006 and 1017 both decide when a main run may skip work because a passing pull request run already proved the tree."
+}

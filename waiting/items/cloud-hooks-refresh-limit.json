@@ -33,7 +33,7 @@
   "ref": "cloud session hook refresh (startup, resume, compact; not clear, fork)",
   "replied": "2026-12-06T00:14:41Z",
   "reply": "Closed on rebuild, Dec 5: answered and filed on step pr-backlog-clear; not built.",
-  "repo": "shivinate7/claude-settings",
+  "repo": "swlshiv/claude-settings",
   "short": "Cloud hooks refresh limit",
   "shown": [
     {

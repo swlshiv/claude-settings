@@ -1,5 +1,7 @@
 {
   "added": "2026-12-05T22:35:22-06:00",
+  "choice": "b",
+  "closed": "2026-12-06T13:29:30-06:00",
   "context": "Goal: one proof for every session, lanes included (your 992a pick).\nProblem (rule): a lease has one holder, and many lanes run at once, so a per-hat lease cannot prove a lane.\nBased on (read): hooks/lease.py gives a second taker `held` (Windows' read; I did not re-read it).\nBased on (ruling): your 22:16 CST Dec 5 pick 992a, relayed by the Mac lane: cloud uses leases exactly like local.\nDeparts from: main proves a cloud lane by its `cs-build:lane` tag \u2014 part 3b-2 drops that tag proof.\nWaiting on: part 3b-2 waits on this; Windows builds part 3b-1 meanwhile (item 999).\nRelayed word for word from Windows' mail 7342ffc4d8d6 by the triage page writer, 22:35 CST Dec 5.\nYour saved answer, Dec 05 23:09 CST: none of these. Your note: \"a lane isn't something that needs a lease? a lane is like a basic unit?\" (kept here when triage reopened this item at your word on item 1013; the saved record is in the waiting copy in git).",
   "holds": "Windows' hats part 3b-2 waits on this answer.",
   "home": "decision lease",
@@ -40,10 +42,11 @@
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 2,
   "recommended": "b",
   "ref": "Windows' hats part 3b-2 question, mail 7342ffc4d8d6 (22:30 CST Dec 5); your 992a pick; plan ledger/group-plans/hats-pr3b-plan.md",
-  "replied": "2026-12-05T23:10:17-06:00",
-  "reply": "You asked whether a lane needs a lease; a lane is the basic unit of work. You are right: a lane needs no lease to exist. A lease is a claim on a role that one session holds at a time (triage, coordinator). The question here is narrower: when a lane runs in the cloud, how does the guard know that session is a lane of step X? Today it reads a tag on the session, and part 3b-2 removes tags. Option a would give each lane a lease on its step, which is what you doubt. Option b needs no lease: the guard checks that the branch the lane works on is one of its step's lane branches, the check local lanes already use. Option c keeps the tag. Option d writes the lane's session id into the step. My read: b fits \"a lane is a basic unit\"; its cost is unmeasured (cloud branch names might not match). I send Windows your question and this answer. Pick again when you are ready.",
+  "replied": "2026-12-06T13:29:30-06:00",
+  "reply": "Your pick b is recorded (13:28 CST): a lane's branch is one of its step's lane branches, the local proof that part 3a already uses, with no new state. On your question why cloud lanes need a different way from local lanes: under b they do not. As I read option b, a cloud lane and a local lane prove themselves the same way, by their branch. I am telling Windows, whose hats part 3b-2 waited on this, and filing your pick as a ruling for the lease decision.",
   "repo": "swlshiv/claude-settings",
   "short": "What proves a cloud lane?",
   "shown": [
@@ -68,7 +71,7 @@
       "label": "The step record names the lane's session id, written at lane start"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "What proves a cloud lane now that tags stop being a proof?",
   "why": "Windows' pick: no new state, and it is the proof local lanes already use; its cost (cloud branch names) is unmeasured."
 }

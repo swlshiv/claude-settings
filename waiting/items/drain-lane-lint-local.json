@@ -34,7 +34,7 @@
   "ref": "backlog-drain lane, #3154",
   "replied": "2026-12-06T00:14:41Z",
   "reply": "Closed on rebuild, Dec 5: ruled, record lane-lint-follows-pins; not built (PR 3551 open).",
-  "repo": "shivinate7/claude-settings",
+  "repo": "swlshiv/claude-settings",
   "short": "Lane lint: pinned or local?",
   "shown": [
     {

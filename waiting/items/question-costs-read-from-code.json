@@ -41,10 +41,13 @@
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 11,
   "recommended": [
     "a"
   ],
   "ref": "Your 02:20 and 02:21 CST asks (relayed by the Mac lane); step option-cost-read-from-code (record branch 2031dfc01b); page item 995 (question 114); Plan agent (opus) and refuter plan relayed by the Mac lane 02:27 CST, not read first-hand by triage",
+  "replied": "2026-12-06T12:50:00-06:00",
+  "reply": "Your pick a is recorded. Option b, fleshed out by a planner (its cites not re-read by me): every option's lose line on an open decision must cite a file line (path:line), or a dated \"(measured YYYY-MM-DD, what was checked and the result)\", or say \"unmeasured\". Gain is not checked, since it may name things that do not exist yet, as you said. No word list: a list of trigger words fails on 30 of 147 lines and about 10 of those would be false alarms. Today 3 of 35 open lose lines pass and 32 fail; closed items are never judged. Cost: one check in hooks/question_form.py with its own rule name (option-lose-cites), up to 18 test files re-pointed red then green, and the style line at output-styles/shiv-stylisms.md:92 (\"a cost claim with no measure may stand\") limited to text outside a lose line, which needs your word. It is built after a, and a fresh reviewer reads it. The word \"unmeasured\" passes with no read; that is option b's known cost. Two small points for you: a lose line like \"Nothing.\" would need \"; unmeasured\" added (no second escape word), and the check could also run on replies (one call). Pick again, or tell me if you want b built after a.",
   "repo": "swlshiv/claude-settings",
   "short": "Costs in questions: read first",
   "shown": [

@@ -42,7 +42,7 @@
   "ref": "mailaudit lane push-skip-main-run (failed review round 3 of 3), archive branch archive/push-skip-main-run",
   "replied": "2026-12-05T23:23:05-06:00",
   "reply": "Stale, as you said at 23:12 CST Dec 5. Closed and replaced by item 1006: q_max already has a working name form for a sharded job, so the question is whether to add it and the shared skip step to mailaudit, with no change to the shared tool.",
-  "repo": "shivinate7/claude-settings",
+  "repo": "swlshiv/claude-settings",
   "short": "Mailaudit matrix vs push-skip",
   "shown": [
     {

@@ -42,7 +42,7 @@
   "ref": "R50 (ruling on per-job red notice, page item 559 pick c), PR #2860",
   "replied": "2026-12-06T00:14:41Z",
   "reply": "Closed on rebuild, Dec 5: done, step red-job-wakes-runner and main's checks.yml.",
-  "repo": "shivinate7/claude-settings",
+  "repo": "swlshiv/claude-settings",
   "short": "Red job posts: write permission",
   "shown": [
     {

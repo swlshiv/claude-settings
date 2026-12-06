@@ -1,6 +1,7 @@
 {
   "added": "2026-12-05T23:23:05-06:00",
-  "context": "Goal: you can see which pull requests hold lost work, with the gaps named.\nProblem (rule): the ledger tool writes nothing when any read is unknown (merge/merge.py:8579 and :8681). The old item said 89 of 478 rows were unreadable; that population is gone: 88 pull requests are open now (85 draft), and 783 closed since Nov 18 (710 merged).\nBased on (notes): an audit agent's counts from gh pr list at 23:21 CST, not rechecked (the closed count may be capped at 1000). Whether a fresh run still yields unknown rows is unknown; nobody ran it.\nBased on (rule): a read that could not run is reported as unknown, never as clear or broken (CLAUDE.md rule verification-report-unknown-reads).\nDeparts from: main's ledger tool writes nothing when any read is unknown \u2014 option a writes the rows it has and marks the rest unknown.\nWaiting on: nothing is stopped; a builder reruns the ledger and, on a, changes the tool once you pick.\nYour saved answer, Dec 05 23:56 CST: none of these. Your note: \"is this generic or to claude-settings? i'd say using a haiku agent we can start slowly working backwards in sets of 100 prs for claude-settings to start tagging them (windows session would do it not us btw)\" (kept here when triage reopened this item at your word on item 1013; the saved record is in the waiting copy in git).",
+  "context": "Goal: you can see which pull requests hold lost work, with the gaps named.\nProblem (rule): the ledger tool writes nothing when any read is unknown (merge/merge.py:8579 and :8681). The old item said 89 of 478 rows were unreadable; that population is gone: 88 pull requests are open now (85 draft), and 783 closed since Nov 18 (710 merged).\nBased on (notes): an audit agent's counts from gh pr list at 23:21 CST, not rechecked (the closed count may be capped at 1000). Whether a fresh run still yields unknown rows is unknown; nobody ran it.\nBased on (rule): a read that could not run is reported as unknown, never as clear or broken (CLAUDE.md rule verification-report-unknown-reads).\nDeparts from: main's ledger tool writes nothing when any read is unknown \u2014 option a writes the rows it has and marks the rest unknown.\nWaiting on: nothing is stopped; a builder reruns the ledger and, on a, changes the tool once you pick.\nYour saved answer, Dec 05 23:56 CST: none of these. Your note: \"is this generic or to claude-settings? i'd say using a haiku agent we can start slowly working backwards in sets of 100 prs for claude-settings to start tagging them (windows session would do it not us btw)\" (kept here when triage reopened this item at your word on item 1013; the saved record is in the waiting copy in git).\nGrouped with items 1018 and 1019: one rule for tagging pull requests in every repo.",
+  "group": "pr-tagging-one-rule",
   "home": "step ledger-tag-prs-haiku-sets-of-100",
   "kind": "decision",
   "n": 1005,
@@ -39,10 +40,11 @@
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 4,
   "recommended": "c",
   "ref": "Replaces stale item 962 (ledger-unknown-rows); audit read of origin/main c2448fea at 23:21 CST Dec 5; coordinator relay 05:43 CST Nov 18",
-  "replied": "2026-12-06T00:10:40-06:00",
-  "reply": "Update. The Windows session answered with a plan (a refuter revised it), now in option c: tags per PR in files on the record branch, 100 per file, haiku only for the step and the reason on closed unmerged PRs, Sonnet checks 20 blind per first set and every lost row, merge --ledger untouched. What a tag says is now settled in the plan: the existing status words plus lost. It reopens one earlier ruling (question 37, 08:52 CST Dec 2: PRs closed before Nov 14 stay status:unknown, no labels written), so I added option d to ask whether GitHub labels are written too; the plan's pick, and mine, is c: files only. Windows runs nothing before your word.",
+  "replied": "2026-12-06T13:29:30-06:00",
+  "reply": "Held at your word (13:28 CST): this waits for the plan and answer of item 1019, which will better inform it. Nothing runs on Windows' plan until then. No action needed from you here until I bring item 1019 back with the research.",
   "repo": "swlshiv/claude-settings",
   "short": "Ledger with unknown rows",
   "shown": [

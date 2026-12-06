@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-06T18:41:59.122Z",
+  "choice": "a",
+  "item": "merge-watch-timer-rule",
+  "label": "A: Rule it under the same exception: CI wake covers both starts",
+  "n": 1016,
+  "note": "",
+  "optionId": "rule-same-exception"
+}

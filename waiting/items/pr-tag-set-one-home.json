@@ -1,0 +1,52 @@
+{
+  "added": "2026-12-06T12:59:20-06:00",
+  "choice": "a",
+  "closed": "2026-12-06T13:29:30-06:00",
+  "context": "Goal: every repo's closed-unmerged pull requests carry the same plain status, so you can see which ones hold lost work.\nProblem (rule): mailaudit's coordinator sorted its 74 never-merged PRs into wrapped 26, superseded 18, dead-end 17 and live 13. You said the superseded ones are easy, you want a plan for the rest, and you want how PRs get tagged settled at the claude-settings level so every repo follows it. The word set and the rule need one home, or each repo invents its own.\nBased on (notes): the counts and the four words are the mailaudit coordinator's audit, relayed by the Sim Manager at 12:53 CST; I have not read the result file myself.\nBased on (ruling): item 1005 is the same question for claude-settings's own PRs (Windows plan: tag files in sets of 100, no GitHub labels written). Whether labels may be written to GitHub is still open there.\nDeparts from: main has no tagging rule that child repos follow \u2014 option a adds one decision in claude-settings that names four statuses (wrapped, superseded, dead-end, live) and that each child repo cites instead of copying.\nWaiting on: Mailaudit Triage's tagging of its 74 PRs; I tell it where this landed the moment you answer, and file the decision by a record-writer pull request.\nGrouped with items 1005 and 1019: one rule for tagging pull requests in every repo.",
+  "group": "pr-tagging-one-rule",
+  "holds": "Mailaudit Triage's tagging of its 74 never-merged PRs waits on this.",
+  "home": "step ledger-tag-prs-haiku-sets-of-100",
+  "kind": "decision",
+  "n": 1018,
+  "options": [
+    {
+      "gain": "One word set for every repo; mailaudit starts from a settled rule; no repo invents its own.",
+      "how": "A record-writer writes the decision: wrapped (its work is on main by other means), superseded (a named later PR replaced it), dead-end (abandoned, nothing to keep), live (work still wanted). The rule says how a status is judged and written down. Every child repo cites it. It builds on Windows' tag-file plan on item 1005 and changes no tool.",
+      "id": "one-decision-four-statuses",
+      "key": "a",
+      "label": "One decision in claude-settings with the four statuses and the tagging rule; each repo cites it",
+      "lose": "The words are mailaudit's four; claude-settings's existing status words and the new lost word on item 1005 need mapping to them, which costs one more pass."
+    },
+    {
+      "gain": "Mailaudit starts now with no claude-settings change.",
+      "how": "Mailaudit tags with its own four words and writes its own rule in its own repo.",
+      "id": "each-repo-own-set",
+      "key": "b",
+      "label": "Each repo keeps its own tag words; claude-settings sets nothing",
+      "lose": "Every repo can differ, and each one then needs its own reader and rule; it goes against your wish that every repo follow one rule."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 1,
+  "recommended": "a",
+  "ref": "Mailaudit Triage's relay through the Sim Manager, 12:53 CST Dec 6, from your answer on mailaudit item 166; ruling own-1005-none-haiku-tags-prs-windows; mailaudit audit result of its 74 never-merged PRs",
+  "replied": "2026-12-06T13:29:30-06:00",
+  "reply": "Your pick a is recorded (13:28 CST): one home in claude-settings for the PR tagging rule, which every repo cites. The four statuses are mailaudit's words, and you asked me not to take its pitch as it stands, so the words and the rule wait for the research on item 1019. I am telling Mailaudit Triage to hold its tagging and keep to tag files only.",
+  "repo": "swlshiv/claude-settings",
+  "short": "PR tags: one home",
+  "shown": [
+    {
+      "id": "one-decision-four-statuses",
+      "key": "a",
+      "label": "One decision in claude-settings with the four statuses and the tagging rule; each repo cites it"
+    },
+    {
+      "id": "each-repo-own-set",
+      "key": "b",
+      "label": "Each repo keeps its own tag words; claude-settings sets nothing"
+    }
+  ],
+  "status": "closed",
+  "title": "Do the PR status tags and the tagging rule live in claude-settings, so every repo follows the same four statuses?",
+  "why": "You asked for it settled at the claude-settings level so every repo follows it; a is that, with no tool change."
+}

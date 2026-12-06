@@ -33,7 +33,7 @@
   "ref": "coordinator relay 05:43 CST Nov 18; ledger run four, 05:40 CST Nov 18",
   "replied": "2026-12-05T23:23:05-06:00",
   "reply": "Stale, as you said at 23:12 CST Dec 5. Closed and replaced by item 1005: the old row counts are gone (88 pull requests are open now), so the new question is whether to rerun the ledger and publish any unread rows marked unknown.",
-  "repo": "shivinate7/claude-settings",
+  "repo": "swlshiv/claude-settings",
   "short": "Lost-work ledger unknowns",
   "shown": [
     {

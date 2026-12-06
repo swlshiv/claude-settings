@@ -1,8 +1,8 @@
 {
-  "at": "2026-12-06T05:56:28.963Z",
+  "at": "2026-12-06T19:33:07.658Z",
   "choice": "none",
   "item": "mailaudit-suite-push-skip-name",
   "label": "none of these",
   "n": 1006,
-  "note": "why would we have something in q_max that then goes to mailaudit? either it comes to claude-settings and gets allowed for all, or we dont allow it -- get me a plan+refuter on this to explain why q_max had something unique and it didnt make its way up or if it was a problem of q_max and it shouldnt be allowed there"
+  "note": "first and foremost from ur master planning it seems the question options didn't change to match, but remember some options here are already ruled out because the goal will 190238409123% be that it's a shared form for this matrix test sutie thing and it wont sit in just any repo, it will be claude-settings made and passed down and all will point to it none will kepe their own, does that help shape ur questions and answer hcoices here?"
 }
