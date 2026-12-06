@@ -1610,6 +1610,11 @@ PW_LOG = 'git log --all --grep="prior work"'                   # one branch or m
 PW_ITEM = 'bin/item-search --in tests/guard "prior work"'       # the item-search of the suite
 PW_ZERO = "0 hits in tests/guard for prior work"
 PW_HITS = "tests/guard/s40805-role-model.py:1600: prior work\n2 hits in tests/guard for prior work"
+# The item-search a redirect or a pipe wraps (the incident: `item-search --in <suite> <words> 2>&1 | tail -2`). The words are
+# `foo` and the store is `tests`, so the printed last line is the one the tool prints for no hit.
+PW_FOO_NONE = "Prior work: none found for foo"
+PW_FOO_ITEM = "bin/item-search --in tests foo"
+PW_FOO_ZERO = "0 hits in tests for foo"
 # A parenthesised qualifier after n/a or a bare none names nothing; one after a pull-request number names that pull request.
 PW_NA_QUALIFIED = "Prior work: n/a (new area)"
 PW_BARE_QUALIFIED = "Prior work: none (checked open PRs)"
@@ -1689,6 +1694,11 @@ PW_LINES = {
                                           pw_bash("pw34", PW_BRANCH_LIST, "  main")),
     "prune-mq-all-branch": pw_session(pw_bash("pw35", PW_PRUNE_ALL, "[]"), pw_bash("pw36", PW_OTHER_ALL, "[]"),
                                       pw_bash("pw37", PW_BRANCH_LIST, "  main")),
+    "test-foo-stderr": pw_session(pw_bash("pw40", PW_FOO_ITEM + " 2>&1", PW_FOO_ZERO)),
+    "test-foo-tail": pw_session(pw_bash("pw41", PW_FOO_ITEM + " | tail -2", PW_FOO_ZERO)),
+    "test-foo-stderr-tail": pw_session(pw_bash("pw42", PW_FOO_ITEM + " 2>&1 | tail -3", PW_FOO_ZERO)),
+    "test-foo-grep": pw_session(pw_bash("pw43", PW_FOO_ITEM + " | grep -v x", PW_FOO_ZERO)),
+    "test-foo-head": pw_session(pw_bash("pw44", PW_FOO_ITEM + " | head -1", PW_FOO_ZERO)),
 }
 
 
@@ -1873,6 +1883,23 @@ add("prior-work: a test-author spawn whose none found for its words is refused w
 add("prior-work: a test-author spawn whose none found for its words is refused when the item-search reads the default stores, not the suite",
     "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-stores"),
     **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_NONE_FOR))
+# A redirect (`2>&1`) and a pipe into `tail` keep the tool's last line, so each backs a none as the plain call does. A pipe into a
+# filter that may drop that line, or into `head`, does not: the printed text is then not the tool's last line.
+add("prior-work: a test-author spawn whose none found for foo is allowed when the item-search 2>&1 holds 0 hits",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-foo-stderr"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+add("prior-work: a test-author spawn whose none found for foo is allowed when the item-search pipes into tail -2",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-foo-tail"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+add("prior-work: a test-author spawn whose none found for foo is allowed when the item-search 2>&1 pipes into tail -3",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-foo-stderr-tail"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into grep -v",
+    "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-foo-grep"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into head -1",
+    "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-foo-head"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
 
 
 # ---- cost (rule outcomes-mechanize-rules): a line that names no none starts no process and reads no transcript. The probe
