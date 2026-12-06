@@ -231,6 +231,12 @@ add("local-tier folder: a pipe character inside quotes starts no pipe, so the W=
 add("local-tier folder: an append to W (W+=) changes the folder, so the push through it is refused", "deny", rule=RECORD_RULE,
     tool="Bash", command="W=" + slash(LT_HELD_SELF) + "; W+=/b; " + VCS + ' -C "$W" push origin HEAD:roadmap',
     cwd=NOGIT, session=LT_SID, env=LT_FOLDER_ENV, config=LT_EMPTY)
+# RED. Cause: the lease is read at the folder the push acts in. An unassigned `$W` is no checkout, so the head reads no lease there
+# and refuses, naming $W. The mutant `if True` falls back to the session's own checkout, LT_HELD_SELF, which this local session's
+# lease/triage covers, and allows the push. The same push at NOGIT, with no lease at cwd, is refused by the cases above.
+add("local-tier folder: a local session holding lease/triage on cwd is refused a push through an unassigned $W, naming $W", "deny",
+    rule=RECORD_RULE, tool="Bash", command=VCS + ' -C "$W" push origin roadmap', cwd=LT_HELD_SELF, session=LT_SID,
+    env=LT_FOLDER_ENV, config=LT_EMPTY, carries=("$W",), lacks=FOLDER_LACKS)
 
 # The folder cases below prove the push by the cloud lease the session holds (ruling 992a: a tag is no proof), so they name the
 # held checkout LT_HELD_CLOUD. The folder logic is the subject, not the proof. CONTROL, green on the old code and after: an assigned
