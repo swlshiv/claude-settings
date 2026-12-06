@@ -14,6 +14,10 @@
   {
    "kind": "ruling",
    "ref": "own-996-plan-advisor-checked reshaped: checked by default, blind to exempt"
+  },
+  {
+   "kind": "ruling",
+   "ref": "own-search-before-spawn reshaped to an exempt list"
   }
  ],
  "step": "prior-work-maker-spawns"
