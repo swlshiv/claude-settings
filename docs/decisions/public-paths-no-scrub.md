@@ -33,7 +33,7 @@ Decision `repo-kind-and-caution`: its public caution level has the act "Keep tok
 
 Open: `lint/layout.json` does not yet say that a work tool name or a work item name is not personal data. A builder adds those words. This is not a Markdown change.
 
-Open: whether a check should read work tool and work item names is not ruled. It needs the owner's word.
+Open: whether a check should read work tool and work item names is not ruled. It needs the owner's ruling.
 
 ## Does not cover
 
