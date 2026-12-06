@@ -1,0 +1,12 @@
+{
+  "id": "n13-missing-brief-file-refused",
+  "title": "N13 missing brief file refused",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "N13 missing brief file refused; whole-suite done check refused (A2.2, A2.3); overlaps G5 [gate: after N12]",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 232, row id N13"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "read-cap-and-hook-cap-followups",
+  "title": "his 13:52 and 13:56 Dec 2 questions on the Read cap (is 25,000 configurable at agent or session level: session-wide",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "his 13:52 and 13:56 Dec 2 questions on the Read cap (is 25,000 configurable at agent or session level: session-wide, env CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS) and hook text kept to a pointer (hook-helper plan group-plans/hook-output-cap-plan.md and refuter built as PR 4176) Plans: group-plans/hook-output-cap-audit.md, group-plans/hook-output-cap-plan-refuter.md, group-plans/page-read-cap-caveats.md, group-plans/page-read-cap-plan-refuter.md, group-plans/page-read-cap-plan.md",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 198, row id step:read-cap-and-hook-cap-followups"
+}

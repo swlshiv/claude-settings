@@ -1,0 +1,12 @@
+{
+  "id": "q27-4-main-ref-git-hook-a-print",
+  "title": "Q27.4 main-ref git hook: (a) print a check line (b) install it (c) core.hooksPath",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Q27.4 main-ref git hook: (a) print a check line (b) install it (c) core.hooksPath; recommend (a) Owner words kept: repos keep their own local hooks and claude-settings adds its own, \"both not just either\"",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 33, row id Q27.4"
+}

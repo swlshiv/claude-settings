@@ -1,0 +1,12 @@
+{
+  "id": "windows-lint-unknowns",
+  "title": "**Windows lint unknowns** (win-lint lane",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "**Windows lint unknowns** (win-lint lane; 8 reds in 5 suites): (a) PR 4216 stable readers, round 1 PASS; (b) test-helper fixes with the silent-undo CRLF fix, in test; (d1) PR 4217 probes write UTF-8 to stdout, in review; (d2) PR 4218 test-only grep through bash, round 1 PASS, in the pass-slot queue.",
+  "note": "Ported once from the open-work sheet. Lane: Win-lint lane. State: open. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 542, row id step:windows-lint-unknowns"
+}

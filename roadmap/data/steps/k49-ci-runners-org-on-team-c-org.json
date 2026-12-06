@@ -1,0 +1,12 @@
+{
+  "id": "k49-ci-runners-org-on-team-c-org",
+  "title": "K49 CI runners: org on Team (= C-org org-on-Team plan beyond K49: swap timing): research is over",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "K49 CI runners: org on Team (= C-org org-on-Team plan beyond K49: swap timing): research is over; a plan is next. The org move itself is done (03:20 Nov 27; see \"GitHub org port DONE\" in Questions), so what is open here is runner count and CI queue time. Owner words kept: owner 13:12 CST Nov 25 \"im planning the swap to org, let me know when the right time it is\" ; older scope was \"research only\" ; \"Yeah I'm on looking into the organizaiton side\" Plans: group-plans/org-move-plan.md",
+  "note": "Ported once from the open-work sheet. Lane: Sim Manager. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 154, row id K49"
+}

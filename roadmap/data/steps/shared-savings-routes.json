@@ -1,0 +1,12 @@
+{
+  "id": "shared-savings-routes",
+  "title": "plan group-plans/shared-savings-routes-plan.md (a table of checks against routes in lint/rule_audit.py",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "plan group-plans/shared-savings-routes-plan.md (a table of checks against routes in lint/rule_audit.py; refuter HOLDS WITH CHANGES); his 10:38 Dec 2: that is one part of mechanizing it but not the recycling of code Plans: group-plans/shared-savings-reuse-plan.md",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 184, row id step:shared-savings-routes"
+}

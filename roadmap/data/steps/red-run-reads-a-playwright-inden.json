@@ -1,0 +1,12 @@
+{
+  "id": "red-run-reads-a-playwright-inden",
+  "title": "red-run reads a Playwright indented FAIL line as a crash: bin/red-run calls only CLASSIFIERS[\"fail_line\"] (line-start",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "red-run reads a Playwright indented FAIL line as a crash: bin/red-run calls only CLASSIFIERS[\"fail_line\"] (line-start FAIL); classify_playwright exists in hooks/mutate_shared.py but red-run does not choose it Owner words kept: loose-file leftovers, owner 21:43 CST Nov 28 \"approved\" Plan: group-plans/unplaced-buckets-a.md",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 334, row id step:red-run-reads-a-playwright-inden"
+}

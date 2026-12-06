@@ -1,0 +1,12 @@
+{
+  "id": "windows-test20-flake",
+  "title": "Windows test_20 flake (red once in PR 4104's CI, 5 of 5 local passes): candidate b is a swallowed error no log names",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Windows test_20 flake (red once in PR 4104's CI, 5 of 5 local passes): candidate b is a swallowed error no log names; next step is to make it print its name",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 303, row id step:windows-test20-flake"
+}

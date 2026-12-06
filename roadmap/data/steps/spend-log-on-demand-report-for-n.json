@@ -1,0 +1,12 @@
+{
+  "id": "spend-log-on-demand-report-for-n",
+  "title": "Spend log, on-demand report for now (14.Q1) (= B14.4 spend-log-per-batch and spend-line-format): planned in depth with",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Spend log, on-demand report for now (14.Q1) (= B14.4 spend-log-per-batch and spend-line-format): planned in depth with later mod work and queued near the end; the usage brake home (14.Q2) rides with it Owner words kept: 14.Q2 OPEN, owner 14:27 Nov 26 \"leave this as an open question for now\"",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none. Related step, only partly the same work: spend-line-format (doing), spend-log-per-batch (doing).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 602, row id step:spend-log-on-demand-report-for-n"
+}

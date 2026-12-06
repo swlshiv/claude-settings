@@ -1,0 +1,12 @@
+{
+  "id": "p6-swap-pressure-owner-picked-a",
+  "title": "P6 swap/pressure: owner picked (a) 21:46: K30 first, then measure pressure (Sim Manager reads it once per turn's",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "P6 swap/pressure: owner picked (a) 21:46: K30 first, then measure pressure (Sim Manager reads it once per turn's checks, no timer); pressure-brake lane only after the measures and a fresh owner pick Owner words kept: \"im also open to swap, now how thats measured on windows and cloud tbd\" Plan: group-plans/swap-pressure-plan.md Plan: group-plans/swap-pressure-refuter.md",
+  "note": "Ported once from the open-work sheet. Lane: Sim Manager. State: measuring. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 43, row id P6"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "pr-3975",
+  "title": "PR 3975 tool-pins: check every pinned tool before a ready mark and at session start",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 3975 tool-pins: check every pinned tool before a ready mark and at session start Also on the sheet, line 80: PR 3975 tool-pins: check every pinned tool before a ready mark and at session",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR 3975. The PR title is read from GitHub.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 324, row id step:pr-3975"
+}

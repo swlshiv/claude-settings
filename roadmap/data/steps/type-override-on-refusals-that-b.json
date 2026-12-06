@@ -1,0 +1,12 @@
+{
+  "id": "type-override-on-refusals-that-b",
+  "title": "\"Type `override`\" on refusals that block nothing: guard refusals end with \"type `override` for this one act\", even when",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "\"Type `override`\" on refusals that block nothing: guard refusals end with \"type `override` for this one act\", even when the session can just rewrite the command. Owner words kept: when the session can fix the command itself, drop the override line or say \"no action needed from the owner\" ; Costs of the same refusals are in \"Refusal costs on one-line changes\" ; the stop-guard clash is in \"Past-ruling stop guard\" Plan: group-plans/gripes-facts.md",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 502, row id step:type-override-on-refusals-that-b"
+}

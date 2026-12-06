@@ -1,0 +1,12 @@
+{
+  "id": "merge-tools-silent-undo-check-ca",
+  "title": "Merge tool's silent-undo check calls a superset rewrite a drop: decision `silent-undo-check-design`",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Merge tool's silent-undo check calls a superset rewrite a drop: decision `silent-undo-check-design`. The check refused Banchi PR 1128 because a merge \"drops 1 line\" from `docs/map/app-tests.md` Owner words kept: PR 3707 \"Silent-undo check reads octopus merges\" ; \"superset\" ; see claude-settings-group-plans/claude-settings-gripes-facts.md, \"Session-export scan of 114 gripes\" ; Banchi PR 1128) prints FAIL \"drops 1 line(s)\" Plan: group-plans/gripes-facts.md, group-plans/gripes-facts.md",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 444, row id step:merge-tools-silent-undo-check-ca"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "i-took-a-pick",
+  "title": "[Needs plan] 21:50 CST Nov 25, Sim Manager: I took a pick (group 20 Q1) that kept the merge tool's CLI side \"cloud",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "[Needs plan] 21:50 CST Nov 25, Sim Manager: I took a pick (group 20 Q1) that kept the merge tool's CLI side \"cloud only\", splitting local from cloud against the owner's ruling P16 (nothing may depend on one platform, owner 10:48 CST Nov 25); the owner caught it. Owner words kept: Nothing checks a pick, a plan or a brief for a \"cloud only\"/ \"local only\"",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 261, row id step:i-took-a-pick"
+}

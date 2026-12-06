@@ -1,0 +1,12 @@
+{
+  "id": "n32-scoped-override-for-one",
+  "title": "N32 scoped override for one named guard or rule, plus an owner-granted \"in service\" state (Q11 decided 11:08 Nov 25)",
+  "status": "blocked",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "N32 scoped override for one named guard or rule, plus an owner-granted \"in service\" state (Q11 decided 11:08 Nov 25); ASKED AGAIN, owner 20:28 CST Dec 3: \"override should moreso be scoped to the exact element its blocked and the override is offered for the targeted bypass of the specific blocker im encountering\" (Mac mail 53c55a17f87f; he said it was discussed this past week and never landed) Owner words kept: line 27 \"No override lifts it\" ; lines 44 and 61 \"An owner override lifts it\" ; \"Typed owner override does not lift\"",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: part 1 PR 4263 and part 2 PR 4359 merged; in-service state planned (refuter SOUND WITH FIXES), waits on owner Q1 (PR field was: PR-4263, PR-4359 merged). PR 4359.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 230, row id N32"
+}

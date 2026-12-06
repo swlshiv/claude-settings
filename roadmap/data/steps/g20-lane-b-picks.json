@@ -1,0 +1,12 @@
+{
+  "id": "g20-lane-b-picks",
+  "title": "one-session-per-PR guard, PARKED for three picks of his: Q1 local key (a session id with a takeover act built first, b",
+  "status": "blocked",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "one-session-per-PR guard, PARKED for three picks of his: Q1 local key (a session id with a takeover act built first, b first session in the restart chain, c cloud only); Q3 merges pushed into another session's PR Plan: group-plans/group-20-lane-b-plan-nov29.md Plans: group-plans/q6-takeover-brief.md, group-plans/q6-takeover-plan.md, group-plans/q6-takeover-refuter.md",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: waiting on owner. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 10, row id step:g20-lane-b-picks"
+}

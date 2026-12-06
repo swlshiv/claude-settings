@@ -1,0 +1,12 @@
+{
+  "id": "the-past-ruling-check-does-not-r",
+  "title": "The past-ruling check does not read messages to peer sessions: it reads only replies to the owner",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "The past-ruling check does not read messages to peer sessions: it reads only replies to the owner. A pick sent to a peer session is never checked against past rulings.",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR 3959.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 280, row id step:the-past-ruling-check-does-not-r"
+}

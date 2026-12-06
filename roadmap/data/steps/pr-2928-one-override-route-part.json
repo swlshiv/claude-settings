@@ -1,0 +1,12 @@
+{
+  "id": "pr-2928-one-override-route-part",
+  "title": "PR 2928 One override route, part 2: the Opus keyword is gated, a no-length",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 2928 One override route, part 2: the Opus keyword is gated, a no-length",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: draft; next: queued. PR 2928.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 137, row id PR 2928"
+}

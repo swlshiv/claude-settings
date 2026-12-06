@@ -1,0 +1,12 @@
+{
+  "id": "pr-3471-rewrite-stale-switch-and",
+  "title": "PR 3471 Rewrite stale switch and stable claims to what is live",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 3471 Rewrite stale switch and stable claims to what is live",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: draft; next: queued. PR 3471. Related step, only partly the same work: child-repos-decision-claude-md-gap (done).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 115, row id PR 3471"
+}

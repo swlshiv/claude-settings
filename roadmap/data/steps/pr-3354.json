@@ -1,0 +1,12 @@
+{
+  "id": "pr-3354",
+  "title": "PR 3354 (closed unmerged 2026-11-19): style rebuild, \"Apply six signed changes (29 rules to 25)\": add the no-noise rule",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 3354 (closed unmerged 2026-11-19): style rebuild, \"Apply six signed changes (29 rules to 25)\": add the no-noise rule (gripe 'The `shiv-stylisms` output style has no rule against reporting a non-issue to the owner as if it needed his act') with a judge id [gate: after E3a] Owner words kept: owner \"approved\"",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none. Related step, only partly the same work: stylisms-apply-six-changes (doing).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 213, row id step:pr-3354"
+}

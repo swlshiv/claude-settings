@@ -1,0 +1,12 @@
+{
+  "id": "g2-lane-a-record-half-rewrite",
+  "title": "G2 lane A record half: rewrite merge-needs-current-base.md:15 so the live head own green run that ran every job is the",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "G2 lane A record half: rewrite merge-needs-current-base.md:15 so the live head own green run that ran every job is the proof (K15 proof-live-head-green merged 18:14) [gate: order 12] Owner words kept: P7 Q-A a \"approved\" ; origin/main merge-needs-current-base.md has no \"ran every job\" Plan: group-plans/group-2-plan.md Plans: group-plans/group-2-refuter.md",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 340, row id G2"
+}

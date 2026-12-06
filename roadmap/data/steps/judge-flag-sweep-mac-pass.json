@@ -1,0 +1,14 @@
+{
+  "id": "judge-flag-sweep-mac-pass",
+  "title": "a later full pass of the same start-up flag sweep on the Mac (his \"eventually a full mac pass too\", 01:43 CST Dec 4",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [
+    "judge-flag-sweep-pc"
+  ],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "a later full pass of the same start-up flag sweep on the Mac (his \"eventually a full mac pass too\", 01:43 CST Dec 4, 2026)",
+  "note": "Ported once from the open-work sheet. Lane: Mac lane. State: queued, after step:judge-flag-sweep-pc. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 145, row id step:judge-flag-sweep-mac-pass"
+}

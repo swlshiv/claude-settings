@@ -1,0 +1,12 @@
+{
+  "id": "m3-third-of-the-mac-lane-s-three",
+  "title": "M3 third of the Mac lane's three questions (text not in this file",
+  "status": "blocked",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "M3 third of the Mac lane's three questions (text not in this file; see QUESTION M4 for his words)",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: waiting on owner. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 56, row id M3"
+}

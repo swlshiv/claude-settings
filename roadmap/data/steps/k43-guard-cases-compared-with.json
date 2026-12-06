@@ -1,0 +1,12 @@
+{
+  "id": "k43-guard-cases-compared-with",
+  "title": "K43 guard cases compared with base (B19.7",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "K43 guard cases compared with base (B19.7; PR 3656); then PR 3660 (B19.9) [gate: after K29]",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR 3656, 3660.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 407, row id K43"
+}

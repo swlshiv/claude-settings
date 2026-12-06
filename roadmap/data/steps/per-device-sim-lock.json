@@ -1,0 +1,12 @@
+{
+  "id": "per-device-sim-lock",
+  "title": "**Per-device sim lock: the owner says it is ruled and not landed** (owner 18:15 CST Dec 3, by Mac mail 896986ad1ea8",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "**Per-device sim lock: the owner says it is ruled and not landed** (owner 18:15 CST Dec 3, by Mac mail 896986ad1ea8: the per-device sim lock \"has already been decided upon / resolved it just clearly hasn't landed on main yet\"). Owner words kept: Nov 2 14:23 CST \"If load is comfortable we can have two duo sims at once\" ; Dec 2 22:58 CST \"there should be two iphone duo sims up for grabs not ust one\"",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: proof missing. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 587, row id step:per-device-sim-lock"
+}

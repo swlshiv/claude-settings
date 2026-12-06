@@ -1,0 +1,12 @@
+{
+  "id": "pr-2861-state-why-four-hook",
+  "title": "PR 2861 State why four hook bounds stay (census rows H4, H6, H7, H8)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 2861 State why four hook bounds stay (census rows H4, H6, H7, H8)",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: draft; next: queued. PR 2861.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 140, row id PR 2861"
+}

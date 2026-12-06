@@ -1,0 +1,12 @@
+{
+  "id": "win-lint-repair-rest",
+  "title": "Windows lint repair (31c ruled): plan group-plans/windows-lint-repair-plan.md (refuter HOLDS WITH CHANGES, 9 changes)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Windows lint repair (31c ruled): plan group-plans/windows-lint-repair-plan.md (refuter HOLDS WITH CHANGES, 9 changes); the two named Windows-only reds are fixed on main (PR 4304 the STE lint action suite's latin-1 probe, PR 4302 the scope detector suite); the lane re-checks the rest of the plan against main and picks its next lane (15:11 CST Dec 4) Measured 21:22 CST Dec 4 by the win-lint lane, each suite alone on main 9a9ee2f501 on the PC: PASS stable readers, compliance probes, hook catalog, verdict (22 Windows skips, 4 untraced). FAIL: hooks/test_mutate_ci.py (5 failures: one UNKNOWN where CAUGHT is expected, four ReportSummaryTests find no job summary); hooks/test_stall_watch.py (3 failures, 1 error: a missing `sh`, no --watch-pid flag); merge/test_merge_beat.py (1: a silent job without the beat exits 0, not 3); hooks/test_tree_export.py (5 failures, 3 errors: symlinks refused as \"leaves the export\", CRLF against LF); lint/test_check_record_slugs.py (3 errors: WinError 5 deleting read-only git objects). The lane fixes each in its own worktree, one suite each; plan lane 4 (bare bash in merge.py) needs no build (sh() resolves bash through resolve_program).",
+  "note": "Ported once from the open-work sheet. Lane: Win-lint lane. State: plan re-check running. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 548, row id step:win-lint-repair-rest"
+}

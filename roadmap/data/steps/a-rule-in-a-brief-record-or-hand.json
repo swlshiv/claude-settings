@@ -1,0 +1,12 @@
+{
+  "id": "a-rule-in-a-brief-record-or-hand",
+  "title": "A rule in a brief, record or handoff needs no owner quote, so a pick reads as an owner ruling: a rule sentence written",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "A rule in a brief, record or handoff needs no owner quote, so a pick reads as an owner ruling: a rule sentence written into a brief, decision or handoff need not cite the owner quote it rests on, or say it is the writer's own pick. Owner words kept: \"re-read the whole handoff after every agent rewrite\" ; guard handoff-unread, hooks/reread_check.py:200), \"one Write, no later Edit\" ; handoff-unread, hooks/reread_check.py:200), \"one Write, no later Edit\", and \"rewrite on every owner ruling\" ; \"The frequency at which a handoff is written vs read wasn't supposed to be tied together\" ; 2) Sim Manager filed \"device-id pins stay\" ; \"why pin device ids?\" ; to a brief, decision or handoff names its owner quote with time, or the tag \"pick of <session>\"",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 258, row id step:a-rule-in-a-brief-record-or-hand"
+}

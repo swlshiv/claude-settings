@@ -1,0 +1,12 @@
+{
+  "id": "n14-lease-proves-roadmap-and",
+  "title": "N14 lease proves roadmap and page writes everywhere",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "N14 lease proves roadmap and page writes everywhere; self-role claim and roadmap-writer message fixed (A4.1, A4.2, A7.4); overlaps Local hats work only partly (audit 16:38), A triage session's own-PR proof for a local merge [gate: order 6]",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 170, row id N14"
+}

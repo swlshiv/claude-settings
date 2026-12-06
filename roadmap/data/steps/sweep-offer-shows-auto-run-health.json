@@ -1,0 +1,12 @@
+{
+  "id": "sweep-offer-shows-auto-run-health",
+  "title": "his 10:43 and 10:57 Dec 2: why a sweep is offered by hand when it is automatic",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "his 10:43 and 10:57 Dec 2: why a sweep is offered by hand when it is automatic; rule reports-offer-sweep-after-merge adds the automatic run's health (task claude-settings-janitor-daily-sweep Ready, last run 03:17 Dec 2 result 0); reading to confirm with him",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 182, row id step:sweep-offer-shows-auto-run-health"
+}

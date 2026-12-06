@@ -1,0 +1,12 @@
+{
+  "id": "q4-resource-manager-hat-a3-5-n26",
+  "title": "Q4 resource-manager hat (A3.5, N26): what it may message, and never does",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Q4 resource-manager hat (A3.5, N26): what it may message, and never does; owner 18:17 said it may say \"pause work\": a coordinator for the device, not for a repo (owner 18:17 CST Nov 25, SM-Gmail; that part is answered)",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 21, row id Q4"
+}

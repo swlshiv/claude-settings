@@ -1,0 +1,12 @@
+{
+  "id": "retire-run-status-proof",
+  "title": "Retire-run (62a item 4): option c approved 09:23 Dec 3 (a status the base ruleset requires counts as retire proof)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Retire-run (62a item 4): option c approved 09:23 Dec 3 (a status the base ruleset requires counts as retire proof); the Mac lane builds it; relayed by the Mac lane, not his quote",
+  "note": "Ported once from the open-work sheet. Lane: Mac lane. State: in build. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 553, row id step:retire-run-status-proof"
+}

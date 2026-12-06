@@ -1,0 +1,12 @@
+{
+  "id": "split-ci-job-checks-hooks-into",
+  "title": "Split CI job checks-hooks into smaller checks, as the guard was split (owner 16:24 Nov 26 in Roles chat: 'could there",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Split CI job checks-hooks into smaller checks, as the guard was split (owner 16:24 Nov 26 in Roles chat: 'could there be an argument to potentially have this split apart into smaller checks like how we did for the guard work?') [gate: none]",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: needs plan, HIGH (the longest job sets every merge wait). PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 23, a row with no id"
+}

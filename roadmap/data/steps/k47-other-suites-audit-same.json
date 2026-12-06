@@ -1,0 +1,12 @@
+{
+  "id": "k47-other-suites-audit-same",
+  "title": "K47 other-suites audit, same shape (C2)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "K47 other-suites audit, same shape (C2) [gate: order 13] Plans: group-plans/hook-suites.md, group-plans/lint-suites.md, group-plans/other-suites-blind-plan.md, group-plans/remaining-suites.md",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 471, row id K47"
+}

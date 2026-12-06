@@ -1,0 +1,12 @@
+{
+  "id": "culture-as-concepts-not-patterns",
+  "title": "Culture as concepts, not patterns: brainstorm how a concept (example: cite by id or title, never by position) becomes",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Culture as concepts, not patterns: brainstorm how a concept (example: cite by id or title, never by position) becomes something Claude applies everywhere, then land a mechanizable form [gate: owner session] Owner words kept: owner 14:43 Nov 26 'it shudda just been conceptually known' ; 15:55 'the culture my claude ought to operate with'",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: needs brainstorm. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 25, a row with no id"
+}

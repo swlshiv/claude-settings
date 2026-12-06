@@ -1,0 +1,12 @@
+{
+  "id": "pr-4178-retire-the-code-check",
+  "title": "PR 4178 Retire the code-check git-exit debt",
+  "status": "blocked",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 4178 Retire the code-check git-exit debt",
+  "note": "Ported once from the open-work sheet. Lane: Win-lint lane. State: draft; next: held. PR 4178.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 74, row id PR 4178"
+}

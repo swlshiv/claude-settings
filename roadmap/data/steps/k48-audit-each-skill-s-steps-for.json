@@ -1,0 +1,12 @@
+{
+  "id": "k48-audit-each-skill-s-steps-for",
+  "title": "K48 audit each skill's steps for what could become a check, hook or merge-tool step, then mechanize them (Q8, 10:38)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "K48 audit each skill's steps for what could become a check, hook or merge-tool step, then mechanize them (Q8, 10:38); absorbs the skills audit from K12; overlaps the check-hygiene plan (owner 16:04; Sim Manager owns the plan) [gate: needs a plan first]",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 397, row id K48"
+}

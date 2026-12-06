@@ -1,0 +1,12 @@
+{
+  "id": "l14-past-ruling-check-also-reads",
+  "title": "L14 past-ruling check also reads the asking session's own notes, memory, handoff and the owner's lines in its",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "L14 past-ruling check also reads the asking session's own notes, memory, handoff and the owner's lines in its transcript, ranked below records (owner 20:58 Nov 25; transcript added 00:37 Nov 26) Owner words kept: the owner 16:49 Nov 28 inbox-items note moved to \"Feedback inbox as session context\" ; I told the owner the cull's \"fully enforced by code\" ; his 12:34 Nov 29 \"approved\" ; \"yeah good idea do so\"",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 294, row id L14"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "guard-git-starts-cut",
+  "title": "cut process starts per tool call on Windows, first step (plan and refuter: process-starts-windows-plan.md",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "cut process starts per tool call on Windows, first step (plan and refuter: process-starts-windows-plan.md; owner 14:12 CST Dec 3 \"maybe we can do some things to ail the pain?\"): in hooks/guard_checkout.py agent_worktree_home compute the git common dir once and pass it on, 4 git starts per agent call become 2, memo in the guard only, never the janitor",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: fed Dec 3. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 457, row id step:guard-git-starts-cut"
+}

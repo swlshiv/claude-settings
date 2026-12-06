@@ -1,0 +1,12 @@
+{
+  "id": "hook-cuts-queued-behind-that",
+  "title": "hook cuts queued behind that step, each its own feed: (1) one probe session for the `if` field (an invalid rule runs",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "hook cuts queued behind that step, each its own feed: (1) one probe session for the `if` field (an invalid rule runs always or never; case; `if` with asyncRewake on PostToolUse; `if` on a PreToolUse Read; isolated from the live hooks), then `if` filters for config_watch on Edit and Write (ruled Oct 21, never built; PR 551 closed Oct 26), ci_wake and reread_check, each filter built from the hook's own constant with a test, a lint that allows only probed forms, and the guard calling config_watch's expiry check at Agent spawn Owner words kept: \"look into it yeah\" ; \"i mean take out the risk then just build well?\"",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 583, a row with no id"
+}

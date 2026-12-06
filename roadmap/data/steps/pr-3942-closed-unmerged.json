@@ -1,0 +1,12 @@
+{
+  "id": "pr-3942-closed-unmerged",
+  "title": "PR 3942 closed unmerged (20:18 CST Nov 25) hold-on-clash-not-file: an unstarted item may wait on a PR only for a named",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 3942 closed unmerged (20:18 CST Nov 25) hold-on-clash-not-file: an unstarted item may wait on a PR only for a named symbol or a measured conflict",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 359, row id step:pr-3942-closed-unmerged"
+}

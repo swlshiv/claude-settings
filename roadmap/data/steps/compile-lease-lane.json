@@ -1,0 +1,12 @@
+{
+  "id": "compile-lease-lane",
+  "title": "Compile lease lane (A6.5, A6.6, B6.5, B6.6",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Compile lease lane (A6.5, A6.6, B6.5, B6.6; plan group-plans/group-6-plan.md A4, refuter group-plans/q12-compile-refuter.md; also rewrites machine-load-brake:17 and ios-apps SKILL.md:71): the compile queue and PR 3789 order; brake values stay in K27 and K30 Owner words kept: \"whatever is the pick im good with\" ; owner 17:04 and 17:08 CST Nov 24 \"yup agreed\" ; wait for the built queue's own numbers, \"i think for sure 3+ will work\" Plans: group-plans/group-6-refuter.md, group-plans/q12-compile-brief.md",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR 3789.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 352, row id step:compile-lease-lane"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "q26-b-close-pr-2869-ledger-round",
+  "title": "Q26 (b) close PR 2869 (ledger round ages)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Q26 (b) close PR 2869 (ledger round ages); flag a PR red when its owner lane is not live; add an \"owner grant\" act for PRs held after round 3 (pick P1 16:07) [gate: owner check: 16:08 \"shd be fine for now?\" (no reply recorded)] Owner words kept: 16:08 \"shd be fine for now?\" ; C4 approved, \"im down for it though\"",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR 2869. Related step, only partly the same work: pr-ledger-round-ages (doing).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 417, row id Q26"
+}

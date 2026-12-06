@@ -1,0 +1,12 @@
+{
+  "id": "the-model-override-line-cries-wo",
+  "title": "The model-override line cries wolf (Degen Coordinator, 16:44 CST 2026-11-26, sent at the owner's ask): the turn-end",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "The model-override line cries wolf (Degen Coordinator, 16:44 CST 2026-11-26, sent at the owner's ask): the turn-end check makes every reply carry \"Model sonnet is on for <why>; say \"no sonnet\" to end it.\" even when the model is sonnet, the agent default, so the line is noise. Owner words kept: open-work \"(the next report)\"",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 255, row id step:the-model-override-line-cries-wo"
+}

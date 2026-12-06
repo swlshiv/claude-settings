@@ -1,0 +1,12 @@
+{
+  "id": "q5-roles-resume-by-name-change",
+  "title": "Q5 roles-resume-by-name: change the rule so an agent past the 30-minute worktree removal gets a fresh agent with the",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Q5 roles-resume-by-name: change the rule so an agent past the 30-minute worktree removal gets a fresh agent with the old report (Roles pick: change; new evidence Nov 26: Degen lane lost two native-record runs to mid-run worktree removal, heads 9ea6d40be, 1fb39cacb) Plan: group-plans/ofci-gripes-crosscheck.md",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 22, row id Q5"
+}

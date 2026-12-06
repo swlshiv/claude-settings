@@ -1,0 +1,12 @@
+{
+  "id": "cpu-load-brake-for-windows-and",
+  "title": "CPU load brake for Windows, and whether cloud needs one (owner 14:13 CST Dec 3, typed in the OFCI session and relayed",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "CPU load brake for Windows, and whether cloud needs one (owner 14:13 CST Dec 3, typed in the OFCI session and relayed by it: \"wasn't part of the agenda supposed to be incoroprate cpu load braking? and that the mac side may have already done it for it and that it should be in sim manager's open work to do it for windows (and separately even cloud?)\"... Owner words kept: \"git could not be run\"",
+  "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued behind the process-starts plan (process-starts-windows-brief.md). PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 519, a row with no id"
+}

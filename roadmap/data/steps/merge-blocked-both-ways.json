@@ -1,0 +1,12 @@
+{
+  "id": "merge-blocked-both-ways",
+  "title": "a lane's foreground ready pass is refused while its agents run (PR 4037, PR 3988, Nov 28) though PR 3991 exempts the",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "a lane's foreground ready pass is refused while its agents run (PR 4037, PR 3988, Nov 28) though PR 3991 exempts the merge tool; with worktree-refuses-background. Cause read, then fix; stop if it widens PR 3991",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: fed. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 489, row id merge-blocked-both-ways"
+}

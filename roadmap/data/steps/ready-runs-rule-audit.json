@@ -1,0 +1,12 @@
+{
+  "id": "ready-runs-rule-audit",
+  "title": "the ready pass runs the rule audit fixture suite when refusal text changes (incident Dec 3: PR 4180 went red after its",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "the ready pass runs the rule audit fixture suite when refusal text changes (incident Dec 3: PR 4180 went red after its ready mark on checks-2, lint/test_rule_audit.py could not resolve the refusal text at guard.py:3231 and :3889 after a tuple unpack; same family as the PR...",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 449, row id step:ready-runs-rule-audit"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "records-page-ready",
+  "title": "reads the claude-settings checkout for another repo's PR: `gh pr ready` on swlshiv/merge-queue-probe was refused (404)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "reads the claude-settings checkout for another repo's PR: `gh pr ready` on swlshiv/merge-queue-probe was refused (404); logged twice, by a local builder and by a cloud session (possible false alarm)",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 424, row id records-page-ready"
+}

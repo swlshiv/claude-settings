@@ -1,0 +1,12 @@
+{
+  "id": "gripe-override-plain-ask",
+  "title": "an owner message that holds `yes override 15m` plus a question elsewhere grants nothing: the plain-ask route refuses",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "an owner message that holds `yes override 15m` plus a question elsewhere grants nothing: the plain-ask route refuses any text with a `?` anywhere (hooks/override.py:831) and does not strip reply quotes (:871); only a first word or a line that is exactly `override 15m` grants. 1 incident: 15:30 CST Dec 4, the owner's reply block with \"yes override 15m\" was not read; his bare `override 15m` at 15:32 was. Proposal from the audit (untested): test `?` only in the sentence that holds the word, and strip quotes. Related: the scoped override (PR 4263, draft)",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: gripe, 1 incident; not fed. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 547, row id gripe:override-plain-ask-question-mark"
+}

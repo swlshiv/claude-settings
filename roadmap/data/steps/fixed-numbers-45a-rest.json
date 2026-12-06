@@ -1,0 +1,12 @@
+{
+  "id": "fixed-numbers-45a-rest",
+  "title": "45a (ruled 11:25 Dec 2) bite order after limits.json: our own numbers go in order (CI caps, lint bounds, hook limits)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "45a (ruled 11:25 Dec 2) bite order after limits.json: our own numbers go in order (CI caps, lint bounds, hook limits); each CI cap waits until the hang stop covers its step Plan: group-plans/fixed-numbers-plan.md Plan: group-plans/fixed-numbers-plan-refuter.md Plan: group-plans/fixed-numbers-scope-plan.md Plans: group-plans/fixed-numbers-scope-plan-refuter.md",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 183, row id step:fixed-numbers-45a-rest"
+}

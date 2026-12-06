@@ -1,0 +1,12 @@
+{
+  "id": "r-page-one-clear-page-path-for",
+  "title": "R-page one clear page path for every repo and client: waiting-page skill names ArtifactData and",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "R-page one clear page path for every repo and client: waiting-page skill names ArtifactData and mcp__claude-artifacts__db_* tools; a helper saves db_list output in the export's --fetched layout; guards match both tool names (DATA_TOOL); stale_pages --write starts with the doctype Owner words kept: \"this might just be a bug for how triage works across the page repo artifacts like maybe repos built their artifacts in different ways cuz claude-settings doesnt lay it out clearly enough\"",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 167, row id R-page"
+}

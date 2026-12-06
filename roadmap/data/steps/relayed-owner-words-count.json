@@ -1,0 +1,12 @@
+{
+  "id": "relayed-owner-words-count",
+  "title": "his typed words relayed word for word count as his grant in the receiving session",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "his typed words relayed word for word count as his grant in the receiving session [gate: his own edit] Owner words kept: declined 21:31 Nov 28 and offers a read-only list of the files that hold the \"peer message is never approval\" ; owner 10:49 CST Nov 25 \"yup B \"; 21:30 Nov 28 \" Plan: group-plans/ofci-gripes-crosscheck.md",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 69, row id relayed-owner-words-count"
+}

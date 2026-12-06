@@ -1,0 +1,12 @@
+{
+  "id": "k19-close-batch-prs-3478-3097-as",
+  "title": "K19 close batch: PRs 3478, 3097 as wontfix, 3489, 3304, 3252, 3458, 3379, 3470 step, 3335, 3319 step (B17.3, B17.5",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "K19 close batch: PRs 3478, 3097 as wontfix, 3489, 3304, 3252, 3458, 3379, 3470 step, 3335, 3319 step (B17.3, B17.5, B17.6, B18.3, B15.9, B16.8); create the wontfix label first if missing [gate: after K18 and K4]",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none. Related step, only partly the same work: allow-merge-base-red-ok (blocked), base-red-ok-checks-revert (doing), batch-label-setter (doing), check-glossary-installed-root (doing), hold-names-its-end (doing), lane-lint-names-clashing-open-pr (ready), step-done-check-field (doing).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 385, row id K19"
+}

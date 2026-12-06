@@ -1,0 +1,12 @@
+{
+  "id": "pr-3787-order-a-clashing-pair-of",
+  "title": "PR 3787 Order a clashing pair of open PRs by number",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 3787 Order a clashing pair of open PRs by number",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: draft; next: queued. PR 3787.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 91, row id PR 3787"
+}

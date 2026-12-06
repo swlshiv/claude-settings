@@ -1,0 +1,12 @@
+{
+  "id": "merge-tool-idle-lanes-warning",
+  "title": "Merge tool idle-lanes warning: it repeats \"idle-lanes pass owed: the live file on origin/roadmap is unread\" on every",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Merge tool idle-lanes warning: it repeats \"idle-lanes pass owed: the live file on origin/roadmap is unread\" on every merge. Nothing in home writes that file. (home, 2026-11-19) SORTED 2026-11-23: in work (drafts 3702, 3699); see facts. Owner words kept: live.json from origin/roadmap 614e0880) printed \"unknown (the live file has no sessions list)\"",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 440, row id step:merge-tool-idle-lanes-warning"
+}

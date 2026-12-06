@@ -1,0 +1,12 @@
+{
+  "id": "n27-reopened-q2-10-30-worktree",
+  "title": "N27 (reopened, Q2, 10:30): worktree cleanup covers cloud sessions and agent worktrees inside one session, not only the",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "N27 (reopened, Q2, 10:30): worktree cleanup covers cloud sessions and agent worktrees inside one session, not only the merge tool and local sweeps; replaces the lane-end archive duty (A10.3); overlaps Worktree reaping, K25, K33, K34, K35, K21, K20, B3.4b, L10, R-archive [gate: needs a plan first]",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 169, row id N27"
+}

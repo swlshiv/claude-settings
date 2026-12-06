@@ -1,0 +1,12 @@
+{
+  "id": "cancel-reads-step-times",
+  "title": "PR 4282 merged (96da1e5673, 19:12 CST Dec 4): the guard refuses a cancel while a step just finished",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 4282 merged (96da1e5673, 19:12 CST Dec 4): the guard refuses a cancel while a step just finished. LEFT TO CHECK on main before this line is dropped: the other half, an act that starts a run in the same concurrency group (a label add, a push), and the 3 failures and 2 errors of a local scope-detector run. Was: before a session cancels a CI run as stuck, OR does an act that starts a run in the same concurrency group while a run past its long step is in progress (`gh pr edit --add-label`, any push), a check reads the job's step start and end times (gh api actions/jobs) and compares them with that step's measured range on recent green runs (Mailaudit Coordinator by Mac mails 7fb5484e8e44 and 8e159b03ec39; 2 counted incidents on mailaudit PR 427 within 80 min, about 135 min of reruns lost: at 02:08 CST Dec 4 a `pro-ui` label add cancelled a duo-ui run minutes from its end, about 75 min; and 00:49 CST Dec 4 it cancelled duo-ui on mailaudit PR 427 as hung, 24 s after its flat pass, 57 to 72 min on 3 green runs, had finished green; cost one rerun, about an hour); no existing guard on cancel on main (searched hooks and records: only decision ci-job-caps names a cancel); RE-CHECKED by REST 02:52 CST Dec 4: both confirmed; in incident 1 the job was still in progress (cancelled 37 s after its 63 min long step ended, 24 [cut]",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: in build, branch run-cancel-guard. PR none. The why is cut at 250 words; the full row is at the source line.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 309, row id step:cancel-reads-step-times"
+}

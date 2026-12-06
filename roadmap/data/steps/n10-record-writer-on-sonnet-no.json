@@ -1,0 +1,12 @@
+{
+  "id": "n10-record-writer-on-sonnet-no",
+  "title": "N10 record-writer on Sonnet no longer refused",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "N10 record-writer on Sonnet no longer refused; start_session model cap (A1.5, A1.6 rest); overlaps Stop hook judges report model names unevenly (record-writer refused, test-author passed), \"(the next report)\" wording (+ case 16:44 Nov 26: agent-role-model refused sonnet for a test-author) [gate: order 10] Plan: group-plans/ofci-gripes-crosscheck.md",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 201, row id N10"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "step-writes-that-need-the-triage",
+  "title": "Step writes that need the triage lease, with no lane: PR 3470 step",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Step writes that need the triage lease, with no lane: PR 3470 step; 261 statuses and step fold (B15.8); roadmap-branch writes (B16.5); one-owner step (B20.1)",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR 3470. Related step, only partly the same work: check-glossary-installed-root (doing).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 600, row id step:step-writes-that-need-the-triage"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "ofci-row-20",
+  "title": "OFCI row 20: other-checkout vs merge tool push (yes ours) (rel 318,329): K28 covers cd reads only Plan",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "OFCI row 20: other-checkout vs merge tool push (yes ours) (rel 318,329): K28 covers cd reads only Plan: group-plans/ofci-gripes-crosscheck.md",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 620, row id step:ofci-row-20"
+}

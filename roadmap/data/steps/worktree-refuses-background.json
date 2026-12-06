@@ -1,0 +1,12 @@
+{
+  "id": "worktree-refuses-background",
+  "title": "a worktree session is refused background commands",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "a worktree session is refused background commands. Second hit today: degen was refused background xcodebuild five times (17:56; not checked against the guard record, possible false alarm); first hit is merge-blocked-both-ways (PR 4024, 17:55). Owner words kept: \"too complex to verify that it stays inside the worktree\" ; the waiter hook, and its own remedy bin/wait-until refused by the harness as \"too complex\"",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 428, row id worktree-refuses-background"
+}

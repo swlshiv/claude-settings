@@ -1,0 +1,12 @@
+{
+  "id": "mac-lane-lint-slower-than-ci",
+  "title": "The Mac's lane-lint is no fast path either (Mac mail 409cc513f231, measured Dec 3 18:51 to 19:50 CST on PR 4241's",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "The Mac's lane-lint is no fast path either (Mac mail 409cc513f231, measured Dec 3 18:51 to 19:50 CST on PR 4241's docs-only head): 59.1 min against CI's 35 min median, FAILED on hooks/test_refresh_whole.py (4 red cases: KeptOnOldTree g1, Refresh b, f3, h; that suite alone 1,292 s; maybe load-sensitive, not rerun), load 4.4 per CPU at the start, 55 s under the LINT_SECONDS cut of 3,600 s",
+  "note": "Ported once from the open-work sheet. Lane: Mac lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 568, row id step:mac-lane-lint-slower-than-ci"
+}

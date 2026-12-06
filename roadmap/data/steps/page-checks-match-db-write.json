@@ -1,0 +1,12 @@
+{
+  "id": "page-checks-match-db-write",
+  "title": "the waiting-page checks (question-form, option-letter-keys, past-ruling, question-judge) run only on ArtifactData",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "the waiting-page checks (question-form, option-letter-keys, past-ruling, question-judge) run only on ArtifactData; settings.json matchers do not name mcp__claude-artifacts__db_write, which is on permissions allow; mailaudit page items written through db_write went live in forms the checks refuse; ask: add db_write (and other claude-artifacts write tools) to those matchers or refuse db_write on a waiting page, red test first (mailaudit triage 16:02 CST Dec 5 via Mac mail 43d7e9e40f22; unverified)",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 321, row id step:page-checks-match-db-write"
+}

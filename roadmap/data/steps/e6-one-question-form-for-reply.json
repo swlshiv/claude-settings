@@ -1,0 +1,12 @@
+{
+  "id": "e6-one-question-form-for-reply",
+  "title": "E6 one question form for reply, cross-session message, box and page",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "E6 one question form for reply, cross-session message, box and page; flag: K26 and N18 edit question_form.py; overlaps N18, K26, R-page",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 218, row id E6"
+}

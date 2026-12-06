@@ -1,0 +1,12 @@
+{
+  "id": "no-shared-tool-retires-remote-br",
+  "title": "[T4] no shared tool retires remote branches: no shared tool retires remote branches (2,178 across repos)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "[T4] no shared tool retires remote branches: no shared tool retires remote branches (2,178 across repos); overlaps T5 private-repos-no-ci and remote-branch retirement line",
+  "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 534, row id step:no-shared-tool-retires-remote-br"
+}

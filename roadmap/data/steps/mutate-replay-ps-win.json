@@ -1,0 +1,12 @@
+{
+  "id": "mutate-replay-ps-win",
+  "title": "hooks/test_mutate_replay.py has 3 FAILs on Windows main, all `ps: unknown option -- A` (Git Bash ps",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "hooks/test_mutate_replay.py has 3 FAILs on Windows main, all `ps: unknown option -- A` (Git Bash ps; same gap the stall-watch lane met); fix with the one Windows process-listing home if one exists, else a stated skip (win-lint lane, 16:19 CST Dec 5)",
+  "note": "Ported once from the open-work sheet. Lane: Win-lint repair lane. State: queued after PR 4371. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 549, row id step:mutate-replay-ps-win"
+}

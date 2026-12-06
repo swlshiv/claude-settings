@@ -1,0 +1,12 @@
+{
+  "id": "ci-checkout-cut",
+  "title": "**step:ci-checkout-cut (cut checkout time in CI",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "**step:ci-checkout-cut (cut checkout time in CI; the Mac lane's)**: owner 17:04 CST Dec 3: \"both\". Gated on a measure first: is checkout the slowest step of the slowest job, split by repo, OS and job, from the REST jobs API. Facts: 44 of 50 checkouts in checks.yml use fetch-depth: 0; origin has 3550 branches, 736 of them archive/. Traps: the mockup-home check counts a mockup on any origin branch; stale-cites unshallows a shallow clone; ci-hygiene SKILL.md:307,312,322 require fetch-depth: 0 for shared actions. List each check that reads history, with a red run on a shallow fixture for each. MEASURED by the Mac lane (mail a24d66df5d96, 17:34 CST Dec 3): checkout is 2 to 9% of the 10 slowest jobs and never their slowest step (the slowest are fixture suites, 154 to 1373 s); 6.6 to 11.4 min of compute per PR run, 33.5 min on full run 47205292853. Owner 17:47 CST Dec 3 (Mac mail 94a4955c3b83): he wants it done (\"",
+  "note": "Ported once from the open-work sheet. Lane: Mac lane. State: open. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 563, row id step:ci-checkout-cut"
+}

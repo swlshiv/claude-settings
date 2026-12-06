@@ -1,0 +1,12 @@
+{
+  "id": "compliance-points-not-copies",
+  "title": "Skill compliance-check flags a child-repo rule that restates a claude-settings rule and tells the repo to point at it",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Skill compliance-check flags a child-repo rule that restates a claude-settings rule and tells the repo to point at it by id (owner 20:25 CST Dec 3, via Degen: \"ensure that sim manager know that this gap is probalby in many of my child repos and that a change to comlpiance check probably should make things point more than just copy in\")",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 595, row id step:compliance-points-not-copies"
+}

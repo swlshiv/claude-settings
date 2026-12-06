@@ -1,0 +1,12 @@
+{
+  "id": "free-range-refs-cleanup",
+  "title": "free-range-refs-cleanup (step:free-range-refs-cleanup): builders leave temp refs (refs/prchk, refs/rule9tmp) from the",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "free-range-refs-cleanup (step:free-range-refs-cleanup): builders leave temp refs (refs/prchk, refs/rule9tmp) from the free-range check, and their worktree guard will not let them delete them; guard split deleted 26 by hand at 09:37 Nov 29.",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 486, row id step:free-range-refs-cleanup"
+}

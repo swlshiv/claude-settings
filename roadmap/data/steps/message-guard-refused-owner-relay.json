@@ -1,0 +1,12 @@
+{
+  "id": "message-guard-refused-owner-relay",
+  "title": "guard parallelism-no-mid-task-talk refused an owner-asked relay twice (OFCI list session finding)",
+  "status": "blocked",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "guard parallelism-no-mid-task-talk refused an owner-asked relay twice (OFCI list session finding); loosening a message check needs the owner's word",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: waiting on owner. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 65, row id step:message-guard-refused-owner-relay"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "owner-interviews-owed-held-by",
+  "title": "Owner interviews owed (held by owner 00:47 Nov 25: unfleshed items wait for an interview): gripes marked 'Needs owner",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Owner interviews owed (held by owner 00:47 Nov 25: unfleshed items wait for an interview): gripes marked 'Needs owner interview: yes': **Stale text in decision `session-tiers`**; **override concept as a whole**; **Takeover refusal offers no self-serve takeover**",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 26, a row with no id"
+}

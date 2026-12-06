@@ -1,0 +1,12 @@
+{
+  "id": "section-number-claim-at-merge",
+  "title": "guard test files are numbered on the branch and two PRs merged minutes apart took number 43880 (main red 02:39 Dec 3",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "guard test files are numbered on the branch and two PRs merged minutes apart took number 43880 (main red 02:39 Dec 3, PR 4196 renumbered); nothing checks a test number against open PRs before merge; 2nd incident 10:28 Dec 5: PR 4348's s43886 clashed with main's s43886-delete-needs-archive-copy.py at its ready pass",
+  "note": "Ported once from the open-work sheet. Lane: Mac lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 554, row id step:section-number-claim-at-merge"
+}

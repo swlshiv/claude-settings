@@ -1,0 +1,12 @@
+{
+  "id": "pr-3977-went-red-twice-in-ci",
+  "title": "[Needs plan] 01:30 CST Nov 26, Roles relay: PR 3977 went red twice in CI (a stale load-brake case, then a refusal with",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "[Needs plan] 01:30 CST Nov 26, Roles relay: PR 3977 went red twice in CI (a stale load-brake case, then a refusal with no decision cite). Both came from repo-wide rule tests (lint/test_rule_audit.py and the like) that no agent ran locally.",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 442, row id step:pr-3977-went-red-twice-in-ci"
+}

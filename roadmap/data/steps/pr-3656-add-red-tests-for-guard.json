@@ -1,0 +1,12 @@
+{
+  "id": "pr-3656-add-red-tests-for-guard",
+  "title": "PR 3656 Add red tests for guard cases compared with the base branch",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 3656 Add red tests for guard cases compared with the base branch",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: ready; next: queued. PR 3656.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 101, row id PR 3656"
+}

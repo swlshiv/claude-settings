@@ -1,0 +1,12 @@
+{
+  "id": "guard-detached-launch-refuses-a",
+  "title": "guard detached-launch refuses a read-only `gh api` command because a quoted URL holds an `&`: false alarm, logged with",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "guard detached-launch refuses a read-only `gh api` command because a quoted URL holds an `&`: false alarm, logged with guard-outcome. Cost: a refused read, then a rewrite of the command. Fix: ignore an `&` inside a quoted string.",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 501, row id step:guard-detached-launch-refuses-a"
+}

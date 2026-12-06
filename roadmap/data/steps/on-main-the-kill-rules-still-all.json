@@ -1,0 +1,12 @@
+{
+  "id": "on-main-the-kill-rules-still-all",
+  "title": "[Needs plan] 23:00 CST Nov 25, Roles relay (R0, draft PR 4000 at a4be0a244e): on main the kill rules still allow a",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "[Needs plan] 23:00 CST Nov 25, Roles relay (R0, draft PR 4000 at a4be0a244e): on main the kill rules still allow a machine-wide kill reached by: a python3 heredoc calling os.system(\"pkill ...\"); a here-string into sh; echo piped to sh; parallel; script",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 492, row id step:on-main-the-kill-rules-still-all"
+}

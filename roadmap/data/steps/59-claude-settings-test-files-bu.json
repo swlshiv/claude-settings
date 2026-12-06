@@ -1,0 +1,12 @@
+{
+  "id": "59-claude-settings-test-files-bu",
+  "title": "59 claude-settings test files build a fixture git repo without turning off git auto-maintenance (claude-settings",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "59 claude-settings test files build a fixture git repo without turning off git auto-maintenance (claude-settings Consultant relay, 12:37 CST 2026-11-25, not owner-typed): background gc/maintenance in the fixture repos causes load flakes, such as lint/test_compliance_probes.py.",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 441, row id step:59-claude-settings-test-files-bu"
+}

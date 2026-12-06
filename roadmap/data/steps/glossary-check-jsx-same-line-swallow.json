@@ -1,0 +1,12 @@
+{
+  "id": "glossary-check-jsx-same-line-swallow",
+  "title": "check_glossary lets a Not name pass when JSX text sits on the same line as code (found by the win-lint test author on a",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "check_glossary lets a Not name pass when JSX text sits on the same line as code (found by the win-lint test author on a scratch copy, Dec 4; no incident counted yet)",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 307, row id step:glossary-check-jsx-same-line-swallow"
+}

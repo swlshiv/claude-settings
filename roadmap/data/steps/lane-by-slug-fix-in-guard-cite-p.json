@@ -1,0 +1,12 @@
+{
+  "id": "lane-by-slug-fix-in-guard-cite-p",
+  "title": "Lane-by-slug fix in guard_cite.py",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Lane-by-slug fix in guard_cite.py [gate: order 12]",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 469, row id step:lane-by-slug-fix-in-guard-cite-p"
+}

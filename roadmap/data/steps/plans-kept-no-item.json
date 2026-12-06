@@ -1,0 +1,12 @@
+{
+  "id": "plans-kept-no-item",
+  "title": "plan files kept with no open item of their own, because the owner-decisions sheet or the handoff names them (sorted Dec",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "plan files kept with no open item of their own, because the owner-decisions sheet or the handoff names them (sorted Dec 4 under pick 97a; each gets its own item or goes at the next sort): group-plans/claude-settings-compile-guard-spec.md, group-plans/claude-settings-consultant-owner-questions.md, group-plans/claude-settings-gripes-load-brake-ideas.md, group-plans/claude-settings-role-definitions-plan.md, group-plans/claude-settings-role-ideas.md, group-plans/group-3-refuter.md, group-plans/ignored-files-in-worktrees-plan.md, group-plans/reset-line-brief.md, group-plans/reset-line-plan.md, group-plans/reset-line-refuter.md, group-plans/sheet-relief-ranking-dec3-evening.md, group-plans/sheet-relief-ranking-dec3.md, group-plans/group-10-refuter.md, group-plans/group-19-plan.md, group-plans/group-19-refuter.md, group-plans/group-20-refuter.md",
+  "note": "Ported once from the open-work sheet. Lane: Sim Manager. State: open. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 52, row id plans-kept-no-item"
+}

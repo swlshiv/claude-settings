@@ -1,0 +1,12 @@
+{
+  "id": "q17-5-q1-relay-banchi-s-two-map",
+  "title": "Q17 (5.Q1) relay Banchi's two map items and the readyChecks note to the other repos' triage: (a) relay (b) claim step",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Q17 (5.Q1) relay Banchi's two map items and the readyChecks note to the other repos' triage: (a) relay (b) claim step runs map-fix (c) leave Owner words kept: owner 18:17 \"i think it was planned/built to be shared across the repos, walk me through what it is\" ; to be shared across the repos, walk me through what it is\" and 18:29 \"but when it points back at claude-settings, will it not fix itself or no?\"",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 31, row id Q17"
+}

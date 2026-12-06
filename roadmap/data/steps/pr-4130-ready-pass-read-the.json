@@ -1,0 +1,12 @@
+{
+  "id": "pr-4130-ready-pass-read-the",
+  "title": "PR 4130 Ready pass: read the clash first and hold a per-machine lock",
+  "status": "blocked",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 4130 Ready pass: read the clash first and hold a per-machine lock Also on the sheet, line 299: PR 4130 ready pass: per-machine pass lock; HELD and split 09:09 Dec 1: the lock is not approved (his 09:05 words), the clash-read-first fix moves to its own PR, the lock commits stay a parked draft",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: draft; next: held. PR 4130.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 75, row id PR 4130"
+}

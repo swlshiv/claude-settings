@@ -1,0 +1,12 @@
+{
+  "id": "guard-process-args-refused-an-ag",
+  "title": "[Needs plan] 01:10 CST Nov 26, Consultant relay: guard process-args refused an agent read-only script, likely on a",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "[Needs plan] 01:10 CST Nov 26, Consultant relay: guard process-args refused an agent read-only script, likely on a Python variable named `ps`; renaming the variable passed. Possible false alarm: the scanner reads a variable name as the ps command.",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 505, row id step:guard-process-args-refused-an-ag"
+}

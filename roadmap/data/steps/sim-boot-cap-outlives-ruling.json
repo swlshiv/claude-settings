@@ -1,0 +1,12 @@
+{
+  "id": "sim-boot-cap-outlives-ruling",
+  "title": "[when on mac]: decision sims-load-brake-only (owner 2026-11-12 21:59 CST) lifted the cap of two simulators booted at",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "[when on mac]: decision sims-load-brake-only (owner 2026-11-12 21:59 CST) lifted the cap of two simulators booted at once, but the code still enforces it: CAP=2 in bin/sim-test and SIM_BOOT_CAP=2 in the guard (debt sim-boot-cap-outlives-ruling). [gate: owner confirms]",
+  "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 521, row id sim-boot-cap-outlives-ruling"
+}

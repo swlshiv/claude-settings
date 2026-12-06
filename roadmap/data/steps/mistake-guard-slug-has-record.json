@@ -1,0 +1,12 @@
+{
+  "id": "mistake-guard-slug-has-record",
+  "title": "A check (report guard or Stop hook) on any `step:<slug>` a report names as a mistake's guard (rule",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "A check (report guard or Stop hook) on any `step:<slug>` a report names as a mistake's guard (rule building-mistake-names-its-guard): the slug must exist as a step record on the roadmap ref, or the same turn must send it to a session that files steps Owner words kept: Banchi reported two steps as \"queued\" ; Banchi reported two steps as \"queued\" and \"logged\" ; and \"logged\" while both lived only in its handoff, until the owner asked \"logged where?\"",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 594, row id step:mistake-guard-slug-has-record"
+}

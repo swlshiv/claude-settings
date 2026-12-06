@@ -1,0 +1,12 @@
+{
+  "id": "mac-allow-rules-list",
+  "title": "his 21:16 Dec 2: 'ask windows for all of its and combine them': an Explore lists every permission allow rule in this",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "his 21:16 Dec 2: 'ask windows for all of its and combine them': an Explore lists every permission allow rule in this PC's local settings files, then the combined list goes to him; on the Mac's allow-rules sort: 'this i should have some opinion on'; no settings change",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 179, row id step:mac-allow-rules-list"
+}

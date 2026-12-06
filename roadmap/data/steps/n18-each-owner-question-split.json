@@ -1,0 +1,12 @@
+{
+  "id": "n18-each-owner-question-split",
+  "title": "N18 each owner question split into done-now and remainder (A5.3)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "N18 each owner question split into done-now and remainder (A5.3); flag: K26 and E6 edit question_form.py; first revive or close PR 3582 and PR 3581; overlaps E6, K26, Stale idle drafts nobody revives [gate: after N1]",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR 3581, 3582. Related step, only partly the same work: pr-3581-lane-ack-question-revive (doing), pr-3582-task-options-departs (doing).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 217, row id N18"
+}

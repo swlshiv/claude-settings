@@ -1,0 +1,12 @@
+{
+  "id": "ci-job-caps-cites-r62",
+  "title": "**Decision ci-job-caps still cites R62 for what a ready pull request runs** (found 18:12 CST Dec 3, after the owner",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "**Decision ci-job-caps still cites R62 for what a ready pull request runs** (found 18:12 CST Dec 3, after the owner doubted PR 4175's 43-minute run 47224488300): the governing ruling is his Nov 24 21:19 \"approved with B done afterwards\" (decision windows-prs-run-marked-tests: 8 named Windows jobs on a ready PR, the 13 shards on daily and manual runs only), which replaced R62 Owner words kept: rewrite the \"since R62\"",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: open. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 586, row id step:ci-job-caps-cites-r62"
+}

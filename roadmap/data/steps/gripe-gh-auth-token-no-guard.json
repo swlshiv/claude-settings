@@ -1,0 +1,12 @@
+{
+  "id": "gripe-gh-auth-token-no-guard",
+  "title": "hooks/guard.py has no rule on `gh auth token` or `gh auth switch`, so an agent's Bash call could print the owner",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "hooks/guard.py has no rule on `gh auth token` or `gh auth switch`, so an agent's Bash call could print the owner login's token into a transcript or a log (found by the win-lint lane's round 1 review of PR 4308, 16:05 CST Dec 4; a claim to re-check on main before any build; no incident yet; PR 4308 itself reads the token only into one gh call's environment). The owner's standing limit: the gh switch to the owner login is this session only, for an act that needs admin",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: gripe, 0 incidents; not fed. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 546, row id gripe:gh-auth-token-no-guard"
+}

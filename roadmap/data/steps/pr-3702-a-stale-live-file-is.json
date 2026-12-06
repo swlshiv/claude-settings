@@ -1,0 +1,12 @@
+{
+  "id": "pr-3702-a-stale-live-file-is",
+  "title": "PR 3702 A stale live file is rebuilt on the page build, or prints",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 3702 A stale live file is rebuilt on the page build, or prints",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: draft; next: no item on the sheet. PR 3702. Related step, only partly the same work: live-rebuild-named-limits (todo).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 95, row id PR 3702"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "warm-hook-process",
+  "title": "cut hook process starts further: exec form first (the harness starts python with no shell, 3 starts become 1 per python",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "cut hook process starts further: exec form first (the harness starts python with no shell, 3 starts become 1 per python hook, no rule change), then a warm hook server only if it still pays (owner 14:12 CST Dec 3 \"couldl eaving long running processes running instead on this device and having the small runs run on those long living processes rather than open close open close save us on here?\"; 14:46 \"approved plan it\"). Recount by reading code, 11:04 CST Dec 4, after PR 4257: a plain Bash call 9 starts (was 14 to 15 on Dec 3; 10 before PR 4257), an Edit of a .py file 6 (was 9), a non-.md Read 0 (was 3), an Agent spawn at least 16, a Stop at least 25; nothing measured on the PC. Costliest per Bash call now: the guard wrapper 3, config_watch 3 (no `if`, fires on every Bash call), sim_boot_record 2. The first plan's refuter said REVISE (stale base; exec form fails across platforms). Plan 2 (11:25 CST Dec 4): a fork-free python wrapper, one combined Stop entry, one combined SubagentStart entry, git reads from files; it says a warm server does not pay now, so Q1 to Q3 stay parked; its own questions Q-A (one timeout for the combined Stop entry) and Q-B (fold config_watch on Bash into the guard's spawn check) wait: plan 2's refuter said REVISE at 11:36 CST (group-plans/hook-starts-plan2-refuter.md): Route A and Route E are fed to the lane worker as step:hook-wrapper-fork-free; a [cut]",
+  "note": "Ported once from the open-work sheet. Lane: Sim Manager. State: Route A fed; D1 merged as PR 4348 (3579ce802d 14:58 CST Dec 5); plan 3 after its measure; nits F14 to F18 to a notes PR (PR field was: PR-4348 merged). PR 4348. The why is cut at 250 words; the full row is at the source line.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 156, row id step:warm-hook-process"
+}

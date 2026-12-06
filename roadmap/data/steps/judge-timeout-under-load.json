@@ -1,0 +1,12 @@
+{
+  "id": "judge-timeout-under-load",
+  "title": "**step:judge-timeout-under-load (the hooks' model judges time out when the machine is loaded)**: owner 18:03 CST Dec 3",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "**step:judge-timeout-under-load (the hooks' model judges time out when the machine is loaded)**: owner 18:03 CST Dec 3 (banchi Coordinator chat, by Mac mail 13cb20bb600c): \"what's the status on these timeouts being resolved even my mac is seeing them time out under decent load\" Owner words kept: \"not a reason to not use them its just being victim of a symtpom\" ; hooks/question_form.py printed \"model subprocess timed out\" ; question 78a, owner \"approved\" ; question 77c, owner \"approved\" ; his 19:12 \"start up i feel is like something that gets slower/faster under load\" Plan: group-plans/judge-timeout-under-load-brief.md Plans: group-plans/judge-timeout-under-load-plan-refuter.md",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: open. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 585, row id step:judge-timeout-under-load"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "page-copy-outside-git",
+  "title": "the page copy outside git (PR 4185's item): option b approved 09:47 Dec 3 as relayed",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "the page copy outside git (PR 4185's item): option b approved 09:47 Dec 3 as relayed; the Mac lane builds a check that refuses the copy",
+  "note": "Ported once from the open-work sheet. Lane: Mac lane. State: in build. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 555, row id step:page-copy-outside-git"
+}

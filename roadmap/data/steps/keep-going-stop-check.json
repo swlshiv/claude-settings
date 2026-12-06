@@ -1,0 +1,12 @@
+{
+  "id": "keep-going-stop-check",
+  "title": "rule parallelism-keep-going is not mechanized (gripe from the claude-sharables session d8aecaf1, at the owner's typed",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "rule parallelism-keep-going is not mechanized (gripe from the claude-sharables session d8aecaf1, at the owner's typed request 12:23 CST Dec 3; owner: \"the rule exists but its bad that its not mechanized\"): on Dec 1 09:11 CST its report's Next and Unstarted lines promised queued work, the turn ended with no agent or job, and nothing ran for two days. 2nd incident: the Sim Manager left PR C (an owner-asked build) unstarted 32 h behind its own builds, Dec 3 to Dec 5 (owner 02:02 CST Dec 5).",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane (moved from the busy lane worker by the Sim Manager, 10:11 CST Dec 5). State: plan first. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 293, row id step:keep-going-stop-check"
+}

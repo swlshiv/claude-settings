@@ -1,0 +1,12 @@
+{
+  "id": "pr4052-record-vs-janitor-rule",
+  "title": "PR 4052's record departs from an older janitor rule (which rule is unread)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 4052's record departs from an older janitor rule (which rule is unread); the lane read his 'Approved' as covering it; PR 4052 is merged",
+  "note": "Ported once from the open-work sheet. Lane: Machine lane. State: proof missing. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 516, row id step:pr4052-record-vs-janitor-rule"
+}

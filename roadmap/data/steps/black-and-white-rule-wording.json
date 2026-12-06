@@ -1,0 +1,12 @@
+{
+  "id": "black-and-white-rule-wording",
+  "title": "rule wording 'A rule states one test with a yes or no answer",
+  "status": "blocked",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "rule wording 'A rule states one test with a yes or no answer. A rule that needs judgment names who judges and what they read.': his yes or his words; home near docs/decisions/shared-savings-mandate.md; not on main; fb-1234-3",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: waiting on owner. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 62, row id step:black-and-white-rule-wording"
+}

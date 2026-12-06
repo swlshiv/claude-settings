@@ -1,0 +1,12 @@
+{
+  "id": "mac-gripes-dec2-rest",
+  "title": "54 unchecked Mac gripes in ledger/handoff/mac-gripes-dec2.md with per-gripe verdicts in",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "54 unchecked Mac gripes in ledger/handoff/mac-gripes-dec2.md with per-gripe verdicts in ledger/handoff/mac-gripes-dec2-check.md; his 22:29 Dec 2: they were unchecked against claude-settings, each build starts with a plan that re-checks the claim Owner words kept: line 34 'in place'",
+  "note": "Ported once from the open-work sheet. Lane: Mac lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 556, row id step:mac-gripes-dec2-rest"
+}

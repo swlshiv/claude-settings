@@ -1,0 +1,12 @@
+{
+  "id": "guard-split-now",
+  "title": "since the last family move (PR 4105, Nov 29) the lane merged 17 other PRs (4127, 4134, 4137, 4138, 4143, 4145, 4151",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "since the last family move (PR 4105, Nov 29) the lane merged 17 other PRs (4127, 4134, 4137, 4138, 4143, 4145, 4151, 4153, 4155, 4169, 4180, 4203, 4204, 4212, 4215, 4245, 4250) and no family move; 14 family-move PRs have merged in all (3983, 4004, 4007, 4008, 4009, 4015, 4025, 4026, 4027, 4030, 4074, 4076, 4101, 4105), hooks/guard.py went from 8,977 to 4,266 lines, 32 guard modules exist (lane read of origin/main 23:52 CST Dec 3); families with no module yet: question-form/page, brief, agent-spawn, background/check; now PR 4210 (ready-budget-derived-2); next in order: an Explore sort of guard.py rule ids into dispatch-only and no-module-yet, then family moves one per PR, largest first (question/page), then the second half of the full-lint guard (branch full-lint-barred-agents) once stable holds PR 4250",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: in build. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 448, row id guard-split-now"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "merge-py-drafts-on-no-list",
+  "title": "Merge.py drafts on no list: PR 3793, 3787, 3778, 3702, 3674, 3551, 3519, 3222 (live or dead: unknown)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Merge.py drafts on no list: PR 3793, 3787, 3778, 3702, 3674, 3551, 3519, 3222 (live or dead: unknown); also, open PRs no lane holds from the last 5 days: PR 3787 lint-clash-orders-pair (Nov 22), PR 3778 lint-cap-kill-says-resume (Nov 22); keep, re-port or close each [gate: order 15 (one Explore pass, then keep, re-port or close each)]",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR 3778, 3787, 3793. Related step, only partly the same work: live-rebuild-named-limits (todo), lock-refusal-names-holder (doing), review-carries-live-head (doing).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 344, row id step:merge-py-drafts-on-no-list"
+}

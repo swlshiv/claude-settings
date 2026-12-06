@@ -1,0 +1,12 @@
+{
+  "id": "a-reviewer-worktree-guard-refuse",
+  "title": "A reviewer worktree guard refused a Bash read that named `.github`: a read-only command, refused as a false alarm",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "A reviewer worktree guard refused a Bash read that named `.github`: a read-only command, refused as a false alarm. Fix: judge the command's act, not a path word in it. (claude-settings Consultant relay, 12:12 CST 2026-11-25, not owner-typed)",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 503, row id step:a-reviewer-worktree-guard-refuse"
+}

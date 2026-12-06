@@ -1,0 +1,12 @@
+{
+  "id": "octopus-push-bare-push-false-alarm",
+  "title": "(excel-ui-kit coordinator, 11:49 Nov 30) the octopus-push guard refused a bare `git push` at the end of a chain in a",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "(excel-ui-kit coordinator, 11:49 Nov 30) the octopus-push guard refused a bare `git push` at the end of a chain in a linked worktree, naming a four-parent merge already on origin/main as new, and refused again after a good fetch",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 456, row id step:octopus-push-bare-push-false-alarm"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "ruled-store-in-force-field",
+  "title": "the ruled store has no in-force field (`supersedes` also marks clarifications",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "the ruled store has no in-force field (`supersedes` also marks clarifications; `status: closed` mostly means landed); concept pages print only 'newer ruling: X' (PR 4065); owed: triage files ruling 24a so its `supersedes` names own-923-c-ready-lanes-bring-main-in",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: proof missing. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 15, row id step:ruled-store-in-force-field"
+}

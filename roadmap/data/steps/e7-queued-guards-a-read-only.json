@@ -1,0 +1,12 @@
+{
+  "id": "e7-queued-guards-a-read-only",
+  "title": "E7 queued guards: a read-only agent refused any branch switch",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "E7 queued guards: a read-only agent refused any branch switch; the answered-claims guard reads brief \"item 4\" as page item 4; overlaps T5 l349 answered-needs-source refuses a progress line Plan: group-plans/ofci-gripes-crosscheck.md",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 202, row id E7"
+}

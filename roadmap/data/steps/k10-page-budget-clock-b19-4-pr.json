@@ -1,0 +1,12 @@
+{
+  "id": "k10-page-budget-clock-b19-4-pr",
+  "title": "K10 page-budget clock (B19.4",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "K10 page-budget clock (B19.4; PR 2933) [gate: after K9]",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR 2933.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 381, row id K10"
+}

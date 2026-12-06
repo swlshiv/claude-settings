@@ -1,0 +1,12 @@
+{
+  "id": "g10-b-hand-made-tree-exemption",
+  "title": "G10 B hand-made-tree exemption in the other-checkout guard",
+  "status": "blocked",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "G10 B hand-made-tree exemption in the other-checkout guard [gate: owner Q2 of group 10: hold until a measured case (rec b)] Plan: group-plans/group-10-plan.md",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: held. PR none. Conflict (Windows' read, mail 0b4a3831dbf5, 18:35 CST Dec 5, not rechecked): 'hold until a measured case' clashes with the owner's 14:55 CST Nov 23 narrow-exemption answer; the owner-decisions gripe at line 148 reports no maker exemption in the other-checkout guard.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 419, row id G10"
+}

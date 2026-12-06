@@ -1,0 +1,12 @@
+{
+  "id": "lane-lint-proof-never-arrives",
+  "title": "**The lane-lint proof never arrives: 94 of 94 merges waited on a full ready CI run** (measured 18:47 CST Dec 3 by REST",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "**The lane-lint proof never arrives: 94 of 94 merges waited on a full ready CI run** (measured 18:47 CST Dec 3 by REST over the 48 hours to 18:27 CST; owner 18:32 CST Dec 3: \"ure telling me all of a sudden it needed 40 mins?\"): median ready run 35.0 min (16.6 to 43.2)",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: open. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 588, row id step:lane-lint-proof-never-arrives"
+}

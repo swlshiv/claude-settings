@@ -1,0 +1,12 @@
+{
+  "id": "open-draft-prs-on-no-list-found",
+  "title": "Open draft PRs on no list, found in trashed files 16:50 Nov 28: PR 3409 ci-batch-mac-runner-3 (likely superseded by",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Open draft PRs on no list, found in trashed files 16:50 Nov 28: PR 3409 ci-batch-mac-runner-3 (likely superseded by merged PR 3950: close it or re-check), PR 2928 owner-override-opus-route (one override route, part 2), PR 3578 revive-open-asks-at-wake (waiting page lists asks with no reply), PR 3673 records-feedback-g4-g9 [gate: order 15 (one Explore pass, then keep, re-port or close each)]",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR 2928, 3409, 3578, 3673. Related step, only partly the same work: ci-batch-mac-runner (doing), open-asks-listed-at-wake (doing), pr-3578-revive-open-asks-at-wake (doing).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 345, row id step:open-draft-prs-on-no-list-found"
+}

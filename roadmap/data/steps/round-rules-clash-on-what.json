@@ -1,0 +1,12 @@
+{
+  "id": "round-rules-clash-on-what",
+  "title": "round rules clash on what follows a failed fix check (seen Dec 3 on PR 4232): decision hold-unsafe-after-round-3 line",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "round rules clash on what follows a failed fix check (seen Dec 3 on PR 4232): decision hold-unsafe-after-round-3 line 34 and the root CLAUDE.md say \"A FAIL or a wider diff starts a new lane at round 1\", while rule roles-review-cap-three in the same file says round 3 comes after \"a round 1 FAIL with one or more fix verifiers that all FAIL\", which implies round 2 runs next",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 199, a row with no id"
+}

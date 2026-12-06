@@ -1,0 +1,12 @@
+{
+  "id": "k21-dirty-copies-label-in-the",
+  "title": "K21 dirty-copies label in the sweep",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "K21 dirty-copies label in the sweep; close PR 3572 rebased or closed (B8.2, B8.6) [gate: after K20 (= L7)]",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR 3572. Related step, only partly the same work: pr-3572-path-cap-census (doing).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 386, row id K21"
+}

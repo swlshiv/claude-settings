@@ -1,0 +1,12 @@
+{
+  "id": "status-labels",
+  "title": "status-labels (owner 12:20 Nov 29, \"approved\" to option (b)): closed PRs get a status label",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "status-labels (owner 12:20 Nov 29, \"approved\" to option (b)): closed PRs get a status label; old open drafts are also labelled held or parked, and each then reads red until it gets a `Waits on:` line. [gate: after the CI split (PR 4103, PR 4104)]",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 421, row id step:status-labels"
+}

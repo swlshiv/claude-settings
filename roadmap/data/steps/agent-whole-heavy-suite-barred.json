@@ -1,0 +1,12 @@
+{
+  "id": "agent-whole-heavy-suite-barred",
+  "title": "a guard refuses, from inside an agent, a whole-file run of a suite on the HEAVY list that",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "a guard refuses, from inside an agent, a whole-file run of a suite on the HEAVY list that .github/scripts/touched-tests.py prints (test_guard.py, merge/test_merge.py and the like) unless the call names a class or case Incidents Dec 4, 2026, all against a brief that named the rule: 17:11 CST a machine-lane test author started the whole cheap-lints (PR 4299); 21:48 the Sim Manager's builder ran the whole hooks/test_guard.py and, earlier in the same task, the whole cheap-lints for about 3 min (second 86e PR); 22:24 the Sim Manager's test author held its push on a whole `cheap-lints main` run. Each agent says its own system prompt tells it to run cheap-lints, so a brief line loses: the fix is a guard or the agent definition, not more brief text.",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued after step:full-lint-barred-for-builders, rank by relief. PR none. It waits on full-lint-barred-for-builders, which has no step file.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 450, row id step:agent-whole-heavy-suite-barred"
+}

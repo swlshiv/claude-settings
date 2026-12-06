@@ -1,0 +1,12 @@
+{
+  "id": "judge-flag-sweep-pc",
+  "title": "about 100 short model calls on the PC to find which `claude -p` start-up flags save judge start time (real reply-judge",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "about 100 short model calls on the PC to find which `claude -p` start-up flags save judge start time (real reply-judge and past-ruling prompts, each flag variant, load read beside each call); copy the winners to the Mac (owner 01:43 CST Dec 4, 2026, Mac mail e0972f2f34e3, Mac id fb-0143-3, on the yes/no of mail eaf5e3ec8f7c: \"b for now but eventually a full mac pass too\"); RESULT 02:21 CST Dec 4 (`judge-flag-sweep-pc-result.md`): 98 calls, no flag gave a measurable gain (spread wider than the difference in all 12 cells, n=7 each; start-up is about 2.8 s of a 10 to 16 s call; CPU 85 to 100% busy), no flag broke a judge; nothing to copy to the Mac; mailed Plans: group-plans/judge-flag-sweep-pc-brief.md",
+  "note": "Ported once from the open-work sheet. Lane: Sim Manager. State: measured, no build; the medians are owed to decision haiku-prompt-hooks. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 144, row id step:judge-flag-sweep-pc"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "lane-reports-cut",
+  "title": "a lane's turn-end report reaches Sim Manager as its first 400 characters, so findings after that are lost (found 10:51",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "a lane's turn-end report reaches Sim Manager as its first 400 characters, so findings after that are lost (found 10:51 Nov 30)",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 192, row id step:lane-reports-cut"
+}

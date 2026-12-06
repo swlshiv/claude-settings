@@ -1,0 +1,12 @@
+{
+  "id": "collision-order",
+  "title": "Collision order (plan 17:39 Nov 28, one schedule for all three lane queues",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Collision order (plan 17:39 Nov 28, one schedule for all three lane queues; merged and closed PRs dropped): hooks/guard.py and hooks/mutate_guard.py: PR 3659 and PR 3924 (after the PR 3659 decision) -> K27 -> R-bd, N14, session title -> the family moves, each before the items that touch that family -> phase 2 last. merge/merge.py (lane worker only): L12 -> K18 -> K31 -> G20 lane B, then Roles N16 and N17. hooks/question_form.py: N18 -> E6 -> K26. .github/workflows/checks.yml: PR 3968 and PR 3982 -> PR 3986 -> checks-hooks split -> Q32. lint/report_guard.py: step-word -> N19 -> E7 -> the T4 report-shape gripe. hooks/shared_names.py: N10 -> session title. hooks/stall_watch.py: R-ciw -> the T4 draft-or-ready toggle gripe. hooks/reread_check.py: handoff-item-needs-description. hooks/precompact_handoff.py: no open branch touches it; B7.3 and B7.4 are unbuilt (Roles only). Plans: group-plans/lane-order-plan-1739.md",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 160, row id collision-order"
+}

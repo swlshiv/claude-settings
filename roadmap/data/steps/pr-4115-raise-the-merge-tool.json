@@ -1,0 +1,12 @@
+{
+  "id": "pr-4115-raise-the-merge-tool",
+  "title": "PR 4115 Raise the merge tool lane lint bound from 3600 s to 5400",
+  "status": "blocked",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 4115 Raise the merge tool lane lint bound from 3600 s to 5400 Also on the sheet, line 451: PR 4115 raise the merge tool lane-lint bound LINT_SECONDS from 3600 s to 5400 s; round 2 PASS stands; HELD until he rules on the 3600 s cap (the cap is not yet replaced by hang detection; he asked 'close 4115' and it was not closed); LINT_SECONDS unruled",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: draft; next: held. PR 4115.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 77, row id PR 4115"
+}

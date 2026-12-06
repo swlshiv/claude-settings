@@ -1,0 +1,12 @@
+{
+  "id": "gripe-sim-manager-dec-3-unfed",
+  "title": "Gripe (Sim Manager, Dec 3, unfed, unchecked claim): a PR that closes a debt whose Retire line names no runnable test",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Gripe (Sim Manager, Dec 3, unfed, unchecked claim): a PR that closes a debt whose Retire line names no runnable test needs a `Retire-run:` cite of a passing run on its own head, so each new head waits a full touched run (about 48 min, held by its Windows job) before a ready pass can succeed",
+  "note": "Ported once from the open-work sheet. Lane: Sim Manager. State: open. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 149, a row with no id"
+}

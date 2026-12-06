@@ -1,0 +1,12 @@
+{
+  "id": "record-via-merge-tool",
+  "title": "record-via-merge-tool (step:record-via-merge-tool): a lane hand-wrote a review record whose fix-check head was its own",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "record-via-merge-tool (step:record-via-merge-tool): a lane hand-wrote a review record whose fix-check head was its own head; the merge tool read it as unreadable; fix: the record is written by the merge tool only, or a hand-written one is refused with the form to use",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 483, row id step:record-via-merge-tool"
+}

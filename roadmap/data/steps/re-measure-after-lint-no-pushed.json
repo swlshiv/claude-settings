@@ -1,0 +1,12 @@
+{
+  "id": "re-measure-after-lint-no-pushed",
+  "title": "re-measure after lint-no-pushed-merge (PR 4046 merged 03:48 Nov 29): once it is on stable, measure one day of merged",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "re-measure after lint-no-pushed-merge (PR 4046 merged 03:48 Nov 29): once it is on stable, measure one day of merged PRs (catch-ups with main per PR, full ready runs per PR, minutes ready to merge, push-skip misses) against tonight's numbers in group-plans/merge-catch-up-measures.md [gate: PR 4046 on stable plus one day]",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 330, row id step:re-measure-after-lint-no-pushed"
+}

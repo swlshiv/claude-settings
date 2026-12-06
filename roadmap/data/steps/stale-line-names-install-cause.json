@@ -1,0 +1,12 @@
+{
+  "id": "stale-line-names-install-cause",
+  "title": "the stale-install prompt line says only that the refresh ran and did not finish",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "the stale-install prompt line says only that the refresh ran and did not finish; the real cause sat in ~/.claude/claude-settings-install.log (Mac, 15:43 CST Dec 5: pinned live checkout had tracked changes, the Dec 4 hand judge raises); hooks/stale_install.py sends installer output to DEVNULL (:292) and prints the bare line (:338); fix: the line carries the installer's last failure reason (Mac mail 2daebad306b7; a session's ask, not an owner ruling)",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 317, row id step:stale-line-names-install-cause"
+}

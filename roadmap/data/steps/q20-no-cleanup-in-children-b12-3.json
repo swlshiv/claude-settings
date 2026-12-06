@@ -1,0 +1,12 @@
+{
+  "id": "q20-no-cleanup-in-children-b12-3",
+  "title": "Q20 no cleanup in children (B12.3)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Q20 no cleanup in children (B12.3); children learn the debt form, taught at their session start (groups 12, 21)",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 350, row id Q20"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "spawn-judge-lets-an-explore-brie",
+  "title": "Spawn judge lets an Explore brief ask for a build, a simulator lease and a boot: the read-only agent stopped unmeasured",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Spawn judge lets an Explore brief ask for a build, a simulator lease and a boot: the read-only agent stopped unmeasured (home, 17:44 CST Nov 28); it should refuse an Explore brief that asks for builds, simulator leases or screenshots",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 491, row id step:spawn-judge-lets-an-explore-brie"
+}

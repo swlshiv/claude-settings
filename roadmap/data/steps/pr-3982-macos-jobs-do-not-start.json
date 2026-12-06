@@ -1,0 +1,12 @@
+{
+  "id": "pr-3982-macos-jobs-do-not-start",
+  "title": "PR 3982 macOS jobs do not start on a skipped daily",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 3982 macOS jobs do not start on a skipped daily",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: draft; next: in build. PR 3982.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 79, row id PR 3982"
+}

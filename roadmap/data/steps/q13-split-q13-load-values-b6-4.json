@@ -1,0 +1,12 @@
+{
+  "id": "q13-split-q13-load-values-b6-4",
+  "title": "Q13 [split] Q13 load values (B6.4): measure on this Mac after the brake host config is on main, then bring the numbers",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Q13 [split] Q13 load values (B6.4): measure on this Mac after the brake host config is on main, then bring the numbers for his yes [gate: after K27 (brake host config)] Owner words kept: owner 14:56 \"Get the numbers approved\"",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 30, row id Q13"
+}

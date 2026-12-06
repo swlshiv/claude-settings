@@ -1,0 +1,12 @@
+{
+  "id": "generated-pages-off-pr-branches",
+  "title": "RULED 111c by the owner at about 23:16 CST Dec 4, 2026, by Mac mail fd0bcf96acfe, quoting option c (\"c: move all three",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "RULED 111c by the owner at about 23:16 CST Dec 4, 2026, by Mac mail fd0bcf96acfe, quoting option c (\"c: move all three now (about 110 files). Gain: no page ever clashes. Lose: the largest build, and it reaches child repos.\"): \"approved, ask the windows session which i think i also spoke to about this also (ideally it lands it not us)\"; the Sim Manager builds it with its own subagents (Plan into slices, refuter, then slices; child-repo slices go back to him repo by repo); earlier state: PRICED; question 91 (Mac key Q94) was not put to the owner: the Mac lane took 91a at 02:17 CST Dec 4 as a pick after the planner's and refuter's consult (move none; build step:concept-write-only-on-change; keep 89a; a catalog fix only if a catalog clash costs a pass again); NOT an owner word, and the Mac told the owner he can overrule it (Mac mail a8d2afebf691); 91b about 60 files, 91c about 110 files; plan and refuter files `generated-pages-off-pr-branches-plan*.md`; was: price (Plan plus refuter, file count each) moving docs/records.md, docs/catalog.md and docs/concepts/ off PR branches to the roadmap branch; bring back one yes/no (question 88, Mac key 89e, owner 01:38 CST Dec 4, 2026, by Mac mail aa971c5b4c50; Mac id fb-0138-3; he reopened it at 00:59 for all generated prose; 22e of 11:02 Dec 1 chose the repair for records) Plans: group-plans/generated-pages-off-pr-branches-brief.md, group-plans/generated-pages-off-pr-branches-plan-refuter.md, group-plans/generated-pages-off-pr-branches-plan.md ; build plan group-plans/generated-pages-move-build-plan.md, refuter REVISE group-plans/generated-pages-move-refuter.md, picks group-plans/generated-pages-move-picks.md (wins); QUESTION 108 (where the pages live; 108a a [cut]",
+  "note": "Ported once from the open-work sheet. Lane: Sim Manager. State: slice A merged (PR 4339), slice C merged (PR 4366, e32539f007, 17:44 Dec 5); 108a ruled; D (110a), E1/E2, G, F unstarted (PR field was: PR-4339, PR-4366). PR 4366. The why is cut at 250 words; the full row is at the source line.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 147, row id step:generated-pages-off-pr-branches"
+}

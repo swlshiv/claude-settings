@@ -1,0 +1,12 @@
+{
+  "id": "k23-guard-suite-allow-fails-on",
+  "title": "K23 guard suite: allow fails on crash (C4.5)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "K23 guard suite: allow fails on crash (C4.5); K22 merged as PR 3911 [gate: order 13 (first of K23, K46, K47)]",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 466, row id K23"
+}

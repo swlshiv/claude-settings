@@ -1,0 +1,12 @@
+{
+  "id": "cite-resolver-one-home",
+  "title": "one shared resolver for \"a named thing is real\": fold the `file::name` resolvers (`citation_problem` in",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "one shared resolver for \"a named thing is real\": fold the `file::name` resolvers (`citation_problem` in lint/rule_audit.py, lint/stale_cites.py) and the path checks into one, and raise the four presence-only checks (brief-claim-has-probe, spawn-searches-existing-builds, cite-by-id, check_plan_refuter) to \"must be real\". Question 98, owner 10:11 CST Dec 4 on 98c: \"this is objectively the right answer but will need the most planning behind it right -- i'd say put it in your open work file\". PR 4295 merged the resolver's exists-only mode (9cb29499d), built for this step to call. Plan `group-plans/cite-resolver-one-home-plan.md` (partial: Prior work and cite-by-id can be raised now with local git only) and its refuter `group-plans/cite-resolver-one-home-refuter.md` (REVISE: local absence of a branch, commit, PR or other-repo name is unknown, never dead; a bare `none found` needs a defined every-state PR search; raise brief-claim second, cite-by-id only with an incident; rewrite decision spawn-searches-existing-builds in the raise PR; new reads go in a family module). Owner 14:11 CST Dec 4 on question 101, option 101c (\"plan all four now, build one at a time. Gain: your ruling whole, in one plan. Lose: the plan-refuter check has no trace to test, so that part is a guess.\"): \"approved\". Revised plan `group-plans/cite-resolver-one-home-plan2.md` (order: Prior work, brief-claim, plan-refuter, cite-by-id; none of the four catches the Dec 4 `Prior test:` claim, which was in a reply) and its refuter `group-plans/cite-resolver-one-home-refuter2.md` (REVISE: the reply-judge slice would not catch Dec 4 without a prompt edit and a measured false-alarm rate; the resolver catches 0 of 29 sampled Prior work lines [cut]",
+  "note": "Ported once from the open-work sheet. Lane: Sim Manager (plan), Roles lane (first PR). State: ruled 101c and 103a; first PR fed. PR none. The why is cut at 250 words; the full row is at the source line. Related step, only partly the same work: brief-claim-has-probe (todo), spawn-searches-existing-builds (doing).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 155, row id step:cite-resolver-one-home"
+}

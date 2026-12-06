@@ -1,0 +1,12 @@
+{
+  "id": "pr-3659-pin-a-write-time-log-for",
+  "title": "PR 3659 Pin a write-time log for a line added to the old notes",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 3659 Pin a write-time log for a line added to the old notes",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: draft; next: queued. PR 3659.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 100, row id PR 3659"
+}

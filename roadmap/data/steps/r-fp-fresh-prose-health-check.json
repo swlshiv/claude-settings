@@ -1,0 +1,12 @@
+{
+  "id": "r-fp-fresh-prose-health-check",
+  "title": "R-fp fresh-prose health check and update",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "R-fp fresh-prose health check and update",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 223, row id R-fp"
+}

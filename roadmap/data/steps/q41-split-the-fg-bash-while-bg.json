@@ -1,0 +1,12 @@
+{
+  "id": "q41-split-the-fg-bash-while-bg",
+  "title": "Q41 split the fg-bash-while-bg change out to the existing check: question owed with the measure (4 jobs open 43 to 48",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Q41 split the fg-bash-while-bg change out to the existing check: question owed with the measure (4 jobs open 43 to 48 days at 09:46 Dec 2; the new-check part of question 35 was built, the existing-check part waits on this) Plan: group-plans/clock-stamps-plan.md",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 50, row id Q41"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "ready-mcp-mark-guard-refuses-gh",
+  "title": "`ready-mcp-mark-guard` refuses `gh pr ready` on a PR with no draft run, and does not say how to proceed",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "`ready-mcp-mark-guard` refuses `gh pr ready` on a PR with no draft run, and does not say how to proceed. SORTED 2026-11-24 (Sim Manager pick, from the facts file): READY; PRs 3756, 3784, 3765 merged; remedy text open. Owner words kept: its refusal said 'no ready run passed on its current head' ; \"run the tool alone, read 'pass on' in its own step\" ; see also \"Nothing refuses piping the merge tool's output or chaining a write after it\"",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none. Related step, only partly the same work: ready-mcp-mark-guard (todo).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 479, row id step:ready-mcp-mark-guard-refuses-gh"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "merger-archives-lane",
+  "title": "Rewrite decision session-tiers' \"archiving lanes\" bullet in place: the session that merges or closes a lane's PR",
+  "status": "blocked",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Rewrite decision session-tiers' \"archiving lanes\" bullet in place: the session that merges or closes a lane's PR archives that lane, without asking (owner 18:35 CST Dec 3 in the Banchi Coordinator chat, word for word: \"archiving does not need my yes, you're coordinator\", answering Banchi's \"I didn't archive them because archiving needs your yes\"; Banchi inbox item fb-1835-1; his words name the coordinator, the wider scope \"any session that merges or closes a lane's PR\" is Banchi's reading and is filed as a reading)",
+  "note": "Ported once from the open-work sheet. Lane: Sim Manager. State: waits on his exact words, then rides hats PR 1's session-tiers edit. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 68, row id step:merger-archives-lane"
+}

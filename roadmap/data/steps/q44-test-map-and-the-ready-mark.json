@@ -1,0 +1,12 @@
+{
+  "id": "q44-test-map-and-the-ready-mark",
+  "title": "Q44 test map and the ready mark (asked 10:18 Dec 2): Linux leg with the wide pick, then the ready mark reads the draft",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Q44 test map and the ready mark (asked 10:18 Dec 2): Linux leg with the wide pick, then the ready mark reads the draft run; he asked 'why did i limit something to windows and mac os only' (answered from decision draft-until-reviewed line 19) Plan: group-plans/test-map-plan.md Plan: group-plans/test-map-plan-refuter2.md",
+  "note": "Ported once from the open-work sheet. Lane: Win-lint lane. State: merged as PR 4237 (a598f4bd75, 08:51 CST Dec 4); left: the follow-up (LINUX_NEEDS_SETUP gains lint/test_check_comment_narration.py, with a pin test), in build. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 53, row id Q44"
+}

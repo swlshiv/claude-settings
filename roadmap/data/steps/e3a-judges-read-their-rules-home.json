@@ -1,0 +1,12 @@
+{
+  "id": "e3a-judges-read-their-rules-home",
+  "title": "E3a judges read their rules' home sentences at run time by anchor",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "E3a judges read their rules' home sentences at run time by anchor; anchor lint first (about 30 lines); then judges read homes; examples and never-flag notes stay in the judge; covers the Q30 copy check; overlaps E3 [gate: after PR 3987] Owner words kept: \"approved\"",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 211, row id E3a"
+}

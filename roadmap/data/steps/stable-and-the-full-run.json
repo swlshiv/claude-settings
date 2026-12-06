@@ -1,0 +1,12 @@
+{
+  "id": "stable-and-the-full-run",
+  "title": "**Stable and the full run** (owner 11:04 CST Dec 3): plan `stable-full-run-plan.md` and",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "**Stable and the full run** (owner 11:04 CST Dec 3): plan `stable-full-run-plan.md` and `stable-full-run-plan-refuter.md` (REVISE) in group-plans. His 10:54 Dec 3 expectation (step:stable-from-complete-run): stable comes from a complete run of main (battle-tested) Owner words kept: Question 70 RULED 70a \"approved\" ; route, main's push run becomes the full run, goes against item 880 and \"turn off all mac runs for now\"",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: open. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 574, row id step:stable-and-the-full-run"
+}

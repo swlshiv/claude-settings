@@ -1,0 +1,12 @@
+{
+  "id": "r-rul-record-five-owner-rulings",
+  "title": "R-rul record five owner rulings with no home on main (from stale drafts): item 602 pick a (PR 3575, 24 h Opus-grant",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "R-rul record five owner rulings with no home on main (from stale drafts): item 602 pick a (PR 3575, 24 h Opus-grant limit); 'ya approved' 13:58 CST Nov 21 (PR 3770, file:// URL guard); own-778-a and own-777-a (PR 3328, update_trigger in a lane); own-755-a and own-756 (PR 3286, session rows)",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR 3286, 3328, 3575. Related step, only partly the same work: model-layout-to-table (doing), role-md-no-override-opus (doing), pr-3575-deadline-ask-census (doing).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 221, row id R-rul"
+}

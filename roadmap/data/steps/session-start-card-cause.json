@@ -1,0 +1,12 @@
+{
+  "id": "session-start-card-cause",
+  "title": "**Session-start card: cause PROVEN** (owner's test, about 18:30 CST Dec 3, by Mac mail 9ec8966581eb): removing only",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "**Session-start card: cause PROVEN** (owner's test, about 18:30 CST Dec 3, by Mac mail 9ec8966581eb): removing only `|mcp__(?!ccd_session__start_session$).*` from guard.py's PreToolUse matcher in settings.json stopped the card; he restored the file. Owner words kept: \"Session-start card is back\"",
+  "note": "Ported once from the open-work sheet. Lane: Mac lane. State: open. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 565, row id step:session-start-card-cause"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "skill-ios-apps-one-build-rule-re",
+  "title": "Skill `ios-apps` one-build rule read as Mac-wide: builders skipped their own app build because another session's",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Skill `ios-apps` one-build rule read as Mac-wide: builders skipped their own app build because another session's `xcodebuild` ran. Partly fixed: `SKILL.md:71` says each session at most one. Owner words kept: the heading still reads Mac-wide, and the builder brief lacks \"another session's build does not block yours\" ; see claude-settings-gripes-owner-decisions.md, entry \"No guard enforces the compile load gate, with \" Plan: group-plans/gripes-facts.md",
+  "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 525, row id step:skill-ios-apps-one-build-rule-re"
+}

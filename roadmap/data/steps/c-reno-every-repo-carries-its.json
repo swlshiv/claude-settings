@@ -1,0 +1,12 @@
+{
+  "id": "c-reno-every-repo-carries-its",
+  "title": "C-reno every repo carries its own renovate.json, set by the claude-settings standard (rule",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "C-reno every repo carries its own renovate.json, set by the claude-settings standard (rule verification-newest-that-passes; skill ci-hygiene), so Renovate catches each repo's own pins (e.g. Degen's Python 3.15 vs 3.14 dependency) [gate: the org move (done 03:20 Nov 27, per the org port relay: confirm Renovate was widened)]",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 403, row id C-reno"
+}

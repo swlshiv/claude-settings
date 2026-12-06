@@ -1,0 +1,12 @@
+{
+  "id": "q18-install-launchd-re-run-b8-7",
+  "title": "Q18 install_launchd re-run (B8.7): re-run janitor/install_launchd.py from main after the account move",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Q18 install_launchd re-run (B8.7): re-run janitor/install_launchd.py from main after the account move; the new plist was written but not reloaded [gate: order 5 (reload check with L8)] Owner words kept: owner 14:28 \"approved\" ; owner 14:49 CST Nov 25 \"Reload it\"",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 328, row id Q18"
+}

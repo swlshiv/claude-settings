@@ -1,0 +1,12 @@
+{
+  "id": "my-prior-work-brief-at-21",
+  "title": "[Needs plan] 21:50 CST Nov 25, Sim Manager: my prior-work brief at 21:29 told a Haiku agent the older Sim Manager",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "[Needs plan] 21:50 CST Nov 25, Sim Manager: my prior-work brief at 21:29 told a Haiku agent the older Sim Manager transcripts were in the claude-settings project folder; they are in ~/.claude/projects/-Users-NAME-Developer/. The agent reported them missing.",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 282, row id step:my-prior-work-brief-at-21"
+}

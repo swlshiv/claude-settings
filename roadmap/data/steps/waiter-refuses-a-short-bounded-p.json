@@ -1,0 +1,12 @@
+{
+  "id": "waiter-refuses-a-short-bounded-p",
+  "title": "`waiter` refuses a short bounded pause for a background line: about 01:00 CST 2026-11-24 the consultant started a",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "`waiter` refuses a short bounded pause for a background line: about 01:00 CST 2026-11-24 the consultant started a background command and needed its first output line; `waiter` refused one 8-second pause, so the session had to end its turn to read it. Owner words kept: likely the over-correction of the fix for \"No foreground-wait guard\" ; \"No foreground-wait guard\" ; consultant relay, owner 10:10 CST 2026-11-24 \"File them now\" ; consultant relay, owner 10:10 CST 2026-11-24 \"File them now\" Plan: group-plans/gripes-facts.md",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 480, row id step:waiter-refuses-a-short-bounded-p"
+}

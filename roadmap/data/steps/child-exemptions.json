@@ -1,0 +1,12 @@
+{
+  "id": "child-exemptions",
+  "title": "Child exemptions: an exemption names rule:<id> and states its reason, so it can be judged stale later (extends",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Child exemptions: an exemption names rule:<id> and states its reason, so it can be judged stale later (extends compliance-defined.md:5-11; slug repo-files-override-defaults) Owner words kept: owner 15:27 \"yes there should be an excuse\"",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 351, row id step:child-exemptions"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "sim-act-needs-own-lease",
+  "title": "a Home lane's design reviewer installed a build, changed appearance and folded Duo 3553660D at 07:52 Nov 29 while",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "a Home lane's design reviewer installed a build, changed appearance and folded Duo 3553660D at 07:52 Nov 29 while another session held its lease (sim-lease status named a different session); it broke that session's test run (two app kills). Third incident about 16:26 CST Dec 4 (Mac mail 0d8aaa528b4a, relayed from another repo's Sim Manager; a peer's words, unchecked): the same lane as 03:41 started `verdict sim-test --device pro` after a told hold, one minute after another session was given the Pro; it stopped the run itself; no build process was left (PR 4305), and the lease stayed the other session's. Its ask, not ruled: sim-test refuses to start, not just waits, when another session is queued ahead (for example a queue entry in the lease store only the queued session can take). Second incident 03:41 CST Dec 4 (Mac mail 983c741f8d4b): a session started `sim-test --device pro` while another session held the Pro lease, against a told hold; no run was broken. NO BUILD, the Mac lane's pick a at 21:46 CST Dec 4 after a plan and a refuter (not an owner word; he may overrule; Mac mail 53ab0983891c): no promise exists in code, sim-lease grants the simulator to the first live process that calls take, so all three incidents fit today's code; the parent stops promising simulators in chat and the chosen session runs sim-test at once; gives up priority; a later route is a git reservation with or after N22, after debt sim-reuse-takes-no-lease. REVERSED by the [cut]",
+  "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued. PR none. The why is cut at 250 words; the full row is at the source line.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 522, row id sim-act-needs-own-lease"
+}

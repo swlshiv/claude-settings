@@ -1,0 +1,12 @@
+{
+  "id": "sheet-check-sent-before-search",
+  "title": "the Sim Manager sent a `Sheet check:` line before its Grep twice on Dec 3 and 4 (roles lane, then win-lint lane, where",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "the Sim Manager sent a `Sheet check:` line before its Grep twice on Dec 3 and 4 (roles lane, then win-lint lane, where the claimed line did not exist); guard search-claim-matches-search passed both: 2 counted false passes; 3rd 10:32 Dec 5 (guard-split lane, wrong owner column, corrected)",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 311, row id step:sheet-check-sent-before-search"
+}

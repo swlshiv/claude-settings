@@ -1,0 +1,12 @@
+{
+  "id": "r-ready-subagent-r-ready",
+  "title": "R-ready-subagent (= R-ready-subagent widened): the ready-mark guard (hooks/guard_merge.py `_ready_pass_shas`) reads",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "R-ready-subagent (= R-ready-subagent widened): the ready-mark guard (hooks/guard_merge.py `_ready_pass_shas`) reads only the parent session's transcript, so a subagent's `merge N --ready` pass never lets it run `gh pr ready`: a subagent can never mark a PR ready (github-org-plan relay 03:20 Nov 27). [gate: order 12] Owner words kept: \"approved\" Plan: group-plans/ofci-gripes-crosscheck.md Plans: group-plans/github-org-plan.md",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 200, row id R-ready-subagent"
+}

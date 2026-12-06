@@ -1,0 +1,12 @@
+{
+  "id": "guard-split-ledger-notes-12",
+  "title": "Guard split ledger notes 12:05 Nov 29 (not built): stale \"home hooks/guard.py\" cites for HAIKU_ROLES at guard.py:2351",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Guard split ledger notes 12:05 Nov 29 (not built): stale \"home hooks/guard.py\" cites for HAIKU_ROLES at guard.py:2351 and :2357, mutate_guard.py:3293, :3605, :5057, mods/session-board/hooks/lib.mjs:386",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 484, row id step:guard-split-ledger-notes-12"
+}

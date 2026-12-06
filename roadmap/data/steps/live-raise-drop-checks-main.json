@@ -1,0 +1,12 @@
+{
+  "id": "live-raise-drop-checks-main",
+  "title": "a drop of the live judge-limit raises compares each constant with the installed stable first, and refuses when the",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "a drop of the live judge-limit raises compares each constant with the installed stable first, and refuses when the installed copy lacks the change the raise stood in for (Mac lane's near miss, 07:00 CST Dec 5: its live folder is 283 commits behind stable, so dropping the 23:03 Dec 4 raises after PR 4326 merged would shrink the live waits again; Mac mail 410b80c2df60)",
+  "note": "Ported once from the open-work sheet. Lane: Mac lane. State: queued (guard owed). PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 665, row id step:live-raise-drop-checks-main"
+}

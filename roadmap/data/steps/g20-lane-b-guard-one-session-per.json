@@ -1,0 +1,12 @@
+{
+  "id": "g20-lane-b-guard-one-session-per",
+  "title": "G20 lane B guard one-session-per-pr (guard_merge.py",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "G20 lane B guard one-session-per-pr (guard_merge.py; the draft gap), plus the local session key [gate: Sim Manager pick 21:44 (undoable): Q1 (a) a `Session:` line written at PR creation, with group-20-refuter G1 (no key: pass, no read), G2...] Plan: group-plans/group-20-plan.md, group-plans/group-20-lane-b-plan-nov29.md",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 400, row id G20"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "long-lived-process-rule-wording",
+  "title": "rule outcomes-mechanize-rules reads as a bar on any long-lived process though it covers our own tracking, logging and",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "rule outcomes-mechanize-rules reads as a bar on any long-lived process though it covers our own tracking, logging and timers (his 13:30 Dec 2: 'it's a gap though that it was worded so difficultly')",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 197, row id step:long-lived-process-rule-wording"
+}

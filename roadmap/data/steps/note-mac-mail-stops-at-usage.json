@@ -1,0 +1,12 @@
+{
+  "id": "note-mac-mail-stops-at-usage",
+  "title": "owner 01:28 CST Dec 5, 2026, by Mac mail 375081fdab24: \"btw let the windows lane know that once the load brake hits the",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "owner 01:28 CST Dec 5, 2026, by Mac mail 375081fdab24: \"btw let the windows lane know that once the load brake hits the final brake threshold we'll turn oft the mail service from our side so that way its messages sent to you don't send / rewake you -- make sense?\" (the Mac lane's read: he means the usage brake's hard stop, 97% on the Mac account; the Mac lane then stops its mail waiter; my mail queues unread until the weekly reset, Dec 9 13:00 CST, or his restart; what the Mac lane holds waits; owner questions then go to him in this chat)",
+  "note": "Ported once from the open-work sheet. Lane: Sim Manager. State: standing. PR none. The sheet line fused a second row, PR 4340 (merged Dec 5), which is left out.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 663, row id note:mac-mail-stops-at-usage-hard-stop"
+}

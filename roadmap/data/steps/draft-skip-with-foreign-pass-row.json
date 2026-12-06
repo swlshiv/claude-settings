@@ -1,0 +1,12 @@
+{
+  "id": "draft-skip-with-foreign-pass-row",
+  "title": "the merge tool wrongly reads a draft head as red when its workflow runs all skipped by the draft guard AND any",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "the merge tool wrongly reads a draft head as red when its workflow runs all skipped by the draft guard AND any unrelated passing check row sits on the head (a dependabot row is enough): merge/merge.py head_check_red (about :5675) exempts the \"skipped, no job ran\" entry only when the red text starts with NO_CHECK_RAN, and one passing row removes NO_CHECK_RAN",
+  "note": "Ported once from the open-work sheet. Lane: Mac lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 560, row id step:draft-skip-with-foreign-pass-row"
+}

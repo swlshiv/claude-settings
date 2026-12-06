@@ -1,0 +1,12 @@
+{
+  "id": "no-named-reader-for-false-alarm",
+  "title": "No named reader for false-alarm claims in guard.log (consultant, 20:53 CST 2026-11-24, relay, not owner-typed)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "No named reader for false-alarm claims in guard.log (consultant, 20:53 CST 2026-11-24, relay, not owner-typed): `guard-outcome <rule> false-alarm` writes a claim line to guard.log, but only a hand run of `lint/guard_log_report.py --outcomes` reads it.",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 425, row id step:no-named-reader-for-false-alarm"
+}

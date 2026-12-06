@@ -1,0 +1,12 @@
+{
+  "id": "hook-changes-live",
+  "title": "~/.claude/settings.json becomes a real file that the install rewrites in place after each tree swap, so running",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "~/.claude/settings.json becomes a real file that the install rewrites in place after each tree swap, so running sessions pick up hook and timeout changes (owner go 02:05 CST Dec 4, 2026, Mac id fb-0205-1, Mac mail 285917bacc8a; Mac probe 01:45 on Claude Code 2.1.335: in-place write and write-then-rename seen in about 3 s, a timeout change in 5 to 9 s, a link swap never); built by the Mac Sim Manager after step:judge-hooks-app-limit's first PR merges; PC probe running, result `hook-changes-live-pc-probe-result.md`; it is also the trigger for the second PR of step:judge-hooks-app-limit Plans: group-plans/hook-changes-live-pc-probe-brief.md",
+  "note": "Ported once from the open-work sheet. Lane: Mac lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 308, row id step:hook-changes-live"
+}

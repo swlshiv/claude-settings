@@ -1,0 +1,12 @@
+{
+  "id": "retire-code-check-git-exit-debt",
+  "title": "retire debt code-check-git-exit-ignored with a dispatch-run cite that ends success",
+  "status": "blocked",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "retire debt code-check-git-exit-ignored with a dispatch-run cite that ends success; held as a draft while checks-macos was red on main's full runs (proven gone 09:18 Dec 3, run 47125787030); the remaining hold was the Windows shard red, fixed by PR 4206 (merged)",
+  "note": "Ported once from the open-work sheet. Lane: Win-lint lane. State: held. PR 4178.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 540, row id step:retire-code-check-git-exit-debt"
+}

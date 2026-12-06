@@ -1,0 +1,12 @@
+{
+  "id": "dashboard-plan",
+  "title": "his question whether one master interactive dashboard for each repo is the better route",
+  "status": "blocked",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "his question whether one master interactive dashboard for each repo is the better route; plan group-plans/dashboard-plan.md, refuter dashboard-plan-refuter.md (HOLDS WITH CHANGES; finds his Nov 22 words in decision gripe-loop: no claude-settings page was asked for) Plan: group-plans/dashboard-plan-refuter.md",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: held. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 185, row id step:dashboard-plan"
+}

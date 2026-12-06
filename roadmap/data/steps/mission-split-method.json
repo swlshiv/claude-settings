@@ -1,0 +1,12 @@
+{
+  "id": "mission-split-method",
+  "title": "MISSION split-method: one written, mechanized method for splitting a big file or job, kept in the ci-hygiene skill (or",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "MISSION split-method: one written, mechanized method for splitting a big file or job, kept in the ci-hygiene skill (or a wider hygiene skill) and the builder prompt, so every later split follows it (owner 17:35 Nov 28: \"an overarching feed / mission ... how to do splits mechanizably / defensibly for claude-settings ... ingrain it into a broader hygiene skill or ci-hygiene and essentially develop splitting efficiciencies\"; 17:39: \"tie it to a mission explicitly\"). [gate: places when: one Opus plan covers all three, order (owner 10:38 CST Nov 25): /ci-hygiene \"needs a drastic update first too of course\"...] Owner words kept: Q47-E2 \"a structure is a standing rule\" ; its plan claude-settings-group-plans/guard-split-plan.md says \"fix the practice, not the size\" ; \"Split CI job checks-hooks into smaller checks\" ; /ci-hygiene \"needs a drastic update first too of course\" ; \"expanding it to be called check-hygiene and its scope expanded to be able to cover everything that takes time in any of my repos, or if they should all be separate skills in tehe same repo so that way a targeted clean of just ci in a repo can occur\" ; 10:07 CST Nov 25 \"are we doing a good job at ensuring files are small and spliced ... best in efficiency at allowing multiple agents to work on the same area at once ... maybe send a plan and refuter through this?\" ; 11:07 CST Nov 23 \"the work done here then trickles down into all my repos via skills like [cut]",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none. The why is cut at 250 words; the full row is at the source line.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 599, row id step:mission-split-method"
+}

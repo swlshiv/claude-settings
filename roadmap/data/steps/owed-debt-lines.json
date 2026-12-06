@@ -1,0 +1,12 @@
+{
+  "id": "owed-debt-lines",
+  "title": "Sim Manager's carried owed lines, none found on the sheet or main: the degen question-form gap (degen page item 429)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Sim Manager's carried owed lines, none found on the sheet or main: the degen question-form gap (degen page item 429); a line for briefs that order full local suite runs Owner words kept: 'daily-sweep: the lane worker checks the sweep log'",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 194, row id step:owed-debt-lines"
+}

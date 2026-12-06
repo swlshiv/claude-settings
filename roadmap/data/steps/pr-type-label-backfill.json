@@ -1,0 +1,12 @@
+{
+  "id": "pr-type-label-backfill",
+  "title": "one-time backfill of type labels on the open PRs: yes (his 10:36 Nov 30), dry-run list first, its own later step placed",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "one-time backfill of type labels on the open PRs: yes (his 10:36 Nov 30), dry-run list first, its own later step placed in the queue with him (71 of 74 open PRs unlabelled at 10:28 Nov 30); state labels for closed PRs and old drafts are item status-labels",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 12, row id step:pr-type-label-backfill"
+}

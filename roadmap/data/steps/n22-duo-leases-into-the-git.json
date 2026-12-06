@@ -1,0 +1,12 @@
+{
+  "id": "n22-duo-leases-into-the-git",
+  "title": "N22 Duo leases into the git family",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "N22 Duo leases into the git family; richer sim-lease status or drop (A7.3, A6.7); overlaps GhLock retirement, Compile lease lane, Q4 resource-manager hat, T4 l256 sim-test --help boots the Duo, T4 l258 sim-lease cannot take a chosen Duo slot [gate: after N3 part]",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 235, row id N22"
+}

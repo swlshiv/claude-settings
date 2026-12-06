@@ -1,0 +1,12 @@
+{
+  "id": "owner-yesno-not-picked",
+  "title": "an owner yes/no ask on an exact act is never closed by a session's pick",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "an owner yes/no ask on an exact act is never closed by a session's pick; only his typed answer closes it (Mac lane's mistake, 02:17 CST Dec 4: it answered the owner's 89e yes/no ask with its own pick, \"move none\"; harm: an owner ask on an act settled without his word; Mac mail 410b80c2df60)",
+  "note": "Ported once from the open-work sheet. Lane: unassigned. State: queued (guard owed, rule building-mistake-names-its-guard). PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 664, row id step:owner-yesno-not-picked"
+}

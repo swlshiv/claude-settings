@@ -1,0 +1,12 @@
+{
+  "id": "k45-page-wake-retry-designer",
+  "title": "K45 page wake retry, designer before and design reviewer after (B9.2)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "K45 page wake retry, designer before and design reviewer after (B9.2); owner 18:29: it runs by itself [gate: after N8]",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 408, row id K45"
+}

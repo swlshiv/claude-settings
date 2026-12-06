@@ -1,0 +1,12 @@
+{
+  "id": "owner-started-resume-has-no-forc",
+  "title": "Owner-started resume has no forced handoff read (owner 16:46 Nov 28): a session he starts and tells to read a handoff",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Owner-started resume has no forced handoff read (owner 16:46 Nov 28): a session he starts and tells to read a handoff can skip or fake the read; a spawned session is forced onto its brief and a compacted one onto the handoff reader. [gate: order 4] Owner words kept: \"i think i siad that sessions when they spawn their sessions read their briefs/files in full, but actually, i don't think so, i think they face the same problem, and maybe also need the enforcement of the audit reading hook\" ; So this line's claim that \"a spawned session is forced onto its brief\"",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 203, row id step:owner-started-resume-has-no-forc"
+}

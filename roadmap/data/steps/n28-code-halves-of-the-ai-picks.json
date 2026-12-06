@@ -1,0 +1,12 @@
+{
+  "id": "n28-code-halves-of-the-ai-picks",
+  "title": "N28 code halves of the AI-picks section, store-it hook, merged-step notice, page-writer-known (A5.1, A5.2, A5.4, A5.5)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "N28 code halves of the AI-picks section, store-it hook, merged-step notice, page-writer-known (A5.1, A5.2, A5.4, A5.5) [gate: after N18]",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 175, row id N28"
+}

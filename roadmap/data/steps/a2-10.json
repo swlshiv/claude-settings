@@ -1,0 +1,12 @@
+{
+  "id": "a2-10",
+  "title": "A2.10: brief templates name the checks a change will hit (folds in G4, the brief-reviewer checklist, about 15% of",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "A2.10: brief templates name the checks a change will hit (folds in G4, the brief-reviewer checklist, about 15% of round-1 findings); overlaps F29, K39 PR template copies, K40 brief rulings port, N20 brief templates, Lane pr-body-rule-lines-known, record-writer checklist, G5 [gate: order 8] Owner words kept: owner 15:14 \"absolutely important\" ; \"very clear, templatized briefs for all of our agents ... in lockstep with both my own principles + the checks\" ; plan \"granted\" ; \"ought to be reiterated in each builder ... planners/builders\" ; \"briefs are also given the current handoff/context of that session maybe notes/feedbacks/rulings-only-in-chat-of-session at that time in a relevant manner only so that it's still mechanized but it's kinda more tailored just like how I want that one hook tailored in the same fashion\" Plans: group-plans/agent-brief-templates-plan.md",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 163, row id step:a2-10"
+}

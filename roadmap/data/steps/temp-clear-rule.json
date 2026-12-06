@@ -1,0 +1,12 @@
+{
+  "id": "temp-clear-rule",
+  "title": "a rule or guard that nothing a later step needs lives in Temp or the scratchpad, and find what clears Temp (TEMP WIPE",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "a rule or guard that nothing a later step needs lives in Temp or the scratchpad, and find what clears Temp (TEMP WIPE 20:55:08 Nov 30: nearly all of Temp removed, cause still unknown after five reads; a merge-fresh tree not of our lanes appeared in Temp about 21:41)",
+  "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 514, row id step:temp-clear-rule"
+}

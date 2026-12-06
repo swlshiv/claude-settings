@@ -1,0 +1,12 @@
+{
+  "id": "qm4-question-m4-mac-lane-mail",
+  "title": "QM4 **QUESTION M4** (Mac lane, mail 46137f02c1b1, replaces M1): how a debt retires when its proof runs only on one kind",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "QM4 **QUESTION M4** (Mac lane, mail 46137f02c1b1, replaces M1): how a debt retires when its proof runs only on one kind of machine. a (Mac pick) a test wrapper that exits 77 reads \"unknown\" for every repo; b also a retire-run comment; c Degen uses the self-hosted Mac runner (owner act). With the owner. Owner words kept: his words on M1 to M3 are in the owner-decisions file under 'Moved from the open sheet, Dec 3 cleanup' ; \"b, and measure first in one throwaway cloud session\"",
+  "note": "Ported once from the open-work sheet. Lane: Mac lane. State: open. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 558, row id QM4"
+}

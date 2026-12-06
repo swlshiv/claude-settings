@@ -1,0 +1,12 @@
+{
+  "id": "pr-4123-update-dependency",
+  "title": "PR 4123 Update dependency anthropics/claude-code to v2.1.329",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 4123 Update dependency anthropics/claude-code to v2.1.329 Also on the sheet, line 300: PR 4123 dependency bump anthropics/claude-code to v2.1.328 (only file settings.json; labelled 01:52 Dec 2; no next act stated)",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: draft; next: queued. PR 4123.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 76, row id PR 4123"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "fb-1529-1-parked-items-return-to",
+  "title": "fb-1529-1 parked items return to the gripes pool, and items without builder answers go to the owner for a plan",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "fb-1529-1 parked items return to the gripes pool, and items without builder answers go to the owner for a plan",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 601, row id fb-1529-1"
+}

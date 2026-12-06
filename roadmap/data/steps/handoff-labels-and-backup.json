@@ -1,0 +1,12 @@
+{
+  "id": "handoff-labels-and-backup",
+  "title": "(no step file yet): label each handoff (title or role, repo, date) in its name or an index",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "(no step file yet): label each handoff (title or role, repo, date) in its name or an index; keep live handoffs and a paused lane's side files in a private git repo (claude-settings is public); prune stale ones (1,025 files back to Oct 7; the sweep removes only markers) [gate: after Lanes hold non-live content (order 2; plan 17:39 placing list)]",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 206, row id handoff-labels-and-backup"
+}

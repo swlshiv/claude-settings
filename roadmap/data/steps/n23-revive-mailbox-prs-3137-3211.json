@@ -1,0 +1,12 @@
+{
+  "id": "n23-revive-mailbox-prs-3137-3211",
+  "title": "N23 revive mailbox PRs 3137, 3211 (both closed unmerged), 2890",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "N23 revive mailbox PRs 3137, 3211 (both closed unmerged), 2890; record the mailbox ruling (A8.1, A8.2, A8.3); overlaps B9.3 order against PR 3270, N24, N25, Messaging via git goes to the role lane, Stale idle drafts nobody revives [gate: draft PR 3270 is a gate] Owner words kept: drop the \"more work attached\" ; owner 14:16 CST Nov 23 \"yes it's still wanted\" ; \" messages to Sim Manager came without the simulator UDID, or relayed by a coordinator instead of sent by the agent that held the lease. At 19:07 a guard refused the Home Winix builder's own \" ; \"Feedback-inbox Stop check demands a repo send the owner has paused\" ; \"SendMessage has no read receipt\" ; \"another will be leaving the claude code messaging system for using the git messaging system instead\" ; \"parallelism-no-mid-task-talk\" Plan: group-plans/ofci-gripes-crosscheck.md",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR 3270. Related step, only partly the same work: mail-guards-read-send-message (doing), mail-read-receipt (doing).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 240, row id N23"
+}

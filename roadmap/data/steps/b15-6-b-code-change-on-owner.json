@@ -1,0 +1,12 @@
+{
+  "id": "b15-6-b-code-change-on-owner",
+  "title": "B15.6 B code change on owner item 894",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "B15.6 B code change on owner item 894; H2 expiry after H1; H3 wire --next-debt and --debt-flow",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 393, row id B15.6"
+}

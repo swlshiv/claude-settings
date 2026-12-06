@@ -1,0 +1,12 @@
+{
+  "id": "resume-audit-guard-and-plan-chec",
+  "title": "Resume-audit guard and plan check against past rulings: (a) a resumed session runs its handoff audit before its first",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Resume-audit guard and plan check against past rulings: (a) a resumed session runs its handoff audit before its first build spawn [gate: after E3a] Owner words kept: \"ya def let sim manager know\" ; b \"probs a good idea\"",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 212, row id step:resume-audit-guard-and-plan-chec"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "one-shared-playwright-package-fo",
+  "title": "One shared Playwright package for every repo (owner 21:55 CST Nov 28: \"It ought to be in my view and I believe at one",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "One shared Playwright package for every repo (owner 21:55 CST Nov 28: \"It ought to be in my view and I believe at one point was discussed to do so\"): today each repo needs its own copy in node_modules Owner words kept: Home has none, so its page export prints \"check_designs: unknown: playwright is not installed here\" ; shoot-is-one-shared-command, \"Each repo keeps only a config\" ; PR 644 merged Oct 27 \"One shared Playwright setup with no apt step\" ; PR 2001 closed unmerged Nov 8 \"Lane lint runs the guard suite after the shared Playwright install\" ; PR 307 merged Oct 10, record \"worktree setup is per repo\"",
+  "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 524, row id step:one-shared-playwright-package-fo"
+}

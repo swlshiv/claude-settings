@@ -1,0 +1,12 @@
+{
+  "id": "q27-5-which-other-10-repos-adopt",
+  "title": "Q27.5 which other 10 repos adopt claude-settings Owner words kept: owner 18:39 CST Nov 25 \"approved\"",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Q27.5 which other 10 repos adopt claude-settings Owner words kept: owner 18:39 CST Nov 25 \"approved\" ; a session-start line \"this repo lags claude-settings: N items\" ; N items\") and asked \"how would that be measured?\"",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: planning. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 34, row id Q27.5"
+}

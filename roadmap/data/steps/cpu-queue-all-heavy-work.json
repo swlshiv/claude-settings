@@ -1,0 +1,12 @@
+{
+  "id": "cpu-queue-all-heavy-work",
+  "title": "CPU queue for every heavy run, route 9a (existing GitStore, git on every system)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "CPU queue for every heavy run, route 9a (existing GitStore, git on every system); Step 1 PR 4111 and Step T PR 4183 merged; Step G is PR 4192 (stopped red after its ready pass on five fixed numbers; lane fix: restore two old lines, drop random backoff and daily prune); counted incidents of heavy runs ordered by hand: OFCI, 20:55 to 22:27 CST Dec 3: three lanes share one PC for Excel ready steps of 15 to 17 min, the order changed 6 times in 92 min by coordinator relay, and holds kept one lane off the PC for 190 min in all (OFCI coordinator gripe fb-1105-1, 01:00 CST Dec 4; ask: a heavy run waits its turn by itself, first come first served); claude-settings Dec 3 to 4: the one ready-pass slot is handed out by Sim Manager messages; note: a per-machine pass lock was not approved (his 09:05 Dec 1 words, PR 4130 held), so the later steps of this queue are the route Owner words kept: owner 12:20 Nov 29 \"approved\" Plan: group-plans/cpu-queue-plan.md, group-plans/cpu-queue-windows-measure-refuter.md, group-plans/load-no-brake-refusal.md Plan: group-plans/cpu-queue-refuter.md (PR field note: Step G PR 4192 merged; later steps open) Plans: group-plans/pass-load-plan.md",
+  "note": "Ported once from the open-work sheet. Lane: Machine lane. State: proof missing. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 7, row id step:cpu-queue-all-heavy-work"
+}

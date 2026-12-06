@@ -1,0 +1,12 @@
+{
+  "id": "start-session-model-cap",
+  "title": "refuse a start_session whose model is missing or above Sonnet unless the owner names the model (from Degen Coordinator",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "refuse a start_session whose model is missing or above Sonnet unless the owner names the model (from Degen Coordinator by Mac mail 23:44 CST Dec 3; incident: Degen started three lanes with no `model`, so they ran Opus 5.5; the agent-role-model guard checks Agent spawns... OWNED by Sim Manager - Gmail (Mac) since 22:28 CST Dec 4, 2026: the owner asked that the Mac parent build it with its own subagents (\"this is something id want landed here faster with ur own subagents\", relayed by Mac mail d2611452ebe6, a peer's relay of his words); he rejected switching models after the call, since it wastes Opus tokens; a Plan agent there weighs the routes.",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 597, row id step:start-session-model-cap"
+}

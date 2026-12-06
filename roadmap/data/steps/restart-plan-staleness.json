@@ -1,0 +1,12 @@
+{
+  "id": "restart-plan-staleness",
+  "title": "Restart plan staleness (owner 17:22 Nov 28: \"i wonder if this",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Restart plan staleness (owner 17:22 Nov 28: \"i wonder if this ... itself is extremely stale now\"): docs/plans/restart-plan.md, R1-R45, last rewritten Nov 11. Sonnet audit of each ruling against main and newer owner words: still true, superseded (by what), or dead [gate: after R2 (plan 17:39 placing list)]",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 208, row id step:restart-plan-staleness"
+}

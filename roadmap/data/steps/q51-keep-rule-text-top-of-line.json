@@ -1,0 +1,12 @@
+{
+  "id": "q51-keep-rule-text-top-of-line",
+  "title": "Q51 keep rule text top of line (his 13:56 Dec 2 reply to 50a: input and output text is a direct contributor to token",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Q51 keep rule text top of line (his 13:56 Dec 2 reply to 50a: input and output text is a direct contributor to token cost): the wider idea, question owed, no home on main yet",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 54, row id Q51"
+}

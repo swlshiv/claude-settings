@@ -1,0 +1,12 @@
+{
+  "id": "private-repos-no-ci-and-remote-b",
+  "title": "[T5] private-repos-no-ci and remote-branch retirement notes: the two owner notes need a records home",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "[T5] private-repos-no-ci and remote-branch retirement notes: the two owner notes need a records home; overlaps R-rul, overlaps C-ci, overlaps T4 no shared tool retires remote branches, overlaps T4 nothing reminds a private repo when CI returns Owner words kept: gripes titles 'private-repos-no-ci' ; gripes titles 'private-repos-no-ci' and 'Remote branch retirement'",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 276, row id step:private-repos-no-ci-and-remote-b"
+}

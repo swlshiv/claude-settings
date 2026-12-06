@@ -1,0 +1,12 @@
+{
+  "id": "stale-idle-drafts-nobody-revives",
+  "title": "Stale idle drafts nobody revives: PR 3709, 3286, 3328, 3659, 3270, 3581, 3582 (each gates a Roles item)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Stale idle drafts nobody revives: PR 3709, 3286, 3328, 3659, 3270, 3581, 3582 (each gates a Roles item); revive or close each; decide once per draft: revive, re-port or close [gate: order 14 (one decision per draft: revive, re-port onto split modules, or close)]",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR 3709. Related step, only partly the same work: model-layout-to-table (doing), role-md-no-override-opus (doing), pr-3581-lane-ack-question-revive (doing), pr-3582-task-options-departs (doing).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 473, row id step:stale-idle-drafts-nobody-revives"
+}

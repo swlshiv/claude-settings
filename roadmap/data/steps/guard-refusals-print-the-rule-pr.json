@@ -1,0 +1,12 @@
+{
+  "id": "guard-refusals-print-the-rule-pr",
+  "title": "[T5] guard refusals print the rule prefix twice: guard refusals print the rule prefix twice",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "[T5] guard refusals print the rule prefix twice: guard refusals print the rule prefix twice",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 499, row id step:guard-refusals-print-the-rule-pr"
+}

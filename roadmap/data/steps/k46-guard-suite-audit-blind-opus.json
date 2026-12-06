@@ -1,0 +1,12 @@
+{
+  "id": "k46-guard-suite-audit-blind-opus",
+  "title": "K46 guard-suite audit: blind Opus plan, refuter, fix lanes (C1)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "K46 guard-suite audit: blind Opus plan, refuter, fix lanes (C1) [gate: order 13] Plans: group-plans/guard-suite-blind-plan.md, group-plans/guard-suite-consultant-eval.md, group-plans/guard-suite.md",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 470, row id K46"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "checks-job-slow",
+  "title": "the `checks` CI job ran 43 min on PR 4067 and about 42 min on PR 4075 (Roles lane reports, Nov 29 morning, 2 samples",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "the `checks` CI job ran 43 min on PR 4067 and about 42 min on PR 4075 (Roles lane reports, Nov 29 morning, 2 samples, under load from four lanes); it sets the wait of every PR. Read where the time goes before any fix Plan: group-plans/checks-job-measure-nov29.md Plans: group-plans/checks-split-jobs.tsv, group-plans/checks-split-split-brief.md, group-plans/checks-split-split-plan.md, group-plans/checks-split-steps.tsv, group-plans/claude-settings-check-value-audit.md",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: in build. PR 3973.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 422, row id checks-job-slow"
+}

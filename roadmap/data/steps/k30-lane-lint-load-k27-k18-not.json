@@ -1,0 +1,12 @@
+{
+  "id": "k30-lane-lint-load-k27-k18-not",
+  "title": "K30 lane-lint load: K27/K18 not dependencies",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "K30 lane-lint load: K27/K18 not dependencies. Plan+refuter (22:03): the ruled 4/CPU refusal trips at 60 and would have refused no lint tonight (lagging load); lever: lints share workers when others run (~5 lines in ci_job_run, unmeasured). Sim Manager pick 22:04: hold the refusal [gate: idle hour]",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 367, row id K30"
+}

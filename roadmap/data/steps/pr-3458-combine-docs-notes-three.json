@@ -1,0 +1,12 @@
+{
+  "id": "pr-3458-combine-docs-notes-three",
+  "title": "PR 3458 Combine docs notes: three lanes (2)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 3458 Combine docs notes: three lanes (2)",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: draft; next: no item on the sheet. PR 3458.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 117, row id PR 3458"
+}

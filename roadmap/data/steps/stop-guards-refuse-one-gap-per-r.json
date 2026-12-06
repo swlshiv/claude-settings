@@ -1,0 +1,12 @@
+{
+  "id": "stop-guards-refuse-one-gap-per-r",
+  "title": "[T4] Stop guards refuse one gap per round: Stop guards refuse one gap per round",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "[T4] Stop guards refuse one gap per round: Stop guards refuse one gap per round; want one Stop that lists every gap",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 253, row id step:stop-guards-refuse-one-gap-per-r"
+}

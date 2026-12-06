@@ -1,0 +1,12 @@
+{
+  "id": "guard-suite-in-local-lane-lint",
+  "title": "Guard suite in local lane lint (the goal of closed PR 2001): a guard-touching lane lint ends unknown and the guard",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Guard suite in local lane lint (the goal of closed PR 2001): a guard-touching lane lint ends unknown and the guard suites run on CI only (debt guard-lane-lint-unknown); the guard shards take NODE_PATH from the CI workspace [gate: plan with the shared Playwright package line (machine)] Owner words kept: owner 22:09 Nov 28 \"I'd review this and add it to open work if of value\"",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 295, row id step:guard-suite-in-local-lane-lint"
+}

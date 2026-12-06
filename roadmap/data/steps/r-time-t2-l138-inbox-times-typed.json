@@ -1,0 +1,12 @@
+{
+  "id": "r-time-t2-l138-inbox-times-typed",
+  "title": "R-time (= T2 l138 inbox times typed from memory, not from now-central): flag an HH:MM CST/CDT in an outgoing",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "R-time (= T2 l138 inbox times typed from memory, not from now-central): flag an HH:MM CST/CDT in an outgoing SendMessage or report that is later than now-central (Degen and Sim Manager both wrote future times 02:44-02:53 Nov 26). Third incident, owner 10:06 CST Dec 4 by the ops_handbook session (\"send this gripe to sim manager - windows\"): a session wrote \"00:45 CST\" from memory into a committed file (tests/results/wave2/model-compare.json in another repo; real time 00:37, commit stamped 00:37:15; a fix verifier caught it after merge). Widen the check to file contents: flag a CST/CDT clock time in a Write, Edit or committed file that is later than the write or commit time, or not filled by `now-central --fill`",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued; 3 incidents. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 216, row id R-time"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "ci-wait-opens-on-draft-push",
+  "title": "the CI-wait Stop check (stall_watch) opens a wait only on `gh pr ready`, not on a draft push whose runs gate a slot ask",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "the CI-wait Stop check (stall_watch) opens a wait only on `gh pr ready`, not on a draft push whose runs gate a slot ask; that left PR 4194 idle from 07:27 to 11:47 CST Dec 3; extends stall_watch, no new guard",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 292, row id step:ci-wait-opens-on-draft-push"
+}

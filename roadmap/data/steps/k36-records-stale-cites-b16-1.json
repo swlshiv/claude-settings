@@ -1,0 +1,12 @@
+{
+  "id": "k36-records-stale-cites-b16-1",
+  "title": "K36 records: stale cites (B16.1)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "K36 records: stale cites (B16.1) [gate: after N9]",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 370, row id K36"
+}

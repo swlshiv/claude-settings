@@ -1,0 +1,12 @@
+{
+  "id": "gripe-ready-pass-redirected-not",
+  "title": "the ready-mark guard counts a pass line only from the ready call's own result, its task `.output` file, or a completed",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "the ready-mark guard counts a pass line only from the ready call's own result, its task `.output` file, or a completed notice (hooks/guard_merge.py:2788-2821; decision ready-mcp-mark-guard line 9: \"A pass in another file ... count for nothing\"); a pass run in the background with its output redirected to another file is not counted, though it ran, passed and pushed. 1 incident: PR 4277, 14:33 to 15:32 CST Dec 4 (the Sim Manager's pass wrote to a scratchpad file; the mark was refused twice; the owner's `override 15m` lifted it; owner 15:30: \"why did the compound command work and then the guard not count it that sounds like a gap of its own?\"). Proposal from the audit (untested): count a Read of a file whose basename is in the ready call's command text, keeping the head-sha check; note ready-mark-other-file-pass holds the opposite worry",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: gripe, 1 incident; not fed. PR none. Related step, only partly the same work: ready-mcp-mark-guard (todo).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 544, row id gripe:ready-pass-redirected-not-counted"
+}

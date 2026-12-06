@@ -1,0 +1,12 @@
+{
+  "id": "agents-in-a-worktree-refused-sim",
+  "title": "[T4] agents in a worktree refused sim-test: agents in a worktree are refused sim-test",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "[T4] agents in a worktree refused sim-test: agents in a worktree are refused sim-test",
+  "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 535, row id step:agents-in-a-worktree-refused-sim"
+}

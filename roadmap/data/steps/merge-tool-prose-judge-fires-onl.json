@@ -1,0 +1,12 @@
+{
+  "id": "merge-tool-prose-judge-fires-onl",
+  "title": "Merge tool prose judge fires only at merge, after lane-lint PASS: it flagged 5 unbacked lines in a decision record that",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Merge tool prose judge fires only at merge, after lane-lint PASS: it flagged 5 unbacked lines in a decision record that lane-lint had passed. Fix: run the prose judge in `--lane-lint`. (Degen Coordinator - Gmail, 2026-11-25)",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 439, row id step:merge-tool-prose-judge-fires-onl"
+}

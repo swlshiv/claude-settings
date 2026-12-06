@@ -1,0 +1,12 @@
+{
+  "id": "mac-lane-open-prs",
+  "title": "**Mac lane open PRs**: PR 4211 (node -e reader",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "**Mac lane open PRs**: PR 4211 (node -e reader; merges only on the owner's typed yes, question M3); PR 4214 (STE lint action 0xE9-name fix, draft); PR 4184 (nine read-only allow forms; waits for the owner's say).",
+  "note": "Ported once from the open-work sheet. Lane: Mac lane. State: open. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 557, row id step:mac-lane-open-prs"
+}

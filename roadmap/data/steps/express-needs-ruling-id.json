@@ -1,0 +1,12 @@
+{
+  "id": "express-needs-ruling-id",
+  "title": "`merge --express` refused PR 4037: it wants a `Ruling: <id>` line and the owner's 20:14 CST Nov 28 grant has no",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "`merge --express` refused PR 4037: it wants a `Ruling: <id>` line and the owner's 20:14 CST Nov 28 grant has no ruled-store id (lane worker 02:59 Nov 29; merged the normal way)",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 423, row id express-needs-ruling-id"
+}

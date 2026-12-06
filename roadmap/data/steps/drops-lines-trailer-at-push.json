@@ -1,0 +1,12 @@
+{
+  "id": "drops-lines-trailer-at-push",
+  "title": "(no step file yet): a push-time guard calls lint/check_silent_undo.py's `misplaced` hint (reuse, no copy) and refuses a",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "(no step file yet): a push-time guard calls lint/check_silent_undo.py's `misplaced` hint (reuse, no copy) and refuses a push whose `Drops-lines:` line sits outside the last paragraph with Co-Authored-By (mistake: PR 3988 test-author, Nov 26; cost a fix-check round and a ready run). [gate: order 7]",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 461, row id drops-lines-trailer-at-push"
+}

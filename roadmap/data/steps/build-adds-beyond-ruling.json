@@ -1,0 +1,12 @@
+{
+  "id": "build-adds-beyond-ruling",
+  "title": "HIGH for roles after PR 4150: a plan lists each thing it adds beyond the owner's quoted words and round 1 reads the",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "HIGH for roles after PR 4150: a plan lists each thing it adds beyond the owner's quoted words and round 1 reads the diff against those words (his 'i should at least be alerted we're changing direction')",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 180, row id step:build-adds-beyond-ruling"
+}

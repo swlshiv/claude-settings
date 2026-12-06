@@ -1,0 +1,12 @@
+{
+  "id": "pr3988-exit-path-gaps",
+  "title": "PR 3988 merged past his hold",
+  "status": "blocked",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 3988 merged past his hold; exit-path read PASS; still not stopped: a second INT during the stop, SIGKILL, os._exit, SIGQUIT (helpers end themselves within 300 s; PR 4069 fixed SIGHUP and the first INT); Windows: no CI job runs this test file",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: waiting on owner. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 14, row id step:pr3988-exit-path-gaps"
+}

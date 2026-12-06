@@ -1,0 +1,12 @@
+{
+  "id": "merge-tool-ignores-dispatch-runs",
+  "title": "the merge tool ignores a workflow_dispatch run on a PR head (merge.py, after PR 4117)",
+  "status": "blocked",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "the merge tool ignores a workflow_dispatch run on a PR head (merge.py, after PR 4117); the cause step filed by guard split WAITS ON THE OWNER because it loosens a merge check (the guard half, rule dispatch-pr-head, merged as PR 4127)",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: waiting on owner. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 64, row id step:merge-tool-ignores-dispatch-runs"
+}

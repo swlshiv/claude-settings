@@ -1,0 +1,12 @@
+{
+  "id": "override-window-warns-unrelated",
+  "title": "inside an `override 15m` window the guard silently lifted refusals of rules unrelated to the acts the owner named",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "inside an `override 15m` window the guard silently lifted refusals of rules unrelated to the acts the owner named (agent-role-model, spawn-searches-existing-builds; Mac parent 15:47 and 15:55 CST Dec 5, unverified); ask: refuse once or print the lifted rule before the act when the rule differs; narrowing may change what the owner's word does, so check past override rulings and likely needs the owner's word (Mac mail 98395e6aa879)",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 320, row id step:override-window-warns-unrelated"
+}

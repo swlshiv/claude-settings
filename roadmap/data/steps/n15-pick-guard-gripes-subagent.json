@@ -1,0 +1,12 @@
+{
+  "id": "n15-pick-guard-gripes-subagent",
+  "title": "N15 pick-guard gripes",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "N15 pick-guard gripes; subagent cannot hand off; lane-start topic check (A4.9, A4.10, A4.11); overlaps R0b [gate: after N14 |]",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 233, row id N15"
+}

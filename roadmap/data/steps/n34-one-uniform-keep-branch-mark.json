@@ -1,0 +1,12 @@
+{
+  "id": "n34-one-uniform-keep-branch-mark",
+  "title": "N34 one uniform keep-branch mark (never merged, never deleted, never archived), beside roadmap and lease branches",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "N34 one uniform keep-branch mark (never merged, never deleted, never archived), beside roadmap and lease branches; N7 and the sweeps read it; overlaps N7 [gate: needs a plan first]",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 176, row id N34"
+}

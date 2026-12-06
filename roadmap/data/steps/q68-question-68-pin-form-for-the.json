@@ -1,0 +1,12 @@
+{
+  "id": "q68-question-68-pin-form-for-the",
+  "title": "Q68 **Question 68** (pin form for the all-jobs-passed action in child workflows",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Q68 **Question 68** (pin form for the all-jobs-passed action in child workflows; asked 09:36 Dec 3 after his 'agreed that is stale'): RULED 68b \"approved\" 12:27 CST Dec 3 (the pin lint accepts @stable only; on the 40-hex form: \"this is not approved\"). FED to the roles lane after PR 4175.",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: open. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 581, row id Q68"
+}

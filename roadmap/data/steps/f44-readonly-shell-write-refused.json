@@ -1,0 +1,12 @@
+{
+  "id": "f44-readonly-shell-write-refused",
+  "title": "F44 readonly-shell-write refused `git merge-tree --write-tree` (a read-only command)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "F44 readonly-shell-write refused `git merge-tree --write-tree` (a read-only command); sibling false alarms are already on the sheet Owner words kept: loose-file leftovers, owner 21:43 CST Nov 28 \"approved\" Plan: group-plans/unplaced-buckets-a.md Plans: group-plans/unplaced-buckets-b.md",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 296, row id F44"
+}

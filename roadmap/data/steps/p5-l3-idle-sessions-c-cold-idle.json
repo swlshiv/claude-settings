@@ -1,0 +1,12 @@
+{
+  "id": "p5-l3-idle-sessions-c-cold-idle",
+  "title": "P5 L3 idle sessions (= C-cold idle sessions go cold): take: close the three over 2 days old (claude-settings, home",
+  "status": "blocked",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "P5 L3 idle sessions (= C-cold idle sessions go cold): take: close the three over 2 days old (claude-settings, home, Degen waiting-export-handback) [gate: none] Owner words kept: 'why cant they go cold'",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: needs you; research first. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 42, row id P5"
+}

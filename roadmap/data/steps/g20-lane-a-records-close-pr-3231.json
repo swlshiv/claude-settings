@@ -1,0 +1,12 @@
+{
+  "id": "g20-lane-a-records-close-pr-3231",
+  "title": "G20 lane A records: close PR 3231 (open) and re-point its records",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "G20 lane A records: close PR 3231 (open) and re-point its records; note docs/notes/session-trailer-cloud-only.md [gate: the triage lease (record-branch writes, owner 19:43)] Plan: group-plans/group-20-plan.md",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR 3231. Related step, only partly the same work: one-owner-per-pr (blocked).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 399, row id G20"
+}

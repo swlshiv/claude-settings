@@ -1,0 +1,12 @@
+{
+  "id": "ofci-row-10",
+  "title": "OFCI row 10: question forced into Done pick (yes ours) (rel 178 N15, 377): N15 has a title only Plan",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "OFCI row 10: question forced into Done pick (yes ours) (rel 178 N15, 377): N15 has a title only Plan: group-plans/ofci-gripes-crosscheck.md",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 614, row id step:ofci-row-10"
+}

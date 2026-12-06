@@ -1,0 +1,12 @@
+{
+  "id": "e8-model-word-grant-width-and",
+  "title": "E8 model-word grant width and lifetime",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "E8 model-word grant width and lifetime; the \"(the next report)\" wording question folds in here (its \"+ case\" is kept on that question line); overlaps N4, E5, PR 1c model-word build (branch model-grant-scope-by-judge) Owner words kept: 12:11 CST Nov 25 not a fixed timer, \"a little more nuance / judgement\" ; 14:12 CST Nov 25 retire the \"opus 2h\" ; 18:55 CST Nov 25 \"i thought it was already ruled that opus 2h was retired\" ; every reply carries 'Model sonnet is on ... say \"no sonnet\"' ; say \"no sonnet\"",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 229, row id E8"
+}

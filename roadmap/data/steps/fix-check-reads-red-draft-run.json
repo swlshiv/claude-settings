@@ -1,0 +1,12 @@
+{
+  "id": "fix-check-reads-red-draft-run",
+  "title": "a review round or fix check reads the PR draft run's red legs before review ends (PR 4326: five stale \"writes no file\"",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "a review round or fix check reads the PR draft run's red legs before review ends (PR 4326: five stale \"writes no file\" asserts were red on Linux and macOS in the draft run at two heads, 23:07 CST Dec 4 and 01:21 CST Dec 5, and round 1 and the fix check both passed over them; the per-job log endpoint reads a finished job while the run still runs)",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 661, row id step:fix-check-reads-red-draft-run"
+}

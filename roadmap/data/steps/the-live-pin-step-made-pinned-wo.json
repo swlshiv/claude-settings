@@ -1,0 +1,12 @@
+{
+  "id": "the-live-pin-step-made-pinned-wo",
+  "title": "The live-pin step made pinned worktrees in the Banchi repo, not the claude-settings clone: Banchi held two locked",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "The live-pin step made pinned worktrees in the Banchi repo, not the claude-settings clone: Banchi held two locked worktrees, ~/Developer/banchi-live-781a80d8fb56 and banchi-live-8c9a83f97d3e, lock reason \"claude-settings live pin\", made 2026-11-22 20:42 and 21:09 CST, detached at old Banchi main commits. Owner words kept: \"Live pin falls behind with no log line\" Plan: group-plans/gripes-facts.md",
+  "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 527, row id step:the-live-pin-step-made-pinned-wo"
+}

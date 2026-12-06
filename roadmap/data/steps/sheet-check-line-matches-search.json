@@ -1,0 +1,12 @@
+{
+  "id": "sheet-check-line-matches-search",
+  "title": "debt (my mistake 10:02 Nov 30): a feed's `Sheet check:` line must match a search run in the same session",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "debt (my mistake 10:02 Nov 30): a feed's `Sheet check:` line must match a search run in the same session; the one hooks/guard.py line waited for PR 4107 (merged); may be covered by PR 4175 Plans: group-plans/check-before-add-plan-refuter.md, group-plans/check-before-add-plan.md",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 193, row id step:sheet-check-line-matches-search"
+}

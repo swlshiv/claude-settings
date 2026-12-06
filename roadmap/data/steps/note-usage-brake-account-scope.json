@@ -1,0 +1,12 @@
+{
+  "id": "note-usage-brake-account-scope",
+  "title": "owner 23:13 CST Dec 4, 2026, relayed by the Mac lane (mail fd0bcf96acfe) from the parent, page item 540: \"i had said",
+  "status": "blocked",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "owner 23:13 CST Dec 4, 2026, relayed by the Mac lane (mail fd0bcf96acfe) from the parent, page item 540: \"i had said alrdy on this some accounts have no usage limits as they pay by token others are subscription based thats all\" (the usage brake applies to subscription accounts only; home decision usage-brake, the parent's branch usage-brake-mod-record); same mail: \"delete r43 ... i dont like that u mis remembered\" (ruled-store row r43, superseded by decision usage-brake; needs a triage session: lease triage is free on the PC) ; r43 RETIRED 00:28 CST Dec 5, 2026 by the Sim Manager under the triage lease (owner 00:20 CST Dec 5, relayed: \"ya let windows take them what's the big deal the lease is only taken and released as soon as it lands no ? ezpz\"): commit 3a5e010e4b on origin/roadmap deletes roadmap/rulings/r43.json; lease given back; page item 540 was already closed Nov 12",
+  "note": "Ported once from the open-work sheet. Lane: Mac parent. State: his words still land in decision usage-brake (the parent's PR). PR none. Related step, only partly the same work: usage-brake (doing).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 657, row id note:usage-brake-account-scope"
+}

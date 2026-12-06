@@ -1,0 +1,12 @@
+{
+  "id": "readonly-shell-write-refuses-a-f",
+  "title": "`readonly-shell-write` refuses a fetcher's own output and read-only agents' scratchpad writes (false alarms)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "`readonly-shell-write` refuses a fetcher's own output and read-only agents' scratchpad writes (false alarms). The guard had no decision record and took 22 overrides in 14 days (source: `~/Developer/fable-prep/cross-repo-findings.md`, finding F5).",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 477, row id step:readonly-shell-write-refuses-a-f"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "q47-e2-text-parts",
+  "title": "Q47-E2 text parts: enshrine \"a structure is a standing rule\" (E2 chosen",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Q47-E2 text parts: enshrine \"a structure is a standing rule\" (E2 chosen; plan claude-settings-group-plans/structure-is-standing-rule-plan.md)",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 224, row id step:q47-e2-text-parts"
+}

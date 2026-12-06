@@ -1,0 +1,12 @@
+{
+  "id": "ruling-dates-on-pages",
+  "title": "the owner wants dates on rulings so they are easy to catalog and the older ones show (\"I'd like for dates to be a thing",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "the owner wants dates on rulings so they are easy to catalog and the older ones show (\"I'd like for dates to be a thing so it's easy to catalog, unless if dates are easily recoverable via git/pr history\", 12:20 Nov 29). [gate: after the cull] Owner words kept: from the record's own \"Owner ruling, <date>\"",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 257, row id ruling-dates-on-pages"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "handoff-item-needs-description",
+  "title": "(no step file yet): the precompact handoff check requires a description or a tracked-record pointer on each line that",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "(no step file yet): the precompact handoff check requires a description or a tracked-record pointer on each line that names a step or queued lane (Degen 16:52 rewrite lost four lanes' descriptions); overlaps Lanes hold non-live content (opposite edit to the same check) [gate: order 2 (same brief as Lanes hold non-live content)]",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 204, row id handoff-item-needs-description"
+}

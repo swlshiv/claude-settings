@@ -1,0 +1,12 @@
+{
+  "id": "silent-undo-slow-on-windows",
+  "title": "cut the Silent undo fixture suite's time on Windows and fix its 2 Windows-only errors: lint/test_check_silent_undo.py",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "cut the Silent undo fixture suite's time on Windows and fix its 2 Windows-only errors: lint/test_check_silent_undo.py alone on main on this PC took 2423 s (07:50 to 08:30 CST Dec 4, 2026, memory about 94%; 297 tests, about 8 s each) and ended FAIL with 2 errors (ShallowDeepen cases with how='remote_gone': removing the fixture's git remote hits PermissionError WinError 5 on read-only git object files); it is the step that ran about 57 min in PR 4237's end measure (one lane-lint run, head bed74cb549, 05:34 to 06:35 CST, UNKNOWN at the 3600 s cap); the Silent undo check itself takes 12 to 72 s (the machine lane's measures; a per-test timing run is next); debt windows-lane-lint-cannot-pass stays open until a Windows lane-lint run passes",
+  "note": "Ported once from the open-work sheet. Lane: machine. State: planning. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 539, row id step:silent-undo-slow-on-windows"
+}

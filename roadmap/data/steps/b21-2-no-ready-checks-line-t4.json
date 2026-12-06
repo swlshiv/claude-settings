@@ -1,0 +1,12 @@
+{
+  "id": "b21-2-no-ready-checks-line-t4",
+  "title": "B21.2 no-ready-checks-line (= T4 `cheap-lints` reads \"unknown\" when no checks are configured",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "B21.2 no-ready-checks-line (= T4 `cheap-lints` reads \"unknown\" when no checks are configured; gripe: same as Q27.1, answered 18:17, exits 2, loud; build not read)",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 409, row id B21.2"
+}

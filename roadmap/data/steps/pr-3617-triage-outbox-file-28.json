@@ -1,0 +1,12 @@
+{
+  "id": "pr-3617-triage-outbox-file-28",
+  "title": "PR 3617 Triage outbox: file 28 notes from lines 848-1346",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 3617 Triage outbox: file 28 notes from lines 848-1346",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: draft; next: no item on the sheet. PR 3617.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 103, row id PR 3617"
+}

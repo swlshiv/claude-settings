@@ -1,0 +1,12 @@
+{
+  "id": "parked-ruling-gets-reasked",
+  "title": "a ruling parked for a later PR gets a ruled-store entry at once, or the question check reads the parked home: the",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "a ruling parked for a later PR gets a ruled-store entry at once, or the question check reads the parked home: the in-service reach question was put to the owner again on Dec 5 (by the Sim Manager at 07:21 CST and relayed again by the Mac lane) though he ruled it Dec 3 21:57 CST (84b, fb-2157-4); the ruling was parked for N32 PR 2, so no record on main held it and the past-ruling check could not see it (Mac mail fa811d5e7246)",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 315, row id step:parked-ruling-gets-reasked"
+}

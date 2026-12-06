@@ -1,0 +1,12 @@
+{
+  "id": "guard-split-notes-to-file",
+  "title": "Guard split notes to file (from the lane, 00:41 Nov 29): three handoff families (unread, sections, checked-stamp) have",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Guard split notes to file (from the lane, 00:41 Nov 29): three handoff families (unread, sections, checked-stamp) have no mutant in guard_handoff.py; guard_simulator.py:47 comment has the sweep import backwards; no install-layout case for the simulator `_HERE` reads [gate: with the next move]",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 490, row id step:guard-split-notes-to-file"
+}

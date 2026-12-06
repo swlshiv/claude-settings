@@ -1,0 +1,12 @@
+{
+  "id": "n7-lost-work-check-skips-lease",
+  "title": "N7 lost-work check skips lease branches (A10.5)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "N7 lost-work check skips lease branches (A10.5); debt lease-branch-archive-lifts retires with it; the K15a slot is merged into N7; overlaps N34 [gate: order 5]",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: proof missing. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 207, row id N7"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "messaging-via-git-goes-to-the-ro",
+  "title": "Messaging via git goes to the role lane",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Messaging via git goes to the role lane; overlaps N23, N24, N25, Platform table and the 20-message mail trial [gate: after current items clear]",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 245, row id step:messaging-via-git-goes-to-the-ro"
+}

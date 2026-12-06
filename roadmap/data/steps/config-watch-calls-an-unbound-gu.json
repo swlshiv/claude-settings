@@ -1,0 +1,12 @@
+{
+  "id": "config-watch-calls-an-unbound-gu",
+  "title": "config_watch calls an unbound guard function: config_watch.py calls guard.set_log_session, which guard.py never binds",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "config_watch calls an unbound guard function: config_watch.py calls guard.set_log_session, which guard.py never binds; a bare except hides it (bug on main)",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 493, row id step:config-watch-calls-an-unbound-gu"
+}

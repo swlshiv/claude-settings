@@ -1,0 +1,12 @@
+{
+  "id": "rules-and-records-move-together-2",
+  "title": "\"Rules and records move together\" fix text could be plainer: PR 3850 (10:26 CST 2026-11-24) failed it with `Rules",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "\"Rules and records move together\" fix text could be plainer: PR 3850 (10:26 CST 2026-11-24) failed it with `Rules checked: A — reworded here; B — no change` on one line; the check wants one record per line. Owner words kept: lead the fix text with \"one line per record\" Plan: group-plans/gripes-facts.md",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 443, row id step:rules-and-records-move-together-2"
+}

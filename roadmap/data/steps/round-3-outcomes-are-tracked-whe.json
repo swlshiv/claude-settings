@@ -1,0 +1,12 @@
+{
+  "id": "round-3-outcomes-are-tracked-whe",
+  "title": "round-3 outcomes are tracked where the owner sees them: every change that reaches round 3 (merged at zero or positive",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "round-3 outcomes are tracked where the owner sees them: every change that reaches round 3 (merged at zero or positive net value on a FAIL, or held at negative) leaves a record in git as triage data that the waiting page / roadmap artifact shows, with an \"owner grant\" act for more rounds (owner 19:58 CST Nov 28: \"how exactly we keep track of items that fail their third review round ... part of the triaging data living in git so that it can show itself into the artifact\"). [gate: places when: the Haiku transcript search (19:59) returns his earlier words] Owner words kept: \"what if a repo has no page?\" ; b) in the queue \"thats good\" ; \"we need something addressed on too i didn't speak about this gap in the past\"",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 598, row id step:round-3-outcomes-are-tracked-whe"
+}

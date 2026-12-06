@@ -1,0 +1,12 @@
+{
+  "id": "n1-roadmap-and-page-writer",
+  "title": "N1 roadmap and page writer stated once",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "N1 roadmap and page writer stated once; consultant powers recorded (A3.6, A4.14) in session-tiers.md; first revive or close PR 3709 and PR 3286; overlaps Stale idle drafts nobody revives, GS-report re-port stale drafts",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR 3286, 3709. Related step, only partly the same work: model-layout-to-table (doing), role-md-no-override-opus (doing).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 177, row id N1"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "gripe-worktree-no-node-modules",
+  "title": "a hand-made `git worktree add` in a child repo with a Node lint gets no node_modules, so its lint (tsc, the pinned STE",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "a hand-made `git worktree add` in a child repo with a Node lint gets no node_modules, so its lint (tsc, the pinned STE lint, the comment check) cannot run there; a Markdown-only PR shipped with lint not run (a child-repo session's note, 09:59 CST Dec 4, unchecked claim; ideas: a lint path that needs no install, or a worktree hook that links node_modules)",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: unfed. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 606, row id gripe:worktree-no-node-modules"
+}

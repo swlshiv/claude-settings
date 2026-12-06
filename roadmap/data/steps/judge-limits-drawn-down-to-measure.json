@@ -1,0 +1,12 @@
+{
+  "id": "judge-limits-drawn-down-to-measure",
+  "title": "cut each judge limit from 600 s to a measured value, from the kept duration fields (his \"we follow up later\", 01:38 CST",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "cut each judge limit from 600 s to a measured value, from the kept duration fields (his \"we follow up later\", 01:38 CST Dec 4, 2026)",
+  "note": "Ported once from the open-work sheet. Lane: Sim Manager. State: queued, after step:judge-hooks-app-limit. PR none. It waits on judge-hooks-app-limit, which has no step file.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 146, row id step:judge-limits-drawn-down-to-measure"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "scratchpad-owner-refuses-an-agen",
+  "title": "scratchpad-owner refuses an agent's own result file: it refuses an agent writing its own result file",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "scratchpad-owner refuses an agent's own result file: it refuses an agent writing its own result file [gate: order 4 (after the scratchpad_owner family move; moved in)]",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 459, row id step:scratchpad-owner-refuses-an-agen"
+}

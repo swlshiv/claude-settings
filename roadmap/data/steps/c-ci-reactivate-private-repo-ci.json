@@ -1,0 +1,12 @@
+{
+  "id": "c-ci-reactivate-private-repo-ci",
+  "title": "C-ci reactivate private-repo CI after the CI work",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "C-ci reactivate private-repo CI after the CI work; force ci-hygiene on child repos (owner 13:01 CST Nov 25); decision private-repos-no-ci may be stale: the org gives private repos 50,000 Actions minutes a month [gate: after the CI cut lanes] Owner words kept: \"otherwise tell me which repos are private that can start testing CI -- just degen?\" ; 8c20dc67) \"Owner ruling, 16:18 CST Nov 28: degen is the first private repo to get GitHub-hosted CI back. The pilot is yours to run.\" ; owner typed \"Yes \" at 16:21 CST Nov 28 in the Degen session, closing Degen page item 426 (enable Degen's CI workflows). So decision private-repos-no-ci is stale for Degen; this line's \"",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 298, row id C-ci"
+}

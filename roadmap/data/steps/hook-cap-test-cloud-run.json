@@ -1,0 +1,12 @@
+{
+  "id": "hook-cap-test-cloud-run",
+  "title": "the cloud run of bin/hook-cap-test stays his act (Windows and Mac runs: no field cut below 10,000 characters",
+  "status": "blocked",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "the cloud run of bin/hook-cap-test stays his act (Windows and Mac runs: no field cut below 10,000 characters; additionalContext over 10,000 saved to a file)",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: waiting on owner. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 58, row id step:hook-cap-test-cloud-run"
+}

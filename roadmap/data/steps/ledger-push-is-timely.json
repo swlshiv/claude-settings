@@ -1,0 +1,12 @@
+{
+  "id": "ledger-push-is-timely",
+  "title": "the pushed ledger copy went 6 h stale (17:30 to 23:43 CST Dec 3) while the owner wanted to read it on the Mac (his",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "the pushed ledger copy went 6 h stale (17:30 to 23:43 CST Dec 3) while the owner wanted to read it on the Mac (his 23:41: \"ask where it's open work file lives too so you can surface it here on the mac i want to check it myself\") Owner 18:06 CST Dec 5 (Mac mail e2be407ca476): limit \"3 hours for now but leave this as another stale manually set hand written time in that one table we keep of all the handwritten time limits\"; asked after: close PR 4347 instead, since the sheet port archives the ledger (reply 9ba824449e74).",
+  "note": "Ported once from the open-work sheet. Lane: Sim Manager. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 153, row id step:ledger-push-is-timely"
+}

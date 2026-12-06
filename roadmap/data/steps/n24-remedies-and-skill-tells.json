@@ -1,0 +1,12 @@
+{
+  "id": "n24-remedies-and-skill-tells",
+  "title": "N24 remedies and skill tells point to `mail send` (A8.4, A8.5)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "N24 remedies and skill tells point to `mail send` (A8.4, A8.5); overlaps N23, N25, Messaging via git goes to the role lane [gate: after N23]",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 241, row id N24"
+}

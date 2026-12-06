@@ -1,0 +1,12 @@
+{
+  "id": "windows-lane-lint-never-passes",
+  "title": "his question 'why would lane lint never pass on this pc how does that make sense' (answered from",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "his question 'why would lane lint never pass on this pc how does that make sense' (answered from group-plans/windows-lint-repair-plan.md); lane lint trial stopped at 20 min with no end; whole-file merge/test_merge.py run stopped at 71 min",
+  "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 509, row id step:windows-lane-lint-never-passes"
+}

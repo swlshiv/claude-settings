@@ -1,0 +1,12 @@
+{
+  "id": "refuse-for-context",
+  "title": "a lane's refusal of a feed goes to the owner, and 'no room' is no reason (his 20:23 Dec 2 words: use the lanes already",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "a lane's refusal of a feed goes to the owner, and 'no room' is no reason (his 20:23 Dec 2 words: use the lanes already spawned; the lane suggests step:refuse-for-context)",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 188, row id step:refuse-for-context"
+}

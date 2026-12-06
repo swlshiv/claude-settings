@@ -1,0 +1,12 @@
+{
+  "id": "merge-queue-one-day-trial-for-ev",
+  "title": "Merge queue one-day trial for every PR on claude-settings (lanes A1 checks.yml merge_group, B ruleset with the required",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Merge queue one-day trial for every PR on claude-settings (lanes A1 checks.yml merge_group, B ruleset with the required check, minimal C merge tool joins the queue, short E records; merge-queue-stage2-plan.md) [gate: waits on probes P10, P11, P12 (asked of the org-move session 23:33 Nov 28), on lint-no-pushed-merge, on PR 4037 (checks.yml) and on branch...] Owner words kept: owner 23:31 CST Nov 28 \"approved\" ; \"sounds good leave a line for that in the open work\" Plan: group-plans/merge-queue-probes.md Plan: group-plans/merge-queue-stage2-plan.md",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 329, row id step:merge-queue-one-day-trial-for-ev"
+}

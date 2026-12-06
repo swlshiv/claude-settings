@@ -1,0 +1,12 @@
+{
+  "id": "pr-3918-stand-in-check-in-ci",
+  "title": "PR 3918 stand-in check in CI (the Unowned line said \"open PR with no list item\"",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "PR 3918 stand-in check in CI (the Unowned line said \"open PR with no list item\"; it is on the lane worker's held-drafts list, so the Unowned copy was stale) Also on the sheet, line 88: PR 3918 The stand-in signature check runs in CI and as a ready check",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR 3918.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 326, row id step:pr-3918-stand-in-check-in-ci"
+}

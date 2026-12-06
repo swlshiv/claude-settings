@@ -1,0 +1,12 @@
+{
+  "id": "gripe-record-comment-dropped",
+  "title": "the merge tool reads a PR comment as a review record only when `<!-- review-record -->` is its whole first line",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "the merge tool reads a PR comment as a review record only when `<!-- review-record -->` is its whole first line (`sort_comment`, merge/merge.py:1309); a record posted with the tool's own `merge:` stderr lines above it is dropped with no note (`unparsed_note` covers only comments that start with the marker), so later the tool refuses a fix check for \"no earlier record on that head\". 1 incident: PR 4263, 16:35 CST Dec 4 (two posted records unread; the lane read the refusal as the failed-fix-check rule; about 15 min and one audit). Proposal (untested): a note naming any comment that holds the marker but not on line 1, or strip leading `merge:` lines when reading",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: gripe, 1 incident; not fed. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 545, row id gripe:record-comment-dropped-silently"
+}

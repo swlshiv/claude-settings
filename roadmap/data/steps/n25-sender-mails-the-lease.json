@@ -1,0 +1,12 @@
+{
+  "id": "n25-sender-mails-the-lease",
+  "title": "N25 sender mails the lease holder (A8.7)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "N25 sender mails the lease holder (A8.7); overlaps N23, N24, Messaging via git goes to the role lane [gate: after N14 and N24]",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 239, row id N25"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "mod-version-in-local-proof",
+  "title": "mod-version-in-local-proof (step:mod-version-in-local-proof): PR 4101's CI went red because a session-board mod file",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "mod-version-in-local-proof (step:mod-version-in-local-proof): PR 4101's CI went red because a session-board mod file changed with no version bump; check_mod_versions is not in a lane's local proofs",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 482, row id step:mod-version-in-local-proof"
+}

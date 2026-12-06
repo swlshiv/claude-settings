@@ -1,0 +1,12 @@
+{
+  "id": "q32-lane-touched-tests-on-draft",
+  "title": "Q32 lane-touched-tests on draft PRs: keep on drafts, or run at ready only? 483 of 2,983 runner minutes, 16:41-18:56 UTC",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "Q32 lane-touched-tests on draft PRs: keep on drafts, or run at ready only? 483 of 2,983 runner minutes, 16:41-18:56 UTC Nov 25 (180 runs)",
+  "note": "Ported once from the open-work sheet. Lane: owner. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 35, row id Q32"
+}

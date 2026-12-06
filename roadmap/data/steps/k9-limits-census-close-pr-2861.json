@@ -1,0 +1,12 @@
+{
+  "id": "k9-limits-census-close-pr-2861",
+  "title": "K9 limits census",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "K9 limits census; close PR 2861 (B19.5; PR 2884) [gate: after K8]",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR 2861, 2884.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 380, row id K9"
+}

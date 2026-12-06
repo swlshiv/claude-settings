@@ -1,0 +1,12 @@
+{
+  "id": "k1-archive-branch-lease-remedy",
+  "title": "K1 archive branch lease-remedy-form-d and close PR 3580",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "K1 archive branch lease-remedy-form-d and close PR 3580; count bad done_check fields and close PR 3319 at 0 (B10.5, B19.6)",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR 3319, 3580. Related step, only partly the same work: lease-remedy-form (doing), pr-3580-lease-remedy-form (doing), step-done-check-field (doing).",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 364, row id K1"
+}

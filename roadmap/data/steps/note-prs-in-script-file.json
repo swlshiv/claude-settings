@@ -1,0 +1,12 @@
+{
+  "id": "note-prs-in-script-file",
+  "title": "a Bash command whose text holds a literal PR-create command trips the draft-pr guard (put such text in a script file)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "why": "a Bash command whose text holds a literal PR-create command trips the draft-pr guard (put such text in a script file)",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 579, row id step:note-prs-in-script-file"
+}
