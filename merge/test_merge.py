@@ -64,8 +64,8 @@ os.environ.update(LC_ALL="C", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os
                   GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
 # CI sets none of these and a cloud session sets all three. A cloud session's values would make every `--confirm` case below meet the
 # merge-role check and make a role writer write the live session's role file. A case that needs one sets it (CloudSession.cloud).
-for _name in ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CS_SESSION_ROLE"):
-    os.environ.pop(_name, None)  # the local role reads (a launcher run sets the last two) must not leak into a case
+for _name in ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID"):
+    os.environ.pop(_name, None)  # the local session id reads must not leak into a case
 # The config folder is one that does not exist, under this run's folder: no session record is read, as on CI, and the real
 # ~/.claude is never read. A case that needs a record sets its own folder.
 os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(run_folder(), "config")

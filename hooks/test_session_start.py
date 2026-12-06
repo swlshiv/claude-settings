@@ -192,7 +192,6 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
         env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
         env.pop("CLAUDE_CODE_SESSION_ID", None)
         env.pop("CLAUDE_SETTINGS_REF", None)
-        env.pop("CS_SESSION_ROLE", None)
         if ref is not None:
             env["CLAUDE_SETTINGS_REF"] = ref
         if remote is not None:
