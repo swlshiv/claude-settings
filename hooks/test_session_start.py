@@ -2242,20 +2242,27 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         _, starts = self.run_traced()
         self.assert_one_origin_main_fetch(starts)
 
-    def test_a_session_worktree_and_its_pin_share_one_ls_remote_and_one_fetch(self):
-        # The session's checkout and the pin are two linked worktrees of one .git, so they are one store. The start
-        # refreshes that store once: one ls-remote and one fetch, not one of each per folder.
+    def add_pin_and_lane(self):
+        """The pin and a session checkout as two linked worktrees of the one clone, both detached at main; the config's
+        pointer names the pin. Returns (pin, lane) after asserting the scope the cases below rest on: two folders, one
+        git store."""
         pin = os.path.join(self.root, "pin")
         lane = os.path.join(self.root, "lane")
         vcs(self.primary, "worktree", "add", "-q", "--detach", pin, "HEAD")
         vcs(self.primary, "worktree", "add", "-q", "--detach", lane, "HEAD")
         self.put(os.path.join(self.config, "CLAUDE.md"), "@%s/CLAUDE.md\n" % pin.replace("\\", "/"))
-        fresh = self.advance_origin_main()
         self.assertNotEqual(os.path.realpath(pin), os.path.realpath(lane),
                             "scope: the pin and the session are one folder")
         stores = {vcs(folder, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
                   for folder in (pin, lane)}
         self.assertEqual(len(stores), 1, "scope: the pin and the session are not worktrees of one .git: %r" % stores)
+        return pin, lane
+
+    def test_a_session_worktree_and_its_pin_share_one_ls_remote_and_one_fetch(self):
+        # The session's checkout and the pin are two linked worktrees of one .git, so they are one store. The start
+        # refreshes that store once: one ls-remote and one fetch, not one of each per folder.
+        pin, lane = self.add_pin_and_lane()
+        fresh = self.advance_origin_main()
         lines, starts = self.run_traced(session_cwd=lane)
         # The pin's own freshness line prints only when the pin's check ran on main, so this scopes the count below.
         stale = [found.groups() for found in map(STALE_LINE.match, lines) if found]
@@ -2265,6 +2272,18 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
                          "want one ls-remote for the shared store, got %r" % starts)
         self.assert_one_origin_main_fetch(starts)
         self.assertEqual(self.resolve("origin/main"), fresh, "the one fetch did not bring origin/main to its tip")
+
+    def test_an_origin_down_session_and_pin_sharing_one_store_print_one_did_not_run_line(self):
+        # The grant line and the pin's freshness line each say that the fetch did not run. The two folders read one
+        # store, so a failed refresh of that store is said once, not once per folder.
+        pin, lane = self.add_pin_and_lane()
+        vcs(self.primary, "remote", "set-url", "origin", os.path.join(self.root, "no-such.git"))
+        self.assertEqual(self.resolve("main"), vcs(pin, "rev-parse", "HEAD").stdout.strip(),
+                         "scope: the pin is not at local main, so the pin's freshness check does not run")
+        lines = self.run_checked(session_cwd=lane)
+        did_not_run = [line for line in lines if "fetch did not run" in line]
+        self.assertEqual(len(did_not_run), 1,
+                         "want one 'did not run' line for the shared store, got %r" % did_not_run)
 
     def test_the_default_branch_refreshes_with_one_fetch_of_origin_main(self):
         vcs(self.primary, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
