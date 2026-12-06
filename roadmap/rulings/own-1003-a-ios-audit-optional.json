@@ -1,0 +1,15 @@
+{
+ "id": "own-1003-a-ios-audit-optional",
+ "at": "2026-12-05T23:23:20-06:00",
+ "title": "The iOS accessibility audit (performAccessibilityAudit) is optional for every repo, default off; a repo may opt in",
+ "ruling": "Owner, 23:23 CST Dec 5, saved on the waiting page as option a on item 1003 (should the iOS accessibility audit stay required on each changed screen), read from the artifact comment thread: \"1003 a\". Option a as shown: docs/design/a11y.md and the ios-apps skill say a repo may opt in; no repo is required to run the audit; the hand checks stay. Cost shown with it: a real accessibility fault the audit would catch goes unflagged in a repo that does not opt in. Read from the page, not typed to triage. The ask came through the Mailaudit coordinator and the Sim Manager (23:20 CST relay): the audit turned mailaudit's pro-ui-b red on PR 452. Narrows docs/design/a11y.md, section CI check, native iOS (Swift), which has each changed screen run the audit.",
+ "quote": "1003 a",
+ "source": "Owner, waiting page item 1003 (ios-a11y-audit-optional), saved 23:23 CST Dec 5 (artifact comment 29f9c00b26703398).",
+ "status": "open",
+ "supersedes": [
+  {
+   "kind": "record",
+   "ref": "docs/design/a11y.md section CI check, native iOS (Swift): the audit on each changed screen becomes optional, default off"
+  }
+ ]
+}
