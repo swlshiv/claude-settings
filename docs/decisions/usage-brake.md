@@ -67,8 +67,7 @@ Departs from: the earlier build note read the override file directly and claimed
 
 Open points:
 
-- Whether a mod's `deny` reaches calls inside agents. Unmeasured. The type file says `tool.call` carries `agentId` for an agent's loop, and the probes that tested the refusal hung. Until a probe returns, the 95% hard stop is certain for the main session only.
-  Probe: a test `tool.call` returns `{ deny }` for one tool name. An Agent then calls that tool. The probe records whether the inner call is refused.
+- Whether a mod's `deny` reaches calls inside agents. Measured for an Explore subagent only: one Haiku run on 2026-12-06 refused the inner `Read` and the mod log showed `agentId` set (null in the main session). The output was in a scratch folder and is not kept; one run, so a repeat is owed. Other agent types: unmeasured.
 - Whether a workflow's agents and the engine's own forks pass through `tool.call` at all. The type file says they carry ids no agent list names. Unmeasured.
 
 Clash, settled at build: decision `session-board-mod-limits` (the mod's limits record) said session-board's other hooks only observe. It now names `usage-brake` as the second guard. The figure from `$.session.usage()` is not read for this; the `session.measure` event is.
