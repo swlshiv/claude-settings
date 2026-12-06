@@ -49,6 +49,22 @@ HOME_PATH = re.compile(r"(?:[A-Za-z]:)?[\\/]Users[\\/][^\\/\s`'\"),;:|]+")
 DASHED_HOME = re.compile(r"-Users-[A-Za-z0-9._]+")
 NO_TITLE = "(title not on the sheet)"
 PULL_TITLE_TIMEOUT = 60  # time-pinned-ok: a hang guard on one REST read
+# PR rows whose existing step is the same work under another title, judged by reading both. Titles alone cannot show it.
+SAME_WORK = {
+    2851: "pass-claim-cites-verdict",
+    2869: "pr-ledger-round-ages",
+    3097: "allow-merge-base-red-ok",
+    3244: "pre-existing-needs-main-run",
+    3286: "model-layout-to-table",
+    3335: "hold-names-its-end",
+    3339: "spawn-guard-marker-any-line",
+    3370: "cloud-snapshot-age-check",
+    3409: "ci-batch-mac-runner",
+    3415: "ready-step-hang-no-timeout",
+    3421: "root-clause-done-at-fix-check",
+    3470: "check-glossary-installed-root",
+    3478: "base-red-ok-checks-revert",
+}
 STILL_OWED = re.compile(r"\bleft:|\bdrop once\b", re.I)  # a "merged ..." state that still names work
 NEXT = {"queued": "todo", "no item on the sheet": "todo", "held": "blocked", "in build": "doing"}
 # Read in order; the first match wins. A state that matches none is skipped, never guessed.
@@ -189,9 +205,13 @@ def pr_groups(lines, parsed, steps):
                 groups[int(about.group(1))].append((number, parsed[number][0], parts[0]))
     stands, repeats = {}, {}
     for pull, found in groups.items():
+        judged = SAME_WORK.get(pull)
+        if judged and judged not in steps:
+            # Writing the row as new instead would repeat the work the table says is already filed.
+            raise SystemExit("SAME_WORK names step %s for PR %d, and there is no such step" % (judged, pull))
         first = next((row for row in found if row[1].startswith("step:")), found[0])
         stands.update({row[0]: first[0] for row in found})
-        twins = [item_id[len("step:"):] for _, item_id, _ in found if item_id[len("step:"):] in steps
+        twins = [judged] + [item_id[len("step:"):] for _, item_id, _ in found if item_id[len("step:"):] in steps
                  and item_id.startswith("step:")]
         twins += [named_step(head, steps) for _, _, head in found]
         twins += [repeated_step(pull, row_names(head, item_id)[2], steps) for _, item_id, head in found]
