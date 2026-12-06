@@ -1,30 +1,28 @@
-# Usage at 90% is cautious, 93% starts wind-down, 97% is a hard stop
+# Usage brake: 88% no big work, 90% no new sessions, 92% wind-down, 95% hard stop
 
 ## The ruling
 
-Owner, 2026-11-26 13:57 CST, the newest words on the thresholds. Quoted exactly:
-
-> "ya make it basically 90% is cautious, 93% is the wind down beginning, 97% hard stop"
-
-On close items the owner said: "This should be resumed to land". On the new-work line he said: "this should be 90%".
-
-Far work: owner, 2026-11-26 13:47 CST: "those that are far get their stuff saved/committed and marked as a handoff part of their agenda". Its 94% start is replaced by the 13:57 words.
-
-It replaces the earlier numbers.
+Owner, 2026-12-06 14:51 CST, typed in the usage-brake lane: "thresholds lik 85%, 88%, 90%, 92%, and 95%". At 16:09 CST he picked "Sessions only" for 90%, "No 85% notice", and "stop at 95% and override lfits probably fits right?". He also said "ya drop five_hour". This replaces the 90/93/97 levels (owner, 2026-11-26 13:57 CST).
 
 ## The rule
 
-- At 90% usage, cautious. Start no new work.
-- At 93%, wind-down begins.
-  - Work close to main: resume it to land.
-  - Work far from main: save and commit it. Mark it in the session's handoff as part of its agenda.
-- At 97%, hard stop. All agents stop.
+| at | action | refuses | still passes |
+|---|---|---|---|
+| 88 | no big work | `Workflow` | the rest |
+| 90 | no new sessions | + session starts | all Agent and Task spawns |
+| 92 | wind-down | + new-work spawns; one `/safe-stop` prompt | `reviewer`, `refuter`, `Explore`, briefs opening `Round 2 of 3`, `Round 3 of 3` or `Fix check` |
+| 95 | hard stop | everything | main session only: one git line, its own handoff write; the typed override lifts it |
+
+- Wind-down: close work lands, far work is saved, committed and marked in the handoff.
+- The level is the `seven_day` reading. `five_hour` is dropped: a probe on 2026-12-06 saw only `seven_day` in the `rateLimits` list.
 
 ## Why
 
-The gap from 93% to 97% leaves room to land close work and save far work before the hard stop.
+The steps cost less at each level than one wall at 90%. A seven-day window can hold a 95% stop for days, so the override matters.
 
-Unmeasured: how often an account runs out mid-work, and how much unsaved work each time is lost.
+Measured 2026-12-06 (Haiku probes, one run each): a mod's `{ deny }` refuses a main-session call and a call inside an Explore subagent. Unmeasured: workflow agents and engine forks; how often an account runs out mid-work.
+
+Not built yet: the Build section below still describes 90/93/97 until the build lands.
 
 ## Where the brake lives
 
