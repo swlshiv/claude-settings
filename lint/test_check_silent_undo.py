@@ -18,6 +18,7 @@ import check_silent_undo as C  # noqa: E402
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists files (testing/tracked_tree.py)
 import shallow_clone as SC  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
+from shards import shard_loader  # noqa: E402  the one shard helper: SILENT_UNDO_SHARD=<i>/<n> (testing/shards.py)
 sys.path.append(os.path.join(HERE, "..", "hooks"))
 import answered_claims as AC  # noqa: E402  the owner citation the lost-quote read takes (hooks/answered_claims.py OWNER_CITE), imported, never copied
 import question_form as QF  # noqa: E402  the owner date the lost-quote read takes (hooks/question_form.py _OWNER_DATE), imported, never copied
@@ -4764,5 +4765,30 @@ class LostQuote(unittest.TestCase):
         self.clean(self.r.verdict(), "a stray opener before a real quote that a kept record holds")
 
 
+class ShardWiring(unittest.TestCase):
+    """SILENT_UNDO_SHARD=<i>/<n> is read by this file's entry point, as MERGE_SHARD is by merge/test_merge.py. A bad value fails
+    loudly and runs nothing."""
+
+    ONE_TEST = "Scanner.test_none_of_the_twenty_own_lines_is_flagged"  # one fast case, named by -k
+
+    def run_one(self, shard):
+        env = {k: v for k, v in os.environ.items() if k != "SILENT_UNDO_SHARD"}  # the caller's value never reaches the child
+        if shard is not None:
+            env["SILENT_UNDO_SHARD"] = shard
+        return subprocess.run([sys.executable, os.path.abspath(__file__), "-k", self.ONE_TEST],
+                              capture_output=True, text=True, env=env)
+
+    def test_a_bad_shard_value_fails_loudly_and_runs_nothing(self):
+        # Named failure: the entry point ignores SILENT_UNDO_SHARD, so 2/1 runs the test and exits 0 with a "Ran " line.
+        # The unset control first: the -k pattern must match one case, or the subject below is red for the wrong reason.
+        control = self.run_one(None)
+        self.assertEqual(control.returncode, 0, "no shard value: the one case did not pass: " + control.stdout + control.stderr)
+        self.assertIn("Ran 1 test", control.stdout + control.stderr, "the -k pattern matched no single case")
+        r = self.run_one("2/1")
+        self.assertNotEqual(r.returncode, 0, "SILENT_UNDO_SHARD=2/1 exited 0: " + r.stdout + r.stderr)
+        self.assertIn("SILENT_UNDO_SHARD", r.stdout + r.stderr, "the shard error does not name SILENT_UNDO_SHARD")
+        self.assertNotIn("Ran ", r.stdout + r.stderr, "SILENT_UNDO_SHARD=2/1 ran tests")
+
+
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(testLoader=shard_loader("SILENT_UNDO_SHARD"))
