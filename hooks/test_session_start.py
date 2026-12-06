@@ -169,10 +169,10 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
             json.dump(dict({"kinds": {}}, **keys), handle)
 
     def hook_launch(self, remote=None, fetch_timeout="30", session_cwd=None, source=None, compact=False,
-                    remote_session_id=None, path_dir=None, trace_file=None, ref=None, session_id=SESSION, role=None):
+                    remote_session_id=None, path_dir=None, trace_file=None, ref=None, session_id=SESSION):
         """The hook's argv, environment, stdin payload and cwd, as the harness starts it. The arguments are run_hook's,
         and run_hook and the cut-off runs both start here, so the environment is built in one place.
-        session_id: the payload's session_id, or None to send none. role: the launcher's CS_SESSION_ROLE, or None to unset it."""
+        session_id: the payload's session_id, or None to send none."""
         where = self.primary if session_cwd is None else session_cwd
         # Forward slashes: the hook reads "cwd" with sed, and a doubled backslash is not a path.
         body = {"cwd": where.replace("\\", "/")}
@@ -195,8 +195,6 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
         env.pop("CS_SESSION_ROLE", None)
         if ref is not None:
             env["CLAUDE_SETTINGS_REF"] = ref
-        if role is not None:
-            env["CS_SESSION_ROLE"] = role
         if remote is not None:
             env["CLAUDE_CODE_REMOTE"] = remote
         if remote_session_id is not None:
@@ -204,7 +202,7 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
         return sh_argv(path_dir, HOOK), env, payload, where
 
     def run_hook(self, remote=None, fetch_timeout="30", session_cwd=None, source=None, compact=False,
-                 remote_session_id=None, path_dir=None, trace_file=None, ref=None, session_id=SESSION, role=None):
+                 remote_session_id=None, path_dir=None, trace_file=None, ref=None, session_id=SESSION):
         """The hook's stdout lines. Its stderr lands in self.last_stderr.
 
         remote: the CLAUDE_CODE_REMOTE value, or None to unset it as a non-cloud runner does.
@@ -215,12 +213,12 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
         path_dir: a folder put first on PATH, such as a git shim's folder, or None for the runner's own PATH.
         trace_file: a file git appends its own trace to (GIT_TRACE), or None for no trace.
         ref: the CLAUDE_SETTINGS_REF value, or None to unset it (the recovery is off unless a case turns it on).
-        session_id: the payload's session_id, or None to send none. role: the launcher's CS_SESSION_ROLE, or None.
+        session_id: the payload's session_id, or None to send none.
         """
         argv, env, payload, where = self.hook_launch(remote=remote, fetch_timeout=fetch_timeout,
                                                      session_cwd=session_cwd, source=source, compact=compact,
                                                      remote_session_id=remote_session_id, path_dir=path_dir,
-                                                     trace_file=trace_file, ref=ref, session_id=session_id, role=role)
+                                                     trace_file=trace_file, ref=ref, session_id=session_id)
         answer = subprocess.run(argv, input=payload, capture_output=True, text=True, env=env, cwd=where,
                                 timeout=120)
         self.last_stderr = answer.stderr
