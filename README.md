@@ -399,8 +399,9 @@ the roster, a brief and a role handoff note. A repo adopts it only on the owner'
   runs `merge/install_from_main.sh`, which switches only the pin
   and never one with tracked changes. A failed fetch,
   move, skip or pin install writes one line to the install log, with its own reason.
-  Cost, per session start or resume: one detached child, one network fetch that names `main` and,
-  only when `origin` still has them, `stable` and `roadmap`, and one `git ls-remote` that asks first which of the three it has. A local
+  Cost, per session start or resume: one detached child, one network fetch that names `main`, `stable` and `roadmap`,
+  each only when `origin` still has it, and one `git ls-remote` that asks first which of the three it has (also with
+  `CLAUDE_SETTINGS_REF=main`, where the old hook ran no ls-remote). A local
   `git fetch .` runs only when `main` moves by ref because no tree holds it. The helper and the
   installer start only when the pin is not at `origin/stable` (local `main` with no `stable`). Files written: the lock directory, made and removed each time.
   The install-log lines are written only on a failure or a missing `stable`, plus the start and end lines of the

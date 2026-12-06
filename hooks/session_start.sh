@@ -104,15 +104,16 @@ bounded_git() {
 
 # fetch_store_key <dir>: sets fetch_key to the git store <dir> reads, its git common dir (resolved with pwd -P), or the
 # folder itself when git gives no common dir. Computed once per distinct <dir> string and kept in fetch_keys, so a memo
-# hit or a "did not run" check runs no git. Not run in $( ), or the cache is lost with the subshell.
+# hit or a "did not run" check runs no git. The cache separator is the unit separator, which a path does not hold. Not run in $( ), or the cache is lost with the subshell.
 fetch_keys=""
 fetch_key=""
+fk_sep=$(printf '\037')
 fetch_store_key() {
   fk_dir="$1"
   fetch_key=""
   while IFS= read -r fk_line; do
     case "$fk_line" in
-      "$fk_dir"'|'*) fetch_key="${fk_line#*'|'}" ;;
+      "$fk_dir$fk_sep"*) fetch_key="${fk_line#*"$fk_sep"}" ;;
     esac
   done <<EOF
 $fetch_keys
@@ -124,7 +125,7 @@ EOF
     fetch_key="${fetch_key:-$fk_dir}"
   fi
   fetch_keys="$fetch_keys
-$fk_dir|$fetch_key"
+$fk_dir$fk_sep$fetch_key"
 }
 
 # bounded_fetch <dir>: one quiet, bounded `git fetch` in <dir> that names refs and never prunes or fetches all of
