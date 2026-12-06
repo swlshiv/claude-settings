@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T14:41:07-06:00",
+  "id": "route-reads-lane-scopes",
+  "title": "A route reads each lane's recorded scope instead of the session names a peer gives",
+  "why": "Coordinator, 14:3x CST Dec 6: a peer named two sessions for the relayed-grant picture; those names were guesses and the Coordinator routed to them as given. The owner says the right session was Even mechanization, and that the Coordinator should know who works on grants without being told. Harm: work goes to the wrong lane and the owner corrects the routing himself.",
+  "source": "Coordinator message to triage, 14:3x CST Dec 6 (relaying the owner's correction); step cross-repo-work-routes-to-repo-coordinator.",
+  "note": "Not started; no builder. Fix idea (the Coordinator's): each lane's start brief records its scope; a route reads those scopes before it sends, not the names a peer gives. Prior work: step cross-repo-work-routes-to-repo-coordinator (a different gap: routing across repos), the handoff's P7 peer list. Guard or check: yes (a route check against recorded scopes). Triage has read neither the scopes nor the Coordinator's routing code; the first act is finding where lane scope is recorded today."
+}
