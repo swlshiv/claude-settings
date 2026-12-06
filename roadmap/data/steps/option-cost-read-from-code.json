@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T02:21:00-06:00",
+  "id": "option-cost-read-from-code",
+  "title": "A question's Gain or Lose line that names a code cost cites the file or test that shows it, or says unmeasured",
+  "why": "Owner, 02:20 CST Dec 6, relayed by the Mac lane: \"how were u able to lie to me about the loss part\". Facts (Mac lane): on Windows' question 114 (page item 995) option b carried the cost \"One more code path in the guard\" and \"Tests and mutants redone (about the work of the first pass)\". The Mac lane relayed it word for word, repeated it to the owner (\"it costs more guard code and the tests are redone\") and added its own unmeasured cost, \"one more refusal on that call\". Windows then measured at 01:38 CST that main already refuses `| head` and allows a plain call and `| tee`, so b needs no code (mail 354b9e6b828c). The owner approved b at 01:12 CST on the wrong cost. Triage filed the same cost text on page item 1011 and in ruling own-995-b-keep-filter-refusal; both repeat it.",
+  "source": "Mac lane message, 02:20 CST Dec 6 (relayed; the owner's words quoted as relayed); Windows mail 354b9e6b828c not read by triage. Triage's own part: item 1011 and the ruling repeated the cost without reading the code.",
+  "note": "Not started; no builder. Proposed by the Mac lane: a question's `Lose:` or `Gain:` line that names a code cost cites the file or test that shows it, or says \"unmeasured\"; a relayer that has not read it says so. Guard that would have stopped it: none built. Where it could live: the question-form check (hooks/question_form.py) and the waiting-page item writer, which already read `gain` and `lose`; the builder checks whether a check can tell a code-cost claim from other text, or whether this stays a writing rule. Outcome check on the ruling: the owner's pick b keeps refusing a filter and allows a plain call or `| tee`, which main already does, so the outcome he asked for holds; only the cost he was shown was wrong. Guard or check: yes."
+}
