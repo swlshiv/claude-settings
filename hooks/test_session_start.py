@@ -2242,6 +2242,30 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         _, starts = self.run_traced()
         self.assert_one_origin_main_fetch(starts)
 
+    def test_a_session_worktree_and_its_pin_share_one_ls_remote_and_one_fetch(self):
+        # The session's checkout and the pin are two linked worktrees of one .git, so they are one store. The start
+        # refreshes that store once: one ls-remote and one fetch, not one of each per folder.
+        pin = os.path.join(self.root, "pin")
+        lane = os.path.join(self.root, "lane")
+        vcs(self.primary, "worktree", "add", "-q", "--detach", pin, "HEAD")
+        vcs(self.primary, "worktree", "add", "-q", "--detach", lane, "HEAD")
+        self.put(os.path.join(self.config, "CLAUDE.md"), "@%s/CLAUDE.md\n" % pin.replace("\\", "/"))
+        fresh = self.advance_origin_main()
+        self.assertNotEqual(os.path.realpath(pin), os.path.realpath(lane),
+                            "scope: the pin and the session are one folder")
+        stores = {vcs(folder, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
+                  for folder in (pin, lane)}
+        self.assertEqual(len(stores), 1, "scope: the pin and the session are not worktrees of one .git: %r" % stores)
+        lines, starts = self.run_traced(session_cwd=lane)
+        # The pin's own freshness line prints only when the pin's check ran on main, so this scopes the count below.
+        stale = [found.groups() for found in map(STALE_LINE.match, lines) if found]
+        self.assertEqual(stale, [("1", "origin/main")],
+                         "scope: the pin's one-behind line did not print, so its check did not run: %r" % lines)
+        self.assertEqual(len(self.ls_remote_starts(starts)), 1,
+                         "want one ls-remote for the shared store, got %r" % starts)
+        self.assert_one_origin_main_fetch(starts)
+        self.assertEqual(self.resolve("origin/main"), fresh, "the one fetch did not bring origin/main to its tip")
+
     def test_the_default_branch_refreshes_with_one_fetch_of_origin_main(self):
         vcs(self.primary, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
         self.assertEqual(self.resolve("origin/HEAD"), self.resolve("origin/main"),
