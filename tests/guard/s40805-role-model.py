@@ -1738,6 +1738,25 @@ add("prior-work: a refuter spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn(REFUTER, "opus", "Refute the plan."))
 add("prior-work: a design-reviewer spawn with no Prior work line is allowed", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("design-reviewer", "opus", "Review the mockup."))
+# Only a reader's spawn is exempt (rule spawn-searches-existing-builds). A Plan spawn and a spawn with no subagent_type are
+# judged, since neither is a reader. A `plugin:` prefix does not hide a reader's role, and a `plugin:` builder is still judged.
+add("prior-work: a Plan spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("Plan", "opus", "Plan the change."))
+add("prior-work: an Agent spawn with no subagent_type and no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn(None, "sonnet", "Do the task."))
+add("prior-work: a plugin-prefixed reviewer spawn with no Prior work line is allowed", "allow",
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("plugin:reviewer", "sonnet", "Round 2 of 3. Review the diff."))
+add("prior-work: a plugin-prefixed builder spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("plugin:builder", "sonnet", PW_BUILD))
+# A Workflow agent() call that builds is judged as an Agent spawn is. The prompt's Prior work line sits on its own line inside a
+# template literal, so the line is read at a line start. A reviewer call is a reader's and passes with no line.
+PW_WF_BUILDER = 'await agent({agentType: "builder", model: "sonnet", prompt: "Build the widget."})'
+PW_WF_BUILDER_LINE = 'await agent({agentType: "builder", model: "sonnet", prompt: `Build the widget.\n' + PW_PR + '`})'
+PW_WF_REVIEWER = 'await agent({agentType: "reviewer", model: "sonnet", prompt: "Round 2 of 3. Review the widget."})'
+workflow_refuse("prior-work: a Workflow builder agent() call with no Prior work line is refused", PW_WF_BUILDER,
+                rule=PW_RULE, carries=PW_LINE)
+workflow_allow("prior-work: a Workflow builder agent() call whose prompt names a pull request is allowed", PW_WF_BUILDER_LINE)
+workflow_allow("prior-work: a Workflow reviewer agent() call with no Prior work line is allowed", PW_WF_REVIEWER)
 # A line inside a ``` fence is a quoted example and names no prior work. A fenced example beside a real line outside the
 # fence is allowed, since the real line counts.
 PW_FENCED = "```\n" + PW_PR + "\n```"
