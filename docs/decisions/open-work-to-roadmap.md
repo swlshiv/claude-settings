@@ -10,13 +10,15 @@ Owner, 18:16 CST Dec 5, 2026: he typed "yes correct approved" to this option. Th
 
 Owner, 21:46 CST Dec 5, 2026, typed in the Sim Manager session's chat and relayed by the Sim Manager session. Word for word: "very weird a ruling was made on suhch a temporal file... delete that ruling and yes retire the gripes file"
 
-It answers waiting-page item 989 (the owner's question on solved gripes whose cause was a non-compliant repo), pick a: "such findings become repo notes and the gripes decisions sheet is archived". It orders the older ruling deleted that gripe findings stay in the owner-decisions file. The owner-decisions sheet, `ledger/claude-settings-gripes-owner-decisions.md`, is retired. Its archive push still waits on waiting-page item 991 (the owner's question on the archive push of the ledger sheets).
+Reading, not owner words: "the gripes file" means the owner-decisions sheet, `ledger/claude-settings-gripes-owner-decisions.md` (waiting-page item 989's wording). This is the first reading.
 
-Sim Manager's reading of 18:16, file not named by owner: every gripes file on the ledger. The open gripes port as open-work rows. The owner-decisions sheet does not port: it is retired (21:46 CST, above). Not built.
+It answers waiting-page item 989 (the owner's question on solved gripes whose cause was a non-compliant repo), pick a: "such findings become repo notes and the gripes decisions sheet is archived". It orders the older ruling deleted that gripe findings stay in the owner-decisions file. The owner-decisions sheet is retired. Its archive push still waits on waiting-page item 991 (the owner's question on the archive push of the ledger sheets).
+
+Sim Manager's reading of 18:16, file not named by owner: every gripes file on the ledger. The open gripes port as open-work rows. The owner-decisions sheet is retired (21:46 CST, above). Not built.
 
 ## Scope
 
-The open sheet and the done sheet: `ledger/claude-settings-open-work.md` and `ledger/claude-settings-done-work.md` (18:04 CST). The gripes sheet (18:16 CST option). Sim Manager's reading of 18:16, file not named by owner: every gripes file on the ledger, the open gripes. The owner-decisions sheet (`ledger/claude-settings-gripes-owner-decisions.md`) is retired, not ported (21:46 CST). Not covered: `ledger/group-plans/`, `ledger/handoff/`, and every other ledger file.
+The open sheet and the done sheet: `ledger/claude-settings-open-work.md` and `ledger/claude-settings-done-work.md` (18:04 CST). The gripes sheet (18:16 CST option). Sim Manager's reading of 18:16, file not named by owner: every gripes file on the ledger, the open gripes. The owner-decisions sheet (`ledger/claude-settings-gripes-owner-decisions.md`) is retired (21:46 CST). Not covered: `ledger/group-plans/`, `ledger/handoff/`, and every other ledger file.
 
 ## What changes
 
