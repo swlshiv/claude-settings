@@ -1,3 +1,9 @@
+## #4408 merged b896a846e3, 01:58 CST Dec 6 (Mac lane, Triage's PR)
+
+Records: the page writer is whoever holds the triage lease (the owner's one-lease ruling; glossary, lease, session-tiers and skill records; docs only). Merged on a local lane-lint PASS (2631 s) because the proof head's CI run showed all-jobs-passed skipped.
+- Agents: Triage's; fix verifier PASS, as Triage reported.
+- Pace: 196 min from first commit (22:42 CST Dec 5) to merge. 26 agents ran in Triage's session in that window, at most 4 at once. 98 min with no agent running (reason not read). Load-brake refusals: none.
+
 ## #4406 merged bb9723dc2e, 00:38 CST Dec 6 (Mac lane, Triage's PR)
 
 Adds eight notes from the item-search and roadmap reviews (docs only).
