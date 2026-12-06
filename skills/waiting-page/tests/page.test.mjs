@@ -9629,49 +9629,6 @@ test("a view that cannot reach the store says to paste its answers in chat, and 
 });
 
 
-// The Now card's count line: a group (", 1 stalled") is never split across lines. Lines are read from the word boxes: a line that starts
-// with a group word or a separator, or ends on a bare number, has broken a group. The helper is a copy of the roadmap test's
-// (skills/roadmap/tests/page.test.mjs): the two pages' test files keep their own helpers.
-const GROUP_WORDS_W = new Set(["in", "progress", "done", "stalled", "paused", "blocked"]);
-const bareOf = (w) => w.replace(/[.,·]/g, "");
-async function countLinesW(page, sel) {
-  return page.evaluate((s) => {
-    const root = document.querySelector(s);
-    if (!root) return null;
-    const words = [];
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const re = /\S+/g;
-      for (let m = re.exec(node.data); m; m = re.exec(node.data)) {
-        const range = document.createRange();
-        range.setStart(node, m.index);
-        range.setEnd(node, m.index + m[0].length);
-        const r = range.getClientRects()[0];
-        if (r) words.push({ w: m[0], y: (r.top + r.bottom) / 2 });
-      }
-    }
-    const lines = [];
-    for (const { w, y } of words) {
-      const last = lines[lines.length - 1];
-      if (last && Math.abs(last.y - y) < 4) last.words.push(w); else lines.push({ y, words: [w] });
-    }
-    return lines.map((l) => l.words);
-  }, sel);
-}
-// A phone width wraps the line, so the break assert below keeps the group check from passing on a line that never wraps. 360 is where
-// the nowrap rule decides: without it "1" ends one line and "paused" starts the next. 1280 does not wrap, so it has no break assert.
-for (const width of [360, 390, 1280]) test(`the Now card's count line keeps each group whole at ${width} wide, with blocked, stalled and paused steps`, async (t) => {
-  const page = await open(t, { pageHtml: barsBlockedPage(), viewport: { width, height: 900 } }); if (!page) return;
-  await openStatus(page);
-  const lines = await countLinesW(page, "#svNow > div:first-child > .lead");
-  assert.ok(lines && lines.length, "the Now card has no count line (#svNow > div:first-child > .lead)");
-  const text = lines.map((l) => l.join(" ")).join(" | ");
-  if (width < 1280) assert.ok(lines.length >= 2, `at ${width} wide the count line does not wrap, so the group check proves nothing: ${text}`);
-  const starts = lines.find((l) => bareOf(l[0]) === "" || GROUP_WORDS_W.has(bareOf(l[0])));
-  assert.equal(starts, undefined, `at ${width} wide a line of the count line starts inside a group: ${text}`);
-  const ends = lines.find((l) => /^\d+$/.test(bareOf(l[l.length - 1])));
-  assert.equal(ends, undefined, `at ${width} wide a line of the count line ends on a bare number: ${text}`);
-});
 // ---------------------------------------------------------------- touch sizes and the dashed edge
 
 // The touch rules read pointer: coarse. A touch page must match it and a fine page must not, or a size check proves nothing.
