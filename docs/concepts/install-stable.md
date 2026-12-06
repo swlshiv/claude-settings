@@ -41,9 +41,9 @@ Install-stable covers install, the stable branch, and pins. It says how a sessio
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit 2031dfc01b85f9d56c559cb0f2b4e01dcd954807
 
-Built from records commit 25ce13ef86be24895f58876234e8c75889f76822
+Built from records commit 50498ad0c7c6af92b11f42bc9e1230e689164aa2
 
 - owner, 2026-11-16T12:59:00-06:00: `"Just keep stable matching main for now then if that's easiest / Probably is easiest; Like keep that as a match every time main merges stable goes ahead too"` — store stable-follows-main-every-merge, step github-billing-blocks-ci
 - owner, 2026-11-16T12:52:00-06:00: `"We should point everyone at main rather htan stable temporarily for this time."` — store point-everyone-at-main, step github-billing-blocks-ci
@@ -55,7 +55,7 @@ Built from records commit 25ce13ef86be24895f58876234e8c75889f76822
 - owner, 2026-11-13T19:58:00-06:00: `"Not yet"` — store own-771-b-not-yet, step stable-ruleset-protect-test
 - owner, 2026-11-13T18:24:00-06:00: `"b"` — store own-720-b-d499-d833-stay, step child-repo-gap
 - owner, 2026-11-13T11:53:55-06:00: `"change child repos too"` — store lane-lint-follows-pins, step lane-lint-runs-local-tools
-- owner, 2026-11-11T14:05:00-06:00: `"on r44 yea agreed A build all 3; i don't want it to be that the repoos like Q_max have adopted a ton of old rules and they just stick in them and claude-settings comes and is unable to bring that lift immediately; no bot, no schedule; Check how far each child repo is from claude-settings main; audits feel more like one-timey than they are mechanical ... i'd allow for example one quick scan of a part of q_max; npm run lint runs the same lint, at the same pinned commit"` — store r44, step child-repo-gap
+- owner, 2026-11-11T14:05:00-06:00: `"on r44 yea agreed A build all 3; i don't want it to be that the repoos like Q_max have adopted a ton of old rules and they just stick in them and claude-settings comes and is unable to bring that lift immediately; audits feel more like one-timey than they are mechanical ... i'd allow for example one quick scan of a part of q_max"` — store r44, step child-repo-gap
 - owner, 2026-11-11T13:39:00-06:00: `"a report is still just a report yanno that's something for me to read rather than something to act upon; Redesigning source control at Anthropic; A proper merge queue, for example, doesn't make much sense at agent scale; lanes compete more for the machine isn't a real problem on cloud sessions where each spawns its own machine right? and then it is true for local machines though (which is why we have load brakes for local right; r42 part 2: i'm pretty open to this radical approach -- A; A seems fine; none of the child repos are running rihgt now -- so if that makes A easier to do right now tha"` — store r42, step merge-flow-after-anthropic
 - owner, 2026-11-10T16:00:00-06:00: `"A -- but also i kinda meant how when questions reach triage, do the pre tool question use stuff run on it just like it would when uqestions used to come in line in the chats?; runs on; /effort medium; its weird a lane can be spawned without its brief first preprovided; maybe we enforce cloud sessions to restart often mechanically based on certain conditions like certain items landing on main; yes sorry i meant reinstall not restart i agree"` — store r11, step hook-catalog-whole
 - Coordinator message to triage 8, 00:13 CST Nov 16; filed by triage 8, 2026-11-16T00:13:00-06:00, store text: Coordinator pick a, 00:13 CST Nov 16, answering triage 8's flag: drop the mailaudit and q_max pin-by-SHA follow-ups. Step child-ci-actions-follow-stable cites the owner's R44 A (14:05 CST Nov 11, "yea agreed A build all 3"): @stable is the ruled form for child repos, and the line in decision push-skip-on-proven-tree that says child repos pin by SHA is the stale text that step push-skip-text-says-stable fixes. mailaudit's @stable pins and its tests 3a and 3c match the ruling. Not owner-typed; undoable. — store coordinator-drop-pin-by-sha-followups, step push-skip-text-says-stable
