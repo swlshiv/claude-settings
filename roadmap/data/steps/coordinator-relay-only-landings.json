@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T16:38:54-06:00",
+  "id": "coordinator-relay-only-landings",
+  "title": "A Stop check refuses a reply longer than one line on a turn that began with a lane note or a peer message, unless the turn merged, broke something, or carries a question for the owner",
+  "why": "Owner, 16:38 CST Dec 6, relayed by the Coordinator (quoted by it, not typed to triage): \"you're typing too much to me man and it's a lot of noise\". Cause (the Coordinator's account): on each lane note the app tells it to tell the owner the outcome in one or two lines and to name the waiting sessions, and it followed that over his rules output-tracking-turn-one-line and reports-no-report-when-nothing-landed.",
+  "source": "Coordinator message to triage, 16:38 CST Dec 6 (relayed words and cause; the app text is not read by triage).",
+  "note": "Not started; no builder. Guard idea (the Coordinator's): a Stop check on a turn that began with a lane note or a peer message refuses a reply longer than one line unless the turn merged, broke something, or carries a question he must answer. Prior work (read by triage 16:39 CST): step tracking-turn-report-clash (done) settled that a turn that pushes still ends with the report, so the new check must treat a landing turn as exempt and judge only tracking turns; neighbours agent-output-terse-line (subagents, todo) and the report guard in lint/report_guard.py (LANDING_TOOLS). The rules already exist as text; the gap is a mechanical check against the app's own relay prompt, which wins today. The same applies to triage and every session that receives lane notes: this session's own replies on peer messages also ran long. First act: read the Stop hook that checks reply length and the app text the Coordinator names; decide whether the check can see which message began the turn. A guard change: up to three review rounds. Needs a past-ruling read before any build."
+}
