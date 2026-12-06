@@ -1106,6 +1106,90 @@ for _model in ("sonnet", "claude-sonnet-5-5", "opus", "claude-opus-5-5"):
         tool=CREATE_SESSION_CALL, prompt="x", model=_model)
 add("floor: create_session with no model is allowed", "allow", tool=CREATE_SESSION_CALL, prompt="x")
 
+# ---- The Agent brief checks have one home. spawn_brief_hits (hooks/guard.py) gives the hits judge() gives for the same Agent
+# input, and the brief printer calls it too (decision lane-brief-from-step, plan R1). judge() refuses on its first hit, so the
+# check compares the rule judge() refuses on with the first rule spawn_brief_hits names. The inputs: a builder that orders a
+# hard reset, the same builder with Prior work filled, a reviewer quoting the same order (read-only, so no hit), and a clean
+# builder (no hit). Each is judged with the decision record copied into a temp pointer checkout, as the printer test does.
+BRIEF_HIT_RESET = "Then run `git reset --hard origin/main` and re-apply your change."
+BRIEF_HIT_INPUTS = (
+    ("builder, a reset order, no Prior work line",
+     {"subagent_type": "builder", "model": "sonnet", "prompt": BRIEF_HIT_RESET}),
+    ("builder, a reset order, Prior work filled",
+     {"subagent_type": "builder", "model": "sonnet", "prompt": "Prior work: #4373 (open)\n" + BRIEF_HIT_RESET}),
+    ("reviewer, the same order",
+     {"subagent_type": "reviewer", "model": "haiku", "prompt": BRIEF_HIT_RESET}),
+    ("builder, clean",
+     {"subagent_type": "builder", "model": "sonnet", "prompt": "Prior work: #4373 (open)\nFix the empty-input case."}),
+)
+# The child reads the inputs as a JSON list on stdin and prints one list of hit rules per input, or "MISSING" when the
+# guard has no spawn_brief_hits. Its rule is the first item of each hit, the (rule, reason, matched) row lane_start_hits uses.
+BRIEF_HITS_CHILD = (
+    "import json, sys\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "import guard\n"
+    "if not hasattr(guard, 'spawn_brief_hits'):\n"
+    "    print(json.dumps('MISSING'))\n"
+    "    sys.exit(0)\n"
+    "print(json.dumps([[hit[0] for hit in guard.spawn_brief_hits(item, '')] for item in json.load(sys.stdin)]))\n"
+)
+
+
+def brief_hits_agree_check():
+    def check():
+        config = tempfile.mkdtemp(prefix="brief-hits-", dir=RUNNER_RUN)
+        pointer = os.path.join(config, "pointer")
+        os.makedirs(os.path.join(pointer, "docs", "decisions"))
+        shutil.copy(os.path.join(HERE, "..", "docs", "decisions", "agent-model-cap.md"),
+                    os.path.join(pointer, "docs", "decisions", "agent-model-cap.md"))
+        open(os.path.join(pointer, "CLAUDE.md"), "w", encoding="utf-8").close()
+        with open(os.path.join(config, "CLAUDE.md"), "w", encoding="utf-8") as handle:
+            handle.write("@%s/CLAUDE.md\n" % pointer.replace(os.sep, "/"))
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=config)
+        env.pop("CLAUDE_CODE_SUBAGENT_MODEL", None)  # the env pin lifts the refusal; the check must not inherit it
+        judged = []
+        for label, tool_input in BRIEF_HIT_INPUTS:
+            payload = {"hook_event_name": "PreToolUse", "tool_name": "Agent", "cwd": config, "tool_input": tool_input}
+            done = subprocess.run([sys.executable, GUARD], input=json.dumps(payload), capture_output=True, text=True,
+                                  env=env, timeout=120)
+            text, rule = done.stdout.strip(), ""  # an allow prints nothing
+            if text:
+                try:
+                    body = json.loads(text)["hookSpecificOutput"]
+                except (ValueError, KeyError, TypeError):
+                    return False, "judge() printed no decision for %s: %r" % (label, text[:200])
+                if body.get("permissionDecision") == "deny":
+                    rule = str(body.get("permissionDecisionReason") or "").split(":", 1)[0]
+            judged.append(rule)
+        child = subprocess.run([sys.executable, "-c", BRIEF_HITS_CHILD, HERE],
+                               input=json.dumps([tool_input for _label, tool_input in BRIEF_HIT_INPUTS]),
+                               capture_output=True, text=True, env=env, timeout=120)
+        out = child.stdout.strip()
+        if out == json.dumps("MISSING"):
+            return False, ("hooks/guard.py has no spawn_brief_hits, so the Agent brief checks have no one home that "
+                           "the brief printer and judge() share")
+        try:
+            spawned = json.loads(out)
+        except ValueError:
+            return False, "spawn_brief_hits did not run: %s" % child.stderr.strip()[-300:]
+        if not judged[0]:
+            return False, "control: judge() does not refuse a builder's reset order"
+        if judged[3]:
+            return False, "control: judge() refuses a clean builder brief with %r" % judged[3]
+        for (label, _tool_input), rule, hits in zip(BRIEF_HIT_INPUTS, judged, spawned):
+            first = hits[0] if hits else ""
+            if rule != first:
+                return False, "%s: judge() refuses on %r, but spawn_brief_hits names %r first" % (label, rule, first)
+        return True, "judge() and spawn_brief_hits name the same first hit for %d Agent briefs" % len(BRIEF_HIT_INPUTS)
+    return check
+
+
+_brief_hits_check = brief_hits_agree_check()
+LOG_CHECKS_EXTRA.append(("brief-hits: judge() and spawn_brief_hits name the same first hit for each Agent brief",
+                         _brief_hits_check))
+FIXTURELESS_CHECKS.add(_brief_hits_check)  # it builds its own config folders and reads no lazy fixture
+
+
 # ---- A Workflow call whose args hold a placeholder. A placeholder is an all-caps word with an underscore, or a
 # __X__ word, and the whole value must be one (a sentence that holds one passes). The guard reads args and each
 # array item or object value one level down. Each refusal names the placeholder and the fix. The args are
