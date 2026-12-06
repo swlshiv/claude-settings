@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T18:26:43-06:00",
+  "id": "status-tab-three-lists",
+  "title": "The Status tab shows work in progress, recently landed work and open items, with open notes kept whole",
+  "why": "Owner, saved on the waiting page 18:25 CST Dec 5 (page item 988): \"roadmap on the artifact just needs items currnelty being worked on, recently landed (rolling log that falls off the page and just remains in git) and open items to do / go through\" and \"\\\"long notes\\\" still need to stay w ewould'nt just dorp an open note just cuz it's long\".",
+  "source": "Waiting page item 988, answers/status-tab-too-big-to-publish.",
+  "note": "Files: skills/roadmap/build.py (the block) and skills/waiting-page (page.html draws it). Measured Dec 5: open steps with their notes are about 2.7 MB of the 4.67 MB block, so dropping done steps alone leaves it too large for a local session to read before publishing. Unproved idea: hold the step data in the page's database, not in the published page file. Needs a plan before a build."
+}
