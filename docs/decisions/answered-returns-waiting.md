@@ -25,8 +25,8 @@ The owner's words, with their times:
   improvements to the artifact as ive echod this a thousand times)". The roadmap step has no verbatim words
   for this one.
 - Ruling `own-answered-page-fix-go-a` (the go to land this fix), owner, 2026-12-06 01:23 CST. Typed in the Sim
-  Manager's chat and relayed; not read first-hand: "go  land it now here with subagents of ur session thinking <!-- glossary-ok: the owner's own words, quoted verbatim -->
-  big and well include a planner, design reviewer etc".
+  Manager's chat and relayed; not read first-hand: "go  land it now here with [agents] of ur session thinking
+  big and well include a planner, design reviewer etc". (word in brackets edited to the repo term; the verbatim text is in ruling own-answered-page-fix-go-a)
 
 ## Why
 
