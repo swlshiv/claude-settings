@@ -114,8 +114,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   check-tail           deny. A named check piped into any filter after the run, or a lint piped into
                        any later command with a commit or push later in the call.
                        (background-check-through-verdict)
-  check-timeout        deny. A `merge --lane-lint` run in the foreground with a time limit set, or in the
-                       background under a time limit below its bound. A run with no limit passes.
+  check-timeout        deny. A `merge --lane-lint` run that sets a time limit, in the foreground or in the
+                       background. A run with no limit passes.
                        (background-check-through-verdict)
   agent-full-lint      deny. A call from an agent that runs a full local check: `cheap-lints` with no `--diff`
                        (also `.cmd`, `python bin/cheap-lints`, chained, in the background or inside `verdict`),
@@ -765,9 +765,9 @@ while True:
         from guard_argv import PROCESS_ARGS_REASON, process_args_hit
         _loading = "guard_stream"
         from guard_stream import (
-            AGENT_FULL_LINT_REASON, BACKGROUND_END_REASON, CHECK_TAIL_REASON, CHECK_TIMEOUT_TEMPLATE, FG_BACKGROUND_REASON, LIVE_STREAM_REASON, LN_DESCENDS_REASON,
+            AGENT_FULL_LINT_REASON, BACKGROUND_END_REASON, CHECK_TAIL_REASON, CHECK_TIMEOUT_REASON, FG_BACKGROUND_REASON, LIVE_STREAM_REASON, LN_DESCENDS_REASON,
             NARRATED_TAIL_REASON, PATTERN_POLLER_REASON, PIPE_HIDES_GIT_FAILURE_REASON, VERDICT_PIPE_REASON, WAITER_REASON,
-            agent_full_lint_hit, background_end_hit, background_work_running, check_tail_hit, check_timeout_hit, check_timeout_limit_text, fg_long_hit,
+            agent_full_lint_hit, background_end_hit, background_work_running, check_tail_hit, check_timeout_hit, fg_long_hit,
             live_stream_hit, ln_descends_hit,
             loop_condition_polls_a_pattern, narrated_tail_hit, pipe_hides_git_failure_hit, verdict_pipe_hit, waiter_verdict,
         )
@@ -3176,9 +3176,9 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         matched = fg_long_hit(split_segments(stripped), timeout_ms)
         if matched and background_work_running(transcript):
             refuse(tool, "deny", "fg-bash-while-bg", FG_BACKGROUND_REASON, matched)
-    matched = check_timeout_hit(stripped, background, timeout_ms)
+    matched = check_timeout_hit(stripped, timeout_ms)
     if matched:
-        refuse(tool, "deny", "check-timeout", CHECK_TIMEOUT_TEMPLATE % check_timeout_limit_text(), matched)
+        refuse(tool, "deny", "check-timeout", CHECK_TIMEOUT_REASON, matched)
     # 3b'. An agent's full local check: cheap-lints with no --diff, merge --fast-checks, ci-job --lint (decision lanes-run-no-full-ci-job). The session's own call passes.
     matched = agent_full_lint_hit(stripped) if agent else ""
     if matched:

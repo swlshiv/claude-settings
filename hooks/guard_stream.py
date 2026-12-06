@@ -670,35 +670,22 @@ CHECK_TAIL_REASON = (
     "(decision background-check-through-verdict). "
     "Remedy: run the check through verdict, as `verdict <cmd>` with nothing after it. It keeps the "
     "full log and prints the verdict itself. "
-    "Start a lane lint in the background. Give it a time limit above its bound, "
-    "LINT_SECONDS plus PUSHED_HEAD_WAIT_MINUTES times 60, times 1000 ms (rule check-timeout gives the figure). "
-    "A shorter limit ends it before the verdict."
+    "Start a lane lint in the background with no time limit: the merge tool sets none, and any limit "
+    "you give ends it before the verdict (rule check-timeout)."
 )
 
 
-# A BACKGROUND LANE LINT'S TIME LIMIT (rule check-timeout). `merge --lane-lint` waits for its pushed head. Then it
-# runs one ci-job under the merge tool's lint bound. A call whose `timeout` is shorter ends before the verdict.
-# The bound is read from the merge tool, never copied. The tool caps a foreground limit below the bound,
-# so a foreground lane lint that sets a limit is refused at any limit. A call that sets no `timeout` is not
-# judged: no limit means no bound to compare. An unloadable merge tool gives an unknown bound: nothing is refused.
+# A LANE LINT'S TIME LIMIT (rule check-timeout). `merge --lane-lint` waits for its pushed head and then runs ci-job, and the
+# merge tool sets no time limit of its own (decision hang-stop: bin/verdict ends a step only when it goes silent). A call
+# whose `timeout` is set ends the run at that limit, before the verdict, at any value, so a lane lint that sets one is refused,
+# in the foreground and in the background. A call that sets no `timeout` is not judged. The rule reads no bound and loads no
+# merge tool.
 
 
-def check_timeout_bound_ms():
-    """The least limit in ms a lane lint can finish under, or None."""
-    import guard_merge  # Lazy: only a lane lint pays to load the merge tool.
-    tool = guard_merge.merge_module()
-    if tool is None:
-        return None
-    try:
-        return (tool.LINT_SECONDS + tool.PUSHED_HEAD_WAIT_MINUTES * 60) * 1000
-    except (AttributeError, TypeError):
-        return None
-
-
-def check_timeout_hit(stripped: str, background: bool, timeout_ms=None) -> str:
-    """The matched text when a call runs `merge --lane-lint` with too little time, else ''.
-    A call that sets no limit is not judged. A foreground call that sets one has too little at any limit.
-    A background call has too little under the bound. `timeout_ms` is the `timeout` of the call, None when unset."""
+def check_timeout_hit(stripped: str, timeout_ms=None) -> str:
+    """The matched text when a call runs `merge --lane-lint` with a time limit set, else ''.
+    A call that sets no limit is not judged; one that sets any limit is refused, in the foreground or the background.
+    `timeout_ms` is the `timeout` of the call, None when unset."""
     hit = ""
     for segment in split_segments(stripped):
         word = check_stage(segment, False)  # False: ci-job is no lane lint
@@ -708,40 +695,16 @@ def check_timeout_hit(stripped: str, background: bool, timeout_ms=None) -> str:
             break
     if not hit or isinstance(timeout_ms, bool) or not isinstance(timeout_ms, (int, float)):
         return ""
-    bound = check_timeout_bound_ms()
-    if bound is None:
-        return ""
-    if not background:
-        return hit
-    return hit if timeout_ms < bound else ""
+    return hit
 
 
-CHECK_TIMEOUT_TEMPLATE = (
-    "a lane lint with a time limit shorter than its own bound ends before it prints a verdict "
-    "(decision background-check-through-verdict). "
-    "A run in the foreground is capped below that bound. "
-    "Remedy: start it in the background, as `verdict <cmd>`, with a time limit of %s. "
-    "That is LINT_SECONDS plus PUSHED_HEAD_WAIT_MINUTES times 60, times 1000. "
+CHECK_TIMEOUT_REASON = (
+    "a lane lint that sets a time limit ends at that limit, before it prints a verdict: the merge tool sets none, "
+    "and bin/verdict stops a step only when it goes silent "
+    "(decisions hang-stop, background-check-through-verdict). "
+    "Remedy: start it in the background, as `verdict <cmd>`, with no time limit. "
     "Read the verdict when the run ends."
 )
-
-
-def check_timeout_limit_text() -> str:
-    """The limit the refusal names, read from the merge tool when it loads."""
-    bound = check_timeout_bound_ms()
-    return "at least %d ms" % bound if bound is not None else "above the bound"
-
-
-def _check_timeout_reason() -> str:
-    """The text of CHECK_TIMEOUT_REASON, with the bound read from the merge tool."""
-    return CHECK_TIMEOUT_TEMPLATE % check_timeout_limit_text()
-
-
-def __getattr__(name):
-    """CHECK_TIMEOUT_REASON, built on first read: it holds the bound, and reading the bound loads the merge tool."""
-    if name == "CHECK_TIMEOUT_REASON":
-        return _check_timeout_reason()
-    raise AttributeError(name)
 
 
 # AN AGENT'S FULL LOCAL CHECK (rule agent-full-lint, decision lanes-run-no-full-ci-job). Three spellings run every ready check, or a whole CI job, in
