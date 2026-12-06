@@ -485,7 +485,8 @@ def main_ref(repo, branch):
 
 class TrailerLog(list):
     """step_trailers' rows, with `landed_at`: {commit sha: committer time (epoch seconds) of the first-parent commit that put it
-    on the ref}. A commit a merge brought in takes the merge commit's time, never its own."""
+    on the ref}. A commit a merge brought in takes the merge commit's time, never its own. A pull request number as the pull
+    marks write it (`#41`) is also a key: the newest time among the first-parent commits whose subject names that pull request."""
 
     def __init__(self, rows=(), landed_at=None):
         super().__init__(rows)
@@ -536,6 +537,8 @@ def step_trailers(repo, ref):
         owner[sha] = pr
         if sha in when:
             landed_at[sha] = when[sha]
+            if pr:
+                landed_at[pr] = max(landed_at.get(pr, 0), when[sha])
     return TrailerLog(((sid, sha, owner.get(sha)) for sha, ids in steps.items() for sid in ids), landed_at)
 
 
@@ -543,12 +546,15 @@ def landed_marks(repo, ref, branch, steps, with_done=False, landed_at=None):
     """({open step: [pull request or commit]}, [trailer that names no step], why or None). With `with_done` a step
     whose status is done is marked too, so status_drift can read a merged proof for it; the marks that drive the
     landed rows never pass it. A dict given as `landed_at` is filled with {step id: the newest committer time (epoch
-    seconds) of the commit that landed one of its trailers (TrailerLog.landed_at)}, for every trailer on `ref`."""
+    seconds) of the commit that landed one of its trailers (TrailerLog.landed_at)}, for every trailer on `ref`, and
+    {`#N`: the time of the first-parent commit of pull request N}, so a step landed by a merged landedPulls row is aged too."""
     found = step_trailers(repo, ref) if ref else None
     if found is None:
         return {}, [], "no %s branch in this checkout" % branch if ref is None else "git log failed on " + ref
     marks, strays = {}, []
     times = getattr(found, "landed_at", {})
+    if landed_at is not None:
+        landed_at.update({k: max(landed_at.get(k, 0), t) for k, t in times.items() if k.startswith("#")})
     for sid, sha, pr in reversed(found):
         if landed_at is not None and sha in times:
             landed_at[sid] = max(landed_at.get(sid, 0), times[sha])
@@ -2119,11 +2125,14 @@ def kept_hold(reason, sid):
     return "hold (kept: %s; lane %s)" % (reason, sid)
 
 
-def watch_window_hold(mine, landed_at, sid, now):
+def watch_window_hold(mine, landed_at, sid, now, marks=None):
     """The hold line for lane `sid` when the newest landing among its steps `mine` ({step id}) is younger than the watch budget,
-    else None. `landed_at` is {step id: epoch seconds} (landed_marks); a step with no time is not aged, so a lane with no merge
-    commit to age is never held. A merge exactly the budget old is released."""
-    times = [landed_at[k] for k in mine if k in (landed_at or {})]
+    else None. `landed_at` is landed_marks' {step id or `#N`: epoch seconds}. A step lands by its Step trailer (its own key) or by
+    a pull its `marks` ({step: [mark]}) name, a `#N` the log holds; the newest of them ages the lane. A step or pull with no time
+    is not aged, so a lane with no merge commit to age is never held. A merge exactly the budget old is released."""
+    landed_at = landed_at or {}
+    times = [landed_at[k] for k in mine if k in landed_at]
+    times += [landed_at[m] for k in mine for m in (marks or {}).get(k, ()) if m in landed_at]
     if not times:
         return None
     end = max(times) + WATCH_BUDGET_SECONDS
@@ -2152,8 +2161,8 @@ def idle_lanes(work, steps, marks, slug, repo, main_branch="main", marks_why=Non
     lane row of this repo carries a SESSION_BUCKETS name, the list reads unknown. `marks_why` is landed_marks' why:
     when main could not be read, no step can be shown landed, so the list reads unknown. `trailer_ids` is the set of
     step ids named by a Step trailer on main; left out, it is read from main when a lane's step is off the record branch.
-    `landed_at` is landed_marks' {step id: epoch seconds of the merge that landed it}: a lane that would be listed, plain or
-    joint, reads `hold (merge still inside the CI wake watch window until <time>; lane <session id>)` instead when its
+    `landed_at` is landed_marks' {step id or `#N`: epoch seconds of the merge that landed it}, by a Step trailer or a pull in
+    `marks`: a lane that would be listed, plain or joint, reads `hold (merge still inside the CI wake watch window until <time>; lane <session id>)` instead when its
     newest merge is younger than WATCH_BUDGET_SECONDS by the build's clock. It runs no process and reads no file.
 
     A listed lane tagged cs-archive-ready:<slug> is held, `HOLD: handoff <slug> is not on the record branch` after its
@@ -2263,7 +2272,7 @@ def idle_lanes(work, steps, marks, slug, repo, main_branch="main", marks_why=Non
             out.append("hold (step %s still doing under this lane; set the step's status to todo or done; lane %s)"
                        % (" ".join(doing), sid))
             continue
-        window = watch_window_hold(mine, landed_at, sid, now)
+        window = watch_window_hold(mine, landed_at, sid, now, marks)
         if window:
             out.append(window)
             continue
@@ -2335,8 +2344,9 @@ def lanes_to_check(steps, slugs, body, raw, landed, open_heads, landed_at=None):
     under it and has no Step trailer on main, or an open pull is on its head; a step in `slugs` just landed, so its doing record does not hold the lane) or archived. A session in keepSessions (read at any age) prints one hold
     line; a keepSessions that could not be read, or a live file that could not be read (`raw` None), prints an unknown line for a lane not already
     skipped as working. A lane whose newest merge among its steps is younger than the watch budget (`landed_at`, landed_marks'
-    {step id: epoch seconds}) reads a window hold (watch_window_hold) in place of the check line, before the open pulls are
-    read. Reads only what the caller loaded."""
+    {step id: epoch seconds}) reads a window hold (watch_window_hold) in place of the check line. That test runs before the open
+    pulls are read, so a window lane gets the hold line even with an open pull on its head; the line archives nothing.
+    Reads only what the caller loaded."""
     now = datetime.datetime.now(datetime.timezone.utc)
     keep, keep_why = keep_sessions(raw) if raw is not None else ({}, None)
     rows = {r["id"]: r for r in raw.get("sessions") or [] if isinstance(r, dict) and isinstance(r.get("id"), str)} \

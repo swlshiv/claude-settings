@@ -266,7 +266,7 @@
                           and posts a pointer after the reopen. Cost: one open-list read, one read of each dropped lane not open, and one read
                           of the repo's comments when any is closed.
   merge --idle-lanes --live FILE
-                          lane lines (a lane the roadmap's live file shows done and safe to archive) and `hold (` lines (a lane not to archive now: no cs-step tag, a step off the record branch with no Step trailer on main, or a step still doing under the lane; the last clears when the step's status is set to todo or done; a lane whose pull an open or merged pull replaced is listed whatever its step status), then a summary line. A lane that waits (a step not done, an open pull, an open item) prints no line, except a lane only stale drafts hold: that prints one `joint (close #N ...; archive archive/<branch> ...; archive lane <id>)` line, counted among the lanes to archive. Reads
+                          lane lines (a lane the roadmap's live file shows done and safe to archive) and `hold (` lines (a lane not to archive now: no cs-step tag, a step off the record branch with no Step trailer on main, a step still doing under the lane, or a merge still inside the CI wake watch window; the doing hold clears when the step's status is set to todo or done; a lane whose pull an open or merged pull replaced is listed whatever its step status), then a summary line. A lane that waits (a step not done, an open pull, an open item) prints no line, except a lane only stale drafts hold: that prints one `joint (close #N ...; archive archive/<branch> ...; archive lane <id>)` line, counted among the lanes to archive. Reads
                           skills/roadmap/build.py (the upkeep row `lanes to archive`). Takes no lock and no merge role, merges and
                           posts nothing; any session may run it. An unreadable build or a missing --live exits 1: unknown, never empty.
                           A session in the live file's keepSessions ([{id, reason}]) prints a `hold (kept: ...)` line, never a lane line, and is not counted among the
@@ -9375,8 +9375,8 @@ def idle_lanes_read(live, repo_dir=None):
     its merge is too young to archive from, so the pass is still owed for it.
     The report prints lane lines (a lane to archive; a lane whose handoff is not on the record branch ends with
     HOLD and counts only in the summary's "M held", not in "N lanes to archive") and `hold (` lines (a lane not to archive
-    now: no cs-step tag, a step off the record branch with no Step trailer on main, or a step still doing under the lane;
-    the last clears when the step's status is set to todo or done; a lane whose pull an open or merged pull replaced is listed whatever
+    now: no cs-step tag, a step off the record branch with no Step trailer on main, a step still doing under the lane, or a merge still inside the CI wake watch window;
+    the doing hold clears when the step's status is set to todo or done; a lane whose pull an open or merged pull replaced is listed whatever
     its step status), then the summary line. A lane that waits (a step not
     done, an open pull, an open item) prints no line, except a lane only stale drafts hold: that prints one
     `joint (close #N ...; archive archive/<branch> ...; archive lane <id>)` line, counted among the lanes to archive.
