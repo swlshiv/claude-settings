@@ -255,7 +255,7 @@ sh("ln: a hard link over a directory name is not symbolic", "ln /opt/tool/x real
 # A backgrounded `merge --lane-lint 1476 2>&1 | tail -8` loses its verdict (decision
 # background-check-through-verdict holds the incident). The roster is named, one spelling per entry: `merge`, `merge.cmd`,
 # `~/.claude/bin/merge`, `python merge/merge.py`, `python merge/launch.py`, and `ci-job checks --lint`.
-# `merge --lane-lint` and `merge --review-record` are refused in the foreground and in the background.
+# `merge --lane-lint` and `merge --release-check` are refused in the foreground and in the background.
 # `ci-job` is refused only in the background. The whole pipeline is read, so a filter between the check
 # and tail or head does not hide it. A `tee` stage does not end the check's reach: a tee before tail or
 # head is refused, since tail still cuts what the agent reads. A tee with nothing after it is allowed. A pipe out of `verdict` is
@@ -413,8 +413,7 @@ sh("check-tail: python3.11 runs the script piped to tail in the foreground is re
 sh("check-tail: env VAR=x then merge --lane-lint piped to tail in the foreground is refused",
    "env FOO=1 merge --lane-lint 7 | tail -3", "deny", "check-tail", cwd=NOGIT)
 sh("check-tail: env VAR=x then python3 runs the script piped to head in the foreground is refused",
-   "env FOO=1 python3 merge/merge.py --review-record --head 0123456789abcdef0123456789abcdef01234567 "
-   "| head -5", "deny", "check-tail", cwd=NOGIT)
+   "env FOO=1 python3 merge/merge.py --release-check 5 6 | head -5", "deny", "check-tail", cwd=NOGIT)
 sh("check-tail: a VAR=x prefix on merge --lane-lint piped to tail in the foreground is refused",
    "FOO=1 merge --lane-lint 7 | tail -3", "deny", "check-tail", cwd=NOGIT)
 sh("check-tail: uv run python -m pytest piped to tail in the foreground is allowed",
@@ -492,7 +491,7 @@ sh("check-tail: uv run --with-editable then python runs the script piped to tail
    cwd=NOGIT)
 
 # Forms the roster does not yet read: a `uv run` that runs a script by its path, a script run by its
-# path, and an argparse prefix of --lane-lint or --review-record. argparse takes a prefix that matches
+# path, and an argparse prefix of --lane-lint or --release-check. argparse takes a prefix that matches
 # one option alone, so `merge --lane 7` runs --lane-lint. It refuses an ambiguous prefix and runs no
 # check, so `merge --l 7` (--lane-lint, --lint-unknown-ok, --live) is allowed.
 sh("check-tail: uv run runs the merge script piped to tail in the foreground is refused",
@@ -503,9 +502,8 @@ sh("check-tail: merge --lane, a prefix of --lane-lint, piped to tail in the fore
    "merge --lane 7 | tail -8", "deny", "check-tail", cwd=NOGIT)
 sh("check-tail: merge --lane-l, a prefix of --lane-lint, piped to tail in the foreground is refused",
    "merge --lane-l 7 2>&1 | tail -3", "deny", "check-tail", cwd=NOGIT)
-sh("check-tail: merge --review-r, a prefix of --review-record, piped to head is refused",
-   "merge --review-r 12 --head 0123456789abcdef0123456789abcdef01234567 | head -5", "deny",
-   "check-tail", cwd=NOGIT)
+sh("check-tail: merge --release-c, a prefix of --release-check, piped to head is refused",
+   "merge --release-c 5 6 | head -5", "deny", "check-tail", cwd=NOGIT)
 sh("check-tail: merge --l, an ambiguous prefix that argparse refuses, piped to tail is allowed",
    "merge --l 7 | tail -3", "allow", cwd=NOGIT)
 # argparse splits `--name=value` at the `=` before it matches a name, so the = form names the same option
@@ -518,8 +516,8 @@ sh("check-tail: merge --lane-lint=7, the exact option in the = form, piped to ta
 # reads only an interpreter's operand, so these uv spellings must still be refused.
 sh("check-tail: uv run merge/merge.py --lane-lint piped to tail in the foreground is refused",
    "uv run merge/merge.py --lane-lint 7 | tail -3", "deny", "check-tail", cwd=NOGIT)
-sh("check-tail: uv run --with x merge/merge.py --review-record piped to head is refused",
-   "uv run --with x merge/merge.py --review-record 7 | head -5", "deny", "check-tail", cwd=NOGIT)
+sh("check-tail: uv run --with x merge/merge.py --release-check piped to head is refused",
+   "uv run --with x merge/merge.py --release-check 7 | head -5", "deny", "check-tail", cwd=NOGIT)
 # Pins: pythonw and the -X value flag are read as interpreter spellings already. Dropping pythonw from
 # SCRIPT_INTERPRETER, or -X from INTERPRETER_VALUE_FLAGS, turns the matching row red.
 sh("check-tail: pythonw runs the merge script piped to tail in the foreground is refused",
@@ -535,7 +533,7 @@ sh("check-tail: an unquoted $(git rev-parse) script path piped to tail in the fo
    "python3 $(git rev-parse --show-toplevel)/merge/merge.py --lane-lint 7 | tail -3", "deny", "check-tail",
    cwd=NOGIT)
 sh("check-tail: an unquoted $(dirname $0) script path piped to head in the foreground is refused",
-   "python3 $(dirname $0)/merge/merge.py --review-record 7 | head -5", "deny", "check-tail", cwd=NOGIT)
+   "python3 $(dirname $0)/merge/merge.py --release-check 7 | head -5", "deny", "check-tail", cwd=NOGIT)
 sh("check-tail: a backtick script path piped to tail in the foreground is refused",
    "python3 `git rev-parse --show-toplevel`/merge/merge.py --lane-lint 7 | tail -3", "deny", "check-tail",
    cwd=NOGIT)
@@ -554,7 +552,7 @@ sh("check-tail: an unquoted $(git rev-parse) path to another script naming --lan
 sh("check-tail: python3 -u with a 2>&1 redirect before the script, piped to tail, is refused",
    "python3 -u 2>&1 merge/merge.py --lane-lint 7 | tail -3", "deny", "check-tail", cwd=NOGIT)
 sh("check-tail: a 2>/dev/null redirect before the script, piped to head, is refused",
-   "python3 2>/dev/null merge/merge.py --review-record 7 | head -5", "deny", "check-tail", cwd=NOGIT)
+   "python3 2>/dev/null merge/merge.py --release-check 7 | head -5", "deny", "check-tail", cwd=NOGIT)
 # Pins: a redirect word and its target written apart (`2> /dev/null`) are two words, and the target is
 # skipped with it, so the lint script after them is still the operand. Current behaviour, no new claim.
 sh("check-tail: lint behind a separate 2> /dev/null redirect, piped to tail, then && commit, is refused",
@@ -654,16 +652,17 @@ verdict_pipe("a pipe with no verdict in it is allowed", "cat x.log | tail -3 && 
 verdict_pipe("verdict inside single quotes is not a call",
              "echo 'verdict a | tail -1 && b'", "allow")
 
-# Foreground: merge --lane-lint and merge --review-record piped to tail or head are refused. ci-job is
-# not refused in the foreground. A verdict call piped to tail is refused by verdict-pipe; with no pipe
+# Foreground: merge --lane-lint and merge --release-check piped to tail or head are refused. merge
+# --review-record is not a check, so a filter after it is allowed. ci-job is not refused in the foreground.
+# A verdict call piped to tail is refused by verdict-pipe; with no pipe
 # after it, a verdict call is allowed.
 sh("check-tail: the incident line in the foreground is refused",
    "~/.claude/bin/merge --lane-lint 1476 2>&1 | tail -8", "deny", "check-tail", cwd=NOGIT)
 sh("check-tail: merge --lane-lint piped to tail in the foreground is refused",
    "merge --lane-lint 1476 2>&1 | tail -8", "deny", "check-tail", cwd=NOGIT)
-sh("check-tail: merge --review-record piped to head in the foreground is refused",
+sh("check-tail: merge --review-record piped to head in the foreground is allowed",
    "~/.claude/bin/merge 12 --review-record --head 0123456789abcdef0123456789abcdef01234567 | head -20",
-   "deny", "check-tail", cwd=NOGIT)
+   "allow", cwd=NOGIT)
 sh("check-tail: ci-job piped to tail in the foreground is allowed",
    "~/.claude/bin/ci-job checks --lint --base origin/main 2>&1 | tail -20", "allow", cwd=NOGIT)
 sh("check-tail: ci-job checks --lint piped to tail in the foreground is allowed",
@@ -674,14 +673,14 @@ sh("verdict-pipe: a verdict call piped to tail in the foreground is refused",
 sh("check-tail: a verdict call with no pipe in the foreground is allowed",
    "verdict merge --lane-lint 1476", "allow", cwd=NOGIT)
 
-# A filter of any kind between a lane-lint or review-record run and the pipeline's end is refused, not
+# A filter of any kind between a lane-lint or release-check run and the pipeline's end is refused, not
 # only tail and head. A separator ends the pipeline, so a tail after `;` reads no check.
 sh("check-tail: merge --lane-lint through sed -n, with no tail or head, is refused",
    "merge --lane-lint 7 | sed -n 1,5p", "deny", "check-tail", cwd=NOGIT)
 sh("check-tail: merge --lane-lint through grep -m1, with no tail or head, is refused",
    "merge --lane-lint 7 | grep -m1 FAIL", "deny", "check-tail", cwd=NOGIT)
-sh("check-tail: merge --review-record through awk, with no tail or head, is refused",
-   "merge --review-record 7 | awk 'END{print}'", "deny", "check-tail", cwd=NOGIT)
+sh("check-tail: merge --release-check through awk, with no tail or head, is refused",
+   "merge --release-check 7 | awk 'END{print}'", "deny", "check-tail", cwd=NOGIT)
 # A writer spelling (tee.exe, Tee-Object, Out-File) is no filter, but a filter after it still reaches the check.
 sh("check-tail: merge --lane-lint through tee.exe, then tail, is refused",
    "merge --lane-lint 7 | tee.exe x | tail", "deny", "check-tail", cwd=NOGIT)
@@ -852,8 +851,8 @@ sh("check-tail: a & at a line's end inside a multi-line quote is no job, is allo
 # `python merge/merge.py`, so check-tail refuses it too.
 sh("check-tail: ./merge/merge.py --lane-lint piped to tail is refused",
    "./merge/merge.py --lane-lint 7 | tail -3", "deny", "check-tail", cwd=NOGIT)
-sh("check-tail: merge/merge.py --review-record piped to grep is refused",
-   "merge/merge.py --review-record 7 | grep Head", "deny", "check-tail", cwd=NOGIT)
+sh("check-tail: merge/merge.py --release-check piped to grep is refused",
+   "merge/merge.py --release-check 7 | grep Head", "deny", "check-tail", cwd=NOGIT)
 
 # A lint form run through `cd`, `python3 -m`, `-Im`, `-W ignore -m` or the merge module is still a lint run,
 # so a pipe to tail before a commit must be refused. Without that refusal the commit's lint gate is hidden.
