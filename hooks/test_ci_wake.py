@@ -557,19 +557,54 @@ with open(FAST_SLEEP_LAUNCHER, "w", encoding="utf-8") as f:
 
 # The merge tool's verdict on a merge commit (main_run_verdict, merge/merge.py), faked. The hook reaches the merge tool
 # through guard_merge.merge_module(), which caches one module, so this launcher replaces main_run_verdict on that cached
-# object before the hook runs. The fake answers (outcome, line) from the env, and logs its string arguments to a file.
+# object before the hook runs. Each call is logged (its string arguments, whether the gated run had completed, and the
+# answer). The answer is the outcome from the env, except where the real tool would read unknown:
+# - MAIN_VERDICT_RUN: a run id. Until that run has completed, as the stub reports it, the answer is unknown. The run
+#   completed once the stub has shown it past its in_progress_reads (the same reads the stub counts).
+# - MAIN_VERDICT_STILL_CALLS: the first N calls answer unknown (a covering run still going), then the outcome.
+# MAIN_VERDICT_FAST caps the hook's sleeps, as FAST_SLEEP does, so a re-read schedule costs no real wait.
 VERDICT_SRC = r'''
-import json, os, runpy, sys
+import json, os, runpy, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[1])))
+import gh_stub
 import guard_merge
+
+merge = guard_merge.merge_module()
+if os.environ.get("MAIN_VERDICT_FAST"):
+    _real_sleep = time.sleep
+    time.sleep = lambda seconds: _real_sleep(min(seconds, 0.05))
+
+def run_done(run_id):
+    """True when the run has completed as the stub reports it now: its fixture status is completed, and the stub has
+    shown it past its in_progress_reads (each `run view <id>` the hook made is one read the stub counted)."""
+    with open(os.environ["GH_STUB_FIXTURE"], encoding="utf-8") as f:
+        runs = json.load(f)["runs"]
+    run = next((r for r in runs if str(r["databaseId"]) == str(run_id)), None)
+    if run is None or run.get("status") != "completed":
+        return False
+    views = sum(1 for c in gh_stub.read_log(os.environ["GH_STUB_LOG"])
+                if gh_stub.strip_repo(c)[:3] == ["run", "view", str(run_id)])
+    return views > run.get("in_progress_reads", 0)
 
 def fake_main_run_verdict(*args, **kwargs):
     strings = [a for a in args if isinstance(a, str)] + [v for v in kwargs.values() if isinstance(v, str)]
-    with open(os.environ["MAIN_VERDICT_LOG"], "a", encoding="utf-8") as f:
-        f.write(json.dumps(strings) + "\n")
-    return os.environ["MAIN_VERDICT_OUTCOME"], os.environ["MAIN_VERDICT_LINE"]
+    log = os.environ["MAIN_VERDICT_LOG"]
+    before = 0
+    if os.path.isfile(log):
+        with open(log, encoding="utf-8") as f:
+            before = sum(1 for x in f if x.strip())
+    gate = os.environ.get("MAIN_VERDICT_RUN") or ""
+    done = run_done(gate) if gate else True
+    still = before < int(os.environ.get("MAIN_VERDICT_STILL_CALLS") or 0)
+    if not done or still:
+        outcome, line = merge.RUN_UNKNOWN, os.environ["MAIN_VERDICT_STILL_LINE"]
+    else:
+        outcome, line = os.environ["MAIN_VERDICT_OUTCOME"], os.environ["MAIN_VERDICT_LINE"]
+    with open(log, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"args": strings, "run_done": done, "answer": outcome}) + "\n")
+    return outcome, line
 
-guard_merge.merge_module().main_run_verdict = fake_main_run_verdict
+merge.main_run_verdict = fake_main_run_verdict
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 '''
@@ -773,6 +808,19 @@ PUSH_RED = run(933, "checks", "failure", [job("lint", "success"), job("unit", "f
                sha=MERGE_SHA, event="push")
 
 
+# A push run whose job failed while the run goes on: in progress for its first two status reads, completed at the third.
+PUSH_FAILED_RUNNING = run(941, "checks", "failure",
+                          [job("lint", "success"), job("unit", "failure"), job(REQUIRED_CHECK, "skipped")],
+                          in_progress_at_list=True, in_progress_reads=2, sha=MERGE_SHA, event="push")
+# The push run a newer push cancelled before any job started (one concurrency group for the push runs of main).
+PUSH_CANCELLED = run(950, "checks", "cancelled", [job("unit", "cancelled")], sha=MERGE_SHA, event="push")
+# The covering run's line, as merge.py words it while that run goes on (a cancelled run's verdict, or a run in progress).
+COVER_STILL = ("main run %s: unknown. run 950 was cancelled before any job started, and run 951 (now in_progress) replaced "
+               "it, so this commit has no verdict of its own; run 951 covers it, and reads: run 951 (attempt 1) is still "
+               "in_progress, so it has no verdict yet" % SHA9)
+RUN_STILL = "main run %s: unknown. run 941 (attempt 1) is still in_progress, so it has no verdict yet" % SHA9
+
+
 def merge_sha(i):
     """The sha of the i-th merge commit: MERGE_SHA moved by i, so each merge has its own push run."""
     return "%040x" % (int(MERGE_SHA, 16) + i)
@@ -785,19 +833,29 @@ def merge_tool_outcome(name):
     return getattr(guard_merge.merge_module(), name, None)
 
 
-def verdict_env(outcome, line):
-    """The fake merge verdict of one hook run (VERDICT_LAUNCHER): the outcome and line it answers, and the log of its calls."""
+def verdict_env(outcome, line, run=None, still_calls=0, still_line=None, fast=False):
+    """The fake merge verdict of one hook run (VERDICT_LAUNCHER): the outcome and line it answers once it may, the run
+    whose completion gates it (run), the number of calls that read unknown first (still_calls, with still_line), the
+    cap on the hook's sleeps (fast), and the log of its calls."""
     folder = tempfile.mkdtemp(prefix="verdict-", dir=TMP)
     return {"MAIN_VERDICT_OUTCOME": outcome, "MAIN_VERDICT_LINE": line,
-            "MAIN_VERDICT_LOG": os.path.join(folder, "calls.jsonl")}
+            "MAIN_VERDICT_LOG": os.path.join(folder, "calls.jsonl"),
+            "MAIN_VERDICT_RUN": str(run or ""), "MAIN_VERDICT_STILL_CALLS": str(still_calls),
+            "MAIN_VERDICT_STILL_LINE": still_line or "main run %s: unknown. still going" % SHA9,
+            "MAIN_VERDICT_FAST": "1" if fast else ""}
 
 
-def verdict_calls(env):
-    """The calls the fake verdict took in the run that `env` belongs to: each call's string arguments, in order."""
+def verdict_records(env):
+    """Each call the fake verdict took in the run that `env` belongs to, in order: {args, run_done, answer}."""
     path = env["MAIN_VERDICT_LOG"]
     if not os.path.isfile(path):
         return []
     return [json.loads(x) for x in read_text(path).splitlines() if x.strip()]
+
+
+def verdict_calls(env):
+    """The string arguments of each call the fake verdict took, in order."""
+    return [rec["args"] for rec in verdict_records(env)]
 
 
 def merge_line(outcome, sha=MERGE_SHA):
@@ -1989,7 +2047,7 @@ def ci_wake_module():
     return mod
 
 
-def wait_for_on_fakes(runs, budget, ends_at=None, line=False, checkout=CHECKOUT_DEFINES, cwd=None):
+def wait_for_on_fakes(runs, budget, ends_at=None, line=False, checkout=CHECKOUT_DEFINES, cwd=None, sha=SHA, push=False):
     """Run wait_for(SHA, cwd, deadline) in process, with cwd a folder holding `checkout` (see CHECKOUT_DEFINES), or the
     `cwd` given (a subfolder of a checkout, for the checkout-root cases).
     budget: seconds from the clock's start to the deadline. -> (exception or None, clock, gh calls [(time, args)], deadline). shutil is a fake with
@@ -2031,7 +2089,7 @@ def wait_for_on_fakes(runs, budget, ends_at=None, line=False, checkout=CHECKOUT_
     with mock.patch.object(mod, "time", clock), mock.patch.object(mod, "gh", fake_gh), \
             mock.patch.object(mod, "shutil", fake_shutil):
         try:
-            clock.result = mod.wait_for(SHA, cwd or checkout_folder(checkout), deadline)
+            clock.result = mod.wait_for(sha, cwd or checkout_folder(checkout), deadline, push=push)
             raised = None
         except Exception as e:
             raised = e
@@ -3093,6 +3151,113 @@ def case_startup_failure_run_names_its_conclusion_in_the_detail():
           any("startup_failure" in x for x in d), "details=%r" % d[:3])
 
 
+def case_failed_job_push_run_waits_for_completion_then_carried_is_silent():
+    """A push run with a failed job, still in progress: the watch reads the run until it completes, and asks the merge
+    tool only once the run has completed (no verdict while it goes on). A carried red, asked after completion, is silent."""
+    carried = merge_tool_outcome("RUN_CARRIED")
+    if carried is None:
+        check("merge tool loads for the carried word", False, "guard_merge.merge_module() is None")
+        return
+    env = verdict_env(carried, merge_line(carried), run=941, still_line=RUN_STILL, fast=True)
+    res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_FAILED_RUNNING]), extra=env, launcher=VERDICT_LAUNCHER)
+    records = verdict_records(env)
+    check("failed-job push run, carried: the merge tool is asked, and only after the run completed (%d asks)" % len(records),
+          records != [] and all(r["run_done"] for r in records), "records=%r %s" % (records, why(res)))
+    expect_silent("failed-job push run, carried after completion: exit 0, no output", res)
+    check("failed-job push run, carried: the watch read the run past its two in-progress reads",
+          set(watched(res)) == {"941"} and len(watched(res)) >= 3, why(res))
+
+
+def case_failed_job_push_run_waits_for_completion_then_new_break_wakes_with_its_line():
+    """A push run with a failed job, still in progress: no wake and no verdict until the run completes. Then the merge
+    tool's new break decides: exit 2, the verdict line first, with its rerun detail."""
+    new = merge_tool_outcome("RUN_NEW_BREAK")
+    if new is None:
+        check("merge tool loads for the new break word", False, "guard_merge.merge_module() is None")
+        return
+    env = verdict_env(new, merge_line(new), run=941, still_line=RUN_STILL, fast=True)
+    res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_FAILED_RUNNING]), extra=env, launcher=VERDICT_LAUNCHER)
+    records = verdict_records(env)
+    check("failed-job push run, new break: the merge tool is asked, and only after the run completed (%d asks)" % len(records),
+          records != [] and all(r["run_done"] for r in records), "records=%r %s" % (records, why(res)))
+    expect_main_run_wake("failed-job push run, new break after completion", res, new)
+    check("failed-job push run, new break: the line keeps the rerun detail",
+          "gh run rerun 933 --failed" in first_line(res), why(res))
+
+
+def case_cancelled_push_run_waits_for_its_covering_run_before_it_speaks():
+    """A push run a newer push cancelled, its covering run still going: the merge tool answers unknown until the covering
+    run completes, and the watch does not wake on that answer; it asks again on the pauses schedule. Then the outcome
+    decides: superseded is silent, a new break wakes once with its line."""
+    superseded, new = merge_tool_outcome("RUN_SUPERSEDED"), merge_tool_outcome("RUN_NEW_BREAK")
+    unknown = merge_tool_outcome("RUN_UNKNOWN")
+    if None in (superseded, new, unknown):
+        check("merge tool loads for the superseded, new break and unknown words", False, "guard_merge.merge_module() is None")
+        return
+    for final, wakes in ((superseded, False), (new, True)):
+        label = "cancelled push run, covering run still going, then %s" % final
+        env = verdict_env(final, merge_line(final), still_calls=2, still_line=COVER_STILL, fast=True)
+        res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_CANCELLED]), extra=env, launcher=VERDICT_LAUNCHER)
+        answers = [r["answer"] for r in verdict_records(env)]
+        check("%s: asked again while the covering run goes on (unknown twice), then the outcome: %r" % (label, answers),
+              len(answers) >= 3 and answers[:2] == [unknown, unknown] and answers[-1] == final, why(res))
+        if wakes:
+            expect_main_run_wake(label, res, final)
+        else:
+            expect_silent(label, res)
+
+
+def case_cancelled_push_run_covering_run_still_going_at_the_deadline_wakes_unknown():
+    """The covering run still going at the watch's deadline (4 s here): the merge tool is asked again and again until the
+    deadline, then the watch wakes once with `main run <sha9>: unknown`."""
+    unknown, superseded = merge_tool_outcome("RUN_UNKNOWN"), merge_tool_outcome("RUN_SUPERSEDED")
+    if None in (unknown, superseded):
+        check("merge tool loads for the unknown and superseded words", False, "guard_merge.merge_module() is None")
+        return
+    env = verdict_env(superseded, merge_line(superseded), still_calls=10 ** 6, still_line=COVER_STILL, fast=True)
+    res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_CANCELLED]), extra=dict(env, CI_WAKE_DEADLINE="4"),
+                   launcher=VERDICT_LAUNCHER)
+    expect_main_run_wake("covering run still going at the deadline", res, unknown)
+    answers = [r["answer"] for r in verdict_records(env)]
+    check("covering run still going at the deadline: asked again before the deadline (%d asks)" % len(answers),
+          len(answers) >= 2 and set(answers) == {unknown}, why(res))
+
+
+def case_merge_watch_lists_follow_the_pauses_until_its_push_run_shows():
+    """A merge commit whose push run shows only at the 11th list. Until it shows, the watch lists on the pauses schedule
+    (30 s apart through 240 s, then the growing gaps); then it watches that run, and makes one list at once after its first
+    judged read. Read on the fake clock, so no real wait."""
+    import itertools
+    gaps = list(itertools.islice(ci_wake_module().pauses(), 10))
+    expected = [0.0] + list(itertools.accumulate(gaps))   # the times of lists 1 to 11
+    late = run(960, "checks", "success", [job("lint", "success"), job("unit", "success"), job(REQUIRED_CHECK, "skipped")],
+               sha=MERGE_SHA, event="push", appears_at_list=11, unfinished_to_list=11, in_progress_reads=1)
+    raised, clock, calls, deadline = wait_for_on_fakes([late], WATCH_BUDGET, sha=MERGE_SHA, push=True)
+    lists = [round(t - T0, 6) for t in list_times(calls)]
+    detail = wait_detail(raised, clock, calls, deadline)[:300]
+    check("merge watch: the first 11 list reads come at the pauses schedule", lists[:11] == [round(x, 6) for x in expected],
+          "want %r %s" % ([round(x, 6) for x in expected], detail))
+    check("merge watch: the push run is read once it shows, and no run watch is started",
+          {a[2] for _, a in calls if a[:2] == ["run", "view"]} == {"960"} and not any(a[:2] == ["run", "watch"] for _, a in calls),
+          detail)
+    check("merge watch: at most one list after the 11th (the at-once re-list)", len(lists) <= 12, detail)
+
+
+def case_merge_watch_takes_one_lock_file():
+    """A merge watch takes one lock file, named by its repo and merge sha, in its lock folder: the cost the record names.
+    A second watch of the same sha exits at once (case_one_watcher_per_merge_sha)."""
+    green = merge_tool_outcome("RUN_GREEN")
+    if green is None:
+        check("merge tool loads for the green word", False, "guard_merge.merge_module() is None")
+        return
+    lock = tempfile.mkdtemp(prefix="merge-lock-", dir=TMP)
+    env = verdict_env(green, merge_line(green))
+    res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_GREEN]), extra=env, lock=lock, launcher=VERDICT_LAUNCHER)
+    names = sorted(n for n in os.listdir(lock) if n.endswith(".lock"))
+    check("merge watch: one lock file in its lock folder (%r)" % names, len(names) == 1, why(res))
+    check("merge watch: the watch ran to its verdict (one merge-tool ask)", len(verdict_calls(env)) == 1, why(res))
+
+
 def case_commands_that_start_no_watch_make_no_gh_call():
     """A push in any form, and a merge that is not a `--confirm` (or names one only in text), starts no watch and makes
     no gh call. The fixture holds a ready PR, a merged PR and a green run of each, so a hook that watched any of them
@@ -3531,6 +3696,12 @@ def main():
     case_confirm_of_a_pr_not_merged_starts_no_watch()
     case_merge_watch_that_ends_green_costs_one_pr_read_and_its_status_reads()
     case_one_watcher_per_merge_sha()
+    case_failed_job_push_run_waits_for_completion_then_carried_is_silent()
+    case_failed_job_push_run_waits_for_completion_then_new_break_wakes_with_its_line()
+    case_cancelled_push_run_waits_for_its_covering_run_before_it_speaks()
+    case_cancelled_push_run_covering_run_still_going_at_the_deadline_wakes_unknown()
+    case_merge_watch_lists_follow_the_pauses_until_its_push_run_shows()
+    case_merge_watch_takes_one_lock_file()
 
     if not cost_probe.run_class(CostTests):
         FAILS.append("CostTests")
