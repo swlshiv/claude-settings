@@ -713,7 +713,7 @@ TODO_STORE = _kind_path("todo")
 DEFAULT_STORES = (_kind_path("decisions"), _kind_path("debts"), NOTES_STORE, TODO_STORE)
 REPO_STORES_FILE = ".claude/item-stores.txt"  # one repo-relative path per line; replaces DEFAULT_STORES when it exists
 USER_STORES_FILE = "item-stores.txt"  # in the config folder: one absolute path per line, added after the repo's stores
-STORE_SUFFIXES = (".md", ".txt", ".py")  # .py: an --in folder of test or hook code is read too
+BINARY_PROBE = 8192  # bytes read from a file head to look for a NUL; a file with one is binary and is not searched
 SHOWN_MAX = 40  # most hit lines printed; the last line still counts every hit  # time-pinned-ok: display only, the count line still counts every hit
 HIT_TEXT_MAX = 200  # time-pinned-ok: display only, cuts the printed text of a hit, the count line is unchanged
 Store = namedtuple("Store", "label path")  # label: what the stores line names; path: the file or folder to read
@@ -774,16 +774,27 @@ def item_stores(repo):
     return [s for s in stores if os.path.exists(s.path)]
 
 
+def _is_text(path):
+    """True when the file at `path` is text: no NUL byte in its first BINARY_PROBE bytes. A file that cannot be opened counts
+    as text, so the search reports it as unreadable instead of dropping it."""
+    try:
+        with open(path, "rb") as handle:
+            return b"\0" not in handle.read(BINARY_PROBE)
+    except OSError:
+        return True
+
+
 def _store_files(path, failed=None):
-    """The text files of one store: the file itself, or each .md, .txt and .py file under the folder, in name order. A folder
-    that cannot be listed adds its path to the list `failed` (when given)."""
+    """The text files of one store: the file itself, or each regular text file under the folder (any suffix; binaries are
+    skipped by _is_text), in name order. A folder that cannot be listed adds its path to the list `failed` (when given)."""
     if os.path.isfile(path):
         return [path]
     found = []
     note = (lambda error: failed.append(error.filename or path)) if failed is not None else None
     for folder, dirs, names in os.walk(path, onerror=note):
         dirs.sort()
-        found += [os.path.join(folder, n) for n in sorted(names) if n.lower().endswith(STORE_SUFFIXES)]
+        found += [full for full in (os.path.join(folder, n) for n in sorted(names))
+                  if os.path.isfile(full) and _is_text(full)]
     return found
 
 
@@ -856,7 +867,7 @@ def main(argv):
     <words>`. Each `--in` path (a file or a folder) is searched after the stores and named in the stores line, so a
     session with no stores file can name the file it needs. A path that does not exist prints `absent: <path>`, and a store
     with a file that cannot be read prints `unreadable: <path>`; both are left out of the stores line: it was not read, so no
-    count covers it. So is a folder that holds no .md, .txt or .py file. Exit 0 on hits and on none, so the exit code never
+    count covers it. So is a folder that holds no text file (a file with a NUL byte near its start is binary and is skipped). Exit 0 on hits and on none, so the exit code never
     tells one from the other; 2 for a call with no word or with no store at all."""
     for stream in (sys.stdout, sys.stderr):
         try:
