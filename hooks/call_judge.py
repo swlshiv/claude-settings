@@ -494,8 +494,11 @@ def main():
     try:
         payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
         tool, args = payload.get("tool_name"), payload.get("tool_input")
-        if tool not in JUDGES:
-            return 0
+        if tool not in JUDGES:  # a claude-artifacts db_write reads as the ArtifactData write it stands for
+            from guard_core import transcript_module  # lazy: only a call the matcher sends here pays the import
+            tool, args = transcript_module().as_artifact_data(tool, args)
+            if tool not in JUDGES:
+                return 0
         if not isinstance(args, dict):
             raise ValueError("tool_input is not an object")
         prompt, model, timeout, rule, fallback = JUDGES[tool]

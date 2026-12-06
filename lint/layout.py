@@ -313,6 +313,17 @@ def is_waiting_page_url(root, url, any_form=False):
     return bool(wanted) and any(artifact_id(link["url"]) == wanted for link in _page_links(root))
 
 
+def names_a_registered_artifact(root, artifact):
+    """True when `artifact`, an artifact id or a link, is the id of any link in `root`'s registry or of its waiting page.
+    A registry that cannot be read names none."""
+    wanted = artifact_id(artifact) or artifact
+    try:
+        links = [link["url"] for entry in artifacts(root) for link in entry["links"]] + [l["url"] for l in _page_links(root)]
+    except LayoutError:
+        return False
+    return wanted in {artifact_id(url) for url in links}
+
+
 ARTIFACTS = "artifacts"  # the extras key: the registry, a list of {id, role, links, collections, export}
 WAITING_ROLE = "waiting-page"  # the role of the registry entry that is the repo's waiting page
 ARTIFACT_ID = re.compile(r"[A-Za-z0-9_-]{1,32}")  # a slug of 32 characters or fewer, as a record slug is (git-slug-then-claim-number)

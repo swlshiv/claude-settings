@@ -145,7 +145,8 @@ def tool_uses(rec):
         return
     for b in content:
         if isinstance(b, dict) and b.get("type") == "tool_use":
-            yield b
+            shaped = as_artifact_data(b.get("name"), b.get("input"))[1]
+            yield b if shaped is b.get("input") else dict(b, input=shaped)
 
 
 def tool_results(rec):
@@ -387,6 +388,36 @@ def tool_verb(name):
     read_artifact and every other tool name give None."""
     name = name if isinstance(name, str) else ""
     return name[len(CLAUDE_ARTIFACTS_DB):] or None if name.startswith(CLAUDE_ARTIFACTS_DB) else None
+
+
+def as_artifact_data(name, inp):
+    """(name, input) of a call read as the ArtifactData call it stands for: the one home of this mapping, for every reader of
+    a tool call. A claude-artifacts db_write (`slug` and `ops`, each op `{op, path, data, ifVersion}`) is the batch of those
+    ops, each split into collection and doc_id from its `path` (`collection/doc_id`). A db_str_replace (`slug`, `path`,
+    `field`, `old_str`, `new_str`, `ifVersion`) is a str_replace on that doc. The page's url comes from the slug, and the
+    slug stays in the input, which marks a call that named its page by id alone. The returned name is ArtifactData; tool_uses keeps the call's own name, whose verb the readers use. Any other
+    call, a db_get included, and a call that already carries a url or an action, comes back as it is."""
+    verb = tool_verb(name)
+    if (verb not in TOOL_WRITE_VERBS or not isinstance(inp, dict) or not isinstance(inp.get("slug"), str)
+            or "url" in inp or "action" in inp):
+        return name, inp
+    import layout  # lazy: only a db call needs it
+    shaped = {"url": layout.ARTIFACT_LINK[1] + inp["slug"], "slug": inp["slug"]}
+    if verb == "write":
+        ops = inp.get("ops") if isinstance(inp.get("ops"), list) else []
+        shaped["action"] = "batch"
+        shaped["writes"] = [dict({k: v for k, v in op.items() if k != "path"}, **_split_path(op.get("path")))
+                            for op in ops if isinstance(op, dict)]
+    else:
+        shaped.update({k: v for k, v in inp.items() if k not in ("slug", "path")}, action="str_replace",
+                      **_split_path(inp.get("path")))
+    return ARTIFACT_DATA[0], shaped
+
+
+def _split_path(path):
+    """{collection, doc_id} of a db path `collection/doc_id`; a path with no slash names a collection alone."""
+    collection, _, doc_id = path.partition("/") if isinstance(path, str) else ("", "", "")
+    return dict(collection=collection, **({"doc_id": doc_id} if doc_id else {}))
 
 
 def is_write(d, verb=None):
