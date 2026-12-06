@@ -1997,7 +1997,7 @@ def rulings_with_no_step(repo):
     and steps_of), or one unknown entry when the store cannot be read or the checkout was not named."""
     if repo is None:
         return ["unknown (the checkout was not named)"]
-    entries, state = ruled_store.read_store(repo)
+    entries, state = ruled_store.read_store(repo, strict=True)  # strict: a lost ruling file reads unreadable, not skipped
     if state == "unreadable":
         return ["unknown (the ruling store could not be read)"]
     return sorted(str(e.get("id", "?")) for e in ruled_store.open_entries(entries, repo) if not ruled_store.steps_of(e))
