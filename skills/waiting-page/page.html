@@ -3434,11 +3434,18 @@ function subscribe() {
   if (!db) return; // the page's database is still opening: statusdb comes when it is
   read.subscribed = true; read.err = ""; read.said = "";
   clearTimeout(read.timer);
-  read.timer = setTimeout(() => { if (read.rows === null) { read.err = "the database gave no answer in 10 seconds"; read.said = "no snapshot of steps arrived"; read.subscribed = false; renderOpen(); renderStamps(); } }, READ_LIMIT_MS);
-  const fail = (e) => { clearTimeout(read.timer); read.err = "the page could not read its list of steps"; read.said = String((e && (e.code || e.message)) || e || "the request failed"); read.subscribed = false; renderOpen(); renderStamps(); };
+  // The listener hears nothing while the store cannot be reached, and it keeps trying: the page says so after 10 seconds, keeps the listener
+  // (a second subscription would not help) and draws the rows when they come. Rows from a saved copy (fromCache) are marked as possibly old.
+  read.timer = setTimeout(() => {
+    read.wait = true;
+    if (read.rows === null) { read.err = "the database gave no answer in 10 seconds"; read.said = "no snapshot of steps arrived yet; the page is still listening"; }
+    renderOpen(); renderStamps();
+  }, READ_LIMIT_MS);
+  const fail = (e) => { clearTimeout(read.timer); read.wait = false; read.err = "the page could not read its list of steps"; read.said = String((e && (e.code || e.message)) || e || "the request failed"); read.subscribed = false; renderOpen(); renderStamps(); };
   try {
     db.collection("steps").onSnapshot((snap) => {
-      clearTimeout(read.timer); read.err = ""; read.said = "";
+      read.cached = !!(snap.metadata && snap.metadata.fromCache);
+      if (!read.cached) { clearTimeout(read.timer); read.wait = false; read.err = ""; read.said = ""; }
       read.rows = snap.docs.map((d) => ({ ...(d.data() || {}), id: d.id }));
       read.open = read.rows.filter((s) => !CLOSED.includes(s.status)).sort(byNewest);
       read.at = new Date();
@@ -3464,7 +3471,7 @@ function readAt() {
   let open;
   if (!hasData) open = unk(`Open items: ${esc(reason(steps ? steps.read : "unknown (this page holds no roadmap build yet)"))}`);
   else if (read.err) open = unk(`Open items: ${esc(read.err)}`);
-  else if (read.at) open = `<li>Open items: database rows from <span class="num">${esc(D.read || "a commit not named")}</span>, read at ${at(read.at.toISOString())}</li>`;
+  else if (read.at) open = `<li${read.cached ? ' class="unk"' : ""}>Open items: database rows from <span class="num">${esc(D.read || "a commit not named")}</span>, read at ${at(read.at.toISOString())}${read.cached ? "; a saved copy, it may be out of date" : ""}</li>`;
   else open = `<li>Open items: database rows from <span class="num">${esc(D.read || "a commit not named")}</span>, not read yet</li>`;
   rows.push(open);
   if (merges && unknownRead(merges.read)) rows.push(unk(`Landed marks: merges not read: ${esc(reason(merges.read))}`));
@@ -3662,10 +3669,10 @@ function renderOpen() {
     return;
   }
   const total = fixedOpen(), head = (extra) => `<div class="bx-h"><h2>Open items</h2>${total === null ? `<span class="ct unk">count not read</span>` : `<span class="ct num">${n0(total)}</span>`}${extra}</div>`;
-  if (read.err) {
+  if (read.err && !read.rows) {
     el.innerHTML = head('<span class="asof unk">' + RING + " rows not read</span>")
       + notRead(`Not read: ${esc(read.err)}.${total === null ? "" : " The count above is from the last build."}`, read.said, "What the page said",
-        read.dead ? "" : '<button type="button" class="btn alt" data-retry>Try again</button>');
+        read.dead || read.wait ? "" : '<button type="button" class="btn alt" data-retry>Try again</button>');
     return;
   }
   if (!read.open) { el.innerHTML = head("") + `<p class="seedline"><span class="unk">${RING} Reading the steps…</span></p>`; return; }
@@ -3679,7 +3686,7 @@ function renderOpen() {
     if (c.unknown) words.push(`${n0(c.unknown)} status${c.unknown === 1 ? "" : "es"} not known`);
     mix = `<span class="mix">${words.join(", ")}</span>`;
   }
-  const asof = read.at ? `<span class="asof">rows read <span class="num">${esc(hm(read.at.toISOString()))}</span></span>` : "";
+  const asof = read.at ? `<span class="asof${read.cached ? " unk" : ""}">rows read <span class="num">${esc(hm(read.at.toISOString()))}</span>${read.cached ? "; a saved copy, may be out of date" : ""}</span>` : "";
   const find = loaded ? `<div class="ofind"><label for="ofq">Find</label><input id="ofq" type="search" placeholder="Id, title or note" value="${esc(ui.find)}"><span class="hits" id="ohits"></span></div>` : "";
   el.innerHTML = head(asof + mix) + seed + find + '<div id="svOL"></div>';
   if (loaded) renderList();
