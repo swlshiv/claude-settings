@@ -1,7 +1,7 @@
 """Bake a repo's roadmap into one read-only page that opens straight from disk.
 
     python3 ~/.claude/skills/roadmap/build.py --repo <checkout> [--record-branch NAME] [--out FILE] [--block]
-        [--sessions-source NAME]
+        [--sessions-source NAME] [--db-delta OUT_DIR --db-listing DIR]
 
 --sessions-source NAME (default live-file) names where the stale-draft row reads the live sessions. live-file is the
 live file's own sessions list. A name in SESSION_SOURCES replaces it for the lane check (live_lane_holds): its reader
@@ -20,7 +20,16 @@ branch is the one the checkout's extras file names ("record-branch", a fork work
 
 With --block this script writes only the marked data block (window.ROADMAP_DATA and window.ROADMAP_BUILD,
 never ROADMAP_DB) to --out. The one page of a repo is the waiting page: its writer splices that block into
-the live page and alone publishes (skills/waiting-page/splice.py). This script publishes nothing.
+the live page and alone publishes (skills/waiting-page/splice.py). This script publishes nothing. The block holds
+no open-step record: ROADMAP_DATA is {open, read} (the open step count and the commit read), and ROADMAP_BUILD holds the
+stamps, the live work, the work-in-progress rows (stalled, with the step titles of its stalled and in-progress rows and the
+`why` of a paused step), the landed marks and the landed log (landedLog). The open steps themselves live in the page's
+database, as one document each (steps/<id>).
+
+--db-delta OUT_DIR --db-listing DIR writes what the page writer must change in the database: DIR holds the step files
+the writer last wrote (<id>.json each). OUT_DIR gets <id>.json for each open step whose record file differs from its
+listing file or that the listing lacks, byte for byte, and deletes.json, the ids the listing holds that are no longer
+open (a step the build could not read is never deleted). An empty DIR gives the full seed. A build that could not read the steps writes nothing (never a delete list).
 
 The viewer in page/index.html reads its data through the artifact database (window.claude.use('db')).
 This script puts a small read-only stand-in for that database (window.ROADMAP_DB), holding every JSON
@@ -239,6 +248,10 @@ FUTURE_MINUTES = 5
 TODO_STATUS = ("todo", "ready")
 LIVE_STATUS = ("doing", "active")
 KNOWN_STATUS = TODO_STATUS + ("blocked", "folded") + LIVE_STATUS + ("done",)
+# A step in one of these is closed: the page's Open items lists every other step, and the database holds a document for it.
+CLOSED_STATUS = ("done", "dropped", "done-obsolete")
+LANDED_LOG_KEEP = 50  # the landed log keeps this many merged pull requests, newest first
+DOC_BYTES = 256 * 1024  # the artifact database's limit on one document, serialized
 # The statuses the stale and empty rows read: blocked and folded steps wait on purpose, so they are never listed.
 LISTED_STATUS = TODO_STATUS + LIVE_STATUS
 TOP = 5
@@ -447,8 +460,10 @@ def conflict_markers(source):
     return hits
 
 
-def load(source):
-    """{steps, topics, meta}, each {file stem: JSON}, in file-name order."""
+def load(source, raw=None, unread=None):
+    """{steps, topics, meta}, each {file stem: JSON}, in file-name order. A dict passed as `raw` gets each step's file
+    text under its id, for the database delta (db_delta), so the steps are read once. A set passed as `unread` gets the id
+    of each step file the source names but could not read."""
     folders = ("steps", "topics", "meta")
     names = {folder: source.jsons(folder) for folder in folders}
     texts = source.read([n for folder in folders for n in names[folder]])
@@ -457,7 +472,12 @@ def load(source):
         data[folder] = {}
         for name in names[folder]:
             if name in texts:
-                data[folder][pathlib.PurePosixPath(name).stem] = json.loads(texts[name])
+                stem = pathlib.PurePosixPath(name).stem
+                data[folder][stem] = json.loads(texts[name])
+                if raw is not None and folder == "steps":
+                    raw[stem] = texts[name]
+            elif unread is not None and folder == "steps":
+                unread.add(pathlib.PurePosixPath(name).stem)
     return data
 
 
@@ -1154,9 +1174,79 @@ MARK_OPEN, MARK_CLOSE = "<!-- roadmap:data -->", "<!-- /roadmap:data -->"
 
 def render_block(data, info):
     """Only the marked data block of the one page: the two globals the Status tab reads, never ROADMAP_DB.
-    The page writer splices it into the live page (skills/waiting-page/splice.py)."""
+    The page writer splices it into the live page (skills/waiting-page/splice.py). `data` and `info` are what block_data
+    and block_info return: the block holds no open-step record, the open steps live in the page's database."""
     return "%s\n<script>window.ROADMAP_DATA = %s; window.ROADMAP_BUILD = %s;</script>\n%s\n" % (
         MARK_OPEN, as_script(data), as_script(info), MARK_CLOSE)
+
+
+def open_count(steps):
+    """How many steps are open: every step whose status is not in CLOSED_STATUS, an unknown status included."""
+    return sum(1 for d in steps.values() if d.get("status") not in CLOSED_STATUS)
+
+
+def steps_read(repo, source):
+    """The label the block gives for the commit the steps were read at: the short sha of the source's ref, or None when git
+    cannot name it. A Tree source (the checkout on the record branch) reads the working files, so its label says so when
+    they differ from the commit, or when git cannot tell."""
+    at = short(repo, source.ref)
+    if at and isinstance(source, Tree):
+        status = git(repo, "status", "--porcelain=v1", "-z", "-uall", "--", DATA)
+        if status is None:
+            return at + " (unknown whether it has edits not yet committed)"
+        if status:
+            return at + " with any edits not yet committed"
+    return at
+
+
+def block_data(data, read):
+    """ROADMAP_DATA of the block: {"open", "read"} (the open step count and the commit the steps were read at, or None when
+    the commit has no name), or None when the steps could not be read. The steps, topics and meta stay out of the block."""
+    return None if data is None else {"open": open_count(data["steps"]), "read": read}
+
+
+# The build info the page never reads from the block: the health, records and ready views have no page, ready stays on the printout,
+# the record-home panels went with the records view, and landedPulls is the raw list the landed log (landedLog) is cut from.
+BLOCK_DROPS = ("health", "records", "ready")
+BLOCK_PANELS = ("Steps", "Merges", "Live work")
+
+
+def block_info(info):
+    """ROADMAP_BUILD of the block: `info` less BLOCK_DROPS, with the panels cut to the stamps of the three lists and the live
+    part less its raw landedPulls rows. `info` itself is left as the full page reads it."""
+    out = {k: v for k, v in info.items() if k not in BLOCK_DROPS}
+    out["panels"] = [p for p in info["panels"] if p["name"] in BLOCK_PANELS]
+    if isinstance(info.get("live"), dict):
+        out["live"] = {k: v for k, v in info["live"].items() if k != "landedPulls"}
+    return out
+
+
+def db_delta(raw, listing, out_dir, open_ids, unread=frozenset()):
+    """Write the database delta: OUT_DIR/<id>.json (the step's record file, byte for byte) for each open step in `open_ids`
+    whose text differs from listing/<id>.json or that the listing lacks, and OUT_DIR/deletes.json (a sorted JSON list of the
+    ids the listing holds that are neither open nor in `unread`, the step files the build could not read: an unread step is
+    not a closed one, so a failed read never empties the database). `raw` is {id: file text}. The folder is made when missing; a <id>.json left in
+    it by an earlier run is removed first, so it holds this run's delta only. Returns (written ids, deleted ids)."""
+    if not listing.is_dir():
+        raise SystemExit("--db-listing %s is not a folder: name the folder of the step files the writer last wrote (an empty one for a first seed)." % listing)
+    if out_dir.resolve() == listing.resolve():
+        raise SystemExit("--db-delta and --db-listing name one folder: the delta would erase the listing it is cut from.")
+    held = {p.stem: p.read_bytes() for p in listing.glob("*.json")}
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for old in out_dir.glob("*.json"):
+        old.unlink()
+    written = []
+    for sid in sorted(open_ids):
+        body = raw[sid].encode("utf-8")
+        if held.get(sid) == body:
+            continue
+        (out_dir / (sid + ".json")).write_bytes(body)
+        written.append(sid)
+        if len(body) > DOC_BYTES:
+            print("db delta: step %s is %d bytes, over the %d-byte document limit" % (sid, len(body), DOC_BYTES))
+    deleted = sorted(sid for sid in held if sid not in open_ids and sid not in unread)
+    (out_dir / "deletes.json").write_text(json.dumps(deleted), encoding="utf-8")
+    return written, deleted
 
 
 def main(argv=None):
@@ -1172,7 +1262,13 @@ def main(argv=None):
     ap.add_argument("--out", help="the page to write; needed unless the checkout stands on the record branch")
     ap.add_argument("--block", action="store_true",
                     help="write only the roadmap data block (needs --out), for the page writer to splice in")
+    ap.add_argument("--db-delta", metavar="OUT_DIR",
+                    help="write the database delta here: <id>.json per changed or new open step, and deletes.json (needs --db-listing)")
+    ap.add_argument("--db-listing", metavar="DIR",
+                    help="the step files the page writer last wrote, <id>.json each; the delta is what differs from them")
     args = ap.parse_args(argv)
+    if bool(args.db_delta) != bool(args.db_listing):
+        raise SystemExit("--db-delta and --db-listing go together: the delta is what differs from the listing.")
     repo = pathlib.Path(args.repo).resolve()
     if args.record_branch is None:
         args.record_branch = default_record_branch(repo)
@@ -1186,14 +1282,14 @@ def main(argv=None):
     else:
         raise SystemExit("This checkout is not on the %s branch, so name the page to write with --out FILE."
                          % args.record_branch)
-    data = None
+    data, raw, unread_steps = None, {}, set()
     if source is not None:
         hits = conflict_markers(source)
         if hits:
             print("Conflict markers on %s, so no page was written. Resolve them, then build again:" % source.label)
             print("\n".join("  " + h for h in hits))
             raise SystemExit(1)
-        data = load(source)
+        data = load(source, raw, unread_steps)
     info = build_info(repo, source, why)
     ref = main_ref(repo, args.main_branch)
     marks, strays, unread = landed_marks(repo, ref, args.main_branch, data["steps"] if data else {})
@@ -1204,23 +1300,31 @@ def main(argv=None):
     info["live"] = live_ledger(args.live, live_work(args.live, data["steps"] if data else None, slug))
     marks = add_marks(marks, pull_landed_marks(repo, ref, data["steps"] if data else None, info["live"]))
     info["landed"] = marks
+    info["landedLog"] = landed_log(info["live"])
     info["stalled"] = (stalled(data["steps"], marks, info["live"]) if data else
                        {"why": "unknown (steps unknown)", "steps": None, "paused": [], "badPause": [],
-                        "items": None, "itemsWhy": "unknown (steps unknown)"})
+                        "items": None, "itemsWhy": "unknown (steps unknown)", "active": None})
     info["panels"].append({"name": "Live work", "home": "project threads and GitHub" if args.live else None,
                            "read": info["live"]["read"]})
     info["panels"].insert(1, {"name": "Merges", "home": ref or args.main_branch,
                               "read": "unknown (%s)" % unread if unread else short(repo, ref) or "unknown (git could not name the commit)"})
     info["ready"] = (ready_steps(data["steps"], info["live"], marks, unread) if data else
                      {"why": "unknown (steps unknown)", "steps": None, "unknown": []})
-    out.write_text(render_block(data, info) if args.block else render(data, info), encoding="utf-8")
+    read = steps_read(repo, source) if source is not None else None
+    out.write_text(render_block(block_data(data, read), block_info(info)) if args.block else render(data, info), encoding="utf-8")
     if data is None:
         print(f"{out.name}: steps unknown ({why})")
+        if args.db_delta:
+            print("db delta: steps unknown, so nothing was written (a delete list from an unread record would empty the database)")
         print("%s: unknown (steps unknown)" % PAIR_LINE)
         print("\n".join(stalled_lines(info["stalled"])))
         print("\n".join(ready_lines(info["ready"])))
         return
     print(f"{out.name}: {len(data['steps'])} steps, {len(data['topics'])} topics, {len(data['meta'])} meta")
+    if args.db_delta:
+        open_ids = {k for k, d in data["steps"].items() if d.get("status") not in CLOSED_STATUS}
+        written, deleted = db_delta(raw, pathlib.Path(args.db_listing), pathlib.Path(args.db_delta), open_ids, unread_steps)
+        print("db delta: %d to write, %d to delete, %d open" % (len(written), len(deleted), len(open_ids)))
     pairs = todo_pairs(data["steps"], info["live"])
     if pairs is None:
         print("%s: %s" % (PAIR_LINE, pair_why(info["live"])))
@@ -1801,11 +1905,38 @@ def stalled_items(work):
             if r["status"] != "closed" and r["lane"] and not lane_live(work, r["lane"], item=True)], None
 
 
+def step_title(step):
+    """The step's title when it is non-blank text, else None: a row with no title reads as unknown on the page, never as a made-up one."""
+    title = step.get("title")
+    return title if isinstance(title, str) and title.strip() else None
+
+
+def in_progress(steps, work):
+    """The page's in-progress rows, [{"id", "title", "lane", "pr"}], or None when the live file's threads list is unknown, never [].
+    A row is a doing or active open step that a thread not done names (the thread's `step`), once per step, in step order.
+    `lane` is that thread's title. `pr` is the thread's `pr` text, else "#N" of an open pull whose branch is the step's, else
+    None. The row's title is baked here because the block holds no open-step record to read it from."""
+    threads = (work or {}).get("threads")
+    if threads is None:
+        return None
+    pulls = (work or {}).get("pulls") or []
+    found = {}
+    for t in threads:
+        sid = t.get("step")
+        if t["state"] == "done" or not sid or sid in found or sid not in steps or steps[sid].get("status") not in LIVE_STATUS:
+            continue
+        pull = next((p for p in pulls if p.get("branch") in lane_head_refs(sid)), None)
+        found[sid] = {"id": sid, "title": step_title(steps[sid]), "lane": t["title"],
+                      "pr": t["pr"] if isinstance(t.get("pr"), str) and t["pr"] else "#%d" % pull["number"] if pull else None}
+    return sorted(found.values(), key=lambda r: (steps[r["id"]].get("order", 1e9), r["id"]))
+
+
 def stalled(steps, marks, work):
-    """The page's stalled block: {"why", "steps", "paused", "badPause", "items", "itemsWhy"}.
-    `steps` is a list of next_act entries plus "fix", or None only when `why` says the live read is unknown, never [].
-    A step with a valid `paused` field moves to `paused` (ids); a wrong-shaped one stays stalled and is listed in
-    `badPause`. `items` is the open waiting-page items whose lane has no live work, or None with `itemsWhy`."""
+    """The page's stalled block: {"why", "steps", "paused", "badPause", "items", "itemsWhy", "active"}.
+    `steps` is a list of next_act entries plus "fix" and "title", or None only when `why` says the live read is unknown, never [].
+    A step with a valid `paused` field moves to `paused` ({id, title, why, decides, at}: the block holds no open-step record, so the
+    page draws the row from this); a wrong-shaped one stays stalled and is listed in `badPause`. `items` is the open
+    waiting-page items whose lane has no live work, or None with `itemsWhy`. `active` is in_progress(steps, work)."""
     why, rows = laneless(open_steps(steps), marks, work)
     out = {"why": why, "steps": None if why else [], "paused": [], "badPause": []}
     read = None if why else live_read(work)
@@ -1813,12 +1944,41 @@ def stalled(steps, marks, work):
         if "paused" in steps[k]:
             bad = pause_why(steps[k])
             if bad is None:
-                out["paused"].append(k)
+                p = steps[k]["paused"]
+                out["paused"].append({"id": k, "title": step_title(steps[k]), "why": p["why"], "decides": p["decides"], "at": p["at"]})
                 continue
             out["badPause"].append({"id": k, "why": bad})
-        out["steps"].append(dict(next_act(k, steps[k], fix, read), fix=fix))
+        out["steps"].append(dict(next_act(k, steps[k], fix, read), fix=fix, title=step_title(steps[k])))
     out["items"], out["itemsWhy"] = stalled_items(work)
+    out["active"] = in_progress(steps, work)
     return out
+
+
+def landed_log(work):
+    """window.ROADMAP_BUILD.landedLog: the merged rows of the live file's landedPulls, newest merge first, as
+    [{"number", "title", "mergedAt"}] (plus "url" when the row has an https one). It keeps the LANDED_LOG_KEEP newest by mergedAt,
+    then every row whose mergedAt is not an ISO time with a zone, last, so none drops unseen. A title that is not non-blank text
+    is None, never made up. A pull is merged when its `merged` is JSON true. With no live file, a file with no landedPulls list or
+    an unreadable one, the value is the text "unknown (why)", never []: an unread log is not an empty one."""
+    if not work or "pulls" not in work:
+        return (work or {}).get("read") or "unknown (no --live file)"
+    rows = work.get("landedPulls")
+    if rows is None:
+        return "unknown (the live file has no landedPulls list)"
+    if "landedPull (not a list)" in (work.get("skipped") or []):
+        return "unknown (the live file's landedPulls is not a list)"
+    out = []
+    for r in rows:
+        if r.get("merged") is not True:
+            continue
+        title, at = r.get("title"), r.get("mergedAt")
+        row = {"number": r["number"], "title": title if isinstance(title, str) and title.strip() else None,
+               "mergedAt": at if zoned_time(at) else None}
+        if isinstance(r.get("url"), str) and r["url"].startswith("https://"):
+            row["url"] = r["url"]
+        out.append(row)
+    known = sorted((r for r in out if r["mergedAt"]), key=lambda r: (zoned_time(r["mergedAt"]), r["number"]), reverse=True)
+    return known[:LANDED_LOG_KEEP] + sorted((r for r in out if not r["mergedAt"]), key=lambda r: r["number"], reverse=True)
 
 
 def stalled_lines(block):
