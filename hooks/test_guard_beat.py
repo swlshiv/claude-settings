@@ -21,7 +21,8 @@ the guard, as settings.json does (test_guard.py guard_start). GuardLoaderCount c
 each of its modules in those starts: one from a cold cache, none from a warm one, also under PYTHONDONTWRITEBYTECODE=1.
 GuardLoaderCache pins that a stale, corrupt, truncated, empty or other-version cache is rebuilt with the uncached
 verdicts. GuardLoaderLocation pins where the cache lives and that a read-only or missing cache folder changes no
-verdict. GuardLauncher pins that the settings.json guard command names the launcher, and that without the launcher
+verdict. GuardLoaderCachePath pins that the longest guard cache path keeps its margin under Windows's path limit.
+GuardLauncher pins that the settings.json guard command names the launcher, and that without the launcher
 the same command falls back to the guard with the same verdict. Each runs test_guard.py as a child on one existing
 family of the real suite (LOADER_FAMILY), so a case costs one child run and no clock is read.
 
@@ -1254,6 +1255,16 @@ def cache_file(prefix, source=GUARD):
         sys.pycache_prefix = saved
 
 
+WINDOWS_PATH_LIMIT = 260  # MAX_PATH: a path holds 259 characters here, since LongPathsEnabled is 0 on this PC
+LOADER_CACHE_MARGIN = 24  # the longest guard cache path keeps this many characters under that limit (GuardLoaderCachePath)
+
+
+def loader_cache_roots():
+    """The two cache roots the loader cases write under: the plain runs' and the host setting's. -> (cache, host_cache)."""
+    root = tempfile.mkdtemp(dir=RUN_FOLDER)
+    return os.path.join(root, "pyc"), os.path.join(root, "host-pyc")
+
+
 def read_bytes_or_none(path):
     if not os.path.isfile(path):
         return None
@@ -1357,8 +1368,7 @@ class GuardLoaderCount(unittest.TestCase):
         # Cold then warm on one cache root, and cold then warm again under the host's setting on another. Each run writes
         # its own probe log, so the counts do not mix.
         cls.root = tempfile.mkdtemp(dir=RUN_FOLDER)
-        cls.cache = os.path.join(cls.root, "pyc")
-        host_cache = os.path.join(cls.root, "host-pyc")
+        cls.cache, host_cache = loader_cache_roots()
         probe = probe_folder(cls.root)
         names = ("cold", "warm", "host-cold", "host-warm")
         cls.logs = {name: os.path.join(cls.root, name + ".log") for name in names}
@@ -1424,6 +1434,29 @@ class GuardLoaderCount(unittest.TestCase):
                          "a cached import of standin_mod.py should compile it once in two starts")
         self.assertEqual(compiles_of(log, script), 2,
                          "a script should compile on each of its two starts")
+
+
+class GuardLoaderCachePath(unittest.TestCase):
+    """The longest guard cache path, under each loader cache root, keeps LOADER_CACHE_MARGIN characters under Windows's
+    path limit. Past the limit the atomic write of a cache fails, and every guard start compiles the module. Path
+    arithmetic only: it starts no child run."""
+
+    def test_longest_guard_cache_path_keeps_the_margin_under_the_limit(self):
+        modules = guard_modules()
+        self.assertTrue(modules, "guard_modules() lists no module, so the margin check reads nothing")
+        self.assertIn(os.path.realpath(GUARD), modules, "guard.py is not among the modules the loader caches")
+        worst = None
+        for root in loader_cache_roots():
+            for module in sorted(modules):
+                path = cache_file(root, module)
+                self.assertTrue(path.startswith(root + os.sep), "the cache path %r is not under its root %r" % (path, root))
+                if worst is None or len(path) > len(worst[0]):
+                    worst = (path, root)
+        longest = len(worst[0])
+        self.assertLess(longest + LOADER_CACHE_MARGIN, WINDOWS_PATH_LIMIT,
+                        "the longest guard cache path is %d characters (%s, under the root %s): with the margin of %d it must "
+                        "be under %d. Past the limit the atomic write of the cache fails, and every guard start compiles "
+                        "the module" % (longest, os.path.basename(worst[0]), worst[1], LOADER_CACHE_MARGIN, WINDOWS_PATH_LIMIT))
 
 
 class GuardLoaderCache(unittest.TestCase):
