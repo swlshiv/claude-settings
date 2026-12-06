@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T01:58:00-06:00",
+  "id": "mail-check-races-read-unknown",
+  "title": "The mail send and prompt check read unknown when two sessions push the one mail ref or ls-remote times out",
+  "why": "Windows mail 55dabdf30569, 01:56 CST Dec 6. Three sightings tonight: (1) 01:53 CST the excel-ui-kit session's prompt-time mail check printed \"mail unknown: timeout in ls-remote\", so it read no mail that turn; (2) 01:09 and 01:26 CST in Windows' session, mail sends and prompt checks printed \"cannot lock ref 'refs/heads/mail': is at <sha> but expected <sha>\", a push race on the one mail ref. The check says unknown, not clear, which is right. Cost: one turn of delay per miss, unmeasured beyond these three.",
+  "source": "Windows mail 55dabdf30569 (the excel-ui-kit sighting relayed by that session at the owner's ask); not read first-hand by triage.",
+  "note": "Prior-work check not run: neighbours by name are mailbox-wake-routes, mailbox-doorbell, mail-doorbell-wait, mail-send-no-file. The builder greps them first and folds this step into the one that covers the mail ref's push race, if any. Done means: a send that loses the race on refs/heads/mail retries once after a fetch, and the prompt-time check retries a timed-out ls-remote once, or reports why it did not. Measure the miss rate over a day before adding retries. Not started."
+}

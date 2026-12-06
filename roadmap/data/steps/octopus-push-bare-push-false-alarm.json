@@ -5,8 +5,8 @@
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-06T01:58:00-06:00",
   "why": "(excel-ui-kit coordinator, 11:49 Nov 30) the octopus-push guard refused a bare `git push` at the end of a chain in a linked worktree, naming a four-parent merge already on origin/main as new, and refused again after a good fetch",
-  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none. Dec 6 01:56 CST (relayed by the Sim Manager from the Degen coordinator; not read first-hand): the guard refused a push from Degen lane lag-media-merges (branch claude/lag-media-merges-1f4550, commit a20b9bf48); the range holds ddc7fa405, the same three-parent merge already on degen's origin/main as in Nov 15's degen PR 746/747. Prior-work check (Explore, haiku, 01:57 CST): main's hooks/guard_merge.py:1672-1681 already counts only commits not on the remote (`--not --remotes`), then re-reads after one fetch (PR 3566, merged; step octopus-push-guard-old-merge, done; its note says the degen case was never re-run). So this refusal is not the missing fix: unknown whether the lane ran an older guard copy or its fetch failed. Next act: re-run the push on current main with a fresh fetch and record the exact refusal text; same open question as the Nov 30 excel-ui-kit sighting (refused again after a good fetch). The lane waits on an owner override. Duplicate step octopus-push-remote-history is superseded.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 456, row id step:octopus-push-bare-push-false-alarm"
 }
