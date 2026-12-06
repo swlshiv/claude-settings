@@ -688,6 +688,8 @@ class FixedLayout(BriefCase):
         got = headings(explore.stdout)
         for name in ("Task", "Files", "Rulings", "Report cap"):
             self.assertIn(name, got, "the explore brief has no ## %s section" % name)
+        self.assertEqual(got, ["Task", "Files", "Rulings", "Report cap"],
+                         "the explore brief's headings are not exactly Task, Files, Rulings and Report cap: %s" % got)
 
     def test_files_flag_puts_the_path_under_the_files_heading(self):
         repo = self.make_repo(step=step_doc())
