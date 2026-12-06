@@ -3412,7 +3412,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # git does not read as a trailer (rule drops-lines-trailer). Both are read from the one range read.
     # Cost: one `git log` per pushed ref, plus one `git config` for a remote named by a URL or a path, plus one
     # `git fetch` (10 s at most) only when a range first shows a hit; one `git interpret-trailers` for each message of the
-    # same call that holds a Drops-lines line; none for a dry run, a main or master destination, or a command with no push.
+    # same call that holds a Drops-lines line, plus one `git rev-parse` when the call amends; none for a dry run, a main or master destination, or a command with no push.
     rule, matched, stale = octopus_push_hit(stripped, cwd, read_verb, raw)
     if rule == "octopus-push":
         refuse(tool, "deny", "octopus-push", OCTOPUS_PUSH_REASON.format(sha=matched) + (OCTOPUS_PUSH_STALE if stale else ""), matched)

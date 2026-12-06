@@ -134,7 +134,7 @@ Rule `drops-lines-trailer` in `hooks/guard.py` refuses a `git push` whose unsent
 - Known false alarm 1: prose that starts a line with `Drops-lines:` is refused, because the reader cannot tell prose from a lane's line (commit df5c219ac6).
 - Known false alarm 2: a trailer in the PR body that excuses a finding is invisible to a push, which sees commits only.
 - The measure: 65 of 946 `Drops-lines` commits on main since Oct 1 are unread by git. 47 of those 65 are later named by a parsed trailer elsewhere. How many refusals would be harmless: unmeasured.
-- Cost: `octopus_push_hit` reads one `git log -z` per pushed ref, in place of the `git rev-list` it read before, so a clean push adds no process. A message of the same call that holds a key line adds one `git interpret-trailers`. A hit from the range adds the one `git fetch` that rule `octopus-push` already adds, and a hit from a same-call message adds none. Its time is unmeasured.
+- Cost: `octopus_push_hit` reads one `git log -z` per pushed ref, in place of the `git rev-list` it read before, so a clean push adds no process. A message of the same call that holds a key line adds one `git interpret-trailers`, and an amend in the call adds one `git rev-parse` of the pushed tip. A hit from the range adds the one `git fetch` that rule `octopus-push` already adds, and a hit from a same-call message adds none. Its time is unmeasured.
 
 Kind: process
 Home: lint/check_silent_undo.py
