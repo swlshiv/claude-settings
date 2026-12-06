@@ -3171,6 +3171,10 @@ class CodeCheckFromCopiedInstall(Job):
     OTHER_REPO = step("Check out", uses="actions/checkout@v4")
     RULES_A = "rule one\nrule two\n"  # rules.md before the reword
     RULES_B = "rule one\nrule two, reworded\nrule three\n"  # the reword: main's tip
+    # The copied install's own rule text, output style and record: the claude-md-cites probes read them from the copy.
+    COPY_RULES = "**Outcomes first.** Judge every rule by its outcome.<!-- rule:outcomes-judge-by-outcome -->\n"
+    COPY_STYLE = "**Output.** Write plainly.<!-- rule:output-write-in-ste -->\n"
+    COPY_RECORD = "# Fixture record\n\nState: accepted\n"  # no Facts line: the facts probe has no live claim to read
     # The in-repo run's tree: what ci-job imports, plus the root ruff.toml that sets ruff's rules. No actions/ and no
     # shell files, so code_check's run over the tree stays small.
     IN_REPO = ("bin/ci-job", "bin/verdict", "hooks/*.py", "lint/workflow_steps.py", "ruff.toml")
@@ -3251,9 +3255,20 @@ class CodeCheckFromCopiedInstall(Job):
             return ""
 
     def empty_pointer_install(self):
-        """A copied install whose global rules file names an empty checkout, so only the copy's own actions/ can supply an action."""
+        """A copied install whose global rules file names an empty checkout, so only the copy's own actions/ can supply an action.
+        It also holds what the claude-md-cites probes read from the copy: rule text, an output style, the layout extras that
+        put records in docs/decisions, and one record there. A row that adds a record writes beside it, never makes the folder."""
         os.makedirs(os.path.join(self.root, "empty-checkout"))
-        return self.install(os.path.join(self.root, "empty-checkout"))
+        ci_job, cfg = self.install(os.path.join(self.root, "empty-checkout"))
+        with open(os.path.join(cfg, "CLAUDE.md"), "a", encoding="utf-8", newline="\n") as f:
+            f.write(self.COPY_RULES)  # appended after the pointer, which still names the empty checkout
+        for rel, text in ((("output-styles", "shiv-stylisms.md"), self.COPY_STYLE),
+                          ((".claude", "layout-extras.json"), '{"rolled-out": true, "kinds": {}}\n'),
+                          (("docs", "decisions", "fixture-record.md"), self.COPY_RECORD)):
+            os.makedirs(os.path.join(cfg, *rel[:-1]), exist_ok=True)
+            with open(os.path.join(cfg, *rel), "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        return ci_job, cfg
 
     def copied_action(self, cfg, name):
         """The real actions/<name> folder, copied into the copied install's actions/ (the root tool_roots() finds first)."""
@@ -3290,8 +3305,7 @@ class CodeCheckFromCopiedInstall(Job):
         self.lane({"a.py": 'print("fine")\n'})
         ci_job, cfg = self.empty_pointer_install()
         self.copied_action(cfg, "claude-md-cites")
-        decisions = os.path.join(cfg, "docs", "decisions")
-        os.makedirs(decisions)
+        decisions = os.path.join(cfg, "docs", "decisions")  # made by empty_pointer_install; this row adds its record beside it
         with open(os.path.join(decisions, "fixture-fact.md"), "w", encoding="utf-8", newline="\n") as f:
             f.write("# Fixture record\n\nState: accepted\nFacts: pr 7 open\n")  # the copy's record says PR 7 is open
         facts = os.path.join(self.root, "facts.json")
