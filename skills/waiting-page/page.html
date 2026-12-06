@@ -557,7 +557,7 @@ body.sheet-open { overflow: hidden; }
 .wip li .fx.land { color: var(--good); font-weight: 600; }
 .wip li .fx.bad { color: var(--due); }
 .wip li .fx.why { color: var(--ink); }
-.wip li.ws.stl .tx, .wip li.ws.act .tx { font-weight: 700; }
+.wip li.ws.stl .tx { font-weight: 700; }
 .wip li.ws.stl { box-shadow: inset 3px 0 0 var(--holds); }
 .wip li.ws.pzd { box-shadow: inset 3px 0 0 var(--muted); }
 .wip li.unkrow details { grid-column: 2; font-size: 14px; color: var(--muted); }
@@ -3523,7 +3523,7 @@ function liveWork() {
   if (!Array.isArray(w.pulls)) {
     // Nothing was read and there is no body, so this is a line, not a disclosure. The build's own words sit behind one.
     const plain = !w.read ? "this page holds no roadmap build yet" : /--live/.test(w.read) ? "the build had no live file" : "the build could not read it";
-    return `<div class="livenone"><p><span class="lh">Live work</span> <span class="unk">${RING} not read: ${plain}</span></p>`
+    return `<div class="livenone"><p><span class="lh">Threads and pull requests</span> <span class="unk">${RING} not read: ${plain}</span></p>`
       + (w.read ? `<details><summary>What the build said</summary><pre>${esc(reason(w.read))}</pre></details>` : "") + "</div>";
   }
   const day = (iso) => { const d = when(iso); return d ? fmt(d.toISOString()) : ""; };
