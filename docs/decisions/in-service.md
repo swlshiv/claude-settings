@@ -31,15 +31,29 @@ What is ruled:
 - It is always in the owner's view (pick 84b, inbox entry fb-2157-4, as relayed). The form of the note is a plan pick of the Roles lane, not an owner ruling.
 - The in service state is an exception to the line "An override covers only the session where the owner typed it" in decision `owner-override`, by the 18:27 CST ruling's "every session by default".
 
-What is not ruled yet. These are plan picks of the Roles lane, not owner words. They are open:
+Plan picks of the Roles lane, not owner words. The owner has not confirmed them.
 
-- The form of the grant words.
-- The never-list: rules that never go in service. Whether the in service state can turn off a rule under "Outside every override" in decision `owner-override` is open.
-- Hooks that block without `refuse()`. How the in service state reaches them is open.
-- The recent-refusal gate: whether an in service grant needs a recent refusal, as `override <rule-id>` does in decision `owner-override`.
-- Whether an owner-typed in service lift counts as a safety hole. The 2026-10-18 15:34 CDT ruling in decision `owner-override` says an act that a typed override lets through is not a safety hole. Whether that covers an in service lift is open.
+- Grant words. `in service <name>` grants every session. `in service here <name>` grants this session and its agents. `in service off <name>` ends that grant. `in service off` ends every grant.
+- The words never start with `override`, so no override form reads them. Only an owner-typed prompt grants. The gates are the plain asks' gates.
+- A name is one guard rule id or one hook file name.
+- Veto. The names that never go in service are the ones in `SERVICE_NEVER`, in the override hook. That constant is the one list. The veto runs at grant time on the name, and again at lift time on the refusal's rule id. Its names include `load-brake` (the load brake), `guard-crash` (the refusal after a guard crash), `local_time.py` (the clock and prompt hook) and `rm_prompt_answer.py` (the hook that answers guarded delete prompts), and the pre-compact handoff family below. A hook grants only when it lifts through `refuse()`. Any other hook grants nothing.
+- Pre-compact handoff family. Plan pick of the Roles lane, not an owner word. The family never goes in service, by hook file or by rule id. It is `compaction-audit`, the rules whose id begins `handoff-` (`handoff-unread` is the refusal for an unread handoff after compaction), and the hook files `precompact_handoff.py` (the hook that builds the handoff before compaction) and `reread_check.py` (the hook that checks the handoff is re-read). A `guard.py` grant lifts none of them. The constant decides; this bullet only names the family.
+- A rule id grants only when a guard emits it. A hook name grants only when settings.json wires it.
+- No recent refusal is needed to grant. Unlike `override <rule-id>`, which needs one (decision `owner-override`).
+- Only refusals made through `refuse()` are covered. A hook that blocks without it gets no lift. The follow-up step `in-service-hooks-without-refuse` covers those hooks.
+- An in service lift spends no override. It stays until the owner ends it.
+- Safety. The 2026-10-18 15:34 CDT ruling in decision `owner-override` says an act that a typed override lets through is not a safety hole. The lane reads that ruling to cover an owner-typed in service lift.
 
-Not built. The build is a later PR. The visible note of each in service state is the follow-up `step:in-service-in-view`; its form is a plan pick of the Roles lane, not an owner ruling.
+Build facts that differ from the picks, read from the code on branch `in-service-build`:
+
+- The rule form accepts only ids that the rule audit's `emitted_rule_ids` lists. That list reads the guard files and the config watch hook. So `in service prose-judge` is refused ("no guard emits that rule id"), and `in service prose_judge.py` works.
+- A hook grant lifts each refusal that hook makes, except one whose rule id is in `SERVICE_NEVER`. The lift notice then names both the rule and the hook: `in service: <rule>` and `in service: <hook>`.
+- A grant for every session and a `here` grant for one name share one file. The last typed wins.
+- Each grant and each end prints one context line. Each lift writes one guard.log line, `in-service`, and prints `in service: <name>` in additionalContext. A file that cannot be read is no grant: the refusal stands and the log gets `in-service-unread`.
+
+The state has no band or line in view yet. That is the follow-up step `in-service-in-view`, held in the note of the same slug. Its form is a plan pick of the Roles lane, not an owner ruling.
+
+Built on branch `in-service-build`: the code and its tests. The visible note is not built.
 
 Kind: build
 Plan: docs/decisions/in-service.md#the-ruling (all)
