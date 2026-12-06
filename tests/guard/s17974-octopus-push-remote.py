@@ -128,6 +128,8 @@ sh("octopus-push: a bare push from a branch with an upstream, with stale trackin
 # refused. The dead row, which breaks origin's URL, sits with the broken-URL rows above.
 OCT_LAG = os.path.join(ROOT, "oct-lag")              # origin's main holds O under a later commit; this clone's tracking ref does not
 OCT_LAG_NEW = os.path.join(ROOT, "oct-lag-new")      # as oct-lag, plus a new three-parent merge on topic
+OCT_FOREIGN = os.path.join(ROOT, "oct-foreign")              # as oct-newdest-ctrl, with the fetch broken: the live read decides
+OCT_FOREIGN_CLONE = os.path.join(ROOT, "oct-foreign-clone")  # a second clone of that remote, which pushes `other`
 # A fetch refspec for a branch the remote lacks: `git fetch origin` exits non-zero on it, and `git ls-remote origin`
 # ignores the refspec.
 OCT_NOFETCH_REFSPEC = "refs/heads/no-such-branch:refs/remotes/origin/no-such-branch"
@@ -171,12 +173,39 @@ def _build_octopus_lag_new():
     _oct_break_fetch(OCT_LAG_NEW)
 
 
+def _oct_foreign_head(where):
+    """A second clone pushes `other`, a commit that `where` never fetched, to origin. The remote's live heads then hold
+    a commit the clone lacks. Stop the suite unless `where` lacks that commit."""
+    remote = os.path.join(CMKREMOTE, os.path.basename(where) + ".git")
+    _cmk_run(ROOT, "clone", "-q", "-b", "main", remote, OCT_FOREIGN_CLONE)
+    _cmk_commit(OCT_FOREIGN_CLONE, "f.txt", "f\n", "a commit on other, which no other clone holds")
+    foreign = _cmk_run(OCT_FOREIGN_CLONE, "rev-parse", "HEAD")
+    _cmk_run(OCT_FOREIGN_CLONE, "push", "-q", "origin", "HEAD:refs/heads/other")
+    if run_vcs(where, "cat-file", "-e", foreign).returncode == 0:
+        sys.exit("fixture setup failed in the octopus-push fixtures: %r holds the commit of other, which it never fetched"
+                 % where)
+
+
+def _build_octopus_foreign():
+    _oct_new_branch(OCT_FOREIGN, control=True)
+    _oct_break_fetch(OCT_FOREIGN)
+    _oct_foreign_head(OCT_FOREIGN)
+
+
 lazy_fixture([OCT_LAG], _build_octopus_lag)
 lazy_fixture([OCT_LAG_NEW], _build_octopus_lag_new)
+lazy_fixture([OCT_FOREIGN], _build_octopus_foreign)
 oct_allow("a bare push from a branch with an upstream, with stale tracking refs and a failed refresh, passes when its "
           "only octopus is one the remote already holds", VCS + " push", OCT_LAG)
-oct_refuse("a bare push from a branch with an upstream, with a truly new three-parent merge above an octopus the remote "
-           "holds, is refused when the refresh fails", VCS + " push", OCT_LAG_NEW)
+# The live read succeeds and no live head holds the octopus, so the refusal stands. The refresh failed, so the refusal
+# still carries the fetch step.
+sh("octopus-push: a bare push from a branch with an upstream, with a truly new three-parent merge above an octopus the remote "
+   "holds, is refused when the refresh fails is refused", VCS + " push", "deny", OCT_RULE, cwd=OCT_LAG_NEW,
+   carries="`git fetch <remote>` and push again")
+# The live read returns `other`, a head this clone does not hold, beside main. The held filter keeps only main, which
+# holds no commit of the new merge, so the octopus is new and the push stays refused.
+sh("octopus-push: a push with a failed fetch, whose remote has a live head the clone does not hold, and whose octopus is "
+   "new, is refused", VCS + " push origin lane", "deny", OCT_RULE, cwd=OCT_FOREIGN)
 
 
 # The same broken remote, read for the remedy. The stale-refs sentence is in this refusal, and it must not name the
