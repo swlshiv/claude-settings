@@ -3,10 +3,10 @@
   "phase": "now",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-05T21:48:00-06:00",
+  "updatedAt": "2026-12-06T00:20:00-06:00",
   "id": "retire-gripes-decisions-file",
   "title": "The gripes decisions file is retired, and the older ruling that kept findings in it is deleted",
   "why": "Owner, 21:46 CST Dec 5, typed in the Sim Manager's chat, relayed word for word: \"very weird a ruling was made on suhch a temporal file... delete that ruling and yes retire the gripes file\". Answers waiting-page item 989, pick a.",
   "source": "Sim Manager relay 21:47 CST Dec 5; waiting-page item 989.",
-  "note": "Two acts. (1) The record: a draft PR (branch file-retire-gripes-file) deletes decision gripe-solved-by-noncompliance and rewrites open-work-to-roadmap in place. (2) The retire itself: the owner-decisions sheet (ledger/claude-settings-gripes-owner-decisions.md) leaves use. Its archive push waits on waiting-page item 991 (the old sheets sit on a public branch and name work tooling). Before the file goes: its 8 settled entries' ruling homes were never checked (step ported-steps-triage-pass), and 4 settled by Windows' verdicts name homes on main. Not started."
+  "note": "Two acts. (1) The record: a draft PR (branch file-retire-gripes-file) deletes decision gripe-solved-by-noncompliance and rewrites open-work-to-roadmap in place. (2) The retire itself: the owner-decisions sheet (ledger/claude-settings-gripes-owner-decisions.md) leaves use. Its archive push waits on waiting-page item 991 (the old sheets sit on a public branch and name work tooling). Before the file goes: its 8 settled entries' ruling homes were never checked (step ported-steps-triage-pass), and 4 settled by Windows' verdicts name homes on main. Act (1) landed: PR 4401 merged 00:17 CST Dec 6 as 7e254f92d3 (Mac lane). Where-else candidates from the merge tool, model notes, not findings, unread by triage: docs/decisions/gripe-loop.md (its rules stay in force until the sheet moves); docs/decisions/check-before-add.md and search-claim-matches-search.md (both read the open and done sheets, so their search target changes once open work is roadmap steps); tests/guard/s43882-check-before-add.py and s43860-search-claim-send.py (the guards behind those two). Act (2) not started."
 }
