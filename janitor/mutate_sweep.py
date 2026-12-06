@@ -914,8 +914,8 @@ MUTATIONS = [
 
     ('junction husk unlink: a junction is not seen as a link, only a symlink is',
      "sweep",
-     '        getattr(st, "st_reparse_tag", 0) == stat.IO_REPARSE_TAG_MOUNT_POINT)\n',
-     '        False)\n',
+     'or (getattr(st, "st_reparse_tag", 0) == MOUNT_POINT_TAG)\n',
+     'or (False)\n',
      'test_a_junction_with_a_plain_name_to_an_outside_path_is_removed_and_its_target_intact',
      "windows"),
 
