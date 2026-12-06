@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T01:11:00-06:00",
+  "id": "held-model-reaches-audit-explore",
+  "title": "An owner-held model cannot reach an audit Explore, and a Workflow audit may skip the spawn judge",
+  "why": "Sim Manager relay at 01:09 CST Dec 6, routed from the Home coordinator at the owner's ask (01:08 CST): the owner typed \"use haiku\" at 01:07 CST and the held_model hook switched to Haiku; the spawn judge (decision haiku-prompt-hooks, rule agent-model-cap, its audit-Explore row) then refused five Haiku Explore agents for the never-merged-PR audit, with \"No override lifts this refusal\". Not rechecked by triage.",
+  "source": "Sim Manager cross-session message, 01:09 CST Dec 6 (relayed from the Home coordinator); triage read neither the judge nor the hook.",
+  "note": "Part 1: an owner-held model (held_model active, or the owner's typed model word for that spawn) should pass the audit-Explore row, or the refusal should print an override line. Part 2, a side finding, unchecked: the same audit also ran through a Workflow, which the judge does not check the same way (Banchi did it tonight, Home is doing it now on the owner's yes); whether that bypasses the judge needs a look. No owner question yet; a fix plan comes first. Prior-work check 01:10 CST (grep of roadmap/data/steps): near, not the same: explore-audit-marker (done; an Explore runs Sonnet only with the audit marker), held-model-reminder-only-on-spawn-turns (todo; ruling own-1000-a, the hold ends with the flow; reminder line only on spawn turns), spawn-judge-lets-an-explore-brie (todo), spawn-judge-verdicts-differ-for (todo), builder-workflow-fragment-blind (Workflow, different gap). The builder reads those first and folds this step into whichever already covers it. Not started; no lane."
+}
