@@ -4043,12 +4043,14 @@ MODEL_LINE_REASON = (
 MODEL_LINE_WHY_MAX = 80  # characters of the owner's words the reason offers as the line's <why>
 
 
-def _turn_spawned(records):
+def _turn_spawned(records, hook):
     """True when the current turn holds a spawn call of the main session: the guard's spawn names (guard.SPAWN_TOOLS and
-    guard.WORKFLOW_TOOL). The turn starts at the last incoming message (last_incoming_index: the owner's typed prompt or a
-    machine notice such as a task-notification, never a tool_result record). An agent's own call (isSidechain) is no spawn
-    of the session. A guard that does not load cannot say, so it counts no spawn (it asks for no line)."""
-    start = last_incoming_index(records)
+    guard.WORKFLOW_TOOL). The turn starts at the last incoming message (last_incoming_index: the owner's typed prompt, a
+    machine notice such as a task-notification, or a peer message, never a tool_result record), read with the ack map as the
+    other turn readers read it: a peer's reply to a send of this turn is an ack and starts no turn. An agent's own call
+    (isSidechain) is no spawn of the session. A guard that does not load cannot say, so it counts no spawn (it asks for no
+    line)."""
+    start = last_incoming_index(records, _turn_acks(records, hook))
     turn = records if start is None else records[start + 1:]
     if guard is None:
         _load_guard()
@@ -4071,7 +4073,7 @@ def model_line_problem(hook, records, reply):
         return ""
     import override  # the hooks folders are on sys.path (_hooks_on_path)
     hold = override.model_override(hook.get("session_id"), hook.get("transcript_path"), records, report_shape_ok)
-    if not hold or not hold.get("judged") or not _turn_spawned(records):
+    if not hold or not hold.get("judged") or not _turn_spawned(records, hook):
         return ""
     model = hold["model"]
     if re.search(r'^Model %s is on for .+; say "no %s" to end it\.$' % (re.escape(model), re.escape(model)),

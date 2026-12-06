@@ -1282,7 +1282,8 @@ def _typed_prompt_since(hold, transcript=None, records=None):
     `transcript` (_records_backward), or through the parsed `records`, over the owner's typed turns only (_owner_text): a
     task-notification, a side-session or CI event, a peer message and an agent's own record (isSidechain) are not his words.
     The naming prompt is the latest typed turn whose words are the hold's `said`, else the latest one stamped at or before the
-    hold's `at`, else the first one stamped after it (its record may be written after the hook's `at`). It never ends its
+    hold's `at`, else the first one stamped after it (its record may be written after the hook's `at`). A hold with an empty
+    `said` (a file the judge wrote with no words) has no words to match, so only the stamps name the prompt. It never ends its
     own hold. A transcript that cannot be read finds no prompt: the hold stays until `until`. Cost, on demand: one backward
     read, which stops at the naming prompt or at a second typed turn."""
     said, at, typed = hold["said"], hold["at"], 0
