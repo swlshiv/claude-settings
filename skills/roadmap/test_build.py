@@ -3075,13 +3075,29 @@ class RulingsWithNoStep(UpkeepFixture):
 
     UNKNOWN = r"unknown \((?:[^()]|\([^()]*\))*\)"  # one entry, with at most one level of parentheses inside
 
-    def test_a_store_that_cannot_be_read_says_unknown_not_empty(self):
-        # No commit_rulings: the fixture has no origin/roadmap ref, so the store cannot be read. The row reads one
-        # unknown entry and never an empty row (decision report-unknown-reads).
+    def remove_object(self, sha):
+        """Delete the loose object `sha` from the fixture repo, so git cannot read it. The file must exist first, so a
+        removal that does nothing fails the case."""
+        path = self.repo / ".git" / "objects" / sha[:2] / sha[2:]
+        self.assertTrue(path.exists(), "control: the ruling blob %s is not a loose object to remove" % sha)
+        path.unlink()
+
+    def test_a_ruling_file_that_cannot_be_read_says_unknown_not_empty(self):
+        # Two ruling files are listed on origin/roadmap and the object of "lost" is gone, so only "bare" reads. A read
+        # that drops a listed file cannot tell which ruling it missed, so the row reads one unknown entry, not the list
+        # that "bare" alone gives (decision report-unknown-reads).
+        self.commit_rulings({"bare": fixture.entry("bare"), "lost": fixture.entry("lost")})
+        self.remove_object(git(self.repo, "rev-parse", "origin/roadmap:roadmap/rulings/lost.json").strip())
         _, out = self.build_from_main()
         count, detail = self.row(out, self.ROW)
-        self.assertEqual(count, 1, "the row reads empty, not unknown, when the store cannot be read:\n%s" % out)
+        self.assertEqual(count, 1, "the row reads %r, not one unknown entry, when a listed ruling cannot be read:\n%s"
+                         % (detail, out))
         self.assertIsNotNone(re.fullmatch(self.UNKNOWN, detail), "the row's one entry is not an unknown entry: %r" % detail)
+
+    def test_an_absent_store_reads_an_empty_row(self):
+        # No origin/roadmap ref is a repo with no rulings yet, so the row reads empty, as it did before the row existed.
+        _, out = self.build_from_main()
+        self.assertEqual(self.row(out, self.ROW), (0, ""), "an absent store did not read as an empty row:\n%s" % out)
 
 
 class DatedClaims(UpkeepFixture):
