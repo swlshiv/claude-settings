@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T23:01:00-06:00",
+  "id": "one-lease-record-leftovers",
+  "title": "Four leftovers after the one-lease record edits (PR 4408): a dead cite, a Not name, a stale line, two contradicting lines",
+  "why": "Fix verifier on PR 4408 (reviewer, sonnet, 23:01 CST Dec 5) passed the fix and listed four nits; a passing fix verifier ends review, so they are kept here (rule roles-findings-are-debts-or-notes). Not rechecked by triage.",
+  "source": "Fix verifier report on PR 4408 head 960f74cbe8, read by triage.",
+  "note": "F4: docs/decisions/questions-go-to-owner.md:22 cites the bullet 'A lane never writes the waiting page', which PR 4408 retitled (now at :28); cite 'A lane writes the waiting page only as the page writer'. F5: skills/waiting-page/reference/republish.md:7 ('A lane never runs it') and reference/designs.md:57 ('A lane never does this step: triage does') contradict a lane that holds lease/triage. F6: PR 4408 adds 'typed on the waiting page' in four places (GLOSSARY page-writer row, lease.md:9, questions-go-to-owner.md:28, SKILL.md:11); 'waiting page' is in the Not cell of the page row, so use 'typed on the page'. F7: lease.md:9 says step guard-lane-takes-no-hat-text is 'to be filed' (it is filed, 22:54 CST); questions-go-to-owner.md:29 still says 'triage writes the item'; docs/concepts/owner-questions.md:134 quotes the retired sentence (check whether the merge regenerates it). One record-writer lane after PR 4408 merges. Not started."
+}
