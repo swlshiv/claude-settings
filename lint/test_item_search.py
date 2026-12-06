@@ -9,8 +9,9 @@ The contract these cases assume (the builder matches it):
 - `bin/item-search <words...>`, run in a repo; the repo is the one that holds the working directory.
 - The stores of a repo with no stores file are docs/decisions, docs/debts, docs/notes and docs/todo.md.
 - `--in <path>` (repeatable) searches a file or a folder after the stores and names it in the stores line. A path that does
-  not exist prints `absent: <path>` and stays out of the stores line. A folder is searched for its .md, .txt and .py files
-  (tests/guard holds .py cases), and a folder that holds none of them stays out of the stores line too.
+  not exist prints `absent: <path>` and stays out of the stores line. A folder is searched for each text file under it, of
+  any suffix (tests/guard holds .py cases). A file with a NUL byte in its first 8192 bytes is binary and is not searched,
+  and a folder that holds no text file stays out of the stores line too.
 - Exit 0 on hits and on none. The guard reads the last line; a non-zero exit would read as a failed call.
 
 Each case runs the tool in a fixture repo built in a folder of this run's run folder (lint/_test_temp.py). The user's
@@ -59,7 +60,18 @@ IN_FOLDER = "scratch"
 IN_FILES = dict(FILES, **{IN_FILE: "- the pruning was checked by hand.\n"})
 MISSING_IN = "scratch/missing-review.md"  # not on disk
 IN_CODE_FILE = "scratch/widget_case.py"  # a .py case in the IN_FOLDER: the folder search reads .py files as well
-IN_FOLDER_FILES = dict(IN_FILES, **{IN_CODE_FILE: "# the widget case checks the pruning step.\n"})
+IN_SHELL_FILE = "scratch/widget_check.sh"  # a .sh file in the IN_FOLDER: read too, so no suffix list decides what is searched
+IN_JSON_FILE = "scratch/widget_case.json"  # a .json file in the IN_FOLDER: read too
+IN_BINARY_FILE = "scratch/widget_dump.txt"  # a .txt with a NUL byte at byte 8191, the last of the first 8192: binary, skipped
+PROBE_BYTES = 8192  # the head of a file the binary check reads: a NUL in it makes the file binary
+BINARY_TEXT = "the pruning step was checked"  # the hit, before the filler, so a file read in full would print a hit
+IN_FOLDER_FILES = dict(IN_FILES, **{
+    IN_CODE_FILE: "# the widget case checks the pruning step.\n",
+    IN_SHELL_FILE: "# the widget check runs the pruning step.\n",
+    IN_JSON_FILE: '{"check": "the pruning step"}\n',
+    # Filler runs to the last byte of the head, then the NUL: a checker that reads fewer bytes than the head sees no NUL.
+    IN_BINARY_FILE: BINARY_TEXT + "x" * (PROBE_BYTES - 1 - len(BINARY_TEXT)) + "\0" + "tail",
+})
 EMPTY_IN = "scratch/empty-review"  # an --in folder made with no file in it: no file of it is read
 # Word-form pairs: each word of a pair must find the other's line, in both directions.
 FORM_PAIRS = (("rule", "ruling"), ("plan", "planning"), ("make", "making"), ("name", "naming"), ("file", "filing"))
@@ -246,8 +258,9 @@ class ItemSearchTests(unittest.TestCase):
         self.assertEqual(int(last.group("count")), 4, "the count is not the three default hits and the --in file's hit: %s" % lines)
 
     def test_in_folder_is_searched_and_named_in_the_stores_line(self):
-        # Catches: an --in folder that is not walked, so its files never count; a folder walk that reads only .md and .txt
-        # files, so the .py case in it never counts; or a stores line that drops the folder.
+        # Catches: an --in folder that is not walked, so its files never count; a folder walk that reads a fixed list of
+        # suffixes, so the .py, .sh and .json files in it never count; a folder walk that reads a binary file, so the NUL
+        # file counts; or a stores line that drops the folder.
         self.assert_tool()
         repo = self.in_repo(IN_FOLDER_FILES)
         code, lines, _ = run_tool(repo, "--in", IN_FOLDER, "prune")
@@ -255,6 +268,13 @@ class ItemSearchTests(unittest.TestCase):
                         "the --in folder's .md file was not searched for prune: %s" % lines)
         self.assertTrue(any(line.startswith(IN_CODE_FILE + ":1: ") for line in lines),
                         "the --in folder's .py file was not searched for prune: %s" % lines)
+        for path in (IN_SHELL_FILE, IN_JSON_FILE):
+            with self.subTest(file=path):
+                self.assertTrue(any(line.startswith(path + ":1: ") for line in lines),
+                                "the --in folder's file %s was not searched for prune: %s" % (path, lines))
+        with self.subTest(file=IN_BINARY_FILE):
+            self.assertFalse(any(line.startswith(IN_BINARY_FILE + ":") for line in lines),
+                             "the binary file %s (a NUL byte in its first 8192 bytes) was searched: %s" % (IN_BINARY_FILE, lines))
         last = LAST.match(lines[-1]) if lines else None
         self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
         self.assertIn(IN_FOLDER, last.group("stores").split(", "),
