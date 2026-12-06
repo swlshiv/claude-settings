@@ -12,12 +12,12 @@ Sim Manager's reading of 18:16, file not named by owner: every gripes file on th
 
 ## Scope
 
-The open sheet and the done sheet: `ledger/claude-settings-open-work.md` and `ledger/claude-settings-done-work.md` (18:04 CST). The gripes files on the ledger (18:16 CST, the Sim Manager's reading): the open gripes, and `ledger/claude-settings-gripes-owner-decisions.md`. Not covered: `ledger/group-plans/`, `ledger/handoff/`, and every other ledger file.
+The open sheet and the done sheet: `ledger/claude-settings-open-work.md` and `ledger/claude-settings-done-work.md` (18:04 CST). The gripes sheet (18:16 CST option). Sim Manager's reading of 18:16, file not named by owner: every gripes file on the ledger, the open gripes and `ledger/claude-settings-gripes-owner-decisions.md`. Not covered: `ledger/group-plans/`, `ledger/handoff/`, and every other ledger file.
 
 ## What changes
 
 - Mac triage ports the open sheet's items into roadmap steps, once, by a script. The script prints a dry-run count first (18:04 CST).
-- The gripes files port to triage as well. Gripes become steps, or notes and debts, and the sheet is archived (18:16 CST option).
+- The gripes sheet ports to triage as well. Gripes become steps, or notes and debts, and the sheet is archived (18:16 CST option).
 - The open sheet is archived after the port (18:04 CST).
 - Reading, not owner words: the done sheet is archived, not ported.
 - New work is filed as roadmap steps through triage, using the Mac lane's mailbox.
