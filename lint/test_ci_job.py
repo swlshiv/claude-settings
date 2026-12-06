@@ -3156,7 +3156,8 @@ class CodeCheckFromCopiedInstall(Job):
     repo under test's own code_check.py: from a copy it never borrows another checkout's, and in the repo under test
     with no actions/code-check it must FAIL. The last rows: a remote claude-md-cites or silent-undo uses: runs that action's
     steps from the copy's own actions/ folder, with the real action.yml and the real probe or script beside it; a uses: of
-    another repo's action still prints `not run`."""
+    another repo's action, and of a claude-settings action the copy does not carry (all-jobs-passed, push-skip), still
+    prints `not run` and exits 0."""
 
     # The branch builder and the git helper are LintTools' (one home): this class calls them, it does not copy them.
     git = LintTools.git
@@ -3168,6 +3169,9 @@ class CodeCheckFromCopiedInstall(Job):
     LINT = ("--lint", "--base", "origin/main")
     REMOTE_CITES = step("CLAUDE.md cites", uses="swlshiv/claude-settings/actions/claude-md-cites@stable")
     REMOTE_UNDO = step("Silent undo", uses="swlshiv/claude-settings/actions/silent-undo@stable")
+    REMOTE_FAN_IN = step("All jobs passed", uses="swlshiv/claude-settings/actions/all-jobs-passed@stable")  # no copy here: not run
+    REMOTE_PUSH_SKIP = step("Push skip", uses="swlshiv/claude-settings/actions/push-skip@stable")  # no copy here: not run
+    LANE_LINT = step("Python lint", "python3 lint/check_clean.py")  # the lane's own lint step: it must stay PASS beside the remote steps
     OTHER_REPO = step("Check out", uses="actions/checkout@v4")
     RULES_A = "rule one\nrule two\n"  # rules.md before the reword
     RULES_B = "rule one\nrule two, reworded\nrule three\n"  # the reword: main's tip
@@ -3339,12 +3343,22 @@ class CodeCheckFromCopiedInstall(Job):
         self.assertEqual((rc, self.verdicts(lines)), (1, ["FAIL"]), out + log)
         self.assertIn("rules.md", out + log, out + log)  # the reversal names the file it puts back
 
-    def test_a_remote_actions_checkout_uses_still_prints_not_run(self):  # the control: another repo's action is no claude-settings copy
+    def test_a_remote_actions_checkout_uses_still_prints_not_run(self):  # the control: no copy of another repo's action or of all-jobs-passed or push-skip
+        os.makedirs(os.path.join(self.root, "lint"))  # in the base, so the lane's own lint step runs and passes
+        with open(os.path.join(self.root, "lint", "check_clean.py"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("print('clean')\n")
         self.lane({"a.py": 'print("fine")\n'})
         ci_job, cfg = self.empty_pointer_install()
-        rc, lines, out = self.run_job(self.OTHER_REPO, args=self.LINT, script=ci_job, env={"CLAUDE_CONFIG_DIR": cfg})
+        rc, lines, out = self.run_job(self.OTHER_REPO, self.REMOTE_FAN_IN, self.REMOTE_PUSH_SKIP, self.LANE_LINT, args=self.LINT,
+                                      script=ci_job, env={"CLAUDE_CONFIG_DIR": cfg})
         named = [ln for ln in self.not_run(lines) if "Check out" in ln]
         self.assertEqual(len(named), 1, "actions/checkout did not print one not-run line of its own\n" + out)
+        for name in ("All jobs passed", "Push skip"):  # each claude-settings action with no copy: its own subtest, so both show
+            with self.subTest(step=name):
+                self.assertEqual(by_step(lines).get(name), "not run",
+                                 "the remote %s uses: did not print not run, so the route ran a claude-settings action with no copy\n" % name + out)
+        self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]),
+                         "the remote all-jobs-passed or push-skip uses: took the lane's lint off PASS\n" + out)
 
 
 class ZizmorBranches(Job):
