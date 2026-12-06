@@ -1,7 +1,7 @@
 {
  "id": "answered-returns-waiting-question",
  "title": "An item that still waits on the owner never sits in the page's Answered section",
- "status": "ready",
+ "status": "done",
  "repo": "shivinate7/claude-settings",
  "phase": "next",
  "lane": "",
@@ -9,6 +9,6 @@
  "blockedBy": [],
  "why": "The owner reads the question area, never Answered; a question there is never answered.",
  "source": "Owner 14:3x CST Nov 13, page save comment: \"the 62 items in answered... if there's a question still waiting for me in there, it has to come out of answered and come back to me in the question area else i'll never go through that area to get an answer to you\".",
- "note": "Filed 14:31 CST Nov 13. Cause (triage reading of SKILL.md isAnswered = saved answer or by-wait): a stale answer doc keeps an open item in Answered after we reply with a question or a \"none of these\" asks us for more. Triage once moved items 700, 715, 720 and 728 back by deleting the stale answer. Replies were owed on 240, 324, 328, 398, 476, 572, 584, 713, 716, 724, 727, 735 and 742. Fix: the route-and-close step deletes or supersedes the saved answer whenever the item stays open and waits on him; a check fails an open item that has a reply ending in a question and a saved answer. LANE 01:23 CST Dec 6 (ruling own-answered-page-fix-go-a, typed in the Sim Manager's chat, relayed): \"go  land it now here with subagents of ur session thinking big and well include a planner, design reviewer etc\". The Sim Manager runs it in its own session with agents (Plan, refuter, designer, test-author, builder, design reviewer, reviewer); Plan was running at 01:23. Audit 01:19 CST (Explore, sonnet): page.html fills Answered at :1301 from a saved answer and never reads status; the hollow circle means filing pending; PRs 2317, 2756, 3327 (folds, age-out) closed unmerged. Guard that would have stopped it: this step. [11:55 CST Nov 16] Same mistake again: 896, 897, 894, 862 and 854 sat in Answered with no reply to his \"none of these\"; triage lifted them.",
- "updatedAt": "2026-12-06T01:28:00-06:00"
+ "note": "Filed 14:31 CST Nov 13. Cause: a stale saved answer keeps an open item in Answered after we reply with a question or his \"none of these\" asks for more. Triage lifted items by deleting the stale answer (700, 715, 720, 728 on Nov 13; 896, 897, 894, 862, 854 on Nov 16, same mistake again). LANE 01:23 CST Dec 6 (ruling own-answered-page-fix-go-a, typed in the Sim Manager's chat, relayed): \"go  land it now here with subagents of ur session thinking big and well include a planner, design reviewer etc\". Audit 01:19 CST (Explore, sonnet): page.html fills Answered at :1301 from a saved answer and never reads status; the hollow circle means filing pending; PRs 2317, 2756, 3327 closed unmerged. DONE: PR 4417 (\"Waiting page: an item you still owe comes back from Answered\") merged as aad9e954d3 at 05:26 CST Dec 6 (REST read 05:37 CST; Sim Manager 05:36 CST). Ruling own-1013-a: the by-hand reopen is over; the live page must be republished from main to carry the fix.",
+ "updatedAt": "2026-12-06T05:44:29-06:00"
 }
