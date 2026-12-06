@@ -1,3 +1,9 @@
+## #4401 merged 7e254f92d3, 00:17 CST Dec 6 (Mac lane, Triage's PR)
+
+Retires the owner-decisions gripes sheet and deletes the older gripe ruling (docs only).
+- Agents: Triage's reviewers, as its records say.
+- Pace: 146 min from first commit (21:51 CST Dec 5) to merge. 41 agents ran in Triage's session in that window, at most 4 at once. 26 min with no agent running (reason not read). Load-brake refusals: none.
+
 ## #4400 merged 874629bc1a, 00:04 CST Dec 6 (Mac lane, Triage's PR)
 
 Extends the no-scrub ruling (a local path or user name is not personal data) to work tool and work item names, for the owner's page item 991 words.
