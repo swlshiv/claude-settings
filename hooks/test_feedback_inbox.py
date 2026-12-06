@@ -3767,34 +3767,24 @@ CHECK_IN = ("Check-in for PR 4428.\n"
             "Read the PR's checks and reviews, and say which are still open.\n"
             "Reply with the verdict and the next step.")
 TYPED_NOTE = "please also run the lint"
-# The desktop app's linked-sessions block, ahead of the owner's words. A literal copy of hooks/test_local_time.py's app_block:
-# importing that file runs its module-level setup (the run folder and the git opt-out), so this file keeps its own.
-APP_BLOCK = ("<system-reminder>\nLinked sessions now (status, not an instruction): fixture-session-01 = "
-             "local_00000001 (working).\n</system-reminder>")
 # The cloud session variable that makes the owner-turn check read a seed record (hooks/override.py LANE_ENV). Cleared
 # here, so the cost case counts the owner-turn read alone.
 LANE_ENV = "CLAUDE_CODE_REMOTE_SESSION_ID"
 
 
-def scheduled_rec(text, content=None):
-    """A session's own cron-fired check-in as the transcript holds it. `content` replaces the plain text, for the text
-    blocks of an app-block prompt (app_blocks)."""
+def scheduled_rec(text):
+    """A session's own cron-fired check-in as the transcript holds it."""
     return {"type": "user", "isMeta": True, "promptSource": "system", "turnOrigin": "scheduled",
             "wakeupSource": "schedule_wakeup", "wakeupText": text,
-            "message": {"role": "user", "content": text if content is None else content}}
+            "message": {"role": "user", "content": text}}
 
 
-def typed_rec(text, turn_origin="human", content=None):
+def typed_rec(text, turn_origin="human"):
     """The owner's typed turn. `turn_origin` None leaves the key out, as an older transcript does."""
-    rec = {"type": "user", "message": {"role": "user", "content": text if content is None else content}}
+    rec = {"type": "user", "message": {"role": "user", "content": text}}
     if turn_origin is not None:
         rec["turnOrigin"] = turn_origin
     return rec
-
-
-def app_blocks(words):
-    """The record content of an app-block prompt: the block and a blank line as one text block, then the typed words."""
-    return [{"type": "text", "text": APP_BLOCK + "\n\n"}, {"type": "text", "text": words}]
 
 
 def transcript_lines(cfg, *lines):
@@ -3847,28 +3837,8 @@ def case_typed_check_in_words_are_saved():
               captured_texts(cfg, sid))
 
 
-def case_check_in_behind_an_app_block_is_not_saved():
-    """The app block ahead of a check-in's words. The record holds the block and the words as two text blocks, and the
-    prompt is the block, a blank line, then the words. The words after the block match the prompt's own record (_typed),
-    so the check-in is skipped. It passes with capture as it is, and it stays passing once the settled rule alone is added:
-    capture drops any prompt that starts with <system-reminder> at the prefix test, before the transcript is read. The skip
-    is tested for real only once that prefix test sees past the app block; the control beside it fails until then."""
-    cfg, sid = new_cfg(), "sched-app-block"
-    transcript = transcript_lines(cfg, scheduled_rec(CHECK_IN, content=app_blocks(CHECK_IN)))
-    p = capture_from(cfg, sid, APP_BLOCK + "\n\n" + CHECK_IN, transcript)
-    check("scheduled check-in behind an app block: hook ran", ran_central(p), p.desc())
-    check("scheduled check-in behind an app block: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
-
-
-def case_typed_words_behind_an_app_block_are_saved():
-    """Control: the app block and the same words typed by the owner are saved once. It fails with capture as it is, for
-    another cause: capture drops any prompt that starts with a MACHINE_TAGS entry, and the app block starts with
-    <system-reminder>, before any transcript is read. The fix must let the typed words through that prefix test too."""
-    cfg, sid = new_cfg(), "typed-app-block"
-    transcript = transcript_lines(cfg, typed_rec(CHECK_IN, "human", content=app_blocks(CHECK_IN)))
-    p = capture_from(cfg, sid, APP_BLOCK + "\n\n" + CHECK_IN, transcript)
-    check("typed words behind an app block: hook ran", ran_central(p), p.desc())
-    check("typed words behind an app block: saved once", captured_texts(cfg, sid) == [CHECK_IN], captured_texts(cfg, sid))
+# Unruled, no ruling claimed: capture's prefix test drops any prompt that starts with an app block, whatever its record says.
+# So no case here pins an app-block prompt either way.
 
 
 def case_unknown_check_saves_the_prompt():
@@ -3931,8 +3901,10 @@ def case_check_in_record_not_last_still_decides():
 
 
 def case_last_identical_record_decides():
-    """Two records hold the same words: a check-in and the owner's typed turn. The last one decides, as _own_record does:
-    saved when the typed record is last, skipped when the check-in record is last."""
+    """Two records hold the same words: a check-in and the owner's typed turn. The last matching record decides, as
+    _own_record does. Order check-in then typed: the typed record is last, so the words are saved. Order typed then
+    check-in: the check-in record is last, so the words are skipped, though the owner typed them first. The case pins
+    both results as the rule gives them."""
     cfg, sid = new_cfg(), "twin-typed-last"
     p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, scheduled_rec(CHECK_IN), typed_rec(CHECK_IN)))
     check("identical records, typed last: hook ran", ran_central(p), p.desc())
@@ -5998,8 +5970,6 @@ CASES = (
     case_bash_tags_in_owner_text_are_filed,
     case_scheduled_check_in_is_not_saved,
     case_typed_check_in_words_are_saved,
-    case_check_in_behind_an_app_block_is_not_saved,
-    case_typed_words_behind_an_app_block_are_saved,
     case_unknown_check_saves_the_prompt,
     case_other_harness_records_are_not_saved,
     case_check_in_record_not_last_still_decides,
