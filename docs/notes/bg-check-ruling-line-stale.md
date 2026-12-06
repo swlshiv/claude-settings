@@ -1,0 +1,1 @@
+- bg-check-ruling-line-stale: Decision `background-check-through-verdict` says "No owner ruling yet" in its ruling paragraph. A bullet below cites owner ruling `own-896-897-glued-amp-b` (2026-11-16 13:30 CST) for the same pipe rule on the verdict calls. The ruling paragraph is stale. Source: the merge tool's prose judge, advisory line, 2026-12-06. Seen: 2026-12-06 x1
