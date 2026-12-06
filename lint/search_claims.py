@@ -32,8 +32,7 @@ from collections import namedtuple
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # the layout module sits beside this file
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
-import limits  # noqa: E402  hooks/limits.py: the one home of fixed numbers
+HOOKS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks")
 from _transcript import result_text, tool_results, tool_uses
 
 # One search: `words` is the set of word stems its pattern holds (None for a whole Read, which holds every word), `sheet`
@@ -797,6 +796,15 @@ def _too_big(path, cap):
         return False
 
 
+def _file_cap():
+    """The size cap of a folder walk, read from hooks/limits.json when the walk needs it. It is read here, not at import:
+    this module is imported by the call judge, which must not fail open when the limits file cannot be read."""
+    if HOOKS_DIR not in sys.path:
+        sys.path.insert(0, HOOKS_DIR)
+    import limits  # hooks/limits.py: the one home of fixed numbers
+    return limits.limit(FILE_MAX_ROW)
+
+
 def _store_files(path, failed=None, skipped=None):
     """The text files of one store: the file itself, or each regular text file under the folder (any suffix; PRUNED_DIRS
     are not entered), in name order. A binary file (_is_text) is left out without a word. A file that a folder walk finds
@@ -809,7 +817,12 @@ def _store_files(path, failed=None, skipped=None):
     for folder, dirs, names in os.walk(path, onerror=note):
         dirs[:] = sorted(d for d in dirs if d not in PRUNED_DIRS)
         candidates += [full for full in (os.path.join(folder, n) for n in sorted(names)) if os.path.isfile(full)]
-    cap = limits.limit(FILE_MAX_ROW)
+    try:
+        cap = _file_cap()
+    except Exception:  # the limits file or module cannot be read: the walk covered nothing, so the store is unreadable
+        if failed is not None:
+            failed.append(path)
+        return []
     found = []
     for full in candidates:
         if not _is_text(full):
