@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T17:25:41-06:00",
+  "id": "blind-designer-skips-prior-work",
+  "title": "A blind designer brief passes the prior-work check, so design-explore's blind kind can spawn in every repo",
+  "why": "Home Coordinator, 17:15 CST Dec 6, via the Resource Manager: no blind designer can spawn, because guard spawn-searches-existing-builds demands a `Prior work:` line that guard blind-brief refuses. Decision spawn-searches-existing-builds says a blind spawn is a way out of the check.",
+  "source": "Resource Manager message to triage, 17:24 CST Dec 6 (the incident is the Home Coordinator's account); decision text and a code search read by triage on origin/main.",
+  "note": "Not started; no builder. Incident (Home Coordinator via the Resource Manager, 17:15 CST Dec 6, his Home card 272 blind design pass; not read by triage): no blind designer can spawn. Guard spawn-searches-existing-builds refuses a designer brief with no `Prior work:` line; guard blind-brief (hooks/blind_brief.py) refuses the same brief with that line ('breaks the template'), since the blind template allows only Designer kind and Designer headers. The two cannot both pass without his override. Home logged guard-outcome false-alarm. This blocks design-explore's blind kind in every repo. READ BY TRIAGE on origin/main 17:25 CST: decision spawn-searches-existing-builds (docs/decisions/spawn-searches-existing-builds.md:9-11) lists the exempt roles (reviewer, Explore, refuter, design-reviewer, claude-code-guide, web-fetch; PRIOR_WORK_EXEMPT_ROLES in hooks/guard_core.py) and says a blind spawn (the design-explore blind designers) is a second way out, on his 22:25 CST Dec 5 words 'Unless if I ask for them to be \"blind\" they are checked like makers'. A search of guard_core.py and guard.py for a blind-designer exception found none; other files are unread. So the decision promises an exception the code may not carry. FIX (Home's): exempt a brief whose first line is `Designer kind: blind` from the prior-work check (prior work is the orchestrator's search), or let the blind template carry a Prior work line. The first keeps the blind template pure, as the decision says. Related: debt blind-brief-no-branch-slot (same template and hook). A guard change: up to three review rounds. First act: find where the prior-work check reads the role, and write the red row for a blind designer brief."
+}
