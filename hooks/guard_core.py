@@ -705,15 +705,22 @@ class _Tokens(list):
     bash_source = ""
 
 
-def _quoted_opens(segment: str, count: int):
-    """Indexes of the tokens that start inside quotes. Reads the segment again with quotes kept
-    (non-POSIX shlex): a token that starts with `'`, or with `"` not followed by `$(`, is quoted
-    text. When the two readings do not line up, state nothing: a paren then counts as a subshell."""
+def raw_tokens(segment: str, count: int):
+    """The segment's tokens with their quotes kept (non-POSIX shlex), index for index with the `count` tokens the POSIX
+    reading gave, or None when shlex cannot read it or the two readings do not line up."""
     try:
         raw = shlex.split(segment, posix=False)
     except ValueError:
-        return frozenset()
-    if len(raw) != count:
+        return None
+    return raw if len(raw) == count else None
+
+
+def _quoted_opens(segment: str, count: int):
+    """Indexes of the tokens that start inside quotes. Reads the segment again with quotes kept: a token that
+    starts with `'`, or with `"` not followed by `$(`, is quoted text. When the two readings do not line up, state
+    nothing: a paren then counts as a subshell."""
+    raw = raw_tokens(segment, count)
+    if raw is None:
         return frozenset()
     return frozenset(i for i, t in enumerate(raw) if t[:1] == "'" or (t[:1] == '"' and t[1:3] != "$("))
 
