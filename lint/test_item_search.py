@@ -11,9 +11,9 @@ The contract these cases assume (the builder matches it):
 - `--in <path>` (repeatable) searches a file or a folder after the stores and names it in the stores line. A path that does
   not exist prints `absent: <path>` and stays out of the stores line. A folder is searched for each text file under it, of
   any suffix (tests/guard holds .py cases), and not below a .git or node_modules folder. A file with a NUL byte in its first
-  8192 bytes is binary and is not searched. A file over 2,000,000 bytes that a folder walk finds is not read: it prints
-  `skipped: <path>`. An --in path to a file over that size is read whole. A store with any file skipped, or with no file
-  read, stays out of the stores line.
+  8192 bytes is binary and is not searched. A text file of any size that a folder walk finds is searched line by line, so a
+  file over 2,000,000 bytes is searched too and prints no `skipped:` line. A folder from which no file is read stays out of
+  the stores line.
 - Exit 0 on hits and on none. The guard reads the last line; a non-zero exit would read as a failed call.
 
 Each case runs the tool in a fixture repo built in a folder of this run's run folder (lint/_test_temp.py). The user's
@@ -37,6 +37,8 @@ sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  the commit-signing opt-out, imported before any fixture that commits (one home)
 import _test_temp  # noqa: E402  the run folder of this run, swept of old siblings (lint/_test_temp.py)
 import search_claims  # noqa: E402  the guard's reader of an item-search call's words (`_item_words`)
+sys.path.insert(0, search_claims.HOOKS_DIR)
+import guard_core  # noqa: E402  the one quote-aware segment cutter; the reader's tokens come from it (`_tokens`)
 
 TOOL = os.path.join(HERE, "..", "bin", "item-search")
 RUN = _test_temp.run_folder()
@@ -79,13 +81,18 @@ SKIPPED_DIR_FILES = {
     "scratch/.git/widget_ref.txt": b"the pruning step is in git.\n",
     "scratch/node_modules/pkg/widget_dep.txt": b"the pruning step is in a dependency.\n",
 }
-HUGE_LIMIT = 2000000  # the size a searched file may be; a file over it is skipped and printed as a `skipped:` line
-HUGE_FOLDER = "huge-only"  # an --in folder whose one file is over the limit, so no file of it is read
+HUGE_LIMIT = 2000000  # the byte size a big file is over: HUGE_DATA is over it, and a folder walk searches it
+HUGE_FOLDER = "huge-only"  # an --in folder whose one text file is over HUGE_LIMIT, so the walk must search that file
 HUGE_FILE = HUGE_FOLDER + "/widget_huge.txt"
 HUGE_WORD = "gigantic"  # in the huge file's first line only: no default store holds it, so a count of it is the file's hit
 HUGE_TEXT = BINARY_TEXT + " " + HUGE_WORD  # prune and gigantic both hit line 1 of the huge file
-HUGE_DATA = HUGE_TEXT.encode("ascii") + b"x" * (HUGE_LIMIT + 1 - len(HUGE_TEXT))  # one byte over the limit
-MIXED_FOLDER = "mixed-store"  # an --in folder with one file read and one file over the limit: a store with a skipped file
+# The last line starts at byte HUGE_LIMIT, so a walk that reads only the first HUGE_LIMIT bytes never sees its hit.
+HUGE_TAIL = "Prune the last line of the big file.\n"
+HUGE_TAIL_HIT = HUGE_FILE + ":3: "  # line 1 is HUGE_TEXT, line 2 is one run of x, line 3 is HUGE_TAIL
+HUGE_DATA = (HUGE_TEXT + "\n").encode("ascii") + b"x" * (HUGE_LIMIT - len(HUGE_TEXT) - 2) + b"\n" + HUGE_TAIL.encode("ascii")
+HUGE_BINARY_FILE = HUGE_FOLDER + "/widget_dump.txt"  # a .txt of the same size with a NUL byte at byte 8191: binary, never searched
+HUGE_BINARY_DATA = BINARY_TEXT.encode("ascii") + b"x" * (PROBE_BYTES - 1 - len(BINARY_TEXT)) + b"\0" + b"x" * (HUGE_LIMIT + 1 - PROBE_BYTES)
+MIXED_FOLDER = "mixed-store"  # an --in folder with one note and one file over HUGE_LIMIT: a store that holds a big text file
 MIXED_NOTE = MIXED_FOLDER + "/widget_note.txt"
 MIXED_HUGE = MIXED_FOLDER + "/widget_huge.txt"
 MIXED_NOTE_TEXT = b"the pruning step is in this note.\n"
@@ -287,10 +294,10 @@ class ItemSearchTests(unittest.TestCase):
     def test_in_folder_is_searched_and_named_in_the_stores_line(self):
         # Catches: an --in folder that is not walked, so its files never count; a folder walk that reads a fixed list of
         # suffixes, so the .py, .sh and .json files in it never count; a folder walk that reads a binary file, so the NUL
-        # file counts; a folder walk that descends into a .git or node_modules folder; a folder walk that reads a file over
-        # the size limit (it must print a `skipped:` line, and a folder whose only file was skipped stays out of the stores
-        # line); an explicit --in file with a NUL byte that is read; an explicit --in file over the limit that is not read (the
-        # limit wrongly applied to a path named on the command line); a store with a file skipped over the limit that stays in
+        # file counts, at any size; a folder walk that descends into a .git or node_modules folder; a folder walk that skips a
+        # text file over HUGE_LIMIT (it must search it, print its hits on line 1 and on its last line, print no `skipped:` line
+        # for it, and keep its folder in the stores line), or reads only its head; an explicit --in file with a NUL byte that
+        # is read; an explicit --in file over HUGE_LIMIT that is not read; a store that holds a big text file and drops out of
         # the stores line; or a stores line that drops the folder.
         self.assert_tool()
         repo = self.in_repo(IN_FOLDER_FILES)
@@ -315,20 +322,27 @@ class ItemSearchTests(unittest.TestCase):
         self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
         self.assertIn(IN_FOLDER, last.group("stores").split(", "),
                       "the stores line does not name the --in folder: %r" % last.group("stores"))
-        # A folder whose one file is over the size limit: the walk must reach it (the skipped line), then it must not be read.
-        write_raw(repo, {HUGE_FILE: HUGE_DATA})
+        # A folder whose one text file is over HUGE_LIMIT, beside a binary file of the same size: the walk searches the text
+        # file line by line (line 1 and the last line hit), prints no `skipped:` line for it, and leaves the binary file out.
+        write_raw(repo, {HUGE_FILE: HUGE_DATA, HUGE_BINARY_FILE: HUGE_BINARY_DATA})
         code, lines, _ = run_tool(repo, "--in", HUGE_FOLDER, "prune")
         last = LAST.match(lines[-1]) if lines else None
         self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
-        with self.subTest(row="skipped line"):
-            self.assertTrue(any(line.startswith("skipped: ") and HUGE_FILE in line for line in lines),
-                            "a file of %d bytes printed no `skipped: <path>` line naming it: %s" % (HUGE_LIMIT + 1, lines))
-        with self.subTest(row="not read"):
-            self.assertFalse(any(line.startswith(HUGE_FILE + ":") for line in lines),
-                             "a file over the %d-byte limit was read and hit: %s" % (HUGE_LIMIT, lines))
-        with self.subTest(row="stores line"):
-            self.assertNotIn(HUGE_FOLDER, last.group("stores").split(", "),
-                             "the stores line counts a folder whose only file was skipped as read: %r" % last.group("stores"))
+        with self.subTest(row="over-limit file: line 1 hit"):
+            self.assertTrue(any(line.startswith(HUGE_FILE + ":1: ") for line in lines),
+                            "a file over %d bytes in a folder was not searched for prune on line 1: %s" % (HUGE_LIMIT, lines))
+        with self.subTest(row="over-limit file: last line hit"):
+            self.assertTrue(any(line.startswith(HUGE_TAIL_HIT) for line in lines),
+                            "a file over %d bytes in a folder was not searched to its last line for prune: %s" % (HUGE_LIMIT, lines))
+        with self.subTest(row="over-limit file: no skipped line"):
+            self.assertFalse(any(line.startswith("skipped: ") and HUGE_FILE in line for line in lines),
+                             "a folder walk printed a `skipped:` line for a file over %d bytes: %s" % (HUGE_LIMIT, lines))
+        with self.subTest(row="over-limit file: stores line"):
+            self.assertIn(HUGE_FOLDER, last.group("stores").split(", "),
+                          "the stores line does not name a folder whose text file was read: %r" % last.group("stores"))
+        with self.subTest(row="over-limit binary file: not searched"):
+            self.assertFalse(any(line.startswith(HUGE_BINARY_FILE + ":") for line in lines),
+                             "a binary file of %d bytes (a NUL byte in its first 8192 bytes) was searched: %s" % (HUGE_LIMIT + 1, lines))
         # An explicit --in path to a file with a NUL byte near its start: the file is binary, so no line of it is a hit.
         code, lines, _ = run_tool(repo, "--in", IN_BINARY_FILE, "prune")
         last = LAST.match(lines[-1]) if lines else None
@@ -336,38 +350,41 @@ class ItemSearchTests(unittest.TestCase):
         with self.subTest(row="explicit NUL file: not read"):
             self.assertFalse(any(line.startswith(IN_BINARY_FILE + ":") for line in lines),
                              "an explicit --in file with a NUL byte in its first 8192 bytes was read: %s" % lines)
-        # An explicit --in path to a file over the limit is read whole: the limit is for files a folder walk finds. Its hit
-        # counts, and no `skipped:` line names it.
+        # An explicit --in path to a file over HUGE_LIMIT is read whole, as a folder walk reads one. Its hit counts, and no
+        # `skipped:` line names it.
         code, lines, _ = run_tool(repo, "--in", HUGE_FILE, HUGE_WORD)
         last = LAST.match(lines[-1]) if lines else None
         self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
         with self.subTest(row="explicit over-limit file: read"):
             self.assertTrue(any(line.startswith(HUGE_FILE + ":1: ") for line in lines),
-                            "an explicit --in file of %d bytes was not read for %s: %s" % (HUGE_LIMIT + 1, HUGE_WORD, lines))
+                            "an explicit --in file over %d bytes was not read for %s: %s" % (HUGE_LIMIT, HUGE_WORD, lines))
         with self.subTest(row="explicit over-limit file: no skipped line"):
             self.assertFalse(any(line.startswith("skipped: ") and HUGE_FILE in line for line in lines),
-                             "an explicit --in file over the %d-byte limit printed a `skipped:` line: %s" % (HUGE_LIMIT, lines))
+                             "an explicit --in file over %d bytes printed a `skipped:` line: %s" % (HUGE_LIMIT, lines))
         with self.subTest(row="explicit over-limit file: hit counted"):
             self.assertEqual(int(last.group("count")), 1,
                              "the count line does not count the one hit of the explicit file: %r" % lines[-1])
         with self.subTest(row="explicit over-limit file: named in stores line"):
             self.assertIn(HUGE_FILE, last.group("stores").split(", "),
                           "the stores line does not name the explicit file that was read: %r" % last.group("stores"))
-        # A store with one file skipped over the limit: the store stays out of the stores line, even though the note was read.
+        # A store with a file over HUGE_LIMIT beside a note: the walk searches both, so the store stays in the stores line.
         write_raw(repo, {MIXED_NOTE: MIXED_NOTE_TEXT, MIXED_HUGE: HUGE_DATA})
         code, lines, _ = run_tool(repo, "--in", MIXED_FOLDER, "prune")
         self.assertTrue(any(line.startswith(MIXED_NOTE + ":1: ") for line in lines),
                         "scope: the --in folder's note was not read for prune: %s" % lines)
-        with self.subTest(row="skipped line beside a read file"):
-            self.assertTrue(any(line.startswith("skipped: ") and MIXED_HUGE in line for line in lines),
-                            "the over-limit file of the --in folder printed no `skipped: <path>` line: %s" % lines)
+        with self.subTest(row="over-limit file beside a note: searched"):
+            self.assertTrue(any(line.startswith(MIXED_HUGE + ":1: ") for line in lines),
+                            "the over-limit file of the --in folder was not searched for prune: %s" % lines)
+        with self.subTest(row="over-limit file beside a note: no skipped line"):
+            self.assertFalse(any(line.startswith("skipped: ") and MIXED_HUGE in line for line in lines),
+                             "the over-limit file of the --in folder printed a `skipped:` line: %s" % lines)
         code, lines, _ = run_tool(repo, "--in", MIXED_FOLDER, "quasar")
         last = LAST.match(lines[-1]) if lines else None
         self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
         self.assertEqual(int(last.group("count")), 0, "quasar matched a line, so the last line is no none: %r" % lines[-1])
         with self.subTest(row="zero-hit stores line"):
-            self.assertNotIn(MIXED_FOLDER, last.group("stores").split(", "),
-                             "the stores line names a store with a file skipped over the limit: %r" % last.group("stores"))
+            self.assertIn(MIXED_FOLDER, last.group("stores").split(", "),
+                          "the stores line drops a store whose big file was searched and held no hit: %r" % last.group("stores"))
 
     def test_in_path_already_a_store_is_not_counted_twice(self):
         # Catches: an --in path that is already a store searched a second time, so each hit prints twice and the count and
@@ -390,12 +407,47 @@ class ItemSearchTests(unittest.TestCase):
         self.assertEqual(len(hits), len(set(hits)), "a hit line is printed twice: %s" % hits)
 
 
+def item_words(command):
+    """The words the guard reads from one shell command, read as its caller reads it: the tokens, then `_item_words`."""
+    return search_claims._item_words(search_claims._tokens(command, guard_core))
+
+
 class InWordsTests(unittest.TestCase):
     def test_the_guard_reads_an_in_call_as_its_words_without_the_path(self):
         # Catches: the guard's reader of an item-search call (`_item_words`) that keeps the --in path as a word, so the
         # Search it makes carries the path's parts. The old reader keeps them, so this fails there on the words.
         words = search_claims._item_words(["bin/item-search", "--in", "ledger/x-open-work.md", "resume"])
         self.assertEqual(words, ["resume"], "the guard reads the --in path as a search word: %r" % (words,))
+        # Catches: a shell redirect (`2>&1`, `>`, `2>`, `>/dev/null`) read as a search word, with the file it points at, so
+        # a none is judged on words the call never searched. The spaced rows pin the target too: /dev/null is no word.
+        for tokens in (
+                ["bin/item-search", "--in", "tests", "foo", "2>&1"],
+                ["bin/item-search", "--in", "tests", "foo", ">", "/dev/null"],
+                ["bin/item-search", "--in", "tests", "foo", "2>", "/dev/null"],
+                ["bin/item-search", "--in", "tests", "foo", ">/dev/null"],
+                ["bin/item-search", "--in", "tests", "foo", "2>/dev/null"]):
+            with self.subTest(tokens=tokens):
+                words = search_claims._item_words(tokens)
+                self.assertEqual(words, ["foo"], "a redirect read as a search word of %r: %r" % (tokens, words))
+        # Catches: a quoted `">"`, `">=3"` or `'2>&1'` argv token read as a shell redirect. The reader then drops the token,
+        # and for `>` the next real word too, so a none is judged on fewer words than the call searched. The shell takes off
+        # the quotes, so the token is a word the call searches. The commands are strings, since the quotes are the point.
+        for command, words in (
+                ("bin/item-search --in tests '>' foo", [">", "foo"]),
+                ('bin/item-search --in tests ">=3" foo', [">=3", "foo"]),
+                ("bin/item-search --in tests '2>&1'", ["2>&1"])):
+            with self.subTest(command=command):
+                got = item_words(command)
+                self.assertEqual(got, words, "a quoted token read as a redirect, so the search words lose it: %r" % (got,))
+        # The control beside those rows: unquoted, `>`, `>=3` and `2>&1` stay redirects. A bare `>` takes foo as its target.
+        for command, words in (
+                ("bin/item-search --in tests > foo", []),
+                ("bin/item-search --in tests foo >=3", ["foo"]),
+                ("bin/item-search --in tests >=3 foo", ["foo"]),
+                ("bin/item-search --in tests foo 2>&1", ["foo"])):
+            with self.subTest(command=command):
+                got = item_words(command)
+                self.assertEqual(got, words, "an unquoted redirect read as a search word, or its target read as one: %r" % (got,))
 
 
 if __name__ == "__main__":
