@@ -145,6 +145,19 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
             path = os.path.join(self.primary, ".claude", "worktrees", "agent-s%03d" % self.made)
             vcs(self.primary, "worktree", "add", "-q", "--detach", "--no-checkout", path, "HEAD")
 
+    def mktemp_shim(self, name, tmpdir):
+        """A folder whose `mktemp` makes each temp file in `tmpdir` and logs the path it hands out. macOS mktemp ignores TMPDIR,
+        so the folder comes from the shim's template. Returns the folder and the log path. Written LF, with forward-slash paths."""
+        folder = os.path.join(self.root, "shim-mktemp-" + name)
+        log = os.path.join(self.root, "mktemp-" + name + ".log")
+        os.makedirs(folder)
+        script = os.path.join(folder, "mktemp")
+        with open(script, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("#!/bin/sh\nout=$('%s' '%s/tmp.XXXXXXXXXX') || exit 1\nprintf '%%s\\n' \"$out\" >> '%s'\nprintf '%%s\\n' \"$out\"\n"
+                         % (shutil.which("mktemp").replace("\\", "/"), tmpdir.replace("\\", "/"), log.replace("\\", "/")))
+        os.chmod(script, 0o755)
+        return folder, log
+
     def point_at(self, layout_json=None, folders=()):
         """A pointer dir with lint/layout.py and layout.json, named by the config's CLAUDE.md. A second call rewrites
         the same files. `folders` copies those repo folders whole, as tracked_tree lists them, so a layout that reads
@@ -1069,6 +1082,18 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
         self.start_as(ROSTER_TRIAGE_ID, source="resume")
         self.assert_records_standing(ROSTER_TRIAGE_ID, "a resume did not record the standing role a startup records")
 
+    def test_a_resume_after_the_row_lands_records_the_standing_role(self):
+        """A new standing session's first start runs before its roster row is on the record, so that start records no role
+        (debt new-standing-first-start-no-role). Once the row lands, the session's next resume records the role."""
+        without_row = roster_record([row for row in STANDING_ROSTER_ROWS if ROSTER_TRIAGE_ID not in row])
+        self.put_record(without_row)
+        self.start_as(ROSTER_TRIAGE_ID)  # the first start: the row is not on the record yet
+        self.assertNotEqual(self.merge_role_of(ROSTER_TRIAGE_ID), "standing",
+                            "scope: the first start recorded the role before the row landed")
+        self.put_record(roster_record(STANDING_ROSTER_ROWS))  # the row lands on the record
+        self.start_as(ROSTER_TRIAGE_ID, source="resume")
+        self.assert_records_standing(ROSTER_TRIAGE_ID, "a resume after the row landed did not record the standing role")
+
     def test_a_batch_runner_or_arbiter_row_records_no_standing_role(self):
         self.put_record(roster_record(STANDING_ROSTER_ROWS))
         self.start_as(ROSTER_COORD_ID)  # control: the same roster records the coordinator's standing role
@@ -1848,14 +1873,15 @@ class GitFixtureMixin:
         every other call. The refresh fails as a killed refresh does, with no timer involved."""
         return self.make_git_stub("fetch-killed-shim", 'if [ "$1" = fetch ]; then exit 143; fi')
 
-    def run_to_slow_step(self, path_dir=None):
+    def run_to_slow_step(self, path_dir=None, stop=signal.SIGKILL, tmpdir=None):
         """The hook's stdout lines kept when its slow step is cut off, and whether the step was reached.
 
         The slow step is the caution call. The hook makes it after the grant block and before the wp and rs steps.
         A shim stands in for python3: at that call it writes one line down a pipe the hook inherits, then sleeps. This
-        reads the line, then ends the hook's own process group. The output printed before the step is kept and the
+        reads the line, then signals the hook's own process group with `stop`. The output printed before the step is kept and the
         rest is dropped, as a killed hook loses its later output. No clock decides the cut: it lands at the step. EOF
-        before the line means the hook ended without reaching the step, so reached is False.
+        before the line means the hook ended without reaching the step, so reached is False. `tmpdir` is the hook's TMPDIR,
+        or None for the runner's own. The call returns once the hook has exited.
         """
         self.point_at()
         folder = os.path.join(self.root, "slow-step")
@@ -1876,6 +1902,8 @@ class GitFixtureMixin:
         os.chmod(shim, 0o755)
         search = folder if path_dir is None else os.pathsep.join([folder, path_dir])
         argv, env, payload, where = self.hook_launch(path_dir=search)
+        if tmpdir is not None:
+            env["TMPDIR"] = tmpdir
         proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 env=env, cwd=where, start_new_session=True, pass_fds=(marker_write,), text=True)
         os.close(marker_write)
@@ -1892,7 +1920,7 @@ class GitFixtureMixin:
         finally:
             marker.close()
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
+                os.killpg(proc.pid, stop)
             except ProcessLookupError:
                 pass
         out, err = proc.communicate(timeout=HOOK_WAIT)
@@ -2539,6 +2567,20 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         self.stage_a_lane_grant()
         self.assert_refresh_lines_before_the_cut(path_dir=self.make_fetch_killed_shim())
 
+    @unittest.skipIf(os.name == "nt", "the slow step is a POSIX sh shim with a pipe fd and a process group")
+    def test_a_run_stopped_by_term_at_its_slow_step_leaves_no_file_in_the_temp_dir(self):
+        """The stop the harness and the watchdog send is TERM, which the hook can trap. The hook is stopped by TERM at its slow
+        step, with its temp files made in the run's own TMPDIR, and that folder must be empty once the hook has exited. A KILL
+        cannot be trapped, so it is no case here."""
+        tmpdir = tempfile.mkdtemp(prefix="tmpdir-", dir=self.root)
+        folder, log = self.mktemp_shim("term-stop", tmpdir)
+        lines, reached = self.run_to_slow_step(path_dir=folder, stop=signal.SIGTERM, tmpdir=tmpdir)
+        self.assertTrue(reached, "scope: the slow step was never reached, so the stop proves nothing: %r" % lines)
+        self.assertTrue(log_lines(log), "scope: the hook made no temp file before the stop, so the folder check proves nothing")
+        left = temp_leftovers(tmpdir)
+        self.assertEqual(left, [], "a run stopped by TERM at its slow step left %d path(s) in its temp folder: %r"
+                         % (len(left), left))
+
     # Local main: counted against origin/main, never moved.
 
     def test_local_main_behind_origin_main_prints_the_behind_count_and_moves_nothing(self):
@@ -2602,8 +2644,8 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
 
     # The watchdog: when the fetch returns first, the hook's TERM must end the watchdog's sleep.
 
-    def make_fetch_stall_shim(self, witness):
-        """A folder whose `git fetch` waits, up to 10 seconds, until a `sleep 7` process runs, writes that process's pid
+    def make_fetch_stall_shim(self, witness, seconds):
+        """A folder whose `git fetch` waits, up to 10 seconds, until a `sleep <seconds>` process runs, writes that process's pid
         to `witness`, and returns 0 at once. The fetch returns first, so the hook's TERM is what must end the sleep.
         Every other git call runs the real git."""
         real = shutil.which("git")
@@ -2615,7 +2657,7 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
             'if [ "$1" = fetch ]; then',
             "  i=0",
             "  while [ $i -lt 200 ]; do",
-            "    found=$(ps -eo pid=,args= | awk '$2 == \"sleep\" && $3 == \"7\" && NF == 3 { print $1 }')",
+            "    found=$(ps -eo pid=,args= | awk '$2 == \"sleep\" && $3 == \"%d\" && NF == 3 { print $1 }')" % seconds,
             '    if [ -n "$found" ]; then printf \'%s\\n\' "$found" > "' + witness + '"; exit 0; fi',
             "    i=$((i + 1))",
             "    sleep 0.05",
@@ -2630,30 +2672,34 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         return folder
 
     @staticmethod
-    def sleep_seven_pids():
-        """The pids of the processes whose command line is exactly `sleep 7`, as ps lists them now."""
+    def sleep_pids(seconds):
+        """The pids of the processes whose command line is exactly `sleep <seconds>`, as ps lists them now."""
         answer = subprocess.run(["ps", "-eo", "pid=,args="], capture_output=True, text=True, timeout=60)
         return [fields[0] for fields in (line.split() for line in answer.stdout.splitlines())
-                if fields[1:] == ["sleep", "7"]]
+                if fields[1:] == ["sleep", str(seconds)]]
 
     @unittest.skipIf(os.name == "nt", "the reap check reads POSIX ps and the sh git stub, which Windows does not run")
     def test_the_watchdog_sleep_is_gone_when_the_fetch_returns_first(self):
+        """The watchdog's sleep is longer than the hang guard, so a sleep the hook did not end would still run when the guard
+        ends the wait. The wait is on that pid's exit (still_running polls until it is gone), not on a fixed pause."""
+        seconds = HANG_GUARD * 3
         witness = os.path.join(self.root, "sleep-seen")
-        folder = self.make_fetch_stall_shim(witness)
-        self.run_checked(path_dir=folder, fetch_timeout="7")
+        folder = self.make_fetch_stall_shim(witness, seconds)
+        self.run_checked(path_dir=folder, fetch_timeout=str(seconds))
         self.assertTrue(os.path.exists(witness),
-                        "scope: the watchdog's sleep 7 never ran while the fetch held, so the case proves nothing")
+                        "scope: the watchdog's sleep %d never ran while the fetch held, so the case proves nothing" % seconds)
         with open(witness, encoding="utf-8") as handle:
             pids = handle.read().split()
         self.assertTrue(pids, "scope: the witness names no pid")
-        self.addCleanup(self.stop_sleeps, pids)
-        left = sorted(set(pids) & set(self.sleep_seven_pids()))
-        self.assertEqual(left, [], "the watchdog's sleep 7 is still running after the hook returned: pid %r" % left)
+        self.addCleanup(self.stop_sleeps, pids, seconds)
+        left = still_running(pids)
+        self.assertEqual(left, [], "the watchdog's sleep %d still runs %d s after the hook returned: pid %r"
+                         % (seconds, HANG_GUARD, left))
 
     @staticmethod
-    def stop_sleeps(pids):
-        """Ends any of the given pids that still run `sleep 7`, so a red run leaves no sleep behind."""
-        for pid in sorted(set(pids) & set(SessionStartFetchTests.sleep_seven_pids())):
+    def stop_sleeps(pids, seconds):
+        """Ends any of the given pids that still run `sleep <seconds>`, so a red run leaves no sleep behind."""
+        for pid in sorted(set(pids) & set(SessionStartFetchTests.sleep_pids(seconds))):
             os.kill(int(pid), signal.SIGTERM)
 
     # No prune: the refresh fetches origin/main alone, so every other remote-tracking ref stays as it was.
@@ -3325,6 +3371,31 @@ SH_SHIM_SKIP = ("the sh shim does not stand in for Git Bash's sh on Windows: Git
                 "ahead of PATH, so the shim logs no call")
 
 
+def still_running(pids):
+    """The pids that stay a live process (not gone, not a zombie). Polls until none is left or HANG_GUARD runs out, so a
+    pid that dies at once costs no wait; the cap is the hang guard, well above one run. This is the wait on a child's exit:
+    no fixed sleep ends it."""
+    deadline = time.monotonic() + HANG_GUARD
+    while True:
+        alive = []
+        for pid in pids:
+            state = process_state(pid)
+            if state and not state.startswith("Z"):
+                alive.append(pid)
+        if not alive or time.monotonic() >= deadline:
+            return alive
+        time.sleep(0.05)
+
+
+def temp_leftovers(folder):
+    """Every path under `folder`, files and folders both, as paths relative to it. [] when the folder is empty."""
+    found = []
+    for dirpath, dirnames, names in os.walk(folder):
+        for name in dirnames + names:
+            found.append(os.path.relpath(os.path.join(dirpath, name), folder))
+    return sorted(found)
+
+
 def process_state(pid):
     """The ps state of a pid: '' when no process has it, 'Z...' for a zombie no parent has reaped."""
     answer = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=60)
@@ -3443,23 +3514,10 @@ class SessionStartMainRefTests(SessionStartAgentWorktreeNoticeTests):
         """How many calls to the installer the shim logged; 0 when no log exists because nothing ran."""
         return len([line for line in log_lines(log) if "main-ref/install.sh" in line])
 
-    def mktemp_shim(self, name, tmpdir):
-        """A folder whose `mktemp` makes each temp file in `tmpdir` and logs the path it hands out. macOS mktemp ignores TMPDIR,
-        so the folder comes from the shim's template. Returns the folder and the log path. Written LF, with forward-slash paths."""
-        folder = os.path.join(self.root, "shim-mktemp-" + name)
-        log = os.path.join(self.root, "mktemp-" + name + ".log")
-        os.makedirs(folder)
-        script = os.path.join(folder, "mktemp")
-        with open(script, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write("#!/bin/sh\nout=$('%s' '%s/tmp.XXXXXXXXXX') || exit 1\nprintf '%%s\\n' \"$out\" >> '%s'\nprintf '%%s\\n' \"$out\"\n"
-                         % (shutil.which("mktemp").replace("\\", "/"), tmpdir.replace("\\", "/"), log.replace("\\", "/")))
-        os.chmod(script, 0o755)
-        return folder, log
-
-    def run_as(self, where, shell=None, path_dir=None, tmpdir=None):
+    def run_as(self, where, shell=None, path_dir=None, tmpdir=None, fetch_timeout="30"):
         """Session start in `where`, run by `shell` (the harness's sh when None), with `path_dir` first on PATH and `tmpdir` as
         TMPDIR. Returns (exit code, stdout, stderr)."""
-        argv, env, payload, cwd = self.hook_launch(session_cwd=where, path_dir=path_dir)
+        argv, env, payload, cwd = self.hook_launch(session_cwd=where, path_dir=path_dir, fetch_timeout=fetch_timeout)
         if shell is not None:
             argv[0] = shell
         if tmpdir is not None:
@@ -3471,20 +3529,6 @@ class SessionStartMainRefTests(SessionStartAgentWorktreeNoticeTests):
         """The pids a case's installer wrote to its pid file, in the order written."""
         with open(pidfile, encoding="utf-8") as handle:
             return [int(text) for text in handle.read().split()]
-
-    def still_running(self, pids):
-        """The pids that stay a live process (not gone, not a zombie). Polls until none is left or HANG_GUARD runs out, so a
-        pid that dies at once costs no wait; the cap is the hang guard, well above one run."""
-        deadline = time.monotonic() + HANG_GUARD
-        while True:
-            alive = []
-            for pid in pids:
-                state = process_state(pid)
-                if state and not state.startswith("Z"):
-                    alive.append(pid)
-            if not alive or time.monotonic() >= deadline:
-                return alive
-            time.sleep(0.05)
 
     def kill_recorded(self, pidfile):
         """Kills the pids a case's own installer recorded, so no sleep the case started outlives it."""
@@ -3680,9 +3724,10 @@ class SessionStartMainRefTests(SessionStartAgentWorktreeNoticeTests):
         self.assertEqual(len(found), 1, "expected one main-ref line for exit 3, got %r" % found)
         self.assertIn(err.splitlines()[0], found[0], "the line does not carry the installer's own text: %r" % found[0])
 
-    def test_a_list_line_over_400_characters_is_cut_to_400_and_the_remedy_prints_whole(self):
-        """The installer's stderr: one list line over 400 characters, then a Remedy line. The 400-character cap is on the list
-        part only, so the printed line is the whole Remedy line, one space, then the list's first 400 characters."""
+    def test_a_list_line_that_fits_the_stdout_cap_prints_whole_after_the_remedy(self):
+        """The installer's stderr: one list line of about 1,000 characters, then a Remedy line. The list is cut to the room the
+        stdout cap leaves (hooks/hook_text.py fit), never to a fixed count, so a list under that cap prints whole. The printed
+        line is the whole Remedy line, one space, then the whole list."""
         list_text = "main-ref copy is behind main: " + " ".join("item-%03d" % number for number in range(120))
         remedy = "Remedy: sh githooks/main-ref/install.sh"
         self.assertGreater(len(list_text), 400, "scope: the list line is not over 400 characters")
@@ -3702,7 +3747,8 @@ class SessionStartMainRefTests(SessionStartAgentWorktreeNoticeTests):
         line = found[0]
         self.assertTrue(line.startswith(remedy + " "), "the Remedy line is not printed whole before the list: %r" % line)
         listed = line[len(remedy + " "):]
-        self.assertEqual(listed, list_text[:400], "the list part is %d characters, want its first 400: %r" % (len(listed), listed))
+        self.assertEqual(listed, list_text, "the list part is %d characters, want the whole %d: %r"
+                         % (len(listed), len(list_text), listed[-80:]))
 
     def test_main_ref_remedy_first(self):
         """The installer's stderr: a short list line, then a Remedy line. The printed line opens with the Remedy line, one space,
@@ -3770,25 +3816,38 @@ class SessionStartMainRefTests(SessionStartAgentWorktreeNoticeTests):
         self.assertTrue(os.path.isfile(pids), "scope: the hung installer wrote no pid file, so the check proves nothing")
         found = self.recorded_pids(pids)
         self.assertEqual(len(found), 2, "scope: the installer wrote %d pids, want its own and its sleep's" % len(found))
-        left = self.still_running(found)
+        left = still_running(found)
         self.assertEqual(left, [], "the hook ended, but these of its hung check are still running: %r"
                          % [(pid, process_command(pid)) for pid in left])
 
     def test_a_session_start_leaves_no_file_in_the_temp_dir(self):
-        """The temp folder stays empty after session start. The main-ref step makes a stderr file, removes it, and keeps its path
+        """The temp folder stays empty after session start, files and folders both: a clean run, and a run whose main-ref check
+        the watchdog kills. Each run has its own TMPDIR. The main-ref step makes a stderr file, removes it, and keeps its path
         in a variable set by a prefix assignment. In sh's POSIX mode that assignment outlives the function call, so each later
         git call in the hook recreates the file. macOS mktemp ignores TMPDIR, so the shim sets the folder in its template."""
-        where = self.make_repo("temp-leak")
-        self.ship(where)
-        tmpdir = tempfile.mkdtemp(prefix="tmpdir-", dir=self.root)
-        folder, log = self.mktemp_shim("temp-leak", tmpdir)
-        code, text, err = self.run_as(where, path_dir=folder, tmpdir=tmpdir)
-        self.assertEqual(code, 0, "the hook exited %d" % code)
-        self.assertTrue(any("main-ref" in line for line in self.normal(text, where).splitlines()),
-                        "scope: the main-ref check printed no line, so the check did not run: %r" % text)
-        self.assertTrue(log_lines(log), "scope: the hook made no temp file, so the folder check proves nothing")
-        left = sorted(os.listdir(tmpdir))
-        self.assertEqual(left, [], "session start left %d file(s) in the temp folder: %r" % (len(left), left))
+        for label, hung in (("clean", False), ("watchdog-kills-check", True)):
+            with self.subTest(run=label):
+                name = "temp-" + label
+                where = self.make_repo(name)
+                fetch_timeout = "30"
+                if hung:
+                    installer = os.path.join(self.root, "temp-hung-install.sh")
+                    self.put(installer, "#!/bin/sh\n# main-ref-check: 1\nsleep 40\n", newline="\n")
+                    self.ship(where, installer=installer)
+                    fetch_timeout = "2"
+                else:
+                    self.ship(where)
+                tmpdir = tempfile.mkdtemp(prefix="tmpdir-", dir=self.root)
+                folder, log = self.mktemp_shim(name, tmpdir)
+                code, text, err = self.run_as(where, path_dir=folder, tmpdir=tmpdir, fetch_timeout=fetch_timeout)
+                self.assertEqual(code, 0, "the hook exited %d" % code)
+                found = [line for line in self.normal(text, where).splitlines() if "main-ref" in line]
+                self.assertEqual(len(found), 1, "scope: expected one main-ref line, got %r" % found)
+                if hung:
+                    self.assertIn("did not finish", found[0], "scope: the watchdog did not end the check: %r" % found[0])
+                self.assertTrue(log_lines(log), "scope: the hook made no temp file, so the folder check proves nothing")
+                left = temp_leftovers(tmpdir)
+                self.assertEqual(left, [], "session start left %d path(s) in the temp folder: %r" % (len(left), left))
 
     @unittest.skipIf(os.name == "nt", "the hung installer is a POSIX sh script in its own process group")
     def test_a_hung_check_does_not_hold_session_start(self):
@@ -3853,6 +3912,58 @@ class SessionStartMainRefTests(SessionStartAgentWorktreeNoticeTests):
         where = self.make_repo("heredoc-mid-line")
         self.ship(where, installer=installer)
         self.assert_one_missing_copy_line(where, control)
+
+
+# The shared stdout cap (hooks/session_start.sh, ss_parts). A part that grows takes a share of the room left, from fit's
+# share= argument; the typed count ss_parts starts at the number of such parts, and each part but the last takes one share off it.
+SHARE_START = re.compile(r"^ss_parts=(\d+)$")
+SHARE_CALL = "$((ss_parts + 1))"
+SHARE_TAKE = "ss_parts=$((ss_parts - 1))"
+
+
+def share_steps(text):
+    """The hook's share steps in order: ("start", n) for the typed count, ("call", None) for a part that takes a share, and
+    ("take", None) for its decrement. A line whose first non-blank character is # is a comment and is no step. Each step
+    is read from its own line, since the hook writes one share step per line."""
+    steps = []
+    for line in text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        start = SHARE_START.match(line)
+        if start:
+            steps.append(("start", int(start.group(1))))
+        if SHARE_CALL in line:
+            steps.append(("call", None))
+        if SHARE_TAKE in line:
+            steps.append(("take", None))
+    return steps
+
+
+class SessionStartSharedCapCountTests(unittest.TestCase):
+    """The typed count ss_parts matches the parts that take a share of the stdout cap, and its decrements. Static: the counts
+    are read from the hook text, so a part added or dropped without its count fails here. The count is a pin on the hook as
+    it stands: a mutant that changes the typed count fails it."""
+
+    def test_the_parts_that_take_a_share_match_ss_parts_and_its_decrements(self):
+        with open(HOOK, encoding="utf-8") as handle:
+            steps = share_steps(handle.read())
+        kinds = [kind for kind, _ in steps]
+        starts = [value for kind, value in steps if kind == "start"]
+        self.assertEqual(len(starts), 1, "expected one typed ss_parts count, found %d" % len(starts))
+        parts = kinds.count("call")
+        self.assertGreater(parts, 0, "scope: no part takes a share, so the count proves nothing")
+        self.assertEqual(starts[0], parts, "ss_parts starts at %d but %d parts take a share of the stdout cap"
+                         % (starts[0], parts))
+        self.assertEqual(kinds, ["start"] + ["call", "take"] * (parts - 1) + ["call"],
+                         "the share steps are not one take between each pair of parts: %r" % kinds)
+
+    def test_a_comment_line_that_names_a_share_is_no_step(self):
+        text = "ss_parts=3\n# a part takes $((ss_parts + 1)); it's the last one, $((ss_parts - 1)) is not run\n"
+        self.assertEqual(share_steps(text), [("start", 3)])
+
+    def test_a_hash_inside_a_string_on_a_code_line_still_counts_the_share_call(self):
+        text = "ss_parts=3\nout=$(printf '#%s' \"$((ss_parts + 1))\")\n"
+        self.assertEqual([kind for kind, _ in share_steps(text)], ["start", "call"])
 
 
 if __name__ == "__main__":
