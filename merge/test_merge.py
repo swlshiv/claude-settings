@@ -1225,6 +1225,9 @@ class ConfirmHead(Env):
 OWED_WORD = re.compile(r"owed|idle[- ]lanes")  # the owed line names the pass; no other line of a merge does
 ARCHIVE_SUMMARY = re.compile(r"^merge: \d+ lanes to archive\b")
 CHECK_LINE = "check this lane"  # the fallback's line: a lane to check by hand, never a lane to archive
+# A landed commit in ConfirmIdleLanes is dated this many minutes back: past the watch budget (3300 s), and a fallback read
+# (the merge less a minute) still inside the build's 60-minute live limit. The build reads that limit on the real clock.
+LANDED_MINUTES = 57
 READ_ONLY_GIT = {"fetch", "show", "show-ref", "ls-remote", "rev-parse", "log", "cat-file", "ls-tree", "for-each-ref", "merge-base", "diff", "rev-list"}
 
 def roadmap_files(others=None, **step):
@@ -1292,6 +1295,32 @@ class ConfirmIdleLanes(Env):
         self.landed = None  # the merge commit's sha, once this case's merge lands
         self.live_at = None  # a case's function: the merge commit's time -> the live file's text, or None for no file
         self.live_text = None  # the text publish_live last pushed
+        self.merge_when = None  # merge_at's committer time for the next merge; None: landed_at()
+        merge_host = self.host.merge
+
+        def dated_merge(n, method, sha):
+            when = self.merge_when or self.landed_at()
+            os.environ["GIT_COMMITTER_DATE"] = when.replace(microsecond=0).isoformat()
+            try:
+                return merge_host(n, method, sha)
+            finally:
+                os.environ.pop("GIT_COMMITTER_DATE", None)
+        self.host.merge = dated_merge
+
+    def landed_at(self):
+        """The time a case's landed commits carry, LANDED_MINUTES before now."""
+        return _datetime.now(_timezone.utc).replace(microsecond=0) - _timedelta(minutes=LANDED_MINUTES)
+
+    def dated_sh(self, cwd, when, *cmd):
+        """sh for one commit dated `when` (an aware datetime), as its author and committer time."""
+        stamp = when.replace(microsecond=0).isoformat()
+        os.environ["GIT_AUTHOR_DATE"] = stamp
+        os.environ["GIT_COMMITTER_DATE"] = stamp
+        try:
+            return sh(cwd, *cmd)
+        finally:
+            os.environ.pop("GIT_AUTHOR_DATE", None)
+            os.environ.pop("GIT_COMMITTER_DATE", None)
 
     def after_landed(self, commit):
         self.landed = commit
@@ -1333,14 +1362,15 @@ class ConfirmIdleLanes(Env):
         rc, out, err = self.run_args("7", "--confirm")
         return rc, out.splitlines(), err.splitlines()
 
-    def step_commit(self, step):
-        """Push one commit to feat whose message ends in `Step: <step>`, the trailer a step's landed commit carries. The merge brings it onto main."""
+    def step_commit(self, step, when=None):
+        """Push one commit to feat whose message ends in `Step: <step>`, the trailer a step's landed commit carries, dated `when`
+        (landed_at() when None). The merge brings it onto main."""
         o = self.other
         sh(o, "git", "fetch", "-q", "origin")
         sh(o, "git", "checkout", "-q", "-B", "feat", "origin/feat")
         put(os.path.join(o, "step-%s.txt" % step), "done\n")
         sh(o, "git", "add", "-A")
-        sh(o, "git", "commit", "-q", "-m", "feat: step %s done\n\nStep: %s" % (step, step))
+        self.dated_sh(o, when or self.landed_at(), "git", "commit", "-q", "-m", "feat: step %s done\n\nStep: %s" % (step, step))
         sh(o, "git", "push", "-q", "origin", "feat")
 
     def main_step_commit(self, step):
@@ -1351,7 +1381,7 @@ class ConfirmIdleLanes(Env):
         sh(o, "git", "checkout", "-q", "-B", "main", "origin/main")
         put(os.path.join(o, "landed-%s.txt" % step), "done\n")
         sh(o, "git", "add", "-A")
-        sh(o, "git", "commit", "-q", "-m", "main: step %s landed\n\nStep: %s" % (step, step))
+        self.dated_sh(o, self.landed_at(), "git", "commit", "-q", "-m", "main: step %s landed\n\nStep: %s" % (step, step))
         sh(o, "git", "push", "-q", "origin", "main")
         head_takes_base(self)
 
@@ -1362,7 +1392,7 @@ class ConfirmIdleLanes(Env):
         sh(o, "git", "fetch", "-q", "origin")
         sh(o, "git", "checkout", "-q", "-B", "main", "origin/main")
         for c in sh(o, "git", "rev-list", "--reverse", "--no-merges", f"origin/main..{sha}").split():
-            sh(o, "git", "cherry-pick", c)
+            self.dated_sh(o, self.landed_at(), "git", "cherry-pick", c)
         sh(o, "git", "push", "-q", "origin", "main")
         tip = sh(o, "git", "rev-parse", "HEAD")
         self.after_landed(tip)
@@ -1378,17 +1408,9 @@ class ConfirmIdleLanes(Env):
         return self.confirm(files=files, live_at=live_at)
 
     def merge_at(self, when):
-        """Make the merge commit's committer time `when`, offset included, for the merge call only. The host writes the merge
-        commit inside its merge(), so GIT_COMMITTER_DATE is set there and popped after it."""
-        real, commit_time = self.host.merge, when.replace(microsecond=0).isoformat()
-
-        def merge(n, method, sha):
-            os.environ["GIT_COMMITTER_DATE"] = commit_time
-            try:
-                return real(n, method, sha)
-            finally:
-                os.environ.pop("GIT_COMMITTER_DATE", None)
-        self.host.merge = merge
+        """Make the next merge commit's committer time `when` (an aware datetime, offset included). setUp's dated merge reads it;
+        a case calls this only for a merge that is not landed_at()."""
+        self.merge_when = when
 
     def temp_folder(self):
         """The folder this case points the temp files at: a child of the case's own folder, so the run folder's teardown removes it."""
