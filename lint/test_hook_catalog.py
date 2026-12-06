@@ -2738,8 +2738,8 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(read(path), before, "--concepts --check should leave the page's bytes alone")
 
     def test_concept_check_exits_0_on_a_fresh_page(self):
-        # Two rows: the page alone, and a rolled-out repo whose one decision sits on the page, beside a README. Every
-        # decision is on a page, so the check passes (decision shared-savings-every-surface, Read C).
+        # Three rows: the page alone; a rolled-out repo whose one decision sits on the page, beside a README; and one
+        # decision on two pages. Every decision is on a page, so the check passes (decision shared-savings-every-surface, Read C).
         rows = {
             "page alone": {self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
             "decision on the page": {
@@ -2747,6 +2747,12 @@ class ConceptPage(unittest.TestCase):
                 ".claude/layout-extras.json": ROLLED_OUT_EXTRAS,
                 "docs/decisions/placed-decision.md": concept_decision([MERGE_BULLET]),
                 "docs/decisions/README.md": "# Decisions\n\nOne file per decision.\n",
+            },
+            "decision on two pages": {
+                self.FIXTURE_PAGE: concept_page(["record: shared-decision"]),
+                "docs/concepts/second-page.md": concept_page(["record: shared-decision"]),
+                ".claude/layout-extras.json": ROLLED_OUT_EXTRAS,
+                "docs/decisions/shared-decision.md": concept_decision([MERGE_BULLET]),
             },
         }
         for name, files in rows.items():
