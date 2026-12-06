@@ -15,3 +15,5 @@ Sim Manager's lean: (b), and retire the debt pre-slot-reach-map-in-prose in the 
 ## Refuter verdict
 
 (appended below)
+Refuter (opus) 18:06 CST: REJECT (b). bin/ci-job has no cross-job "reached steps" command (one job only, bin/ci-job:1697; --lint --plan skips non-Ubuntu jobs :1970, :1992); its reached_suites counts only a suite's own file or an `_UNDER_TEST:-` path (:1439-1470), which brings back the PR 4259 miss; CI's own reach (ci-scope.sh:101-102) is far wider than the rows, which are the lane's first-run choice. (a) is not needed: a renamed step already fails loudly when run (bin/ci-job:1723-1727). The three sentences hold no owner ruling (lanes-run-no-full-ci-job.md:76, Pick 3).
+TAKEN 18:07 CST, the Sim Manager's pick, not an owner ruling: retire debt pre-slot-reach-map-in-prose (its premise fails: suites_for_paths maps files to mutation suites, not CI steps), keep the prose rows, build nothing new. Slice 2 is that docs-only PR. A real cross-job reach mode in bin/ci-job is new program logic: a note on step:pre-slot-checks-on-final-head, not built now.
