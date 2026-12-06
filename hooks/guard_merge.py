@@ -1328,6 +1328,16 @@ OCTOPUS_PUSH_REASON = (
 )
 OCTOPUS_PUSH_STALE = (" The remote's tracking refs could not be refreshed, so a merge the remote already holds may show as new."
                       " Run `git fetch <remote>` and push again. If that merge is still listed, redo it as two-parent merges.")
+# {hint} is check_silent_undo's own hint line (`hint_line`), so the wording lives in that one home. The remedy is a new commit:
+# no session rewrites a commit it has pushed.
+DROPS_LINES_PUSH_REASON = (
+    "Rule (Git, drops-lines-trailer; decision silent-undo-check-design): this push would send a commit with a Drops-lines line git does not read. "
+    "{hint} The silent-undo check reads only a trailer, so that line excuses nothing, and the check fails in CI. "
+    "Remedy: add one empty commit (`git commit --allow-empty`) whose message is a subject, then one last paragraph holding the Drops-lines line "
+    "and the Co-Authored-By line together, with no blank line between them. A path that a trailer names is then not refused. Retry the push."
+)
+DROPS_LINES_PUSH_STALE = (" The remote's tracking refs could not be refreshed, so a commit the remote already holds may show as new."
+                          " Run `git fetch <remote>` and push again. If that commit is still listed, add the empty commit.")
 _READ_VERBS = ("status", "diff", "log", "show")
 _CONTINUE_VERBS = ("merge", "rebase", "cherry-pick")
 _CONFLICT_VERBS = ("merge", "pull", "rebase", "cherry-pick", "am")
@@ -1669,61 +1679,166 @@ def _remote_refs(where, remote):
     return "--remotes=" + remote
 
 
-def _octopus_in_range(where, source, refs):
-    """The short sha of the first merge of more than two parents in `source` less `refs`, else ''. A failed read is ''."""
-    done = _git(where, "rev-list", "--merges", "--parents", source, "--not", refs, "--")
+def _silent_undo_module():
+    """lint/check_silent_undo.py, imported as `_red_run_module` imports its home: from the lint folder beside the hooks,
+    on the first push that holds a `Drops-lines` word, and an ImportError in a copy with no lint folder. The caller
+    reads that as no hit."""
+    lint = lint_dir()
+    if lint not in sys.path:
+        sys.path.append(lint)
+    import check_silent_undo
+    return check_silent_undo
+
+
+# sha, parents, parsed Drops-lines trailers (unfolded), body. NUL splits the fields, as in check_silent_undo.misplaced.
+_RANGE_FORMAT = "%H%x00%P%x00%(trailers:key=Drops-lines,unfold)%x00%B"
+
+
+def _range_records(where, source, refs):
+    """[(sha, parents, parsed trailers, body)] of the commits in `source` less `refs`, merges included, newest first,
+    from one `git log -z`. None for a failed read."""
+    done = _git(where, "log", "-z", "--no-show-signature", "--format=" + _RANGE_FORMAT, source, "--not", refs, "--")
     if done is None or done.returncode != 0:
-        return ""
-    for line in done.stdout.splitlines():
-        fields = line.split()
-        if len(fields) > 3:
-            return fields[0][:12]
-    return ""
+        return None
+    f = done.stdout.split("\0")
+    return list(zip(f[0::4], f[1::4], f[2::4], f[3::4]))  # the closing NUL leaves a short last record, which drops out
 
 
-def _octopus_hit(segment, stripped, cwd, args):
-    """Return `(sha, stale)`: the short sha of the first merge of more than two parents that a `git push` would send,
-    else `("", False)`. The range is what the push adds to the remote: the source ref, less every ref of the pushed
-    remote, so an octopus that a remote ref already holds (a merge of origin/main brings one in) is not
-    sent. A clone's tracking refs can lag the remote, and a lagging ref hides an octopus the remote holds. So on a
-    hit, and only then, the tracking refs of a configured remote are refreshed once (`git_reads.fetch_remote`, once per
+def _unjudged_slot(virtual, args):
+    """Marks the message that a `git commit` the guard cannot read leaves behind as unjudged (False): an amend's own
+    commit, else a new commit that no pending entry has. The commit is never refused or used to excuse."""
+    if "--amend" not in args:
+        virtual["pending"].append((False, []))
+    elif virtual["pending"]:
+        virtual["pending"][-1] = (False, [])
+    else:
+        virtual["tip"] = (False, [])
+
+
+def _note_drops_commit(virtual, args, bodies):
+    """Records a `git commit` of this call in `virtual` through `_note_commit`, the red-run tracker. A message the guard
+    cannot read (`_commit_message`, or an `-m` with a `$` or a backtick but no heredoc body, which is a substitution) leaves
+    that commit unjudged, and no other commit of the call."""
+    readable, message = _commit_message(args, bodies)
+    if readable and message is not None and not bodies and set(message) & set("$`"):
+        readable = False
+    if readable:
+        _note_commit(virtual, args, [], bodies)
+    else:
+        _unjudged_slot(virtual, args)
+    virtual["unreadable"] = False  # red-run's whole-push flag: here only the one commit is unjudged
+
+
+def _push_range_hit(where, source, refs, virtual, reads):
+    """`(rule, found, in_range)` for the first thing wrong in what a push sends, else None. The range is `source` less
+    `refs`, plus the commits of the same call that have not landed (`virtual`). Rule `octopus-push` (found: the short
+    sha) wins over rule `drops-lines-trailer` (found: `(short sha or '', hint line)`). `in_range` is False when the
+    only hit is a message of the same call: a refresh of the remote's refs cannot change that. A failed read of the range
+    is None. `reads` keeps each message's read for the call, so a second read of the range starts no second process."""
+    records = _range_records(where, source, refs)
+    if records is None:
+        return None
+    for sha, parents, _parsed, _body in records:
+        if len(parents.split()) > 2:
+            return "octopus-push", sha[:12], True
+    messages = [m for m, _paths in virtual["pending"] if m]
+    tip = virtual["tip"][0] if virtual["tip"] else None   # the new message of the range's own tip (an amend); None: kept, False: unjudged
+    if tip:
+        messages.append(tip)
+    # A word the key cannot match without, so a push with no such word imports nothing: check_silent_undo judges the rest.
+    if not any("drops-lines" in text.lower() for text in [body for _s, _p, _t, body in records] + messages):
+        return None
+    try:
+        undo = _silent_undo_module()
+    except ImportError:
+        return None
+    tip_sha = _ref_sha(where, source) if tip is not None else ""
+    named, hits = set(), []   # paths a parsed trailer names anywhere in what is sent; (short sha or '', unread paths) per commit
+    for sha, _parents, parsed, body in records:
+        if tip_sha and sha == tip_sha:
+            continue   # an amend of this call rewrites it: its message is judged below
+        named.update(path for path in map(undo.path_of, undo.KEY_LINE.findall(parsed)) if path)
+        unread = undo.unread_paths(body, parsed)
+        if unread:
+            hits.append((sha[:9], unread))
+    for message in messages:
+        if (where, message) not in reads:
+            try:
+                reads[(where, message)] = undo.read_message(where, message)
+            except undo.Unknown:
+                reads[(where, message)] = ([], [])
+        unread, named_here = reads[(where, message)]
+        named.update(named_here)
+        if unread:
+            hits.append(("", unread))
+    for short, unread in hits:
+        if any(path is None or path not in named for path in unread):
+            return "drops-lines-trailer", (short, undo.hint_line(short or undo.MESSAGE_SUBJECT)), bool(short)
+    return None
+
+
+def _octopus_hit(segment, stripped, cwd, args, virtual=None):
+    """Return `(rule, found, stale)` for the first thing a `git push` would send that rule `octopus-push` or rule
+    `drops-lines-trailer` refuses, else `("", "", False)`. `found` is the short sha of the first merge of more than two
+    parents, else `(short sha or '', hint line)` of a commit whose `Drops-lines` line git does not read as a trailer
+    (`_push_range_hit`). The range is what the push adds to the remote: the source ref, less every ref of the pushed
+    remote, so a commit that a remote ref already holds (a merge of origin/main brings some in) is not
+    sent. A clone's tracking refs can lag the remote, and a lagging ref hides a commit the remote holds. So on a
+    hit from the range, and only then, the tracking refs of a configured remote are refreshed once (`git_reads.fetch_remote`, once per
     directory and remote in the call) and the range is read again; the refusal stands only when the hit survives. A
     refresh that fails or times out keeps the refusal, with `stale` True so the reason says so. A destination named
     like the default branch is skipped before any read: force-push refuses that push, and a deny from here would
-    win over the ask. One `git rev-list` for each ref, one `git config` more for a remote named by a URL or a path
-    (`_remote_refs`), and on a hit one `git fetch` of a plain remote name (a URL or a path has no tracking refs)."""
-    refreshed = {}
+    win over the ask. One `git log` for each ref, one `git config` more for a remote named by a URL or a path
+    (`_remote_refs`), and on a hit one `git fetch` of a plain remote name (a URL or a path has no tracking refs).
+    A message of the same call is read by one `git interpret-trailers` when it holds a key line. `virtual` holds the
+    commits of the same call that have not landed (`_note_drops_commit`)."""
+    virtual = virtual or {"tip": None, "pending": [], "unreadable": False}
+    refreshed, reads = {}, {}
     for where, source, _dest, _tracking, remote, _memo in _push_refs(
             segment, stripped, cwd, args, DEFAULT_BRANCH_FALLBACK):
         refs = _remote_refs(where, remote)
-        sha = _octopus_in_range(where, source, refs)
-        if not sha:
+        hit = _push_range_hit(where, source, refs, virtual, reads)
+        if not hit:
             continue
-        if refs == "--remotes":
-            return sha, False
+        if refs == "--remotes" or not hit[2]:
+            return hit[0], hit[1], False
         key = (where, remote)
         if key not in refreshed:
             import git_reads  # the one home of a git call and its timeout
             refreshed[key] = git_reads.fetch_remote(where, remote)
-            sha = _octopus_in_range(where, source, refs)
-            if not sha:
+            hit = _push_range_hit(where, source, refs, virtual, reads)
+            if not hit:
                 continue
-        return sha, not refreshed[key]
-    return "", False
+        return hit[0], hit[1], not refreshed[key]
+    return "", "", False
 
 
-def octopus_push_hit(stripped: str, cwd: str, read_verb):
-    """Return `(sha, stale)` as `_octopus_hit` does for the first merge of more than two parents that a `git push` in
-    the command would send, else `("", False)`. Each segment is judged from its own command word. A push whose
+def octopus_push_hit(stripped: str, cwd: str, read_verb, raw=None):
+    """Return `(rule, found, stale)` as `_octopus_hit` does for the first push in the command that rule `octopus-push` or
+    rule `drops-lines-trailer` refuses, else `("", "", False)`. Each segment is judged from its own command word. A push whose
     destination is unnamed reads its source's range all the same. `read_verb("push", args)` is true for a dry run,
-    which sends nothing."""
+    which sends nothing. A `git commit` earlier in the call is read from its message (`_note_drops_commit`); a step
+    between that is no read, no add and no commit (`_chain_safe`) may change which commits the push sends, so the
+    messages before it are not judged. `raw` is the command before the heredoc strip, where a commit's heredoc message is read."""
+    virtual = {"tip": None, "pending": [], "unreadable": False}   # commits of this call that have not landed
+    heads_before = 0                    # heredoc headers in the segments ahead, which picks a segment's own bodies in `raw`
     for segment in split_segments(stripped):
-        call = git_call_of(segment) if segment.strip() else None
-        if call is not None and call[0] == "push" and not read_verb("push", call[1]):
-            sha, stale = _octopus_hit(segment, stripped, cwd, call[1])
-            if sha:
-                return sha, stale
-    return "", False
+        if not segment.strip():
+            continue
+        before, heads_before = heads_before, heads_before + len(heredoc_heads(segment)[0])
+        call = git_call_of(segment)
+        if call is not None and call[0] == "commit":
+            bodies = own_heredoc_bodies(segment, raw, before) if raw and "<<" in segment else ()
+            _note_drops_commit(virtual, call[1], bodies)
+        elif call is not None and call[0] == "push":
+            if not read_verb("push", call[1]):
+                rule, found, stale = _octopus_hit(segment, stripped, cwd, call[1], virtual)
+                if rule:
+                    return rule, found, stale
+            virtual = {"tip": None, "pending": [], "unreadable": False}   # this push sent them
+        elif not _chain_safe(segment):
+            virtual = {"tip": None, "pending": [], "unreadable": False}   # a step that may move HEAD: nothing before it is judged
+    return "", "", False
 
 
 def _untracked_names(where, specs):

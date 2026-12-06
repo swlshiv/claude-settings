@@ -88,6 +88,13 @@ except ImportError:  # a hook loads this file; a missing helper never stops that
     _nowindow = subprocess
 
 TRAILER = "Drops-lines"
+# A line that starts with the key. git matches the key in ASCII case only: no U+017F for `s`.
+KEY = re.compile(r"^" + TRAILER + r":", re.I | re.M | re.ASCII)
+KEY_LINE = re.compile(r"^" + TRAILER + r":(.*)$", re.I | re.M | re.ASCII)  # group 1 is the line's value
+PATH_REASON = re.compile(r"\s*(\S.*?)\s+--\s+(\S.*?)\s*$")  # a trailer value: `<path> -- <reason>`
+# The hint for a line git does not read as a trailer. %s names the commit or message that holds it.
+HINT = "%s has a " + TRAILER + ": line, read not as a trailer: put it in the last paragraph, with Co-Authored-By."
+MESSAGE_SUBJECT = "the message"  # what the hint names when one message text is read, not a commit
 ZERO = "0" * 40
 WORD = re.compile(r"[A-Za-z0-9]")
 
@@ -193,32 +200,78 @@ def excuses(trailer_lines, pr_body=""):
     body = re.findall(r"^" + TRAILER + r":(.*)$", last_paragraph(pr_body), re.I | re.M | re.ASCII)
     res = {}
     for line in list(trailer_lines) + body:
-        m = re.match(r"\s*(\S.*?)\s+--\s+(\S.*?)\s*$", line)
+        m = PATH_REASON.match(line)
         if m:
             res[m.group(1)] = m.group(2)
     return res
 
 
+def path_of(value):
+    """The path of a `<path> -- <reason>` trailer value, or None when the value has no reason (it excuses nothing)."""
+    m = PATH_REASON.match(value)
+    return m.group(1) if m else None
+
+
+def unread_paths(body, parsed):
+    """The paths of the key lines in `body` that git did not read as trailers, one entry for each such line: the path of
+    its `<path> -- <reason>` value, or None when the value has no such shape. `parsed` is the text of the trailers git
+    parsed from the same message, one `Drops-lines: <value>` line each, unfolded. Lines are counted, and paths are
+    matched against the parsed trailers' paths, never line text, so a trailer folded onto a continuation line stays matched."""
+    lines = KEY_LINE.findall(body)
+    read = KEY_LINE.findall(parsed)
+    excess = len(lines) - len(read)
+    if excess <= 0:
+        return []
+    left = collections.Counter(map(path_of, lines)) - collections.Counter(map(path_of, read))
+    return (list(left.elements()) + [None] * excess)[:excess]
+
+
+def hint_line(subject):
+    """The hint for a line git did not read as a trailer, naming `subject`: a commit's short sha, or MESSAGE_SUBJECT."""
+    return HINT % subject
+
+
 def misplaced(cwd, rng):
     """Hint lines for commits of the range with a line that starts `Drops-lines:` and that git did not read as a trailer
     (it is not in the last paragraph, so it excuses nothing). A hint never excuses a finding."""
-    key = re.compile(r"^" + TRAILER + r":", re.I | re.M | re.ASCII)  # git matches the key in ASCII case only: no U+017F for `s`
     try:  # the hint is an extra: a failed read of it never changes the verdict
         # One read and no --grep, which grep.patternType in the repo config would change. git refuses a NUL in a message, so
         # NUL splits each commit into sha, parsed trailers (keys, not values: an empty or folded trailer counts once), body.
         f = git(cwd, "log", "-z", "--no-show-signature", "--format=%H%x00%(trailers:key=" + TRAILER + ",unfold)%x00%B", rng)[1].split("\0")
     except Unknown:
         return []  # ponytail: a failed read gives no hint at all, and no note; the finding and its exit code stand
-    return ["%s has a %s: line, read not as a trailer: put it in the last paragraph, with Co-Authored-By." % (sha[:9], TRAILER)
+    return [hint_line(sha[:9])
             for sha, got, body in zip(f[0::3], f[1::3], f[2::3])  # a record short of 3 fields (the closing NUL) drops out
-            if len(key.findall(body)) > len(key.findall(got))]
+            if unread_paths(body, got)]
+
+
+def read_message(cwd, message):
+    """`(unread, named)` for one commit message text: the paths of its key lines that git does not read as a trailer
+    (`unread_paths`), and the paths of the key lines git does read (a value with no reason has no path and is left out).
+    A message with no line that starts with the key is `([], [])` and starts no process. Otherwise one
+    `git interpret-trailers --parse` reads it, with the message on stdin. A failed read raises Unknown."""
+    if not KEY.search(message):
+        return [], []
+    # --no-divider: a `---` line in a commit message is text, as it is for `git log`.
+    parsed = git(cwd, "interpret-trailers", "--parse", "--no-divider", input=message if message.endswith("\n") else message + "\n")[1]
+    return unread_paths(message, parsed), [p for p in map(path_of, KEY_LINE.findall(parsed)) if p]
+
+
+def misplaced_message(cwd, message):
+    """Hint lines for one commit message text, one for each line that starts `Drops-lines:` and that git does not read
+    as a trailer, worded as `misplaced` words them (MESSAGE_SUBJECT names the holder). [] for a message with no such
+    line, which starts no process, and for a failed read."""
+    try:
+        unread, _named = read_message(cwd, message)
+    except Unknown:
+        return []
+    return [hint_line(MESSAGE_SUBJECT) for _ in unread]
 
 
 def misplaced_body(pr_body):
     """The hint lines for a PR body with a line that starts `Drops-lines:` in a paragraph other than the last one that
     counts. It is one line however many there are, and it excuses nothing."""
-    key = re.compile(r"^" + TRAILER + r":", re.I | re.M | re.ASCII)  # the same match as misplaced()
-    if not any(key.search(p) for p in body_paragraphs(pr_body)[:-1]):
+    if not any(KEY.search(p) for p in body_paragraphs(pr_body)[:-1]):
         return []
     return ["the PR body has a %s: line outside its last paragraph, so it excuses nothing: put it in the PR body's last paragraph." % TRAILER]
 

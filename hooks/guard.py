@@ -360,9 +360,17 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        left out; force-push refuses the latter. A remote named by a URL or a path
                        counts every remote's refs. A range that shows an octopus is read again after one `git
                        fetch` of the remote, so a lagging tracking ref cannot hide a merge the remote holds; a
-                       failed fetch keeps the refusal and says so. Cost: one `git rev-list` per pushed ref, one
+                       failed fetch keeps the refusal and says so. Cost: one `git log` per pushed ref, one
                        `git config` more per pushed ref for a URL or path remote, and on a hit one `git fetch`
                        (10 s at most). (octopus-push-refused)
+  drops-lines-trailer  deny. A `git push` whose range (octopus-push's), or a commit made earlier in the same call, holds
+                       a line that starts `Drops-lines:` that git does not read as a trailer (it sits outside the last
+                       paragraph, or shares it with prose), so the silent-undo check excuses nothing. A path that a
+                       parsed Drops-lines trailer in the range or the same call names is not refused. The refusal embeds
+                       the hint line of `check_silent_undo` and names the empty-commit fix. Same skips, refresh and
+                       reader as octopus-push; a message the guard cannot read leaves its commit unjudged. Cost: the
+                       one `git log` octopus-push reads, and one `git interpret-trailers` for each message of the call
+                       that holds a key line. (silent-undo-check-design)
   frozen-path          deny. A write to the settings, hooks or global CLAUDE.md under
                        `${CLAUDE_CONFIG_DIR:-$HOME/.claude}`. (frozen-path-resolves-shell-vars)
   config-edit          noted. A write to a project's own settings or hooks. See below.
@@ -731,7 +739,7 @@ while True:
         from guard_merge import (
             gh_call_of, git_call_of,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             BARE_MERGE_REASON, CONFLICT_MARKERS_CD_REASON, CONFLICT_MARKERS_CHAIN_REASON, CONFLICT_MARKERS_PUSH_REASON, CONFLICT_MARKERS_REASON,
-            DRAFT_PR_REASON, GH_WRITE_CLOUD_REASON, MERGE_TOOLS, OCTOPUS_PUSH_REASON, OCTOPUS_PUSH_STALE, LOCAL_REPO_REASON, RECORDS_PAGE_REASON, REPO_REASON, ROLE_REASON, LANE_READY_REASON, SELF_ROLE_CHILD_REASON, SELF_ROLE_REASON,
+            DRAFT_PR_REASON, DROPS_LINES_PUSH_REASON, DROPS_LINES_PUSH_STALE, GH_WRITE_CLOUD_REASON, MERGE_TOOLS, OCTOPUS_PUSH_REASON, OCTOPUS_PUSH_STALE, LOCAL_REPO_REASON, RECORDS_PAGE_REASON, REPO_REASON, ROLE_REASON, LANE_READY_REASON, SELF_ROLE_CHILD_REASON, SELF_ROLE_REASON,
             HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, _push_calls, gh_write_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
             records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit, self_role_child_hit, self_role_hit,
             settings_roots,  # noqa: F401  re-export: tests patch guard.settings_roots
@@ -3400,13 +3408,16 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
                           CONFLICT_MARKERS_PUSH_REASON if kind == "push" else CONFLICT_MARKERS_REASON)
         refuse(tool, "deny", "conflict-markers", markers_reason.format(file=matched), matched)
 
-    # 6c3. A push whose range adds a merge of more than two parents (rule octopus-push).
-    # Cost: one `git rev-list` per pushed ref, plus one `git config` for a remote named by a URL or a path, plus one
-    # `git fetch` (10 s at most) only when a range first shows an octopus; none for a dry run, a main or master
-    # destination, or a command with no push.
-    matched, stale = octopus_push_hit(stripped, cwd, read_verb)
-    if matched:
+    # 6c3. A push whose range adds a merge of more than two parents (rule octopus-push), or a commit with a Drops-lines line that
+    # git does not read as a trailer (rule drops-lines-trailer). Both are read from the one range read.
+    # Cost: one `git log` per pushed ref, plus one `git config` for a remote named by a URL or a path, plus one
+    # `git fetch` (10 s at most) only when a range first shows a hit; one `git interpret-trailers` for each message of the
+    # same call that holds a Drops-lines line; none for a dry run, a main or master destination, or a command with no push.
+    rule, matched, stale = octopus_push_hit(stripped, cwd, read_verb, raw)
+    if rule == "octopus-push":
         refuse(tool, "deny", "octopus-push", OCTOPUS_PUSH_REASON.format(sha=matched) + (OCTOPUS_PUSH_STALE if stale else ""), matched)
+    elif rule:
+        refuse(tool, "deny", "drops-lines-trailer", DROPS_LINES_PUSH_REASON.format(hint=matched[1]) + (DROPS_LINES_PUSH_STALE if stale else ""), matched[0] or matched[1])
 
     # 6c4. A git write piped into another command with a later command after it (rule pipe-hides-git-failure). It is read
     # after the push and commit rules, so a piped push that one of them refuses is named by that rule first. Parsing only.
