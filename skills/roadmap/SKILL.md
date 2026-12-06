@@ -358,11 +358,16 @@ After each build the roadmap build script prints the upkeep list for the triage 
   A lane still working prints no check line, whatever its keep list. A merged step still recorded doing does not count as working. A live file or `keepSessions` that cannot be read prints one unknown line for each lane not still working: the owner may keep it. `keepSessions` is read from the file at any age. With no roadmap branch on origin it prints nothing,
   and a merge onto another base prints nothing. The merge's exit code is unchanged.
 
-  An idle lane not to archive now reads `hold (<reason>; lane <session id>)`. The reason is one of three, or `kept:` (above).
-  `no cs-step tag`: the archive guard refuses such a lane. A step id that is off the record branch with no
+  An idle lane not to archive now reads `hold (<reason>; lane <session id>)`. The reason is one of four, or `kept:` (above).
+  `no cs-step tag`: the archive guard refuses such a lane.
+  `step <ids> not on the record branch and no Step trailer on main`: a step id that is off the record branch with no
   `Step:` trailer on main. When the lane also carries another repo's `cs-repo:` tag, that reason ends `; also tagged <those tags>`.
   `step <ids> still doing under this lane`: each step whose `lane` is the session, with status doing or active, not landed on main.
-  The last clears when the step's status is set to todo or done. A lane that waits (a step not done, an
+  The still-doing hold clears when the step's status is set to todo or done.
+  `merge still inside the CI wake watch window until <time>`: the newest landing among the lane's steps is younger than the
+  watch budget in the CI wake hook (`hooks/ci_wake.py`). A landing is a Step trailer's commit on main, or,
+  for a step with no trailer that a merged pull row marks landed, that pull's merge commit. The time prints as `HH:MM:SSZ` (UTC), with no date.
+  A lane that waits (a step not done, an
   open pull, an open item) prints no line, except the joint case below. The row's count leaves holds out. A live file with no `items` list makes the row unknown. An `items` row with the
   wrong shape makes the row unknown. Each entry reads `<session id> (<steps>; topic <cs-topic or ->)`,
   sorted. The row reads one `unknown (<why>)` entry, never an empty list, when:
