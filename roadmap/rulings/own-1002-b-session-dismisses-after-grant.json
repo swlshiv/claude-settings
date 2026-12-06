@@ -1,0 +1,10 @@
+{
+ "id": "own-1002-b-session-dismisses-after-grant",
+ "at": "2026-12-05T23:09:56-06:00",
+ "title": "A session may dismiss code scanning alerts in bulk after the owner's grant that names the repo, the folder and the reason",
+ "ruling": "Owner, 23:09 CST Dec 5, saved on the waiting page as option b on item 1002 (who may dismiss code scanning alerts in bulk), read from the artifact comment thread: \"1002 b\". Option b as shown: a session dismisses after the owner's grant that names the repo, the folder and the reason. Each dismissal carries a comment; the session then lists what it did. The cost shown with it: a wrong filter dismisses real alerts until someone reopens them one by one (per alert, by hand). Read from the page, not typed to triage. Item 1001 (how repos treat alerts on mockups and other pages that never ship) is still open and decides whether any bulk dismissal is needed; the record code-scanning-non-shipped is written after it.",
+ "quote": "1002 b",
+ "source": "Owner, waiting page item 1002 (code-scanning-bulk-dismiss-who), saved 23:09 CST Dec 5 (artifact comment 24229eb4fa24b7ff).",
+ "status": "open",
+ "supersedes_none": true
+}
