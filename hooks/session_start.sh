@@ -105,9 +105,10 @@ bounded_git() {
 # bounded_fetch <dir>: one quiet, bounded `git fetch` in <dir> that names refs and never prunes or fetches all of
 # origin, so its cost does not grow with the remote's branch count (a prune fetch of a 429-branch remote did not finish
 # in 20 s; one ref takes well under a second). Returns 0 when the refresh ran, else not. The one home for every
-# freshness check below. The first call per checkout runs it; a later call for the same checkout (resolved with pwd -P)
-# returns that status again, so a session start refreshes each checkout once, however many checks ask. The caller must
-# not run it in $( ), or the memo and fetch_target are lost with the subshell.
+# freshness check below. The first call per git store runs it; a later call for the same store returns that status
+# again, so a session start refreshes each store once, however many checks ask. The store is the git common dir
+# (resolved with pwd -P), so linked worktrees of one clone, such as the session's folder and the pin, share one refresh.
+# The caller must not run it in $( ), or the memo and fetch_target are lost with the subshell.
 # The refs come from the remote, not from local refs: one `git ls-remote --symref origin HEAD refs/heads/main refs/heads/stable`
 # names the remote HEAD's target and says whether main and stable exist. Git fails a whole fetch on a refspec the remote lacks, and a
 # local origin/HEAD goes stale when the remote's default is renamed, so a refspec read locally can fail every start.
@@ -126,8 +127,11 @@ fetch_target=""
 fetch_remote_read=""
 bounded_fetch() {
   bf_dir="$1"
-  bf_key=$(cd "$bf_dir" 2>/dev/null && pwd -P)
-  bf_key="${bf_key:-$bf_dir}"
+  bf_key=$(cd "$bf_dir" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)
+  if [ -z "$bf_key" ]; then
+    bf_key=$(cd "$bf_dir" 2>/dev/null && pwd -P)
+    bf_key="${bf_key:-$bf_dir}"
+  fi
   bf_hit=""
   while read -r bf_r bf_k; do
     [ "$bf_k" = "$bf_key" ] && bf_hit="$bf_r"
