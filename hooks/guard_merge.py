@@ -3130,10 +3130,9 @@ def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of
             if unread and DEFAULT_RECORD_BRANCH in destinations:
                 return RECORD_FOLDER_MATCH + unread
             tags = _own_proved_tags(transcript)
-            # A cloud lane (tag proves it) or a local session (no cloud id, so no tag) may push its own handoff; a cloud session with no record may not.
-            from override import remote_session_id
+            # A cloud lane (tag proves it) or a local session (it has no tags) may push its own handoff; a cloud session with no record may not.
             lane = tags is not None and LANE_TAG in tags
-            if ((lane or (tags is None and not remote_session_id())) and len(destinations) == 1 and root
+            if ((lane or (tags is None and not is_cloud())) and len(destinations) == 1 and root
                     and _lane_handoff_holds(args, where, overrides, root, destinations[0], tags)):
                 continue
             return RECORD_LANE_MATCH if lane else RECORD_MATCH
