@@ -1368,7 +1368,8 @@ def case_reorient_survives_undecodable_handoff():
     must not silence the reorient message: it is the only thing that sends the session back to
     its handoff. The premises read as none or unreadable (or are read past the bad byte); the
     rest of the message stays whole. Three paths: compaction with and without a digest, and a
-    fork (which lists every premise)."""
+    fork (which lists every premise, and copies the named handoff to the session's own path: its
+    bytes whole, then one Inherited line, decision precompact-handoff, item 19)."""
     base = HANDOFF_WITH_PREMISES.encode("utf-8")
     variants = (
         ("stray 0xff in the Goal", base.replace(b"Fix the handoff.", b"Fix the \xff handoff.")),
@@ -1408,6 +1409,12 @@ def case_reorient_survives_undecodable_handoff():
                       "file and the session's own handoff path" % label,
                       c.prompt_path() in out and c.handoff_path() in out, why)
                 if mode == "fork":
+                    copy = read_bytes(c.handoff_path())
+                    check("undecodable (%s): the session's own handoff is a copy of the named one, "
+                          "its bytes first, then one Inherited line" % label,
+                          copy is not None and copy.startswith(data)
+                          and copy[len(data):].lstrip(b"\n").startswith(b"Inherited ")
+                          and copy.count(b"Inherited ") == 1, why)
                     check("undecodable (%s): names the handoff to read" % label, old in out, why)
                 else:
                     check("undecodable (%s): says summary facts are notes until checked" % label,
@@ -1421,6 +1428,225 @@ def case_reorient_survives_undecodable_handoff():
                       or {"P2", "P3", "P4", "P5"} <= ids_in(out), why)
             finally:
                 c.cleanup()
+
+
+# --------------------------------------------------------------------------- handoff-inherit
+# A session that continues an earlier session's work starts from a copy of that session's
+# handoff (decision precompact-handoff, item 19). The bin command and the SessionStart reorient
+# after /clear or a fork share one helper, so these cases pin the copy from both ends.
+
+INHERIT_BIN = os.path.join(REPO_ROOT, "bin", "handoff-inherit")
+INHERIT_NOW = "2026-12-06T10:00:00-06:00"  # a synthetic hook clock (LOCAL_TIME_NOW)
+INHERIT_STAMP = b"2026-12-06 10:00 CST"  # the stamp that clock gives, in Central time
+OLD_BYTES = "Goal\n- ship the € report\nLast step: wrote the plan.\n".encode("utf-8")
+
+
+def read_bytes(path):
+    """The file's bytes, or None when it is missing (a dangling link reads as missing)."""
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def handoff_file(c, session_id):
+    return os.path.join(c.cfg, "handoffs", "%s.md" % session_id)
+
+
+def inherit_cli(c, args, env_update=None):
+    """Run bin/handoff-inherit in this case's config dir, on the synthetic clock."""
+    env = c.env()
+    env["LOCAL_TIME_NOW"] = INHERIT_NOW
+    env.update(env_update or {})
+    return subprocess.run([sys.executable, INHERIT_BIN] + list(args), capture_output=True,
+                          text=True, env=env, cwd=c.repo)
+
+
+def is_old_plus_line(copy, old_bytes, old_id, new_id):
+    """True when `copy` is `old_bytes` whole, then exactly one Inherited line: it names the
+    synthetic clock and both ids, and ends with a newline."""
+    if copy is None or not copy.startswith(old_bytes):
+        return False
+    line = copy[len(old_bytes):].lstrip(b"\n")
+    return (line.startswith(b"Inherited " + INHERIT_STAMP + b": ") and line.endswith(b"\n")
+            and line.count(b"\n") == 1
+            and ("session %s." % old_id).encode("utf-8") in line
+            and ("Session %s owns" % new_id).encode("utf-8") in line)
+
+
+def case_clear_reorient_copies_the_pointed_handoff():
+    """/clear: the SessionEnd pointer names the old session; the reorient copies that handoff to
+    this session's own path, bytes whole, then one Inherited line."""
+    c = Case("clearcopy", extra_env={"LOCAL_TIME_NOW": INHERIT_NOW})
+    try:
+        old_id = "sess-clear-old"
+        put_bytes(handoff_file(c, old_id), OLD_BYTES)
+        put(os.path.join(c.cfg, "state", "handoff", "pointers", old_id + ".json"),
+            json.dumps({"session_id": old_id, "cwd": c.repo}))
+        proc = c.run(["--reorient"], {"session_id": c.session_id, "source": "clear",
+                                      "hook_event_name": "SessionStart", "cwd": c.repo})
+        why = "rc=%r stdout=%r stderr=%r" % (proc.returncode, (proc.stdout or "")[-200:],
+                                             (proc.stderr or "")[-200:])
+        check("clear: the reorient exits 0", proc.returncode == 0, why)
+        check("clear: the session's own handoff is a copy of the pointed one, bytes whole, then "
+              "one Inherited line naming both ids",
+              is_old_plus_line(read_bytes(handoff_file(c, c.session_id)), OLD_BYTES, old_id,
+                               c.session_id), why)
+    finally:
+        c.cleanup()
+
+
+def case_reorient_without_session_id_prints_the_copy_command():
+    """With no session id the reorient cannot copy: it prints the command that does, naming the
+    old id, and writes nothing at the empty id's path."""
+    c = Case("noidcmd")
+    try:
+        old_id = "sess-noid-old"
+        put_bytes(handoff_file(c, old_id), OLD_BYTES)
+        put(os.path.join(c.cfg, "state", "handoff", old_id + ".dir"), c.repo)
+        proc = c.run(["--reorient"], {"session_id": "", "source": "fork",
+                                      "hook_event_name": "SessionStart", "cwd": c.repo})
+        out = proc.stdout or ""
+        why = "rc=%r stdout=%r stderr=%r" % (proc.returncode, out[-200:], (proc.stderr or "")[-200:])
+        command = "%s %s" % (os.path.join(c.cfg, "bin", "handoff-inherit"), old_id)
+        check("no session id: the reorient exits 0", proc.returncode == 0, why)
+        check("no session id: the reorient prints the copy command for the old id",
+              command in out, why)
+        check("no session id: no handoff is written at the empty id's path",
+              not os.path.lexists(handoff_file(c, "")), why)
+    finally:
+        c.cleanup()
+
+
+def case_handoff_inherit_copies_bytes_and_adds_the_line():
+    """The command copies the old handoff whole, a full-size one and an empty one, and adds one
+    Inherited line; with one argument the new id is env CLAUDE_CODE_SESSION_ID. The old file keeps
+    its bytes."""
+    c = Case("inhcopy", extra_env={"LOCAL_TIME_NOW": INHERIT_NOW})
+    try:
+        full = OLD_BYTES * 2000  # a full-size handoff, about 100 KB
+        old_id, new_id = "sess-inh-old", "sess-inh-new"
+        put_bytes(handoff_file(c, old_id), full)
+        proc = inherit_cli(c, [old_id, new_id])
+        why = "rc=%r stderr=%r" % (proc.returncode, (proc.stderr or "")[-200:])
+        check("handoff-inherit: a full-size handoff copies with exit 0", proc.returncode == 0, why)
+        check("handoff-inherit: the copy is the full-size bytes whole, then one Inherited line "
+              "naming both ids", is_old_plus_line(read_bytes(handoff_file(c, new_id)), full,
+                                                  old_id, new_id), why)
+        check("handoff-inherit: the old handoff keeps its bytes",
+              read_bytes(handoff_file(c, old_id)) == full, why)
+        empty_old, empty_new = "sess-inh-empty", "sess-inh-empty-new"
+        put_bytes(handoff_file(c, empty_old), b"")
+        proc = inherit_cli(c, [empty_old, empty_new])
+        check("handoff-inherit: an empty handoff copies with exit 0", proc.returncode == 0,
+              "rc=%r stderr=%r" % (proc.returncode, (proc.stderr or "")[-200:]))
+        check("handoff-inherit: an empty handoff's copy is the Inherited line alone",
+              is_old_plus_line(read_bytes(handoff_file(c, empty_new)), b"", empty_old, empty_new),
+              "copy=%r" % read_bytes(handoff_file(c, empty_new)))
+        proc = inherit_cli(c, [old_id], {"CLAUDE_CODE_SESSION_ID": "sess-inh-env"})
+        check("handoff-inherit: with one id, the new id is env CLAUDE_CODE_SESSION_ID",
+              proc.returncode == 0 and is_old_plus_line(read_bytes(handoff_file(c, "sess-inh-env")),
+                                                       full, old_id, "sess-inh-env"),
+              "rc=%r stderr=%r" % (proc.returncode, (proc.stderr or "")[-200:]))
+    finally:
+        c.cleanup()
+
+
+def case_handoff_inherit_refuses_an_existing_file():
+    """An entry already at the new path is refused, exit 1, with the reason on stderr. Neither
+    file changes."""
+    c = Case("inhexists", extra_env={"LOCAL_TIME_NOW": INHERIT_NOW})
+    try:
+        old_id, new_id = "sess-ex-old", "sess-ex-new"
+        mine = b"MINE: this session's own handoff, written before the copy\n"
+        put_bytes(handoff_file(c, old_id), OLD_BYTES)
+        put_bytes(handoff_file(c, new_id), mine)
+        proc = inherit_cli(c, [old_id, new_id])
+        why = "rc=%r stderr=%r" % (proc.returncode, (proc.stderr or "")[-200:])
+        check("handoff-inherit: an existing file at the new path is refused with exit 1",
+              proc.returncode == 1, why)
+        check("handoff-inherit: the refusal names the existing file on stderr",
+              "already exists" in (proc.stderr or ""), why)
+        check("handoff-inherit: the existing file at the new path keeps its bytes",
+              read_bytes(handoff_file(c, new_id)) == mine, why)
+    finally:
+        c.cleanup()
+
+
+def case_handoff_inherit_refuses_a_dangling_link():
+    """A dangling link at the new path is refused, exit 1: the link stays, and the copy never
+    lands at the link's target (a write through the link would create it)."""
+    c = Case("inhdangle", extra_env={"LOCAL_TIME_NOW": INHERIT_NOW})
+    try:
+        old_id, new_id = "sess-dl-old", "sess-dl-new"
+        target = os.path.join(c.root, "not-yet.md")
+        put_bytes(handoff_file(c, old_id), OLD_BYTES)
+        os.makedirs(os.path.dirname(handoff_file(c, new_id)), exist_ok=True)
+        try:
+            os.symlink(target, handoff_file(c, new_id))
+        except (OSError, NotImplementedError) as e:
+            print("SKIP: handoff-inherit dangling link: this platform cannot make a symlink (%s)" % e)
+            return
+        proc = inherit_cli(c, [old_id, new_id])
+        why = "rc=%r stderr=%r" % (proc.returncode, (proc.stderr or "")[-200:])
+        check("handoff-inherit: a dangling link at the new path is refused with exit 1",
+              proc.returncode == 1, why)
+        check("handoff-inherit: the dangling link is left as it is",
+              os.path.islink(handoff_file(c, new_id)), why)
+        check("handoff-inherit: nothing is written at the link's target",
+              not os.path.lexists(target), why)
+    finally:
+        c.cleanup()
+
+
+def case_handoff_inherit_refuses_a_missing_old_handoff():
+    """A missing old handoff is refused, exit 1, naming the session; nothing is written."""
+    c = Case("inhmissing", extra_env={"LOCAL_TIME_NOW": INHERIT_NOW})
+    try:
+        old_id, new_id = "sess-miss-old", "sess-miss-new"
+        proc = inherit_cli(c, [old_id, new_id])
+        why = "rc=%r stderr=%r" % (proc.returncode, (proc.stderr or "")[-200:])
+        check("handoff-inherit: a missing old handoff is refused with exit 1",
+              proc.returncode == 1, why)
+        check("handoff-inherit: the refusal names the missing handoff's session on stderr",
+              ("no handoff for session %s" % old_id) in (proc.stderr or ""), why)
+        check("handoff-inherit: no file is written at the new path",
+              not os.path.lexists(handoff_file(c, new_id)), why)
+    finally:
+        c.cleanup()
+
+
+def case_handoff_inherit_refuses_a_bad_id():
+    """A session id with a path part is refused, exit 1, and nothing lands outside handoffs/."""
+    c = Case("inhbadid", extra_env={"LOCAL_TIME_NOW": INHERIT_NOW})
+    try:
+        old_id, bad_id = "sess-bad-old", "../escape"
+        put_bytes(handoff_file(c, old_id), OLD_BYTES)
+        proc = inherit_cli(c, [old_id, bad_id])
+        why = "rc=%r stderr=%r" % (proc.returncode, (proc.stderr or "")[-200:])
+        check("handoff-inherit: a bad session id is refused with exit 1", proc.returncode == 1, why)
+        check("handoff-inherit: the refusal names the id rule on stderr",
+              "letters, digits" in (proc.stderr or ""), why)
+        check("handoff-inherit: nothing is written outside the handoffs folder",
+              not os.path.lexists(os.path.join(c.cfg, "escape.md")), why)
+    finally:
+        c.cleanup()
+
+
+def case_handoff_inherit_refuses_equal_ids():
+    """The same id for the old and the new session is refused, exit 1: the file is the session's own."""
+    c = Case("inhsame", extra_env={"LOCAL_TIME_NOW": INHERIT_NOW})
+    try:
+        same = "sess-same"
+        put_bytes(handoff_file(c, same), OLD_BYTES)
+        proc = inherit_cli(c, [same, same])
+        why = "rc=%r stderr=%r" % (proc.returncode, (proc.stderr or "")[-200:])
+        check("handoff-inherit: equal ids are refused with exit 1", proc.returncode == 1, why)
+        check("handoff-inherit: the refusal says the ids are the same", "the same" in (proc.stderr or ""), why)
+        check("handoff-inherit: the handoff keeps its bytes", read_bytes(handoff_file(c, same)) == OLD_BYTES, why)
+    finally:
+        c.cleanup()
 
 
 def case_nudge_points_at_step4():
@@ -3898,6 +4124,14 @@ def main() -> int:
     case_reorient_premise_lines_survive_odd_text()
     case_reorient_flags_missing_premises()
     case_reorient_survives_undecodable_handoff()
+    case_clear_reorient_copies_the_pointed_handoff()
+    case_reorient_without_session_id_prints_the_copy_command()
+    case_handoff_inherit_copies_bytes_and_adds_the_line()
+    case_handoff_inherit_refuses_an_existing_file()
+    case_handoff_inherit_refuses_a_dangling_link()
+    case_handoff_inherit_refuses_a_missing_old_handoff()
+    case_handoff_inherit_refuses_a_bad_id()
+    case_handoff_inherit_refuses_equal_ids()
     case_nudge_points_at_step4()
     case_premise_kinds_one_home()
     case_premise_strength_comes_from_kinds()
@@ -3966,8 +4200,26 @@ def main() -> int:
     return 0
 
 
+def run_named(names):
+    """`python hooks/test_precompact_handoff.py <case> ...`: run only the named cases, so one
+    case can be shown red or green without the minutes of the full run."""
+    for name in names:
+        fn = globals().get(name)
+        if not (name.startswith("case_") and callable(fn)):
+            check("named case %s exists" % name, False, "this file has no case of that name")
+            continue
+        fn()
+    if FAILED:
+        print()
+        print("test_precompact_handoff FAIL: %d failing check(s)" % len(FAILED))
+        return 1
+    print()
+    print("test_precompact_handoff PASS: named cases right")
+    return 0
+
+
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        sys.exit(run_named(sys.argv[1:]) if sys.argv[1:] else main())
     finally:
         shutil.rmtree(RUN_FOLDER, ignore_errors=True)
