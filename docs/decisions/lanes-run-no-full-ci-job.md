@@ -77,7 +77,7 @@ Pick 3, the pre-slot CI step list (the one home of the list; Sim Manager's pick,
 
 Pick 4, the guard: rule `agent-full-lint` (`agent_full_lint_hit` in `hooks/guard_stream.py`, called from `judge_shell` in `hooks/guard.py`) refuses three spellings from an agent only: `cheap-lints` with no `--diff`, `merge <N> --fast-checks`, and `ci-job ... --lint`. The session's own call passes. Text that only names a command is no call: a quoted string, a heredoc body, a comment. The remedy names `bin/cheap-lints --diff <the PR's base>` and names no refused flag. The builder and test-author files name the same narrow form. Cost: the guard reads each agent shell call as text, and starts no process.
 
-Why: a full local run per lane proves again what the batch run proves, and costs a lane its time. A fixture that copies a changed file is caught by the batch run, and the fixtures now copy what git tracks, so a new shared module no longer breaks them. A case that extends the case that covers the behaviour (decision `test-practices` P12, extend before add) sits in a suite the lane's diff picks, so the lane's lint proves it without a full run.
+Why: a full local run per lane proves again what the batch run proves, and costs a lane its time. A fixture that copies a changed file is caught by the batch run, and the fixtures now copy what git tracks, so a new shared module no longer breaks them. A case that remolds the case that covers the behaviour (decision `test-practices` P12, remold before add) sits in a suite the lane's diff picks, so the lane's lint proves it without a full run.
 
 Check: `lint/test_ci_job.py` class `ScopeLint`
 

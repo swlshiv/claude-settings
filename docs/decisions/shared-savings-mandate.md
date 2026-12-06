@@ -10,6 +10,7 @@ Record's own summary, not the owner's words: one shared home for each job and ca
 2. The owner approved the record and a short pointer to it. Relayed owner ruling: owner chat, Nov 28 20:08 CST, pick 11a on the owner's waiting page, "approved": "The record, plus that short pointer". Relayed by the Sim Manager session. The pointer is one sentence in root `CLAUDE.md`, under rule `building-one-home-per-capability`.
 3. The owner typed "yes" in the Roles lane session at Nov 28 20:11 CST. It confirmed pick 11a for the pointer in this change. Relayed by the coordinator, which checked it in that session.
 4. The owner confirmed the summary this outline comes from. Relayed owner ruling: Nov 28 17:22 CST, via the Sim Manager session.
+5. Parts 1-2 of step R29 are granted (outline item 9). Owner, Dec 5 18:16 and 18:17 CST, in The owner's words. The grant covers both parts. Our reading, not the owner's words: the refuter asks "does this job already exist, here or in another repo?", and a builder's "none" searches other repos too.
 
 The record's outline, drawn from the summary the owner confirmed (Nov 28 17:22 CST). Its wording is the record's own:
 
@@ -21,7 +22,7 @@ The record's outline, drawn from the summary the owner confirmed (Nov 28 17:22 C
 6. It is a concept, not a pattern. Narrow checks are backstops only.
 7. No size budget and no growth check. Fix it where new rules are written.
 8. Each part is mechanized in a hook, a check or a judge. A handoff line alone does not count.
-9. Parts 1-2 of step R29 (`docs/plans/restart-plan.md`) wait for the owner's grant, option R1 of question 48. Part 1 looks back across repos for the same job built twice. Part 2 has the plan refuter ask "does this job already exist?" before a build starts. The where-else judge is the in-repo part only: it reads one repo's landed rulings.
+9. Parts 1-2 of step R29 (`docs/plans/restart-plan.md`) are granted (owner, 18:16 and 18:17 CST, Dec 5, 2026; The ruling, item 5). Part 1 looks back across repos for the same job built twice. Part 2 has the plan refuter ask "does this job already exist, here or in another repo?" before a build starts. A builder's "none" also searches other repos, so the search covers both inside claude-settings and across repos. In a cloud session that other-repo search is unknown. A child repo proposes building a shared job in claude-settings and names the savings. Step `shared-job-finder` (on `origin/roadmap`) follows `item-search-reads-code` (PR 4383: item-search reads every text file in a searched folder). The where-else judge is the in-repo part only: it reads one repo's landed rulings. The concept of prior work has one home: decision `check-before-add`.
 10. The rulings behind these clauses are listed under The owner's words.
 
 ## The owner's words
@@ -46,6 +47,7 @@ Times are CST. Each quote is the owner's text as written, typos included, except
 - Nov 26 15:55:40: "just ur handoff isn't enough, it shd be in ur list of open work for us to brain storm and evneutally land a mechanizable purpose of a concept -- basically, the "culture" my claude ought to operate with"
 - Nov 26, about 16:44 to 16:59, secondhand, relayed by the Degen coordinator session. The raw quote is UNKNOWN. As relayed: "EXTREMELY frustrating". It concerns the case for one shared venv per lockfile hash.
 - Nov 28 16:46:52: "my real "ruling" is the outcome -- isn't it? Which is just cheap, fast, efficient, accurate, effective merging?" The same message asks "did my ask of ever mandating stuff like concepts like "shared savings" ever land?"
+- Dec 5 18:16 and 18:17, two messages: "oh great idea, yes it should be if we're in a child repo it should see shared benefits and even suggest that the creation of the concept be in claude-settings itself with the shared savings identified" and "agreed, even claude-settings itself may have built silos that are to be broken down yanno so it should be both internal+external"
 
 ## What exists
 
@@ -67,12 +69,11 @@ Times are CST. Each quote is the owner's text as written, typos included, except
 
 ### Undecided (the record's open questions)
 
-1. R1, parts 1-2 of step R29: the cross-repo look-back and the refuter read, which the plan words as "does this job already exist?" Not granted. The owner approved R2 only.
-2. Is the record a decision, a principle, or a rule? Question 48's R2 asked for a decision record. It is filed as one, with `Kind: process`. The owner has not ruled on the kind.
-3. Do the speed terms (Nov 11 11:12, Nov 14 20:17, Nov 20 10:23 and 13:02 CST) and the outcome terms (Nov 26 00:50 and Nov 28 16:46 CST) become one sentence? Where does "cheap" (Nov 28 16:46 CST) rank against "fast"?
-4. Does the owner's "culture" item (Nov 26 15:55 CST: "the "culture" my claude ought to operate with") fall under this record, or get its own?
-5. What is the mechanized form? Candidates: the where-else judge widened across repos, the refuter read, or both.
-6. Does waiting-page item 814's "A yes" (Nov 13 23:31:35 CST) cover only the print-only judge? UNKNOWN. Triage read it that way without checking.
+1. Is the record a decision, a principle, or a rule? Question 48's R2 asked for a decision record. It is filed as one, with `Kind: process`. The owner has not ruled on the kind.
+2. Do the speed terms (Nov 11 11:12, Nov 14 20:17, Nov 20 10:23 and 13:02 CST) and the outcome terms (Nov 26 00:50 and Nov 28 16:46 CST) become one sentence? Where does "cheap" (Nov 28 16:46 CST) rank against "fast"?
+3. Does the owner's "culture" item (Nov 26 15:55 CST: "the "culture" my claude ought to operate with") fall under this record, or get its own?
+4. What is the mechanized form? Candidates: the where-else judge widened across repos, the refuter read, or both. Parts 1-2 are granted (outline item 9), so both are in scope.
+5. Does waiting-page item 814's "A yes" (Nov 13 23:31:35 CST) cover only the print-only judge? UNKNOWN. Triage read it that way without checking.
 
 ### Unknown
 

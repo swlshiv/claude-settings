@@ -69,5 +69,7 @@ One Opus call per plan, at high effort (unmeasured). No file, timer, process or 
 A refuter on Opus is allowed. A reviewer on Opus is still refused. The agent brief treats the
 refuter as read-only.
 
+The concept of prior work has one home: decision `check-before-add`.
+
 Kind: process
 Home: rule:roles-plan-gets-refuter
