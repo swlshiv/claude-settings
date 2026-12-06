@@ -1,5 +1,7 @@
 {
   "added": "2026-12-05T23:23:05-06:00",
+  "choice": "a",
+  "closed": "2026-12-06T14:31:26-06:00",
   "context": "Goal: a repo that pins the tool at main's newest commit is not marked red for a gap that fixes itself.\nProblem (rule): stable (origin/stable) moves on each green main push run, so it lags main by tens of minutes after a merge (the last 12 main push runs took 15 seconds to 50 minutes; 5 were cancelled). A repo that pins main's newest commit reads as ahead of stable in that gap. Main's bin/ste-changed has no stable compare: it diffs the pin against this copy and exits 3 on drift. PR 3551, which had the compare, is still an open draft, 22 commits, last updated Dec 2, based on Nov 15.\nBased on (notes): an audit agent's read at 23:21 CST, not rechecked: the old reply's \"32 commits behind\" is not verified; the ruling's words \"compare to the stable branch head\" were added after your saved pick, which had no note.\nDeparts from: main marks a pin that differs from this copy as drift (exit 3) \u2014 option a passes an ahead pin once main has that commit.\nWaiting on: PR 3551 waits on this; nothing else is stopped.\nYour saved answer, Dec 05 23:39 CST: none of these. Your note: \"does this pr still matter? i haven't heard this asked to me in ages? i feel like A's the right answer and/or i cant understand the problem with B? can you ask sim manager\" (kept here when triage reopened this item at your word on item 1013; the saved record is in the waiting copy in git).\nGrouped with item 1004: both settle what the lane lint proves before a merge.",
   "group": "lane-lint-proof",
   "home": "step lane-lint-pin-ahead-of-stable",
@@ -27,8 +29,8 @@
   "rank": 10,
   "recommended": "a",
   "ref": "Replaces stale item 954 (pin-ahead-of-stable); audit read of origin/main c2448fea at 23:21 CST Dec 5; consultant relay 21:45 CST Nov 17 (pull request 3551); ruling own-727-a-pin-tree-drop-pinned",
-  "replied": "2026-12-06T12:52:00-06:00",
-  "reply": "The context you asked for, from the Windows lane (it checked its own inbox, your words verified line by line, 12:50 CST; relayed to me). Dec 3, 10:54 CST, you: \"i thought stable comes from a complete run of main though like the whole value of stable is its like battletested tried and true?\". 11:04 CST, you: \"should probably be both right? cheapening/speeding the full run while also requiring it in the background in the interim? i could swear this exists\". 11:46 CST, ruling 70a, you: \"approved\" on Windows' option: first make the full run green and faster; stable keeps following push runs until then; then switch stable to full runs only (docs/decisions/stable-branch.md :40-50; the second half is not built). 13:05 CST, you: \"id say for now still just the overnight run\" and \"i have plans for expanding but ask me them later\" (how the full run starts); those plans were never asked and are still owed to you. Today stable still moves on a green push or daily run of main (.github/workflows/stable.yml :24-30). Windows found nothing on this after 13:13 CST Dec 3. Your 10:54 and 11:04 remarks are not in main's record; Windows suggests adding them to stable-branch.md as context for 70a. Still open on this item: whether PR 3551 still matters, which the Sim Manager is answering. Pick again when you have both.",
+  "replied": "2026-12-06T14:31:26-06:00",
+  "reply": "Closed at your pick, option A, saved 14:28 CST Dec 6. You asked whether this was not resolved: it is. Option A itself closes PR 3551 and adds the small fix, so the Sim Manager's answer on whether PR 3551 matters is not needed; my \"pick again when you have both\" line was wrong to hold it. Filed as ruling own-1007-a-pass-ahead-pin-close-3551. Next: the Mac lane closes PR 3551 and archives its branch; step lane-lint-pin-ahead-of-stable is a small build (3 to 6 lines in bin/ste-changed, two flipped tests and one new case in lint/test_ci_job.py), low priority.",
   "repo": "swlshiv/claude-settings",
   "short": "Pin ahead of stable",
   "shown": [
@@ -43,7 +45,7 @@
       "label": "Accept the false red in the lag and close PR 3551"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "A repo's pin is ahead of stable for a while after each main merge: accept a false red, or pass it?",
   "why": "Nothing is blocked or red today, so it is low priority; a is the right rule, and PR 3551 as written should not merge."
 }

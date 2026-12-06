@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-06T14:11:25-06:00",
+  "context": "Goal: a red lane lint cannot merge in a private child repo.\nProblem (rule): joyous PR 101 merged at 13:03 CST Dec 6 under stamp requiredChecks \"none\" with its lane lint red (zizmor); joyous has no Actions runs (checks.yml is dispatch-only), so the merge tool read nothing. Whether anyone ran the lane lint before the merge is unread. The stamp value is a rule that governs five repos, so it is yours to set.\nBased on (ruling): decision private-repos-no-ci (Nov 24): \"none\" names no required check and reads no run, so a head with no check reads green. It was the consultant's undoable pick, not your ruling, so I treat it as an argument. The outcome it protected: private repos with no CI are not blocked from merging. What protects a red lint now: nothing on a local merge.\nBased on (read): an audit of origin/main (Explore, sonnet, 14:09 CST; not re-read by me): \"first-proof\" fits a repo with no Actions runs and fails closed. A repo with no runs reads pending, so the merge refuses until an owner-authored lane-lint PASS comment names the live head (merge/merge.py:6985-7067, :7276-7292; FIRST_PROOF :362-371); `\"none\"` sets green before any read (:7040). A cloud merge already needs the PASS regardless of the stamp (:7936); a local session such as the Coordinator does not. Stamp read from each child's own .github/stamp.json (:3386-3395). All five private stamps read \"none\" on the local clones.\nDeparts from: main \u2014 private children stamp \"none\" and a merge reads no check \u2014 option a moves them to \"first-proof\", so a merge needs a lane-lint PASS on the live head.\nWaiting on: nothing stopped; on b nothing changes in the five repos until the ideated choice comes back; step pushdown-runs-child-lane-lint waits on this (it may be replaced), and the Coordinator acts on your pick.\nYour saved answer, Dec 06 14:28 CST: none of these. Your note: \"i think B needs more ideating before showing it as the alternative option and letting me decide on here\". Option b now means: hold, ideate the alternatives, and bring you the choice; the old b (keep none and push the lint down) is one idea for that list, not shown as the alternative.",
+  "home": "step pushdown-runs-child-lane-lint",
+  "kind": "decision",
+  "n": 1025,
+  "options": [
+    {
+      "gain": "A lane lint that fails can no longer merge in a private repo, which is what happened on joyous PR 101; it may replace step pushdown-runs-child-lane-lint entirely.",
+      "how": "Each repo's .github/stamp.json changes (one setup PR per repo). A merge then needs a lane-lint PASS comment naming the live head, posted by `merge --lane-lint N`, because a repo with no Actions runs never shows a green rollup. A red lint (zizmor) cannot merge.",
+      "id": "private-children-first-proof",
+      "key": "a",
+      "label": "Move the five private child repos (q_max, degen, home, ios-adblock, joyous) from stamp requiredChecks \"none\" to \"first-proof\"",
+      "lose": "Every merge in the five repos needs one lane-lint run and its PASS comment (the cost per merge is unmeasured); five stamp PRs; it reverses the Nov 24 pick of decision private-repos-no-ci."
+    },
+    {
+      "gain": "You choose among options that were thought through, not a thin alternative.",
+      "how": "Nothing changes in the five repos meanwhile. An ideation lane lists the alternatives (for example keep none and push the lint down, a lighter check, or one shared lint job) with each one's gain and lose, and triage brings you the choice. Step pushdown-runs-child-lane-lint stays not build-ready.",
+      "id": "keep-none-and-push-lint-down",
+      "key": "b",
+      "label": "Hold: ideate the alternatives to first-proof first, then bring you the choice",
+      "lose": "The gap stays open meanwhile: a red lane lint can merge in a private repo, as joyous PR 101 did.",
+      "note": "Now means: hold and ideate. It was 'keep none and push the lint down'; you asked for more ideating first."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 6,
+  "recommended": "a",
+  "ref": "step pushdown-runs-child-lane-lint; step ci-job-runs-remote-cites; decision private-repos-no-ci; joyous PR 101",
+  "repo": "swlshiv/claude-settings",
+  "short": "Private repos: first-proof",
+  "shown": [
+    {
+      "id": "private-children-first-proof",
+      "key": "a",
+      "label": "Move the five private child repos (q_max, degen, home, ios-adblock, joyous) from stamp requiredChecks \"none\" to \"first-proof\""
+    },
+    {
+      "id": "keep-none-and-push-lint-down",
+      "key": "b",
+      "label": "Keep \"none\" and build step pushdown-runs-child-lane-lint instead"
+    }
+  ],
+  "status": "open",
+  "title": "Should private child repos move from stamp requiredChecks \"none\" to \"first-proof\" so a red lane lint cannot merge?",
+  "why": "It puts the check in the merge tool's own gate for every private repo and closes the joyous PR 101 gap, at the cost of one lane-lint PASS per merge."
+}

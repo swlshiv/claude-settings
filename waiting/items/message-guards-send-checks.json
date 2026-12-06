@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-06T13:58:45-06:00",
+  "context": "Goal: a message to a busy session is sent once, and a legitimate message to another session is not refused.\nProblem (rule): the plan changes two guards that refuse sends (the feedback guard on queued sends, and a shared remedy line), so it needs your go before any build. The message-guards lane (the Coordinator told it to send its open pick to the page writer) asked me to put it here; the full plan is message-guards-plan-v2.md in the shared notes folder (not read by me).\nBased on (ruling): your 13:20 CST Dec 6 words, typed in the Mac lane: you want a plan and your decisions first on the send checks and the guards that block routing; your 13:56 CST Dec 6 words, typed in the lane's chat: do stage 0 (classify the 159 mid-task refusals) first and plan the routes. Both as the lane relays them; not re-read by me.\nBased on (read): the lane's read of lint/report_guard.py:1879 (a queued send counts on a same-turn check-in or the target's later reply) and hooks/feedback_guard.py:856 (a queued send is still ignored); roadmap step repo-item-counts-queued-send is todo and is this change. Not re-read by me.\nDeparts from: main \u2014 for lane 1, a queued send never clears a repo or page item \u2014 it clears on the target's reply, or on a fired check-in followed by one escalation to the parent or owner; the feedback guard's three refusals name all three send tools through one shared remedy line.\nWaiting on: lane 2 starts once the lane confirms it changes remedy text only; lane 1 builds nothing until you approve its plan; the lane's lean was option a.\nYour saved answer, Dec 06 14:29 CST: none of these. Your note: \"Lane 2 feels like a no brainer to get started on building as it's just beneficial, correct? that has my approval then if so, lane 1 i need a plan on\". Answer: by the lane's own description lane 2 only changes the text of the feedback guard's three refusals, one shared remedy line naming the route instead of all three send tools; it refuses nothing new and lets nothing new through. I have not read the plan or the code, so your approval stands on that condition: the message-guards lane confirms the change touches the remedy text only and no refusal's verdict, then builds it. Lane 1 (a queued send clears on the target's reply, or on a fired check-in plus one escalation) changes a verdict, so it gets a plan from you first.",
+  "home": "step repo-item-counts-queued-send",
+  "kind": "decision",
+  "n": 1024,
+  "options": [
+    {
+      "gain": "Refusals name the route now; you see lane 1's plan before a guard that refuses sends changes.",
+      "how": "Lane 2: the feedback guard's three refusals share one remedy line that names the route instead of all three send tools; the lane builds it now. Lane 1: the lane writes a plan (cases, tests, how delivery is trusted on a fired check-in plus one escalation, what the 159 mid-task refusals show) and brings it to you; nothing is built for lane 1 until you approve it. Mid-task narrowing (stage 1) waits for stage 0's counts as a separate item.",
+      "id": "build-lanes-one-and-two-now",
+      "key": "a",
+      "label": "Build lane 2 now (your approval, on the condition above); plan lane 1 first and bring you the plan before it is built",
+      "lose": "Resends continue until lane 1 is planned, approved and built; lane 2 still needs tests and a review of its diff.",
+      "note": "Now means: your 14:29 CST split, lane 2 yes, lane 1 plan first. It was 'build lanes 1 and 2 now'."
+    },
+    {
+      "gain": "No guard change before the evidence.",
+      "how": "Stage 0 classifies the 159 mid-task refusals and settles the mailbox order; the two lanes are built after that evidence.",
+      "id": "wait-for-stage-zero-counts",
+      "key": "b",
+      "label": "Wait for stage 0's counts and the mailbox order first",
+      "lose": "The resend fix waits."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 11,
+  "recommended": "a",
+  "ref": "step repo-item-counts-queued-send; lint/report_guard.py:1879; hooks/feedback_guard.py:856; message-guards plan v2",
+  "repo": "swlshiv/claude-settings",
+  "short": "Send checks: build or wait",
+  "shown": [
+    {
+      "id": "build-lanes-one-and-two-now",
+      "key": "a",
+      "label": "Build lanes 1 and 2 now: a queued send clears on the target's reply or a fired check-in plus one escalation, and one shared remedy line names the route"
+    },
+    {
+      "id": "wait-for-stage-zero-counts",
+      "key": "b",
+      "label": "Wait for stage 0's counts and the mailbox order first"
+    }
+  ],
+  "status": "open",
+  "title": "Lane 2 (one shared remedy line) is approved to build; lane 1 (a queued send counts as a clear) gets a plan first. Does that stand, or wait for stage 0's counts?",
+  "why": "It follows your split: the remedy-line change starts, and the change that alters what a guard refuses waits for your approval of its plan."
+}

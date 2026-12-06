@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-06T14:31:26-06:00",
+  "context": "Goal: tagging closed pull requests lands once, for every repo, so a reader can find lost work.\nProblem (rule): you picked option A on item 1019 (a pointer line on each closed superseded PR), which answers question 6 of my eight only. I do not know your answer on the other seven (what a tag is for, where the truth lives, whether open and merged PRs get a status, the words, the date floor, what a tag changes, who keeps it true), and the one decision for every repo waits on them. It is your rule for every repo, so it is yours to set.\nBased on (ruling): your 14:28 CST Dec 6 pick own-1019-a-pointer-on-superseded; decision pr-ledger (questions 36 to 38: no label from idle time; PRs closed before Nov 14 stay unknown; a draft with no hold label shows no label); your 13:28 CST rulings own-1018-a-one-home-pr-tagging and own-1019-research-tagging-first.\nBased on (read): my leans, written 13:36 CST from a Sonnet audit of origin/main, origin/roadmap and PRs by number (not re-read since): 1 a tag answers only 'does this closed PR hold work no other PR carries?'. 2 the tag file on the record branch is the truth for the backfill; labels stay unwritten until you open the gate (question 37). 3 open and merged PRs get no status (rule pr-ledger.md:129-134), so mailaudit's `live` is not a status. 4 words: wrapped, superseded, dead-end, unknown, plus `lost` (closed unmerged, work no other PR carries); drop `live`; stop using replaced, duplicate and wontfix as statuses. 5 floor: your one month, Nov 6, in files of 100, newest first. 7 a tag changes nothing, except that a `lost` row feeds step bulk-close-needs-ledger. 8 each row carries its read date and the PR's state then; a reopened PR drops its closed word on the next read. Child-repo prose for degen, joyous, banchi, q_max, home and ios-adblock was not read.\nDeparts from: main's built tagging has the write gate shut, no PR carries a label and `live` conflicts with its rule \u2014 option a files one decision that sets all eight answers for every repo.\nWaiting on: item 1005 (the Windows haiku tagging run) waits for this; Mailaudit Triage keeps to tag files only; nothing else is stopped; a record-writer files the decision after your pick.\nGrouped with items 1005 and 1018: one rule for tagging pull requests in every repo.",
+  "group": "pr-tagging-one-rule",
+  "home": "step ledger-tag-prs-haiku-sets-of-100",
+  "kind": "decision",
+  "n": 1026,
+  "options": [
+    {
+      "gain": "The one rule lands now, and items 1005 and the tagging run can start.",
+      "how": "A record-writer pull request files one decision in claude-settings with all eight answers (question 6 is your pointer line). Each repo cites it. Mailaudit Triage re-maps its 74 PRs to the words; nothing is written to GitHub. Say 'a except N' in a note to change one.",
+      "id": "take-leans-on-seven",
+      "key": "a",
+      "label": "Take my leans on questions 1 to 5, 7 and 8, and file one decision for every repo with your pointer-line pick",
+      "lose": "The rule is set before the child repos' prose is read; a clash found later means a rewrite."
+    },
+    {
+      "gain": "No rule that a child repo already contradicts.",
+      "how": "One Explore read per repo (access added with add_repo) lists what each already says about tagging PRs; triage brings you the clashes with my leans before anything is filed.",
+      "id": "read-child-repos-first",
+      "key": "b",
+      "label": "Read the child repos' tagging prose first (degen, joyous, banchi, q_max, home, ios-adblock), then bring you the result",
+      "lose": "The decision and the tagging run wait for the reads (cost unmeasured); one more item for you."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 3,
+  "recommended": "a",
+  "ref": "step ledger-tag-prs-haiku-sets-of-100; decision pr-ledger; items 1005, 1018, 1019",
+  "repo": "swlshiv/claude-settings",
+  "short": "Tagging: the other seven",
+  "shown": [
+    {
+      "id": "take-leans-on-seven",
+      "key": "a",
+      "label": "Take my leans on questions 1 to 5, 7 and 8, and file one decision for every repo with your pointer-line pick"
+    },
+    {
+      "id": "read-child-repos-first",
+      "key": "b",
+      "label": "Read the child repos' tagging prose first (degen, joyous, banchi, q_max, home, ios-adblock), then bring you the result"
+    }
+  ],
+  "status": "open",
+  "title": "Do you take my leans on the other seven tagging questions, now that you picked the pointer line (question 6) on item 1019?",
+  "why": "Item 1019 gave my leans, you picked only the pointer line, and the leans on the rest were not objected to; a revisable decision costs less than another wait."
+}

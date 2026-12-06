@@ -1,0 +1,59 @@
+{
+  "added": "2026-12-06T13:52:13-06:00",
+  "context": "Goal: a missing tool is never a quiet skip on any machine, with one list of required tools that every repo follows.\nProblem (rule): Windows' prior-work search found that PR 3975 (a check at session start and at the ready mark) conflicts with your 11:05 CST ruling in decision tool-pins (option a, \"approved\", docs/decisions/tool-pins.md:14): CI judges its tools on the daily run, and \"session start, the ready mark and the merge add nothing\". Your 13:21 CST words (own-missing-tool-not-a-thing) say a missing tool should not be a thing at all. I cannot tell whether the old ruling still protects anything; unmeasured. It is your ruling, so only you can keep or reverse it.\nHow options a and c differ (your 14:28 CST question): both keep CI as the judge and add the one list of required tools, a CI first-step probe and installers that install or stop loudly. The only difference is the ready mark. Option a checks tools nowhere else, so PR 3975 is closed. Option c also probes the list when a lane is marked ready (PR 3975 without its session-start part), so a lane on a machine missing a tool stops before ready, not at the daily CI run. Option b adds session start on top of c. So a is CI only, c is CI plus the ready mark, b is CI plus the ready mark plus session start. Option a keeps your 11:05 CST ruling; b and c reverse it (c only for the ready mark).\nBased on (ruling): decision tool-pins, your 11:05 CST option a (the ruling quoted above); own-missing-tool-not-a-thing, 13:21 CST Dec 6, relayed by the Mac lane.\nBased on (read): his words, typed in the Mac lane's chat at 14:23 CST Dec 6 and relayed by the lane: \"i strongly disgere with session start as there seem to be problems with session start (ask coordinator about them )\". A view on PR 3975's session-start part, not a pick on this item, so I filed no ruling; the problems he means are unread (the Mac lane asked the Coordinator). The Mac lane also found PR 3975's body cites only his 15:33 CST Nov 25 words about the ready mark (fb-1533-2); session start is the lane's own addition and the 11:05 CST ruling excluded it.\nBased on (read): Windows' prior-work search (mail 3cc59f171e76, 13:50 CST Dec 6), relayed by the Mac lane; not verified by me. The same read found lint/code_check_standard.json:2 as a second pin home, and that no record lists required tools per platform.\nDeparts from: main's tool-pins judges only the pinned tools (python and git in .tool-versions) on the daily CI run \u2014 option a adds one list of every required tool per platform, a CI first-step probe and installer stops; option b also probes at session start and the ready mark; option c probes at the ready mark only.\nWaiting on: nothing stopped; step windows-arms-derive-reach-table waits on this before PRs 3968, 3975 and 3982 are ordered, and the Mac lane and Windows act on your pick.",
+  "home": "step windows-arms-derive-reach-table",
+  "kind": "decision",
+  "n": 1020,
+  "options": [
+    {
+      "gain": "No conflict with your ruling and no check at each session start; a missing tool becomes a CI failure or an installer stop, never a quiet skip.",
+      "how": "Extend decision tool-pins into the one home: one list of every required tool per platform (jq, gh, node, npm, pipx, bash, pwsh and the code-check tools). One CI first step probes it and fails red; the installers install per user or stop loudly. PR 3975 (session start and ready mark) is closed; PRs 3968 and 3982 (CI wiring) land.",
+      "id": "ci-judges-tools-installers-and-list",
+      "key": "a",
+      "label": "Keep the 11:05 CST ruling: CI alone judges tools; add the required-tools list, a CI first-step probe and installers that install or stop loudly; close PR 3975",
+      "lose": "A machine missing a tool is found by CI (the daily run) or by an installer, not at session start; whether that is soon enough is unmeasured. PR 3975's roughly 76 test methods are not used."
+    },
+    {
+      "gain": "A missing tool shows at once on the machine that lacks it, which is closest to your 'a missing tool should firstly just not be a thing'.",
+      "how": "The probe of the one list also runs at session start and at the ready mark (PR 3975, narrowed to required tools), besides the CI first step; decision tool-pins line 14 is rewritten.",
+      "id": "reverse-ruling-for-required-tools",
+      "key": "b",
+      "label": "Reverse the ruling for required tools: probe the list at session start and the ready mark too, and land PR 3975 narrowed to that list",
+      "lose": "It reverses your 11:05 CST ruling, so it needs your word; a check at every session start (cost unmeasured); a guard change needs up to three review rounds."
+    },
+    {
+      "gain": "It follows his 14:23 CST view against session start and keeps the ready-mark check his 15:33 CST Nov 25 words asked for (fb-1533-2); a missing tool still stops a lane before ready.",
+      "how": "The probe of the one list runs in the CI first step and at the ready mark (PR 3975 without its session-start part); installers install or stop loudly; decision tool-pins line 14 is rewritten for the ready mark only.",
+      "id": "ready-mark-check-only",
+      "key": "c",
+      "label": "Keep the ready-mark check and drop session start: probe the list at the ready mark and in CI, land PR 3975 narrowed to that",
+      "lose": "It reverses the 11:05 CST ruling for the ready mark, so it needs your word; the check at the ready mark costs a run (unmeasured); a guard change needs up to three review rounds."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 5,
+  "recommended": "a",
+  "ref": "step windows-arms-derive-reach-table; decision tool-pins; PRs 3968, 3975, 3982",
+  "repo": "swlshiv/claude-settings",
+  "short": "Tool check at session start",
+  "shown": [
+    {
+      "id": "ci-judges-tools-installers-and-list",
+      "key": "a",
+      "label": "Keep the 11:05 CST ruling: CI alone judges tools; add the required-tools list, a CI first-step probe and installers that install or stop loudly; close PR 3975"
+    },
+    {
+      "id": "reverse-ruling-for-required-tools",
+      "key": "b",
+      "label": "Reverse the ruling for required tools: probe the list at session start and the ready mark too, and land PR 3975 narrowed to that list"
+    },
+    {
+      "id": "ready-mark-check-only",
+      "key": "c",
+      "label": "Keep the ready-mark check and drop session start: probe the list at the ready mark and in CI, land PR 3975 narrowed to that"
+    }
+  ],
+  "status": "open",
+  "title": "Does your 11:05 CST ruling that only CI judges tools still stand, now that PR 3975 would check at session start?",
+  "why": "It keeps your ruling and still ends the quiet skips: the list, the CI probe and the installer stops cover every machine without a check at each session start."
+}

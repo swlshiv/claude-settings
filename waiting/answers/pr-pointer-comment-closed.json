@@ -1,8 +1,9 @@
 {
-  "at": "2026-12-06T19:28:04.034Z",
-  "choice": "none",
+  "at": "2026-12-06T20:28:48.415Z",
+  "choice": "a",
   "item": "pr-pointer-comment-closed",
-  "label": "none of these",
+  "label": "A: Allow one pointer line on each closed superseded PR, naming the replacing PR",
   "n": 1019,
-  "note": "first check all the prose rulings on pr tagging + open/draft/closed/merged PRs on this tagging concept before just giving me mailaudits pitch, after having all that detail, determine what gaps there are if any and ask me more educated plan questions on tagging as the concept so it lands thoroughly for all repos "
+  "note": "",
+  "optionId": "pointer-on-superseded-only"
 }

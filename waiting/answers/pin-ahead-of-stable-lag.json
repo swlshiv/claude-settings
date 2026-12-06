@@ -1,8 +1,9 @@
 {
-  "at": "2026-12-06T18:41:59.122Z",
-  "choice": "none",
+  "at": "2026-12-06T20:28:48.415Z",
+  "choice": "a",
   "item": "pin-ahead-of-stable-lag",
-  "label": "none of these",
+  "label": "A: Pass an ahead pin once main has that commit",
   "n": 1007,
-  "note": "\"stable (origin/stable) moves on each green main push run,\" i remember discussing with the windows whether or not stable moves should occurs after a full run of all jobs of main or just a push -- i need that context first please ask it for it (it may have to go through its transcript as it may have forgotten)"
+  "note": "\"Your 10:54 and 11:04 remarks are not in main's record; Windows suggests adding them to stable-branch.md as context for 70a. Still open on this item: whether PR 3551 still matters, which the Sim Manager is answering. Pick again when you have both.\"  has this not been rsolved???",
+  "optionId": "pass-ahead-pin-once-main-has-it"
 }

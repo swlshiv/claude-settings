@@ -1,6 +1,6 @@
 {
   "added": "2026-12-05T23:23:05-06:00",
-  "context": "Goal: decide whether to build a guard against a lane weakening a check that judges it. The harm is unmeasured, and your Nov 17 word was only \"land the blog's findings\". (The earlier Goal line, \"a lane cannot make a check pass by editing the check\", was triage's wording of the blog's finding, not your words.)\nProblem (rule): lane lint's tree is a merge of base and head, so a check the lane changed is judged by the lane's own copy (merge/merge.py:4985). The hole is still open: step check-judged-by-main-copy is blocked with no PR, and the two lane branches sit unmerged. No lane has been seen editing a check to pass it; the harm is unmeasured (the step says \"not measured yet\").\nBased on (notes): an audit agent's read at 23:21 CST, not rechecked: main has mutation testing on changed guard lines, but it only reports (hooks/mutate_guard.py --changed); of the last 150 non-merge commits on main, 48 touch lint/ or hooks/test_ files and 8 touch non-test lint/*.py checks (the old item's 53 of 150 was a reviewer's count, not re-run).\nBased on (read): your 19:45 CST Nov 17 chat via the consultant (land the blog's findings); the \"main's copy\" idea is triage's summary of the blog, which triage read through a page summary, not word for word.\nBased on (read): decision debt-close-runs-retire already runs main's copy of lint/check_debt_retire.py: a narrow precedent (the Sim Manager's audit, 12:4x CST; not re-read by triage). No ruling decides lane lint's own-copy judging; rule building-guard-needs-incident supports option d.\nDeparts from: main judges a lane that changes a check by the lane's own copy \u2014 options a, b and c change that; option d changes nothing and closes the step.\nWaiting on: step check-judged-by-main-copy stays blocked; nothing else is stopped; a builder drafts the change once you pick a, b or c.\nYour saved answer, Dec 05 23:56 CST: none of these. Your note: \"\"Goal: a lane cannot make a check pass by editing the check.\" why's this the goal btw?\" (kept here when triage reopened this item at your word on item 1013; the saved record is in the waiting copy in git).\nGrouped with item 1007: both settle what the lane lint proves before a merge.",
+  "context": "Goal: decide whether to build a guard against a lane weakening a check that judges it. The harm is unmeasured, and your Nov 17 word was only \"land the blog's findings\". (The earlier Goal line, \"a lane cannot make a check pass by editing the check\", was triage's wording of the blog's finding, not your words.)\nProblem (rule): lane lint's tree is a merge of base and head, so a check the lane changed is judged by the lane's own copy (merge/merge.py:4985). The hole is still open: step check-judged-by-main-copy is blocked with no PR, and the two lane branches sit unmerged. No lane has been seen editing a check to pass it; the harm is unmeasured (the step says \"not measured yet\").\nBased on (notes): an audit agent's read at 23:21 CST, not rechecked: main has mutation testing on changed guard lines, but it only reports (hooks/mutate_guard.py --changed); of the last 150 non-merge commits on main, 48 touch lint/ or hooks/test_ files and 8 touch non-test lint/*.py checks (the old item's 53 of 150 was a reviewer's count, not re-run).\nBased on (read): your 19:45 CST Nov 17 chat via the consultant (land the blog's findings); the \"main's copy\" idea is triage's summary of the blog, which triage read through a page summary, not word for word.\nBased on (read): decision debt-close-runs-retire already runs main's copy of lint/check_debt_retire.py: a narrow precedent (the Sim Manager's audit, 12:4x CST; not re-read by triage). No ruling decides lane lint's own-copy judging; rule building-guard-needs-incident supports option d.\nDeparts from: main judges a lane that changes a check by the lane's own copy \u2014 options a, b and c change that; option d changes nothing and closes the step; option e changes nothing yet and plans a.\nWaiting on: step check-judged-by-main-copy stays blocked (option e adds a plan first, nothing built); nothing else is stopped; a builder drafts the change once you pick a, b or c.\nYour saved answer, Dec 05 23:56 CST: none of these. Your note: \"\"Goal: a lane cannot make a check pass by editing the check.\" why's this the goal btw?\" (kept here when triage reopened this item at your word on item 1013; the saved record is in the waiting copy in git).\nGrouped with item 1007: both settle what the lane lint proves before a merge.\nYour saved answer, Dec 06 14:28 CST: none of these. Your note: \"isn't A the only correct answer but it needs planning first to verify it's gonna go down well?\" My reading: the first half is yes. Only option a proves a changed check works whichever copy is read; b trusts main's copy, which can be wrong, and c and d leave the hole. The second half is new option e: plan a first, measure how many lint checks have no red fixture (uncounted) and what it does to a lane that fixes a broken check, and bring you the plan before anything is built.",
   "group": "lane-lint-proof",
   "home": "step check-judged-by-main-copy",
   "kind": "decision",
@@ -37,11 +37,19 @@
       "key": "d",
       "label": "Close the step as unmeasured; reopen it on the first incident",
       "lose": "A lane can still weaken a check until an incident shows it; mutation testing on changed guard lines only reports (audit read, not rechecked)."
+    },
+    {
+      "gain": "Option a, the one that proves the check, with its cost known before you commit to it.",
+      "how": "A planning lane counts the lint checks with no red fixture, tries the rule on the last 50 lane PRs that touched a check, names what a lane that fixes a broken check does, and writes the plan; you approve or change it, then a builder starts.",
+      "id": "plan-a-first",
+      "key": "e",
+      "label": "Plan option a first, then bring you the plan before anything is built",
+      "lose": "A planning run first (cost unmeasured); the hole stays open until the plan is approved and built."
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "rank": 9,
-  "recommended": "d",
+  "rank": 8,
+  "recommended": "e",
   "ref": "Replaces stale item 952 (lane-lint-main-copy); audit read of origin/main c2448fea at 23:21 CST Dec 5; owner chat 19:45 CST Nov 17 (relayed by the consultant)",
   "replied": "2026-12-06T12:46:00-06:00",
   "reply": "12:46 CST: you said the source line (\"19:45 CST Nov 17 chat (relayed by the consultant)\") is old and long enough that the premise may be stale. I asked the Sim Manager to review this question first; I bring it back rewritten or closed. Nothing is stopped meanwhile. Earlier answer (00:05 CST): you asked why that goal. It came from your 19:45 CST Nov 17 chat (relayed by the consultant): land the findings of the Claude Code team's verification blog, whose finding is that if a change can modify the check that judges it, the check is broken. Triage read the blog through a page summary, not word for word, and wrote the Goal line from that: the line was triage's phrasing, not your words, and I rewrote it above. The harm is unmeasured: the step says \"not measured yet\" and neither it nor this item names a lane that edited a check to pass it. My recommendation is option d, close as unmeasured and reopen on the first incident. Your pick is still yours.",
@@ -67,9 +75,14 @@
       "id": "close-unmeasured-reopen-on-incident",
       "key": "d",
       "label": "Close the step as unmeasured; reopen it on the first incident"
+    },
+    {
+      "id": "plan-a-first",
+      "key": "e",
+      "label": "Plan option a first, then bring you the plan before anything is built"
     }
   ],
   "status": "open",
   "title": "How should lane lint judge a lane that changes a check?",
-  "why": "No lane has been seen weakening a check, so the harm is unmeasured; your rule is to build a guard against a real mistake, and d reopens on the first one."
+  "why": "You said a is the only correct one but needs planning; a plan first shows its cost and whether it lands well before a builder starts."
 }
