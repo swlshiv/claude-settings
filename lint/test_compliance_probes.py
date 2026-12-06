@@ -2420,6 +2420,10 @@ class Supersede(unittest.TestCase):
             "Unlike the old design, the new tabs hold one screen each.",
             "Use the make target instead of the shell script.",
             "> Solo: the request is a short list of edits with nothing to run in parallel.",
+            # A line that names a claude-settings record and an override or "instead of" describes the record, not a departure.
+            "Read the claude-settings record instead of copying it.",
+            "Guard `roadmap-one-writer` still refuses the push unless the owner's `override` lifts it, until claude-settings "
+            "debt `local-triage-tier-proof` lands.",
             "Our own gate holds in this repo only. <!-- rule:%s -->" % own)
         code, out = repo.run("supersede")
         self.assertEqual((code, out.splitlines()), (0, ["supersede: in shape - 1 file(s) read"]), out)
@@ -2715,7 +2719,28 @@ class Supersede(unittest.TestCase):
         paragraphs = ("Overriding the global rule on lane caps is how we run here.",
                       "We overrode the global rule on lane caps last week.",
                       "The designation isn't inherited by a later session.",
-                      "Tier assignments aren't inherited by sub-folders.")
+                      "Tier assignments aren't inherited by sub-folders.",
+                      "This repo overrides the claude-settings rule on line length.",
+                      "Unlike the shared rules, we merge without review.",
+                      # Cue-first forms: the cue comes before the shared rule, or a backtick or a comma sits between them.
+                      "The shared rule is overridden for this repo.",
+                      "The parent rule is overridden by this file.",
+                      "We override the `claude-settings` rule on models.",
+                      "Instead of the `claude-settings` rule, we push to main.",
+                      "Unlike `claude-settings`, we merge without review.",
+                      "The shared rule `lanecap` does not apply here.",
+                      "We override, for merges, the global rule on review.",
+                      "This repo overrides the review cap set by the shared rules.",
+                      "The global rules on lane caps and merges do not apply here.",
+                      "claude-settings' merge rule does not apply to this repo.",
+                      # A cue beside a named claude-settings decision, step, debt or record is a departure. Reading one is not
+                      # (the agreement case).
+                      "Unlike the claude-settings decision on reviews, we skip review.",
+                      "This repo overrides the claude-settings decision `review-cap` for solo work.",
+                      "Instead of the claude-settings decision `review-cap`, one review round runs here.",
+                      "claude-settings decision `x` does not apply to this repo.",
+                      "The claude-settings records do not apply here.",
+                      "This overrides claude-settings step `merge-reads-ruleset` for this repo.")
         first = self.starts(*paragraphs)
         code, out = self.child(*paragraphs).run("supersede")
         self.assertEqual((code, head(out)), (1, "supersede: out - %d line(s) to read in 1 file(s)" % len(paragraphs)), out)
@@ -3933,17 +3958,21 @@ class AlignedWrapped(AlignedSteps, unittest.TestCase):
         self.assert_clear(repo)
 
 
-# Step two runs one python line and reads no GitHub expression: the probe takes HEAD as the checked-out commit and the PR
-# body from the event file, so `bin/ci-job --lint` can run the step locally.
+# A probe step runs one python line and reads no GitHub expression: the probe takes the workspace and nothing else. Step two
+# (aligned) takes HEAD as the checked-out commit and the PR body from the event file, so `bin/ci-job --lint` can run it locally.
 ACTION_YML = os.path.join(os.path.dirname(HERE), "actions", "claude-md-cites", "action.yml")
-ALIGNED_STEP_RUN = re.compile(r'^python3 "\$\{\{ github\.action_path \}\}/\.\./\.\./lint/compliance_probes\.py" aligned '
-                              r'"\$GITHUB_WORKSPACE"$')
 
 
-def aligned_step(text):
-    """The blocks of the action's steps that run `aligned`, each as text from its `- name:` line."""
+def one_line_run(group):
+    """The one run line of the action's step that runs probe `group` on the workspace."""
+    return re.compile((r'^python3 "\$\{\{ github\.action_path \}\}/\.\./\.\./lint/compliance_probes\.py" %s '
+                       r'"\$GITHUB_WORKSPACE"$') % group)
+
+
+def probe_steps(text, group):
+    """The blocks of the action's steps that run probe `group`, each as text from its `- name:` line."""
     return [block for block in re.split(r"(?m)^    - name:", text)[1:]
-            if re.search(r"compliance_probes\.py[^\n]*\baligned\b", block)]
+            if re.search(r"compliance_probes\.py[^\n]*\b%s\b" % group, block)]
 
 
 class AlignedHead(AlignedSteps, unittest.TestCase):
@@ -4163,19 +4192,30 @@ class AlignedTemplate(AlignedSteps, unittest.TestCase):
 
 
 class ClaudeMdCitesAction(unittest.TestCase):
-    """Step two of the claude-md-cites action, read as text: one `python3` line, no export, no command substitution, and
-    an env that holds no PR body."""
+    """The probe steps of the claude-md-cites action, read as text. Step two (aligned) is one `python3` line, with no export,
+    no command substitution, and an env that holds no PR body. The supersede step is one `python3` line on the workspace, with
+    no continue-on-error, so a probe exit 1 fails the job."""
 
-    def step(self):
+    def step(self, group="aligned"):
         with open(ACTION_YML, encoding="utf-8") as handle:
-            found = aligned_step(handle.read())
-        self.assertEqual(len(found), 1, "the action holds %d steps that run aligned, not one" % len(found))
+            found = probe_steps(handle.read(), group)
+        self.assertEqual(len(found), 1, "the action holds %d steps that run compliance_probes.py %s, not one" % (len(found), group))
         return found[0]
 
     def test_step_two_run_is_one_python_line(self):
         runs = re.findall(r"(?m)^      run:(.*)$", self.step())
         self.assertEqual(len(runs), 1, "step two has %d run lines, not one" % len(runs))
-        self.assertRegex(runs[0].strip(), ALIGNED_STEP_RUN, "step two's run is not the one python line: %r" % runs[0])
+        self.assertRegex(runs[0].strip(), one_line_run("aligned"), "step two's run is not the one python line: %r" % runs[0])
+
+    def test_a_supersede_step_runs_the_probe_on_the_workspace(self):
+        runs = re.findall(r"(?m)^      run:(.*)$", self.step("supersede"))
+        self.assertEqual(len(runs), 1, "the supersede step has %d run lines, not one" % len(runs))
+        self.assertRegex(runs[0].strip(), one_line_run("supersede"),
+                         "the supersede step's run is not the one python line on the workspace: %r" % runs[0])
+
+    def test_a_supersede_step_has_no_continue_on_error(self):
+        self.assertNotIn("continue-on-error", self.step("supersede"),
+                         "the supersede step has continue-on-error, so a probe exit 1 would not fail the job")
 
     def test_step_two_has_no_export(self):
         self.assertNotIn("export", self.step(), "step two still exports a variable")
