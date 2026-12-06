@@ -1,0 +1,11 @@
+{
+ "id": "own-998-b-lane-branch-proof",
+ "at": "2026-12-06T13:28:00-06:00",
+ "title": "A lane proves itself by its branch being one of its step's lane branches, in the cloud as locally",
+ "ruling": "Owner, 13:28 CST Dec 6, saved on the waiting page as option b on item 998 (how a cloud lane proves it is a lane): \"The lane's branch is one of its step's lane branches\", the local proof that part 3a already uses, no new state. In the comment on the same save he asked why cloud lanes would need a way different from local lanes; under b they do not, as triage reads option b. Home: decision lease, step hats-code-build (Windows, hats part 3b-2).",
+ "quote": "998 b",
+ "source": "Owner, waiting page save 13:28 CST Dec 6 (comment 8e2cd9439d8f174c, thread 33fd8f97-e436-49dd-b60c-fee28305a451), typed to triage by the comment.",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "hats-code-build"
+}

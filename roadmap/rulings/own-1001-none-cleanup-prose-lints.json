@@ -1,0 +1,11 @@
+{
+ "id": "own-1001-none-cleanup-prose-lints",
+ "at": "2026-12-06T13:28:00-06:00",
+ "title": "Mockup alerts: a one-time clean up, prose-only guidance for designers, and extremely cheap lints; a path ignore is good if shipped design code is still scanned",
+ "ruling": "Owner, 13:28 CST Dec 6, saved on the waiting page as none of these on item 1001 (CodeQL alerts in non-shipped mockup pages), with his note: \"i mean it seems like we need a one time clean up + better prose only guidance for our designers when they're dabbling in html + extremely cheap lints that pick this up and clean them, but i also just find it highly dubious that this was really problematic too and question if we need more work to be done here -- i do think a path signore for mockups is good, given that the actual design stuff still does get the proper security scans that land on main and/or og into front end production rihgt?\". Two audit agents are reading the repos for his questions. Home: step code-scanning-non-shipped-record.",
+ "quote": "i mean it seems like we need a one time clean up + better prose only guidance for our designers when they're dabbling in html + extremely cheap lints that pick this up and clean them",
+ "source": "Owner, waiting page save 13:28 CST Dec 6 (comment 8e2cd9439d8f174c, thread 33fd8f97-e436-49dd-b60c-fee28305a451).",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "code-scanning-non-shipped-record"
+}

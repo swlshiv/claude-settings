@@ -1,0 +1,11 @@
+{
+ "id": "own-1018-a-one-home-pr-tagging",
+ "at": "2026-12-06T13:28:00-06:00",
+ "title": "The PR tagging rule has one home in claude-settings, which every repo cites; its words wait for the research on item 1019",
+ "ruling": "Owner, 13:28 CST Dec 6, saved on the waiting page as option a on item 1018: one decision in claude-settings with the tagging rule; each repo cites it. The four statuses (wrapped, superseded, dead-end, live) are mailaudit's words from its audit of 74 never-merged PRs, and on item 1019 he said to check all the prose rulings and PRs of every state before taking mailaudit's pitch, so the words and the rule wait for that research. Home: step ledger-tag-prs-haiku-sets-of-100.",
+ "quote": "1018 a",
+ "source": "Owner, waiting page save 13:28 CST Dec 6 (comment 8e2cd9439d8f174c, thread 33fd8f97-e436-49dd-b60c-fee28305a451).",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "ledger-tag-prs-haiku-sets-of-100"
+}

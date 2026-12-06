@@ -1,0 +1,11 @@
+{
+ "id": "own-1019-research-tagging-first",
+ "at": "2026-12-06T13:28:00-06:00",
+ "title": "Before any PR tagging rule, check all prose rulings and PRs of every state on tagging, find the gaps, and ask educated plan questions",
+ "ruling": "Owner, 13:28 CST Dec 6, saved on the waiting page as none of these on item 1019 (a pointer comment on a closed superseded PR), with his note: \"first check all the prose rulings on pr tagging + open/draft/closed/merged PRs on this tagging concept before just giving me mailaudits pitch, after having all that detail, determine what gaps there are if any and ask me more educated plan questions on tagging as the concept so it lands thoroughly for all repos\". On item 1005 (Windows' plan, tagging claude-settings PRs in sets of 100) his note on the same save: \"wait for the plan/answer of question 1019 which will better inform this question\". Home: step ledger-tag-prs-haiku-sets-of-100. An audit agent is doing the check.",
+ "quote": "first check all the prose rulings on pr tagging + open/draft/closed/merged PRs on this tagging concept before just giving me mailaudits pitch, after having all that detail, determine what gaps there are if any and ask me more educated plan questions on tagging as the concept so it lands thoroughly for all repos",
+ "source": "Owner, waiting page save 13:28 CST Dec 6 (comment 8e2cd9439d8f174c, thread 33fd8f97-e436-49dd-b60c-fee28305a451).",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "ledger-tag-prs-haiku-sets-of-100"
+}
