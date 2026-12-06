@@ -3805,6 +3805,35 @@ MUTATIONS = [
      '            return ids[1]',
      '        return ids[1]',
      "guard", "an unrelated unmerged branch, whose merge bases are both on origin/main"),
+    # records-page, the .gitignore a commit holds (`_commit_lists_page`, guard_merge.py): HEAD's for a path commit, the
+    # working copy's for `-a` of a tracked .gitignore, the index's for any other commit. Each row flips one of those
+    # choices, or the failed-read refusal (F6), and names the case that goes red.
+    ("records-page: a path commit reads the index's .gitignore, not HEAD's, so a line only the index lists is allowed",
+     '.gitignore") else "HEAD"',
+     '.gitignore") else "index"',
+     "guard", "a path commit that deletes the page while HEAD's .gitignore does not list it"),
+    ("records-page: a commit -a reads the index's .gitignore, not the working copy's, so an unlisted working copy is allowed",
+     'source = "working" if tracked.stdout.strip() else "index"',
+     'source = "index" if tracked.stdout.strip() else "index"',
+     "guard", "a commit -a that deletes the page while the working .gitignore no longer lists it"),
+    ("records-page: a commit -a reads HEAD's .gitignore, not the working copy's, so a line only the working copy lists is refused",
+     'source = "working" if tracked.stdout.strip() else "index"',
+     'source = "HEAD" if tracked.stdout.strip() else "index"',
+     "guard", "a commit -a that deletes the page and lists it in its own .gitignore"),
+    ("records-page: a plain commit reads the working .gitignore, not the index's, so a line only the index lists is refused",
+     '        else:\n            source = "index"',
+     '        else:\n            source = "working"',
+     "guard", "a plain commit of a deleted page, the index's .gitignore lists it and the working copy does not"),
+    # F6: a failed read of the working .gitignore under `-a` refuses. Falling through to the index's copy allows the delete.
+    ("records-page: a failed -a .gitignore read falls back to the index's copy, so a delete is allowed",
+     'if tracked is None or tracked.returncode != 0:',
+     'if tracked is None:',
+     "guard", "a commit -a whose .gitignore read fails, of a page deleted from disk"),
+    # F6, the other read: a failed read of the index's .gitignore refuses. Allowing it lets a delete through.
+    ("records-page: a failed read of the index's .gitignore is allowed, not refused",
+     '        return done is not None and done.returncode == 0 and hook_catalog.gitignore_lists(done.stdout, RECORDS_PAGE)',
+     '        return done is None or done.returncode != 0 or hook_catalog.gitignore_lists(done.stdout, RECORDS_PAGE)',
+     "guard", "a commit that deletes the page, with no merge in progress"),
     # Rule brief-destructive-git: the check reads no brief, so an ordered discard passes.
     ("brief-destructive-git: the check finds no ordered discard, so a brief that orders a reset passes",
      "                if match and match[1] not in BRIEF_DESTRUCTIVE_SKIP",

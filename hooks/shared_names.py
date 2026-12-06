@@ -157,6 +157,9 @@ LANE_MODEL = "sonnet"
 # The first non-blank line of a brief, after its Grant line, starts `Lane brief: <step>. Topic: <topic>.`
 LANE_BRIEF_MARKER = "Lane brief:"
 LANE_SOURCE_HOST = "https://github.com/"
+# The header fields every agent brief carries, in the order rule roles-brief-contents names them. The `## ` headings of
+# skills/project-ops/templates/brief.md are these names, and the brief generator's output keeps them in this order.
+BRIEF_FIELDS = ("Task", "Files", "Rulings", "Failure classes", "Done-check", "Report cap")
 
 
 def lane_tags(tool_input: dict[str, Any]) -> list[Any]:
