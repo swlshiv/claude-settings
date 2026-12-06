@@ -470,6 +470,7 @@ function readAt(s) {
 }
 
 function wipSteps(s) {
+  if (s === "notread") return "";
   if (s === "noplan") return `<h4>Steps</h4><div class="unkline"><span class="unk">${RING} Steps unknown: this repo has no roadmap yet.</span></div>`;
   if (s === "unk") {
     return `<h4>Steps</h4><div class="unkline" data-new="steps not read"><span class="unk">${RING} Steps not read: this page's build holds no stalled read, so a step in progress cannot be told from a stalled one.</span>`
