@@ -1352,8 +1352,10 @@ DROPS_LINES_PUSH_STALE = (" The remote's tracking refs could not be refreshed, s
 def drops_lines_reason(found, stale):
     """The refusal text of rule `drops-lines-trailer` for `found` as `_push_range_hit` gives it: the hint line and the fix
     that clears the refused lines (an empty commit for a line that names a path, a reworded message for one with no path)."""
-    remedy = {"empty-commit": DROPS_LINES_EMPTY_COMMIT_FIX, "reword": DROPS_LINES_REWORD_FIX}.get(found[2], DROPS_LINES_BOTH_FIXES)
-    return DROPS_LINES_PUSH_REASON.format(hint=found[1], remedy=remedy) + (DROPS_LINES_PUSH_STALE if stale else "")
+    # A function the guard calls never raises: a value that is not the (short, hint, fix) tuple, or a fix kind not named here, gets the empty-commit text.
+    hint, kind = (found[1], found[2]) if isinstance(found, tuple) and len(found) >= 3 else ("", "")
+    remedy = {"reword": DROPS_LINES_REWORD_FIX, "both": DROPS_LINES_BOTH_FIXES}.get(kind, DROPS_LINES_EMPTY_COMMIT_FIX) if isinstance(kind, str) else DROPS_LINES_EMPTY_COMMIT_FIX
+    return DROPS_LINES_PUSH_REASON.format(hint=hint, remedy=remedy) + (DROPS_LINES_PUSH_STALE if stale else "")
 _READ_VERBS = ("status", "diff", "log", "show")
 _CONTINUE_VERBS = ("merge", "rebase", "cherry-pick")
 _CONFLICT_VERBS = ("merge", "pull", "rebase", "cherry-pick", "am")
