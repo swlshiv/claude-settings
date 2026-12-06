@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T20:35:00-06:00",
+  "id": "sim-lease-one-home",
+  "title": "One simulator lease table: a sim held through either tool reads busy in the other",
+  "why": "Two tables, neither sees the other: hooks/lease.py (sim-<udid8> names) and bin/sim-lease (state/sim-lease/leases.json). Rule building-one-home-per-capability.",
+  "source": "Sim Manager relay 20:35 CST Dec 5; incident 20:31 CST Dec 5.",
+  "note": "Incident (relayed, not rechecked): lease.py show read Duo 3553660D free while a Degen lane held it through sim-lease; the Sim Manager's go let a second Degen lane install there and leave the hinge open. Check: a red test, a sim held in one reads busy in the other. Absorbs the owed degen-sim-lease gap (sims boot with no lease). Direction: Sim Manager proposed extending sim-lease and having lease.py call it or refuse. That runs against decision lease ('One lease family': every lease lives in git, one tool, no local-file carve-out), so the home to plan for is the git lease family, with sim-lease keeping its queue and load brake on top; its leases.json is read by the guard (sim_lease_holds) and decision sim-lease-tool item 6 names it. Related: n22-duo-leases-into-the-git, sim-act-needs-own-lease. Not started."
+}
