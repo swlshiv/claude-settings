@@ -1160,6 +1160,8 @@ def case_hook_runs():
                  case_standing_role_target_passes_with_no_judge_call,
                  case_reply_to_a_peer_passes_with_no_judge_call,
                  case_only_the_latest_peer_record_licenses_a_reply,
+                 case_a_peer_message_answered_or_overtaken_is_no_reply,
+                 case_mid_turn_peer_attachments_license_replies_by_their_from,
                  case_settled_superseded_is_refused_for_a_reply_and_for_a_role,
                  case_git_popen_is_recorded,
                  case_settled_superseded_is_denied,
@@ -1262,6 +1264,74 @@ def case_reply_to_a_peer_passes_with_no_judge_call():
         r = run_hook(hook_input(to=to, message=REPLY, transcript=path), wording=FLAG)
         check("control, %s: the wording judge reads the reply, and its FLAG refuses" % label,
               denied(r) is not None and len(r.wording_calls) == 1, detail(r))
+
+
+def own_send_record(to, n):
+    """The sender's own SendMessage in an assistant turn: a tool_use block whose input names `to`."""
+    block = {"type": "tool_use", "id": "toolu_fixture%d" % n, "name": "SendMessage",
+             "input": {"to": to, "message": "Answer."}}
+    return {"type": "assistant", "isSidechain": False, "message": {"role": "assistant", "content": [block]}}
+
+
+def owner_record(text):
+    """A message from the owner: a user record with text and no origin."""
+    return {"type": "user", "isSidechain": False, "message": {"role": "user", "content": text}}
+
+
+def attachment_peer_record(sender):
+    """A mid-turn peer message, in the shape real transcripts hold: an attachment record whose attachment.origin has
+    kind peer and names the sender in `from`. There is no top-level origin. Shape copied from local transcripts; the
+    content is a fixture."""
+    return {"type": "attachment", "isSidechain": False, "renderedRole": "system",
+            "rendered": [{"content": REPLY}],
+            "attachment": {"type": "queued_command", "prompt": REPLY, "commandMode": "prompt", "isMeta": False,
+                           "origin": {"kind": "peer", "from": sender, "fromMode": "fixture", "name": "fixture"}},
+            "sessionId": "fixture-session", "timestamp": "2026-12-06T14:00:00Z", "uuid": "fixture-attachment"}
+
+
+def plain_assistant_text(text):
+    return {"type": "assistant", "isSidechain": False, "message": {"role": "assistant",
+            "content": [{"type": "text", "text": text}]}}
+
+
+def case_a_peer_message_answered_or_overtaken_is_no_reply():
+    # After M1 from FROM_CLOUD, the sender's own SendMessage to FROM_CLOUD already sits newer than M1: that answer is given,
+    # so a further send to FROM_CLOUD is no reply. A newer owner record after M1 makes the owner's message the one that
+    # licenses a reply, so a send to M1's sender is no reply either. With nothing after M1, a send to its sender passes.
+    m1 = cloud_peer_record(FROM_CLOUD)
+    answered = peer_transcript("f2-answered.jsonl", [m1, own_send_record(FROM_CLOUD, 1)])
+    r = run_hook(hook_input(to=FROM_CLOUD, message=REPLY, transcript=answered), wording=FLAG)
+    check("M1 answered by the sender's own SendMessage to its sender: a further send is no reply, the wording judge refuses",
+          denied(r) is not None and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
+    overtaken = peer_transcript("f2-owner.jsonl", [m1, owner_record("Owner text.")])
+    r = run_hook(hook_input(to=FROM_CLOUD, message=REPLY, transcript=overtaken), wording=FLAG)
+    check("M1, then a newer owner record: a send to M1's sender is no reply, the wording judge refuses",
+          denied(r) is not None and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
+    pending = peer_transcript("f2-pending.jsonl", [m1])
+    r = run_hook(hook_input(to=FROM_CLOUD, message=REPLY, transcript=pending), wording=FLAG)
+    check("M1 with nothing after it: a send to M1's sender is a reply, allow with no judge call",
+          r.code == 0 and r.out == "" and r.err == "" and not r.wording_calls and not r.model_calls
+          and not r.reader_calls, detail(r))
+
+
+def case_mid_turn_peer_attachments_license_replies_by_their_from():
+    # A mid-turn peer message is an attachment record, with the sender in attachment.origin.from and no top-level origin.
+    # Its sender is a peer for reply purposes exactly as a top-level peer record's sender is.
+    m1 = cloud_peer_record(FROM_CLOUD)
+    m2 = attachment_peer_record(OTHER_PEER)
+    mixed = peer_transcript("f3-mixed.jsonl", [m1, m2])
+    r = run_hook(hook_input(to=FROM_CLOUD, message=REPLY, transcript=mixed), wording=FLAG)
+    check("M1 top-level, then M2 as an attachment from another session: a send to M1's sender is no reply, the wording judge refuses",
+          denied(r) is not None and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
+    r = run_hook(hook_input(to=OTHER_PEER, message=REPLY, transcript=mixed), wording=FLAG)
+    check("M2 as an attachment is the latest peer message: a send to its sender passes with no judge call",
+          r.code == 0 and r.out == "" and r.err == "" and not r.wording_calls and not r.model_calls
+          and not r.reader_calls, detail(r))
+    only = peer_transcript("f3-attachment-only.jsonl", [attachment_peer_record(FROM_CLOUD)])
+    r = run_hook(hook_input(to=FROM_CLOUD, message=REPLY, transcript=only), wording=FLAG)
+    check("only an attachment peer record M1: a send to its sender passes with no judge call",
+          r.code == 0 and r.out == "" and r.err == "" and not r.wording_calls and not r.model_calls
+          and not r.reader_calls, detail(r))
 
 
 def case_only_the_latest_peer_record_licenses_a_reply():
