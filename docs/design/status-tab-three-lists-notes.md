@@ -134,6 +134,7 @@ Deep links: `#s=full|note|seed|seed0|dbfail|unk|notread|noplan`, `&rows=edge|tin
     - No roadmap: "Open items: unknown" (renamed from `noRoadmap`'s "Plan: unknown"), today's
       sentence, disclosure and "Copy the ask to start a roadmap". Steps reads unknown too.
     - No live file: no Steps part, since a stalled step is a doing step with no live lane or open pull request, and that needs the live file. The line reads "Threads and pull requests (ring) not read: the build had no live file"; the landed box reads not read.
+      A paused step still shows Paused, because its paused status is in its own record, not the live file.
 
 17. **Work in progress needs its titles in the block.** Today `stalledBand` reads each title, and
     each pause's why, who decides and when, from `steps`. Plan section 4 moves `steps` out of the

@@ -553,14 +553,14 @@ function openItems(s) {
     return `<section class="box oi" aria-label="Open items" data-new="database not read">${head(ct, asof)}<div class="unkline"><span class="unk">${RING} Not read: the page could not read its list of steps. The count above is from the last build.</span>`
       + `<button type="button" class="btn alt">Try again</button><details><summary>What the page said</summary><pre>db list steps: the request failed (sample)</pre></details></div></section>`;
   }
-  const mix = loaded === TOTAL ? `<span class="mix">${n0(MIX.todo - (s === "unk" ? 1 : 0))} to do, ${s === "notread" ? `${MIX.active + MIX.stalled + MIX.paused} in progress or stalled` : `${MIX.active} in progress, ${MIX.stalled} stalled, ${MIX.paused} paused`}, ${MIX.blocked} blocked, ${MIX.folded} folded${s === "unk" ? ", 1 status not known" : ""}</span>` : "";
+  const mix = loaded === TOTAL ? `<span class="mix">${n0(MIX.todo - (s === "unk" ? 1 : 0))} to do, ${s === "notread" ? `${MIX.active + MIX.stalled} in progress or stalled` : `${MIX.active} in progress, ${MIX.stalled} stalled`}, ${MIX.paused} paused, ${MIX.blocked} blocked, ${MIX.folded} folded${s === "unk" ? ", 1 status not known" : ""}</span>` : "";
   const seed = loaded < TOTAL ? `<p class="seedline" data-new="not loaded yet"><span class="unk">${RING} ${n0(TOTAL - loaded)} steps not loaded yet.</span><span class="why">Triage writes them about 100 at a time. A reload shows the ones written since.</span></p>` : "";
   const find = P.find === "on" && loaded > 0 ? `<div class="ofind" data-new="find box"><label for="ofq">Find</label><input id="ofq" type="search" placeholder="Id, title or note"><span class="hits">${loaded < TOTAL ? `in the ${n0(loaded)} loaded steps` : "in all " + n0(TOTAL) + " steps"}</span></div>` : "";
   if (loaded === 0) return `<section class="box oi" aria-label="Open items">${head(ct, asof)}${seed}</section>`;
   const rows = openRows(s), opened = s === "note" ? "page-db-size-cap" : null;
   const list = rows.map((r, i) => {
-    // With no live file the build has no stalled read, so a doing step reads in progress (page.html stateOf).
-    const st = s === "notread" && (r.st === "stalled" || r.st === "paused") ? "active" : r.st;
+    // With no live file the build has no stalled read: a doing step reads in progress, and a paused one stays Paused from its own record (page.html stateOf).
+    const st = s === "notread" && r.st === "stalled" ? "active" : r.st;
     const shown = st, cls = st === "stalled" ? "active stl-row" : st === "paused" ? "active pzd-row" : GLY[st] ? st : "unknown";
     const lbl = LBL[shown] || "Status not known";
     // The row's mark names its state (shape, colour and an aria-label), so no word tag or icon tag repeats it. Only the landed tag stays: it is data.
