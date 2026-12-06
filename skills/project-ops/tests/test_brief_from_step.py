@@ -536,7 +536,7 @@ class Cli(BriefCase):
         first = done.stdout.splitlines()[0] if done.stdout.strip() else ""
         self.assertEqual(first, "Round 2 of 3", "the try 2 builder brief does not open with its round marker")
 
-    def test_json_names_the_subagent_type_model_and_effort_of_the_role(self):
+    def test_json_names_the_agent_type_model_and_effort_of_the_role(self):
         repo = self.make_repo(step=step_doc())
         done = cli(*role_args(repo, "builder", "--prior-work", PRIOR, "--json"))
         self.assertEqual(done.returncode, 0, "--json did not exit 0 (exit %d): %s"
