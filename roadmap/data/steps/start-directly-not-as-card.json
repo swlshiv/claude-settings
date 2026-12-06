@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T21:42:00-06:00",
+  "id": "start-directly-not-as-card",
+  "title": "A covered follow-up is started directly, and no session says it can only be a card without a quoted refusal",
+  "why": "Owner, 21:35 CST Dec 5, to Home Coordinator (its inbox fb-2135-1): \"this is false u cudda just tried to spawning a sessison\". The coordinator had claimed the app lets it start a session only as a card.",
+  "source": "Sim Manager relay 21:40 CST Dec 5; the owner's words as the Sim Manager quotes them, not seen here.",
+  "note": "Ask, a rule line or check: (1) a follow-up that rule parallelism-keep-going covers is started with start_session (user_asked or direct), not proposed as an own_initiative card; (2) no 'only as a card' or 'can't start' claim unless a direct start was tried this turn and its refusal is quoted. Context from the relay (not rechecked): the app refuses starts on turns another session's message started (turnMayStart; 13 of 60 starts refused in audit a49a0895bd6ce8d00), so key the check on a recorded refusal, not a ban on cards. Prior-work check 21:41 CST: the session-start-card steps are about a different card; near: start-audit-reads-real-model, both-session-starts-judged, start_session_audit. Not started."
+}
