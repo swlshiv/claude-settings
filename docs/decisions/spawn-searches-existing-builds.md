@@ -39,6 +39,7 @@ Rule `spawn-searches-existing-builds` in `hooks/guard.py` refuses a build spawn 
 - A merged-only listing counts toward neither half when it is `gh pr list --state merged`. A `gh search prs` or GitHub MCP search whose text holds `is:merged`, with no open or closed term, counts as every state, so it backs a none on its own.
 - A worded none passes when the check cannot read the transcript: no `transcript_path` in the hook payload, a path that is not a file, or any exception in the none check. An exception prints a stderr line that says the check failed open. A hook timeout lets the spawn through in the same way (decision guard-hooks-fail-closed).
 - A role in `PRIOR_WORK_EXEMPT_ROLES` passes with no `Prior work:` line. Adding a maker to that list lifts the check for it.
+- A Workflow `agent()` spawn whose prompt the guard's scan cannot read yields no spawn, so it passes unjudged. Examples: `agent(p, {agentType: "builder"})` with the prompt in a variable, or a concatenated prompt. The sibling `brief_destructive_hit` in `hooks/guard.py` reads its briefs the same way and shares this limit. Source: fix verifier finding F7, 00:02 CST Dec 6, 2026.
 
 ## Protected by
 
