@@ -39,6 +39,8 @@ Data today (`skills/waiting-page/page.html`, `itemFields`; SKILL.md field list):
 
 Owner, 14:14 CST, on `concept`: "shouldn't we just revise the hook that gets questions from sessions into the page writer to be fairly detailed so that stuff like concept and such is more often than not pre filled (and of course some reasoning is to be expected ...)". Variant 7c, from that: the asking session names the concept in a `Concept:` line of the question form, checked against the concept page names (`docs/concepts/*.md`, a closed list); the page writer corrects it with its own judgement; a one-time backfill covers the open items only. Pending the owner.
 
+Q7 ruling (owner, 14:14 CST Dec 6, on 7a, filter by `owner`, `lane` and `repo` now, `concept` later): "i do agree with this breakout though". 7a is the pick. The `concept` field, and variant 7c, are a later step the owner has not ruled on.
+
 ## Prior-work sweep
 
 13:52 CST, five sources, 15 `gh` search terms: nothing else covers the placement rule, `rankWhy`, "arrived since placed" or "lucid". Precedent for a write-time item-field guard: PR #3543 (merged).
