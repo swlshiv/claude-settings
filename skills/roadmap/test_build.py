@@ -5317,7 +5317,7 @@ class SingleBranchOrigin(Fixture):
 
     def delta(self, name):
         """(flags, folder): the --db-delta flags of a build, cut from an empty listing, and the folder the delta lands in.
-        The block holds no step text, so the record branch's steps are read from this folder."""
+        The block holds no open-step record, so the record branch's steps are read from this folder."""
         listing = pathlib.Path(self.tmp.name) / (name + "-listing")
         listing.mkdir()
         folder = pathlib.Path(self.tmp.name) / (name + "-delta")
