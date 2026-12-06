@@ -222,6 +222,9 @@ NOTICE_KEY = (TASK_NOTIFICATION_TAG.strip("<>").encode(),) if TASK_NOTIFICATION_
 
 DEFAULT_QUIET = 300
 AGENT_LONG = 1800  # seconds a background agent may run before Stop demands a check-in; STALL_WATCH_LONG overrides
+# A role's own age limit is its row in hooks/limits.json (the one home); a role not listed here keeps AGENT_LONG.
+AGENT_ROLE_ROWS = {"reviewer": "agent-overrun-reviewer", "Explore": "agent-overrun-explore",
+                   "refuter": "agent-overrun-refuter", "record-writer": "agent-overrun-record-writer"}
 STALL_EXIT = 3
 TAIL_LINES = 20
 TOOL_TIMEOUT = 5  # seconds for each ps or lsof call, so the report cannot hang
@@ -916,10 +919,10 @@ def scan_jobs(transcript, keep_waiting=False, extra=None):
     A Stop that a hook blocked is followed by a run with stop_hook_active true, where stop() prints
     nothing: the summary of that run lists nothing, so it is not a Stop.
     keep_waiting (the Stop check only) changes two things. A completed notice whose summary ends with the waiting text
-    (AGENT_WAITING_TEXT) does not close its agent. Each job's tuple then ends with three more items: the
+    (AGENT_WAITING_TEXT) does not close its agent. Each job's tuple then ends with four more items: the
     agent's description, the check-in calls of the session as (time, input text) pairs (read by ci_events,
     the one reader of check-ins; a check-in whose result was an error is not in it), and whether the agent
-    is waiting. A resume newer than the agent's latest waiting notice clears that flag: the agent is awake again. The default call reads none of this, so a long call's scan costs what it did.
+    is waiting, then its role (the subagent_type of its launching call, or None). A resume newer than the agent's latest waiting notice clears that flag: the agent is awake again. The default call reads none of this, so a long call's scan costs what it did.
     extra (a dict, filled in place) is what job_running reads: extra["commands"] maps each returned job id to the
     command of its starting call (None for an agent, or when the call is not found), and extra["newest"] is the
     newest timestamp of any record in the file (None when none reads), so an age is measured against the transcript,
@@ -927,6 +930,7 @@ def scan_jobs(transcript, keep_waiting=False, extra=None):
     jobs, done, stops, notes, job_call, logs, began, agents = {}, {}, set(), {}, {}, {}, {}, set()
     cmds, newest = {}, None
     pauses, descs, waits, checkins = {}, {}, {}, {}  # waits: id -> record number of its latest waiting notice
+    roles = {}  # tool_use id -> subagent_type of that launching call (the Stop check only)
     resumed, order = {}, 0  # resumed: id -> (record number, time) of its latest resume; done: id -> record number of its latest close
 
     def close(text):
@@ -997,6 +1001,8 @@ def scan_jobs(transcript, keep_waiting=False, extra=None):
                 for b in content:  # a Bash or PowerShell call: its description may hold the note
                     if isinstance(b, dict) and b.get("type") == "tool_use" and isinstance(b.get("input"), dict):
                         notes[b.get("id")] = until_note(b["input"].get("description"))
+                        if keep_waiting and isinstance(b["input"].get("subagent_type"), str):
+                            roles[b.get("id")] = b["input"]["subagent_type"]
                         cmd = b["input"].get("command")
                         if isinstance(cmd, str):
                             cwd = rec.get("cwd")
@@ -1032,7 +1038,8 @@ def scan_jobs(transcript, keep_waiting=False, extra=None):
     return ({k: (v, notes.get(job_call.get(k)) or "", logs.get(job_call.get(k)) or ((), None, ()),
                  resumed[k][1] if k in agents and k in resumed else began.get(k),
                  k in agents, pauses.get(job_call.get(k), 0))
-             + ((descs.get(k, ""), sent, k in waits and not (k in resumed and resumed[k][0] > waits[k])) if keep_waiting else ())
+             + ((descs.get(k, ""), sent, k in waits and not (k in resumed and resumed[k][0] > waits[k]),
+                                                                  roles.get(job_call.get(k))) if keep_waiting else ())
              for k, v in jobs.items() if k in open_ids}, prev_stop)
 
 
@@ -2038,17 +2045,32 @@ def stop():
         quiet = float(os.environ.get("STALL_WATCH_QUIET") or DEFAULT_QUIET)
         base = os.environ.get("STALL_WATCH_OUTPUT_BASE")
         long_age = float(os.environ.get("STALL_WATCH_LONG") or AGENT_LONG)
+        env_long = bool(os.environ.get("STALL_WATCH_LONG"))
+        role_limits = []  # the role rows of limits.json, read once per Stop and only when an agent of a role with a row is open
+
+        def age_limit(role):  # seconds this agent may run: its role's row, else AGENT_LONG; STALL_WATCH_LONG wins
+            if env_long or role not in AGENT_ROLE_ROWS:
+                return long_age
+            if not role_limits:
+                try:
+                    import limits  # the one home of the fixed limits
+                    role_limits.append({r["id"]: r["value"] for r in limits.rows()})
+                except Exception:  # a file or row that cannot be read leaves every role at AGENT_LONG for this Stop
+                    role_limits.append({})
+            value = role_limits[0].get(AGENT_ROLE_ROWS[role])
+            return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else long_age
         rows, quiet_shells, long_rows = [], {}, []  # quiet_shells: row index -> the output file of that shell job
         open_jobs, prev_stop = scan_jobs(call["transcript_path"], keep_waiting=True)
 
         def read_job(job, spec):  # one job's rows; a raise here costs that job's rows only
-            path, note, (named, cwd, unresolved), began, agent, pause, desc, sent, waiting = spec
+            path, note, (named, cwd, unresolved), began, agent, pause, desc, sent, waiting, role = spec
             until = " | until: " + note if note else ""
             unread = " (launch time unread: the agent's age is not known, so the long-run check could not run)" if agent and began is None else ""
             real = path
             if path and base:
                 real = os.path.join(base, re.split(r"[\\/]", path)[-1])
-            if CI_CHECKIN_TOOLS and agent and began is not None and now - began >= long_age and not checked_in(job, began + long_age, sent):
+            age = age_limit(role) if CI_CHECKIN_TOOLS and agent and began is not None else long_age
+            if CI_CHECKIN_TOOLS and agent and began is not None and now - began >= age and not checked_in(job, began + age, sent):
                 long_rows.append('Agent "%s" (%s) has run %d min and has not finished%s.' % (
                     desc or "no description", job, (now - began) // 60,
                     "; it " + AGENT_WAITING_TEXT if waiting and AGENT_WAITING_TEXT else ""))
