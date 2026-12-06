@@ -396,6 +396,17 @@ class InWordsTests(unittest.TestCase):
         # Search it makes carries the path's parts. The old reader keeps them, so this fails there on the words.
         words = search_claims._item_words(["bin/item-search", "--in", "ledger/x-open-work.md", "resume"])
         self.assertEqual(words, ["resume"], "the guard reads the --in path as a search word: %r" % (words,))
+        # Catches: a shell redirect (`2>&1`, `>`, `2>`, `>/dev/null`) read as a search word, with the file it points at, so
+        # a none is judged on words the call never searched. The spaced rows pin the target too: /dev/null is no word.
+        for tokens in (
+                ["bin/item-search", "--in", "tests", "foo", "2>&1"],
+                ["bin/item-search", "--in", "tests", "foo", ">", "/dev/null"],
+                ["bin/item-search", "--in", "tests", "foo", "2>", "/dev/null"],
+                ["bin/item-search", "--in", "tests", "foo", ">/dev/null"],
+                ["bin/item-search", "--in", "tests", "foo", "2>/dev/null"]):
+            with self.subTest(tokens=tokens):
+                words = search_claims._item_words(tokens)
+                self.assertEqual(words, ["foo"], "a redirect read as a search word of %r: %r" % (tokens, words))
 
 
 if __name__ == "__main__":
