@@ -1,3 +1,9 @@
+## #4400 merged 874629bc1a, 00:04 CST Dec 6 (Mac lane, Triage's PR)
+
+Extends the no-scrub ruling (a local path or user name is not personal data) to work tool and work item names, for the owner's page item 991 words.
+- Agents: Triage's reviewers, as its records say.
+- Pace: 133 min from first commit (21:51 CST Dec 5) to merge. 39 agents ran in Triage's session in that window, at most 4 at once. 33 min with no agent running (reason not read). Load-brake refusals: none.
+
 ## #4403 merged c2448fea56, 22:53 CST Dec 5 (Mac lane, Triage's PR)
 
 Narrows the prior-work search rule to makers (docs and concept pages), for the owner's 21:54 CST ruling.
