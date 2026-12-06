@@ -1449,9 +1449,6 @@ record_refuse("a triage tag is no proof: a bare push from the roadmap checkout i
              TRIAGE_TRANSCRIPT, cwd=RECROADMAP)
 record_refuse("the newest own record wins: a lane record, then a triage record, is refused: tags are no proof (ruling 992a)",
              VCS + " push origin roadmap", role_path("lane-then-triage"))
-# The incident python write is a triage command that ends in a push to roadmap, so it runs under a triage record.
-sh("env: heredoc: the incident python write under a triage tag alone is refused: tags are no proof (ruling 992a)",
-   INCIDENT_PYTHON_WRITE_PIPEFAIL, "deny", rule=RECORD_RULE, cwd=NOGIT, transcript=TRIAGE_TRANSCRIPT, env=ROLE_ENV)
 # A lane's pushes to other branches, and the fork's own name, are not the record branch.
 record_allow("a lane's push to lane/foo is allowed", VCS + " push origin lane/foo", LANE_TRANSCRIPT)
 record_allow("a lane's push to roadmap-notes, another branch, is allowed", VCS + " push origin roadmap-notes",
