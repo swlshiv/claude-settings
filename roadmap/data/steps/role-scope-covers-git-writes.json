@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T17:20:05-06:00",
+  "id": "role-scope-covers-git-writes",
+  "title": "The role-scope guard also reads git path writes (checkout --theirs or --ours, checkout -- path, restore path) and shell redirects to paths outside the role's scope",
+  "why": "Degen Coordinator, 17:19 CST Dec 6, relayed by the Coordinator: a Degen test-author ran `git checkout --theirs` on Makefile and native/project.yml during a merge, past the role's Edit guard, which refuses those paths; it aborted the merge and nothing was committed.",
+  "source": "Coordinator message to triage, 17:19 CST Dec 6 (the incident is the Degen Coordinator's account, not read by triage); prior steps read by triage on the record branch.",
+  "note": "Not started; no builder. Incident (Degen Coordinator, 17:19 CST Dec 6, relayed by the Coordinator; not read by triage): during a merge a Degen test-author ran `git checkout --theirs` on Makefile and native/project.yml. Its role's Edit guard refuses those paths, so this was a shell write the guard did not see. The agent reported it and aborted the merge; nothing was committed. GAP: the role-scope guard (builder-test-edit and its test-author twin) reads Edit and Write only. It should also read git path writes (`checkout --theirs/--ours <path>`, `checkout -- <path>`, `restore <path>`) and shell redirects to paths outside the role's scope. PRIOR WORK (read by triage 17:20 CST): step test-author-bash-write-scope (blocked; cp, mv, tee and > redirect onto a product file, red cases first; its note does not name the git forms) is the nearest, so one builder may take both. Also near: builder-checkout-test-path (ready), builder-checkout-restore-forms, builder-bash-test-write, bash-redirect-target-check. Debt builder-patch-format-unread (docs/debts/notes.md:26) names `git checkout --theirs tests/x` as not refused for a builder, Fix: none, 'rare and harmless'; this incident is a real instance for a test-author, so the debt's reason needs a second look when this step is built. The merge case is the sharp edge: `checkout --theirs` is a normal step in a conflicted merge, so the red cases must allow it on the role's own paths and refuse it elsewhere. A guard change: up to three review rounds. First act: read hooks/guard.py builder_shell_test_hit and the test-author scope table, and write the red row for the Degen case."
+}
