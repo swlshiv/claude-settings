@@ -1757,6 +1757,11 @@ workflow_refuse("prior-work: a Workflow builder agent() call with no Prior work 
                 rule=PW_RULE, carries=PW_LINE)
 workflow_allow("prior-work: a Workflow builder agent() call whose prompt names a pull request is allowed", PW_WF_BUILDER_LINE)
 workflow_allow("prior-work: a Workflow reviewer agent() call with no Prior work line is allowed", PW_WF_REVIEWER)
+# A reader's spawn that comes first does not end the check: a builder after it, with no line, is still judged.
+workflow_refuse("prior-work: a Workflow script whose reviewer spawn comes first, then a builder with no Prior work line, is refused",
+                'await agent({agentType: "reviewer", model: "sonnet", prompt: "Round 2 of 3. Review the widget."}); '
+                'await agent({agentType: "builder", model: "sonnet", prompt: "Build the widget."})',
+                rule=PW_RULE, carries=PW_LINE)
 # A line inside a ``` fence is a quoted example and names no prior work. A fenced example beside a real line outside the
 # fence is allowed, since the real line counts.
 PW_FENCED = "```\n" + PW_PR + "\n```"
