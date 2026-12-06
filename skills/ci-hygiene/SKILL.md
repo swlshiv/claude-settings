@@ -54,6 +54,7 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    Decision `test-strategy-reset` (a test must not fail on runner speed) holds that split.
 6. **After a merge, read every run the push starts.** A deploy or nightly workflow is not a required
    check. So its failure shows on no PR. See `snippets.md`, section 6.
+   A `merge N --confirm` also starts a watch of its merge commit's push run (the CI wake hook; the CI wait decision, `ci-wait-reads-run-status`). The watch wakes the session only on a verdict that needs a person. On first red, rerun the failed jobs as the line names them (`gh run rerun <id> --failed`), and set one check-in at the rerun's end. On a new break, find an open fix with `merge --touches --run <id>`; with none, open a revert PR as a draft through the normal path. The revert-or-fix pick stays the session's.
 7. **Pin and audit actions.** Pin each third-party action by full commit SHA. Put its version in a
    comment. Set `persist-credentials: false` on each checkout. Run an audit tool in CI, and run the
    same command locally. See `snippets.md`, section 7, for the zizmor command.
@@ -77,8 +78,8 @@ any, bumps them is set per repo.
    `~/.claude/bin/merge --lane-lint <pr>` before it hands off, and the batch runner runs it again on
    each lane head before the build starts, once per lane, all lanes at once while the 5-minute load is under 4 per CPU (decision `lanes-run-no-full-ci-job`; owner, 2026-11-18 19:32 CST and 20:56 CST). A run the load holds back waits in a queue. A red lane does not join. The batch runner
    marks the PR ready after its last review, and again after any return to draft. The PR merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup, or a `~/.claude/bin/merge --lane-lint <PR number>` PASS on the head, which runs after the draft step's page push. The ready route (`merge <pr> --ready`) runs the records step and the repo's ready checks (`merge.readyChecks`).
-   Before each run, read the 5-minute load and free disk. Start only while the load is under 4 per CPU and free disk is at or above the disk floor. Each `merge --lane-lint` run goes through `verdict` in the background, in its own command, with a Bash `timeout` above the merge tool's bound
-   (`LINT_SECONDS` plus `PUSHED_HEAD_WAIT_MINUTES` times 60, in ms); a shorter limit ends it with no verdict (guard rule `check-timeout`). When the disk refuses one, free space first, then retry (decision `lanes-run-no-full-ci-job`).
+   Before each run, read the 5-minute load and free disk. Start only while the load is under 4 per CPU and free disk is at or above the disk floor. Each `merge --lane-lint` run goes through `verdict` in the background, in its own command, with no Bash `timeout`
+   (the check-timeout guard rule refuses any `timeout` on it, a pick of the Sim Manager, decision `background-check-through-verdict`); only a hang stops it (decision `hang-stop`). When the disk refuses one, free space first, then retry (decision `lanes-run-no-full-ci-job`).
    A lane's `merge --lane-lint <pr> --touched-tests` runs each test file the diff touches, once, in the lint worktree, after the lint passes. That catches a test that fails only on that head before the CI run. A ref target posts no comment, so it cannot
    satisfy the join. The integration PR's lint runs the mutation test when the batch touches a mutation test file. A FAIL keeps it a draft. The lint counts a clash between two heads only when both
    merge clean with their base (decision `lanes-run-no-full-ci-job`). A hand list of checks never stands in for that run: `bin/ci-job`
