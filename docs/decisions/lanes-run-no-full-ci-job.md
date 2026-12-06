@@ -77,11 +77,21 @@ Pick 3, the pre-slot CI step list (the one home of the list; Sim Manager's pick,
 
 Pick 4, the guard: rule `agent-full-lint` (the guard that stops an agent's full local checks and whole HEAVY suite runs; `agent_full_lint_hit` in `hooks/guard_stream.py`, called from `judge_shell` in `hooks/guard.py`) judges an agent's shell calls only. The session's own call passes. Text that only names a command is no call: a quoted string, a heredoc body, a comment. The guard refuses two kinds of call. The first is a full local check: `cheap-lints` with no `--diff`, `merge <N> --fast-checks`, or `ci-job ... --lint`. Its remedy names `bin/cheap-lints --diff <the PR's base>` and no refused flag. The builder and test-author files name the same narrow form. The second is a whole-file run of a HEAVY suite. HEAVY is the dict `HEAVY` in `.github/scripts/touched-tests.py` (the CI test selector), the suites the batch's CI shard jobs run. The guard reads that dict and copies none of it. A glob member is judged by no call, because its files cannot run alone. Any other member is refused when a segment runs its file whole, unless the segment names a narrowing. For the guard suite (`GUARD_SUITE` in the same file), the narrowing is an env word before the script: `GUARD_FAMILY=<family>` or `MUTATE_ONLY=<case>`, with a value. `GUARD_SHARD` alone is no narrowing. For every other member, a word after the file that is not a flag narrows it, such as a class or case name, and so does `--list`. If the HEAVY file cannot be found or loaded, no suite run is refused; the full-check refusal still holds. The refusal's remedy names the narrowing for that suite. The design is the Sim Manager's pick and this lane's, not an owner ruling. Cost: the guard reads each agent shell call as text, and starts no process. A segment whose script path names a test loads `touched-tests.py` once per guard process: one file read and one import, no file written (unmeasured).
 
-Known gaps of the suite refusal, one sentence each:
+Known gaps of the suite refusal:
 
-- A PowerShell `$env:GUARD_FAMILY='x'; python3 hooks/test_guard.py` sets the word in another segment, so a narrowed run is still refused.
-- `python3 -m unittest merge/test_merge.py` is not read, so its whole-file run passes.
+Now read, so no longer gaps: a `cd <dir> &&` before the script name, so a whole-file run after it is refused. An earlier segment that exports `GUARD_FAMILY=...` or `MUTATE_ONLY=...`, or sets PowerShell `$env:GUARD_FAMILY='...'`, counts as the narrowing. A bare `GUARD_FAMILY=x;` that is not exported does not count, and neither does `echo GUARD_FAMILY=x &&`.
+
+A `--help` call on a heavy suite is refused too, because the suite runs on any argument.
+
+Still open, one sentence each:
+
+- A subshell, `(python3 hooks/test_guard.py)`, is not read, so its whole-file run passes.
+- A wrapper, `bash -c '...'`, `sh -c '...'` or `cmd /c ...`, is not read, so its whole-file run passes.
+- `python3 -m unittest hooks.test_guard`, `python3 -m unittest merge.test_merge` and `python3 -m unittest merge/test_merge.py` are not read, so their whole-file runs pass.
 - `python3 -m merge.test_merge` with no class after it reads as narrowed, so its whole-file run passes.
+- `python3 -m janitor.test_sweep` is not read, so its whole-file run passes.
+
+They stay open because CI and the briefs run the file form, as `.github/workflows/checks.yml` shows, so an agent is unlikely to write these. The owner or the Sim Manager may widen the rule after an incident.
 
 Why: a full local run per lane proves again what the batch run proves, and costs a lane its time. Mistake it guards, for the suite refusal: on Dec 4, 2026, agents ran the whole cheap-lints and the whole hooks/test_guard.py against briefs that barred them. A brief line did not stop them, so the guard does. Harm it stops: minutes per agent while lanes wait. Incidents: roadmap step `agent-whole-heavy-suite-barred` (agents may not run a whole heavy suite), on the roadmap branch, in its `why` field. A fixture that copies a changed file is caught by the batch run, and the fixtures now copy what git tracks, so a new shared module no longer breaks them. A case that extends the case that covers the behaviour (decision `test-practices` P12, extend before add) sits in a suite the lane's diff picks, so the lane's lint proves it without a full run.
 
