@@ -2721,7 +2721,18 @@ class Supersede(unittest.TestCase):
                       "The designation isn't inherited by a later session.",
                       "Tier assignments aren't inherited by sub-folders.",
                       "This repo overrides the claude-settings rule on line length.",
-                      "Unlike the shared rules, we merge without review.")
+                      "Unlike the shared rules, we merge without review.",
+                      # Cue-first forms: the cue comes before the shared rule, or a backtick or a comma sits between them.
+                      "The shared rule is overridden for this repo.",
+                      "The parent rule is overridden by this file.",
+                      "We override the `claude-settings` rule on models.",
+                      "Instead of the `claude-settings` rule, we push to main.",
+                      "Unlike `claude-settings`, we merge without review.",
+                      "The shared rule `lanecap` does not apply here.",
+                      "We override, for merges, the global rule on review.",
+                      "This repo overrides the review cap set by the shared rules.",
+                      "The global rules on lane caps and merges do not apply here.",
+                      "claude-settings' merge rule does not apply to this repo.")
         first = self.starts(*paragraphs)
         code, out = self.child(*paragraphs).run("supersede")
         self.assertEqual((code, head(out)), (1, "supersede: out - %d line(s) to read in 1 file(s)" % len(paragraphs)), out)
