@@ -18,6 +18,7 @@ import check_silent_undo as C  # noqa: E402
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists files (testing/tracked_tree.py)
 import shallow_clone as SC  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
+from shards import shard_loader  # noqa: E402  the one shard helper: SILENT_UNDO_SHARD=<i>/<n> (testing/shards.py)
 sys.path.append(os.path.join(HERE, "..", "hooks"))
 import answered_claims as AC  # noqa: E402  the owner citation the lost-quote read takes (hooks/answered_claims.py OWNER_CITE), imported, never copied
 import question_form as QF  # noqa: E402  the owner date the lost-quote read takes (hooks/question_form.py _OWNER_DATE), imported, never copied
@@ -4790,4 +4791,4 @@ class ShardWiring(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(testLoader=shard_loader("SILENT_UNDO_SHARD"))
