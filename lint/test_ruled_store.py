@@ -251,12 +251,44 @@ class RuledEntriesTests(RepoCase):
 
 class OpenEntriesTests(RepoCase):
     def test_closed_status_is_closed_and_an_open_entry_stays_open(self):
-        repo = self.make_repo("status", store=fixture.ruling_files({
-            "open": fixture.entry("open"),
-            "shut": fixture.entry("shut", status="closed"),
-        }))
+        repo = self.make_repo("status", store={
+            **fixture.ruling_files({
+                "open": fixture.entry("open"),
+                "shut": fixture.entry("shut", status="closed"),
+                "shut-done": fixture.entry("shut-done", status="closed", steps=["step-one"]),
+                "shut-todo": fixture.entry("shut-todo", status="closed", steps=["step-open"]),
+            }),
+            **step_file("step-one", "done"),
+            **step_file("step-open", "todo"),
+        })
         got = ids(ruled_store.open_entries(ruled_store.ruled_entries(repo), repo))
         self.assertEqual(got, ["open"], "open_entries returned %r, want only the open entry" % got)
+
+    def test_an_entry_whose_every_step_is_done_is_not_open(self):
+        repo = self.make_repo("all-done", store={
+            **fixture.ruling_files({"stepped": fixture.entry("stepped", steps=["step-one", "step-two"])}),
+            **step_file("step-one", "done"),
+            **step_file("step-two", "done"),
+        })
+        got = ids(ruled_store.open_entries(ruled_store.ruled_entries(repo), repo))
+        self.assertEqual(got, [], "open_entries kept an entry whose every step is done: %r" % got)
+
+    def test_an_entry_with_one_step_done_and_one_todo_stays_open(self):
+        repo = self.make_repo("mixed", store={
+            **fixture.ruling_files({"mixed": fixture.entry("mixed", steps=["step-one", "step-open"])}),
+            **step_file("step-one", "done"),
+            **step_file("step-open", "todo"),
+        })
+        got = ids(ruled_store.open_entries(ruled_store.ruled_entries(repo), repo))
+        self.assertEqual(got, ["mixed"], "open_entries dropped an entry with a step still to do: %r" % got)
+
+    def test_an_entry_with_no_steps_stays_open(self):
+        repo = self.make_repo("no-steps", store=fixture.ruling_files({
+            "bare": fixture.entry("bare"),
+            "empty": fixture.entry("empty", steps=[]),
+        }))
+        got = sorted(ids(ruled_store.open_entries(ruled_store.ruled_entries(repo), repo)))
+        self.assertEqual(got, ["bare", "empty"], "open_entries dropped an entry that names no step: %r" % got)
 
     def test_lands_in_text_on_origin_main_closes_the_entry_with_whitespace_normalised(self):
         repo = self.make_repo(
