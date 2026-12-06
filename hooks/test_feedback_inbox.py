@@ -2712,6 +2712,28 @@ def case_chat_pick_without_a_send_blocks():
     expect_numbers_named("pick answer: a send naming 1430 does not prove item 143", p, ("143",))
 
 
+def case_chat_pick_desktop_send_must_be_delivered_to_prove_the_item():
+    """A desktop send that names a pick's item proves the chat answer only when its own result says delivered. An
+    undelivered or a queued result leaves the pick unproven, under either desktop tool name. The delivered send is
+    the control. The answer check reads the same delivery states as the page and repo checks (lint/_transcript.py)."""
+    repo = waiting_repo()
+    for label, name, tool_input in (
+            ("SendMessage", "SendMessage",
+             {"to": DESKTOP_SESSION, "summary": "ruling", "message": "Ruling on page item 143: b"}),
+            ("send_message", "mcp__ccd_session_mgmt__send_message",
+             {"session_id": DESKTOP_SESSION, "message": "Ruling on page item 143: b"})):
+        p = page_run(new_cfg(), "pick-desk-ok-" + label, [("143 b", ())],
+                     [owner_rec("143 b"), used_rec(name, tool_input, tool_id="d1"),
+                      result_rec("d1", desktop_result("delivered"))], cwd=repo)
+        expect_silent("pick desktop: control, a delivered %s naming 143 proves the pick" % label, p)
+        for delivery in ("undelivered", "queued"):
+            p = page_run(new_cfg(), "pick-desk-%s-%s" % (delivery, label), [("143 b", ())],
+                         [owner_rec("143 b"), used_rec(name, tool_input, tool_id="d1"),
+                          result_rec("d1", desktop_result(delivery))], cwd=repo)
+            expect_numbers_named("pick desktop: a %s %s naming 143 does not prove the pick" % (delivery, label),
+                                 p, ("143",))
+
+
 def case_chat_multi_pick_partial_send_blocks():
     """A multi-pick needs a proof for each of its numbers. A send that proves only 137 leaves 138 unproven, so
     the block names 138. Red today: no pick check runs."""
@@ -5944,6 +5966,7 @@ CASES = (
     case_chat_pick_shapes_block,
     case_pick_letters_a_to_h_passes,
     case_chat_pick_with_a_send_passes,
+    case_chat_pick_desktop_send_must_be_delivered_to_prove_the_item,
     case_chat_prose_and_no_waiting_page_pass,
     case_grant_without_a_home_blocks,
     case_grant_with_a_home_passes,
