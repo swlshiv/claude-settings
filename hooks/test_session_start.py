@@ -146,15 +146,18 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
             vcs(self.primary, "worktree", "add", "-q", "--detach", "--no-checkout", path, "HEAD")
 
     def mktemp_shim(self, name, tmpdir):
-        """A folder whose `mktemp` makes each temp file in `tmpdir` and logs the path it hands out. macOS mktemp ignores TMPDIR,
-        so the folder comes from the shim's template. Returns the folder and the log path. Written LF, with forward-slash paths."""
+        """A folder whose `mktemp` passes its arguments to the real mktemp and logs the path it hands out. When the caller names no
+        template, the shim adds one in `tmpdir`, so a file or a folder (`-d`) lands there: macOS mktemp ignores TMPDIR. A caller's
+        own template wins. Returns the folder and the log path. Written LF, with forward-slash paths."""
         folder = os.path.join(self.root, "shim-mktemp-" + name)
         log = os.path.join(self.root, "mktemp-" + name + ".log")
         os.makedirs(folder)
         script = os.path.join(folder, "mktemp")
         with open(script, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write("#!/bin/sh\nout=$('%s' '%s/tmp.XXXXXXXXXX') || exit 1\nprintf '%%s\\n' \"$out\" >> '%s'\nprintf '%%s\\n' \"$out\"\n"
-                         % (shutil.which("mktemp").replace("\\", "/"), tmpdir.replace("\\", "/"), log.replace("\\", "/")))
+            handle.write("#!/bin/sh\ntpl=; for a; do case $a in -*) ;; *) tpl=1 ;; esac; done\n"
+                         "[ -n \"$tpl\" ] || set -- \"$@\" '%s/tmp.XXXXXXXXXX'\n"
+                         "out=$('%s' \"$@\") || exit 1\nprintf '%%s\\n' \"$out\" >> '%s'\nprintf '%%s\\n' \"$out\"\n"
+                         % (tmpdir.replace("\\", "/"), shutil.which("mktemp").replace("\\", "/"), log.replace("\\", "/")))
         os.chmod(script, 0o755)
         return folder, log
 
