@@ -140,7 +140,7 @@ AL_SUITE_FORMS = (
     ("hooks/test_install_src.sh by bash", "Bash", "bash hooks/test_install_src.sh", False, SUITE_CASE),
     ("hooks/test_install_src.sh with only a shard set", "Bash", "INSTALL_SRC_SHARD=1/2 sh hooks/test_install_src.sh", False,
      SUITE_CASE),
-    # A cd before the run changes nothing: the suite is the file the run names, wherever the cd went.
+    # A cd before the run is read: the rows after it refuse a whole-file run from the suite's folder, so the cd hides nothing.
     ("hooks/test_guard.py after a cd into its folder", "Bash", "cd hooks && python3 test_guard.py", False, SUITE_GUARD),
     ("merge/test_merge.py after a cd into its folder", "Bash", "cd merge && python3 test_merge.py", False, SUITE_CLASS),
     ("janitor/test_sweep.py after a cd into its folder", "Bash", "cd janitor && python3 test_sweep.py", False, SUITE_CLASS),
