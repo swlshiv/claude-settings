@@ -164,6 +164,29 @@ def report(*names):
                       "> **Next** wait"])
 
 
+MISSING_ORIGIN = "missing"  # the origin of a clone whose lease cannot be read: the path is not there
+
+
+def lease_clone(folder, holder=None, origin=None):
+    """A clone under `folder` whose origin is a bare repo holding lease/triage taken by `holder` (no ref when None). `origin`
+    MISSING_ORIGIN sets an origin path that is not there, so the lease read fails. -> the clone's path. The one builder of a
+    triage lease clone (ruling 992a): a case that needs the triage proof runs in one, since a tag is no proof."""
+    clone = os.path.join(folder, "lease-clone")
+    remote = os.path.join(folder, "lease-origin.git")
+    os.makedirs(remote)
+    subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
+    os.makedirs(clone)
+    subprocess.run(["git", "init", "-q", clone], check=True)
+    target = os.path.join(folder, "no-such-origin.git") if origin == MISSING_ORIGIN else remote
+    subprocess.run(["git", "-C", clone, "remote", "add", "origin", target], check=True)
+    os.makedirs(os.path.join(clone, ".claude"))
+    with open(os.path.join(clone, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
+        json.dump({"kinds": {}, "waiting-page": trg.QuestionReachesPageTests.PAGE}, handle)
+    if holder:
+        lease.take(clone, "origin", "triage", holder)
+    return clone
+
+
 class StalledFixture(trg.SameTurnWriter):
     """test_report_guard's QuestionReachesPageTests fixture, borrowed name by name. A case here reuses it and does
     not copy it, so a change to the shared fixture reaches both files."""
@@ -174,24 +197,11 @@ class StalledFixture(trg.SameTurnWriter):
     make_repo = trg.QuestionReachesPageTests.make_repo
     stop = trg.QuestionReachesPageTests.stop
 
-    MISSING = "missing"  # the origin of a clone whose lease cannot be read: the path is not there
+    MISSING = MISSING_ORIGIN
 
     def build_clone(self, holder=None, origin=None):
-        """A clone of this run whose origin is a bare repo holding lease/triage taken by `holder` (no ref when None).
-        `origin` MISSING sets an origin path that is not there, so the lease read fails."""
-        self.clone = os.path.join(self.run_dir, "lease-clone")
-        self.remote = os.path.join(self.run_dir, "lease-origin.git")
-        os.makedirs(self.remote)
-        subprocess.run(["git", "init", "-q", "--bare", self.remote], check=True)
-        os.makedirs(self.clone)
-        subprocess.run(["git", "init", "-q", self.clone], check=True)
-        remote = os.path.join(self.run_dir, "no-such-origin.git") if origin == self.MISSING else self.remote
-        subprocess.run(["git", "-C", self.clone, "remote", "add", "origin", remote], check=True)
-        os.makedirs(os.path.join(self.clone, ".claude"))
-        with open(os.path.join(self.clone, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
-            json.dump({"kinds": {}, "waiting-page": self.PAGE}, handle)
-        if holder:
-            lease.take(self.clone, "origin", "triage", holder)
+        """This run's lease clone (lease_clone), held by `holder`, with its origin as `origin` names it."""
+        self.clone = lease_clone(self.run_dir, holder=holder, origin=origin)
 
     def triage_clone(self):
         """A clone that holds lease/triage for TRIAGE_ID, the holder of the cloud session TRIAGE_ENV. Built once per case.
@@ -229,12 +239,12 @@ class StalledFixture(trg.SameTurnWriter):
         return [human("wake"), *own_record(TRIAGE_ID, ["cs-build:triage"]),
                 *build_run(stalled_lines(steps=list(steps), items=list(items)), exit_code=1)]
 
-    def hook_run(self, records, code, env_for=None, env_id=TRIAGE_ENV):
+    def hook_run(self, records, code, env_for=None, env_id=TRIAGE_ENV, repo=None):
         """One Stop of `records`, run as `python -c code REPORT_GUARD` with the hook's session id set. `env_for(transcript)`
-        adds the env that `code` reads. Returns the process, which must exit 0."""
+        adds the env that `code` reads. `repo` is the checkout the Stop runs in, self.repo when not given. Returns the process, which must exit 0."""
         path = trg.write_transcript(records, self.run_dir)
         hook = {"hook_event_name": "Stop", "session_id": OWNER_SESSION, "transcript_path": path,
-                "stop_hook_active": False, "cwd": self.repo}
+                "stop_hook_active": False, "cwd": repo or self.repo}
         env = dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg, HOME=self.home, **(env_for(path) if env_for else {}))
         env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
         if env_id:
@@ -246,9 +256,12 @@ class StalledFixture(trg.SameTurnWriter):
 
     def run_stop_clocked(self, records):
         """Stop on `records` on the synthetic clock NOW: the hook reads it as LOCAL_TIME_NOW, and CLOCK_CODE stamps the
-        guard.log lines it writes with it."""
+        guard.log lines it writes with it. A case whose records hold the triage record runs in triage_clone, as run_stop does: its proof
+        is the lease the session holds (ruling 992a), and a tag is no proof."""
+        triage_own = TRIAGE_ID in json.dumps(records)
+        repo = self.triage_clone() if triage_own else None
         run = self.hook_run(records, CLOCK_CODE, lambda path: {"LOCAL_TIME_NOW": NOW, "CLOCK_NOW": NOW,
-                                                               "CLOCK_HOOKS": CLOCK_HOOKS})
+                                                               "CLOCK_HOOKS": CLOCK_HOOKS}, repo=repo)
         return json.loads(run.stdout) if run.stdout.strip() else None
 
     def seed_refusal(self, rule, age):
