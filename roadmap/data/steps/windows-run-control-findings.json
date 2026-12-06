@@ -1,0 +1,12 @@
+{
+  "id": "windows-run-control-findings",
+  "title": "three Windows run-control findings from the first ready passes (BIT 20:55 Nov 30): (1) stall_watch reports a STALL",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:34:00-06:00",
+  "why": "three Windows run-control findings from the first ready passes (BIT 20:55 Nov 30): (1) stall_watch reports a STALL after 300 s with no new output and the background task ends in the harness while the job runs on, so the ready-mark guard cannot count it (workaround: `verdict merge N --ready`)",
+  "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 510, row id step:windows-run-control-findings"
+}

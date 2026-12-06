@@ -1,0 +1,12 @@
+{
+  "id": "windows-process-folder-read-blind",
+  "title": "Windows process-folder read is blind (BIT 15:41 Nov 30): the fault is merge/merge.py:3317 counting a refused pid whose",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:34:00-06:00",
+  "why": "Windows process-folder read is blind (BIT 15:41 Nov 30): the fault is merge/merge.py:3317 counting a refused pid whose parent chain ends at a dead process as a holder; PR 4120 narrowed held()",
+  "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 518, row id step:windows-process-folder-read-blind"
+}

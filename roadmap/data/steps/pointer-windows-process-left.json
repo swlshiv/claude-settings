@@ -1,0 +1,12 @@
+{
+  "id": "pointer-windows-process-left",
+  "title": "**pointer-windows: a test leaves a process behind and the job's cleanup eats its 10 min cap** (BIT 19:01 CST Dec 3, PR",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:34:00-06:00",
+  "why": "**pointer-windows: a test leaves a process behind and the job's cleanup eats its 10 min cap** (BIT 19:01 CST Dec 3, PR 4234, run 47238831899, job 144725210471: all 5 test steps passed, then the runner hung in \"Cleaning up orphan processes\" for 4 min and the job was cancelled at its cap; the PR touched only mail files).",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: open. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 590, row id step:pointer-windows-process-left"
+}

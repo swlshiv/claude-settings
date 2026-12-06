@@ -1,0 +1,12 @@
+{
+  "id": "retire-run-after-ready-merge",
+  "title": "**step:retire-run-after-ready-merge (a ready pass that merges main makes the PR body's Retire-run cite stale)** (BIT",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:34:00-06:00",
+  "why": "**step:retire-run-after-ready-merge (a ready pass that merges main makes the PR body's Retire-run cite stale)** (BIT 18:22 CST Dec 3, PR 4180: the pass pushed a360d01e7, the cite still named run 47207301453 on 1b6c1c3dda, job checks-debt-retire went red; fixed by a body edit and a draft-then-ready to start run 47235777199).",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued, last of its guard picks (group-plans/guard-split-seven-guards-pick.md, 18:02 Dec 5). PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 572, row id step:retire-run-after-ready-merge"
+}

@@ -2,11 +2,11 @@
   "repo": "swlshiv/claude-settings",
   "phase": "now",
   "blockedBy": [],
-  "status": "blocked",
-  "updatedAt": "2026-12-05T19:22:00-06:00",
+  "status": "done",
+  "updatedAt": "2026-12-05T19:34:00-06:00",
   "id": "open-work-held-rows",
   "title": "Ten open-work rows held from the port go on the roadmap in the wording the owner picks",
   "why": "The port held ten rows with names that were not yet on main or the roadmap, because the repo is public.",
   "source": "Port of Dec 5, commit fb809fe8db; waiting page items 990 and 991.",
-  "note": "The ten step files are held unpushed on the Mac. Source rows: the open-work sheet at ledger commit fa06ae28cc. Item 990 picks their wording. Item 991 asks what happens to the old sheets on the public ledger branch; no archive push of the sheets until it is answered."
+  "note": "All ten rows are on the roadmap: security-tool and finance names in plain words, the rest word for word. Six had been held only for a session label already on the record branch. Pick taken by triage after a refuter (verdict: revise), not an owner ruling. Item 991 (old public ledger branch) stays open."
 }

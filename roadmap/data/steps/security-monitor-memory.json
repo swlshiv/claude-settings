@@ -1,0 +1,12 @@
+{
+  "id": "security-monitor-memory",
+  "title": "A security monitor's memory grows (documented baseline about 60 MB",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-05T19:34:00-06:00",
+  "why": "A security monitor's memory grows (documented baseline about 60 MB; 13.15 GB at 08:55 Dec 2, frees only on its restart; not our program): web search found no public leak record; he asked what we may be doing to trigger its expansion; a cause is a hypothesis",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 575, row id withheld"
+}
