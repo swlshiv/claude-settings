@@ -39,7 +39,7 @@ What is not ruled yet. These are plan picks of the Roles lane, not owner words. 
 - The recent-refusal gate: whether an in service grant needs a recent refusal, as `override <rule-id>` does in decision `owner-override`.
 - Whether an owner-typed in service lift counts as a safety hole. The 2026-10-18 15:34 CDT ruling in decision `owner-override` says an act that a typed override lets through is not a safety hole. Whether that covers an in service lift is open.
 
-Not built. The build is a later PR, as follow-up `step:in-service-in-view`. The form of the visible note is a plan pick of the Roles lane, not an owner ruling.
+Not built. The build is a later PR. The visible note of each in service state is the follow-up `step:in-service-in-view`; its form is a plan pick of the Roles lane, not an owner ruling.
 
 Kind: build
 Plan: docs/decisions/in-service.md#the-ruling (all)
