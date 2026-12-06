@@ -54,11 +54,78 @@ def _with_default_line(text):
     return "\n".join(lines)
 
 
+# A Workflow script's agent() calls get the same default line, on the prompt literal of each call the check judges. The guard
+# reads a call as guard_rule9.script_agent_calls does: one literal first argument, or the `prompt` key of an options object.
+# A prompt that is not one literal (a variable, a concatenation) is not read by the guard, so it is left as written.
+_WF_CALL = re.compile(r"\bagent\s*\(\s*")
+_WF_PROMPT_KEY = re.compile(r"\bprompt\s*:\s*")
+_WF_AGENT_TYPE = re.compile(r"\bagentType\s*:\s*(['\"`])([^'\"`]*)\1")
+_WF_AFTER_LITERAL = re.compile(r"\s*[,)}]")
+
+
+def _literal_end(script, start):
+    """The index of the quote that closes the string literal opened at `start`, or -1 when none closes. A `${...}` in a
+    template is skipped, and a plain quote may not span a line."""
+    quote, i = script[start], start + 1
+    while i < len(script):
+        ch = script[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == quote:
+            return i
+        if ch == "\n" and quote != "`":
+            return -1
+        if quote == "`" and script.startswith("${", i):
+            i += 1
+            depth = 0
+            while i < len(script):
+                depth += {"{": 1, "}": -1}.get(script[i], 0)
+                if depth == 0:
+                    break
+                i += 1
+        i += 1
+    return -1
+
+
+def _workflow_with_default_lines(script):
+    """The script with PRIOR_WORK_DEFAULT added at the end of the prompt literal of each agent() call the check judges. A call
+    whose role is a reader's, and a prompt that already names prior work, is left as written."""
+    calls = list(_WF_CALL.finditer(script))
+    ends = []
+    for n, call in enumerate(calls):
+        region = script[call.end():calls[n + 1].start() if n + 1 < len(calls) else len(script)]
+        at = call.end()
+        if script.startswith("{", at):
+            key = _WF_PROMPT_KEY.search(region)
+            if key is None:
+                continue
+            at += key.end()
+        if at >= len(script) or script[at] not in "'\"`":
+            continue
+        end = _literal_end(script, at)
+        if end < 0 or not _WF_AFTER_LITERAL.match(script, end + 1) or PRIOR_WORK_WORDS.search(script[at + 1:end]):
+            continue
+        agent_type = _WF_AGENT_TYPE.search(region)
+        if role_key(agent_type.group(2) if agent_type else "").rsplit(":", 1)[-1] in PRIOR_WORK_EXEMPT_ROLES:
+            continue
+        ends.append(end)
+    for end in reversed(ends):
+        script = script[:end] + "\\n" + PRIOR_WORK_DEFAULT + script[end:]
+    return script
+
+
 def with_prior_work(tool, tool_input, rule=None):
     """The tool input a case judges. A spawn the check covers that never mentions prior work gets the default line (see
-    _with_default_line). A case that names this rule, a spawn that mentions prior work, and every other call keep
-    their input as written. Returns a copy when it changes one."""
-    if (rule or "").startswith(PRIOR_WORK_RULE) or not _is_build_spawn(tool, tool_input):
+    _with_default_line), and so does each agent() prompt the check covers in a Workflow script (see
+    _workflow_with_default_lines). A case that names this rule, a spawn that mentions prior work, and every other call
+    keep their input as written. Returns a copy when it changes one."""
+    if (rule or "").startswith(PRIOR_WORK_RULE):
+        return tool_input
+    if tool == "Workflow" and isinstance(tool_input.get("script"), str):
+        script = _workflow_with_default_lines(tool_input["script"])
+        return dict(tool_input, script=script) if script != tool_input["script"] else tool_input
+    if not _is_build_spawn(tool, tool_input):
         return tool_input
     key = "message" if tool == BRIEF_TOOL else "prompt"
     text = tool_input.get(key)
