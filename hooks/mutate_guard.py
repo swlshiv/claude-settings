@@ -4213,7 +4213,9 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_stream.py": ["stream", "agent-full-lint"],
     "hooks/guard_push_delete.py": ["push-delete"],
     "hooks/guard_branch_worktree.py": ["branch-worktree"],
-    "hooks/guard_merge.py": ["merge", "dispatch-pr-head"],
+    # The octopus-push reader (octopus_push_hit) holds the drops-lines-trailer push refusal too, so its families meet the
+    # guard_merge mutants.
+    "hooks/guard_merge.py": ["merge", "dispatch-pr-head", "octopus-push"],
     "hooks/guard_mask_script.py": ["mask-script"],
     "hooks/guard_argv.py": ["argv"],
     "hooks/guard_review_log.py": ["review-log"],

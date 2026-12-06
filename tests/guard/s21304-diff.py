@@ -629,6 +629,10 @@ FIXTURELESS_CHECKS.add(octopus_fetch_retry_case)
 LOG_CHECKS_EXTRA.append((FETCH_NO_RETRY_LABEL, octopus_fetch_no_retry_case))
 LOG_FAMILY[FETCH_NO_RETRY_LABEL] = "octopus-push"
 FIXTURELESS_CHECKS.add(octopus_fetch_no_retry_case)
+# The drops-lines-trailer refusal-text check is defined in section 17975. It builds its one fixture through materialize.
+LOG_CHECKS_EXTRA.append((DL_REMEDY_LABEL, drops_remedy_case))
+LOG_FAMILY[DL_REMEDY_LABEL] = "octopus-push"
+FIXTURELESS_CHECKS.add(drops_remedy_case)
 for _name, _change in BUILDER_GREEN:
     if getattr(_change, "needs_link", False) and not LINKS_MADE:
         skip_case("builder-diff: commit with %s is allowed" % _name, NO_LINK_HERE)
