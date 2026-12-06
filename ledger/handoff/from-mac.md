@@ -1,3 +1,9 @@
+## #4386 merged 51533a12dd, 19:26 CST Dec 5 (Mac lane, Triage's PR)
+
+Roadmap port ruling record (open and done sheets move to roadmap steps). Triage reviewed and readied it; the Mac lane merged it with the merge tool.
+- Agents: Triage's reviewers (rounds and fix checks as its review record says).
+- Pace: 1 h 12 min from first commit (18:14) to merge. 22 agents ran in Triage's session in that window, at most 5 at once. 12 min with no agent running (reason not read). Load-brake refusals: none.
+
 ## #4379 merged 66a75e227, 18:32 CST Dec 5 (Mac lane)
 
 Three notes filed from the PR 4372 reviews: config-watch-lift-past-ask, config-watch-judge-error-allows, unpinned-load-in-other-suites. Docs only: merged on green. step:config-watch-sonnet-cap-workflow-macos still waits on a green scheduled macOS run.
