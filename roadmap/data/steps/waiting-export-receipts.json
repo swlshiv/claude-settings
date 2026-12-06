@@ -2,10 +2,10 @@
   "title": "The page export and WAITING_COLLECTIONS include receipts",
   "lane": "session_013NEJL1s4J4rQVVz1kBBJfh",
   "why": "Owner ask, 13:20 CST Nov 7 (\"why not fix it then\"): the page export and WAITING_COLLECTIONS leave out the `receipts` collection, so receipts are lost from the record branch.",
-  "note": "Done: a red test where an export of a page with a receipt drops it, then green; receipts appear under waiting/ on the next export. Built in #1443 (head 3274c89bf), with runner 8 to merge (coordinator, 14:11 CST Nov 7). Doing 05:58 CST Nov 10: open PR #1443 on branch waiting-export-receipts (triage live build). Back to ready 07:22 CST Nov 12 (coordinator yes 07:21 CST): no live lane (was [ended:lane:-waiting-export-receipts]). Lane prose-waiting-page started 07:29 CST Nov 12 (coordinator fan-out, Sonnet, medium). PR class (triage 11, REST 22:01 CST Nov 17): closed-unmerged #1443; the step is still doing with no live PR.",
+  "note": "Done: a red test where an export of a page with a receipt drops it, then green; receipts appear under waiting/ on the next export. Built in #1443 (head 3274c89bf), with runner 8 to merge (coordinator, 14:11 CST Nov 7). Doing 05:58 CST Nov 10: open PR #1443 on branch waiting-export-receipts (triage live build). Back to ready 07:22 CST Nov 12 (coordinator yes 07:21 CST): no live lane (was [ended:lane:-waiting-export-receipts]). Lane prose-waiting-page started 07:29 CST Nov 12 (coordinator fan-out, Sonnet, medium). PR class (triage 11, REST 22:01 CST Nov 17): closed-unmerged #1443; the step is still doing with no live PR. Closed 17:56 CST Dec 6 by triage as landed: Commit 6ea2bd8eee: RECEIPTS in lint/layout.py:322 and skills/waiting-page/export_page.py:151 COLLECTIONS include receipts Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
   "phase": "now",
-  "status": "todo",
+  "status": "done",
   "order": 0.75,
   "owner": "coordinator",
-  "updatedAt": "2026-12-06T14:48:29-06:00"
+  "updatedAt": "2026-12-06T17:56:39-06:00"
 }

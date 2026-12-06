@@ -1,7 +1,7 @@
 {
  "id": "builder-test-rename",
  "title": "F4: a builder may rename a test and edit test comments and docstrings",
- "status": "todo",
+ "status": "done",
  "repo": "shivinate7/claude-settings",
  "phase": "now",
  "lane": "",
@@ -9,6 +9,6 @@
  "blockedBy": [],
  "why": "Owner 15:50 CST Nov 18, word for word to the consultant: 'One question is still open: may builders rename tests and edit test comments (F4)? yes they can'.",
  "source": "consultant relay 15:50 CST Nov 18",
- "note": "Ruling for F4, narrows item 437 a: a builder may rename a test and edit test comments and docstrings when the parsed test bodies and the test count are unchanged. Home: decision builders-cannot-edit-tests (the consultant lands it). Prior-work search first.",
- "updatedAt": "2026-12-06T14:48:29-06:00"
+ "note": "Ruling for F4, narrows item 437 a: a builder may rename a test and edit test comments and docstrings when the parsed test bodies and the test count are unchanged. Home: decision builders-cannot-edit-tests (the consultant lands it). Prior-work search first. Closed 17:56 CST Dec 6 by triage as landed: PR #3676 merged (builder-test-rename); commit 52b2d0b2b6 lets a builder rename a test and edit comments Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
+ "updatedAt": "2026-12-06T17:56:39-06:00"
 }

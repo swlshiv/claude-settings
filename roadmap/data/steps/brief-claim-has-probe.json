@@ -1,11 +1,11 @@
 {
   "title": "A brief that states main's behaviour carries the probe that showed it",
   "phase": "next",
-  "status": "todo",
+  "status": "done",
   "order": 267.2,
   "owner": "coordinator",
   "lane": "archived, handoff at handoffs/session_013NEJKzjkypcToggneCjJN8.md on archive/session-handoffs-2026-11-10",
   "why": "Incident #1581 (coordinator, 16:24 CST Nov 7): a brief stated main's behaviour with no probe behind the claim.",
-  "note": "Lane notes-fix-page takes it after nfp-stalled-kind-color. Done check: a brief with a main-behaviour claim and no probe is red, and one with the probe passes. Sighting and scope add (lane fail-record-ancestor-head, [ended:Lane:-fail-record-ancestor-head], 06:08 CST Nov 8): a fix brief for a review gap (\"the layout.py import failure gets the JSON remedy\") named a branch the tool never enters, since merge.py imports hook_catalog at load, which imports layout. A test-author and a builder built and tested it (PR 1951, round 1 FAIL, removed). Scope: a brief that fixes a review's gap names the live path that reaches the code (a caller or a probe run), and a reviewer note marked pre-existing gets that check before it becomes a fix brief. The lane's suggested step is folded here.",
-  "updatedAt": "2026-11-10T11:20:00-06:00"
+  "note": "Lane notes-fix-page takes it after nfp-stalled-kind-color. Done check: a brief with a main-behaviour claim and no probe is red, and one with the probe passes. Sighting and scope add (lane fail-record-ancestor-head, [ended:Lane:-fail-record-ancestor-head], 06:08 CST Nov 8): a fix brief for a review gap (\"the layout.py import failure gets the JSON remedy\") named a branch the tool never enters, since merge.py imports hook_catalog at load, which imports layout. A test-author and a builder built and tested it (PR 1951, round 1 FAIL, removed). Scope: a brief that fixes a review's gap names the live path that reaches the code (a caller or a probe run), and a reviewer note marked pre-existing gets that check before it becomes a fix brief. The lane's suggested step is folded here. Closed 17:56 CST Dec 6 by triage as landed: decision brief-claim-has-probe.md and commit 6843752af9 on main Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
+  "updatedAt": "2026-12-06T17:56:39-06:00"
 }

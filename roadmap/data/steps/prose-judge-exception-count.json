@@ -1,11 +1,11 @@
 {
   "title": "An exception after the prose judge's model call counts its lines as not judged",
   "phase": "next",
-  "status": "todo",
+  "status": "done",
   "order": 260,
   "owner": "coordinator",
   "lane": null,
   "why": "Decision claims-carry-backing (line 59) says every line not judged is counted. An exception after the model call in merge/merge.py prose_judge_run (about lines 2673-2679 on 394ad4863) counts no lines. Found by lane claims-backing-repoint (#1765).",
-  "note": "Waits under the owner's 21:42 CST hold (item 384): it does not drain the queue. Slug from the coordinator; title written by triage from the coordinator's description. Filed from the coordinator, 21:51 CST Nov 7.",
-  "updatedAt": "2026-11-07T21:51:00-06:00"
+  "note": "Waits under the owner's 21:42 CST hold (item 384): it does not drain the queue. Slug from the coordinator; title written by triage from the coordinator's description. Filed from the coordinator, 21:51 CST Nov 7. Closed 17:56 CST Dec 6 by triage as landed: origin/main merge/merge.py prose_judge_run (l.5407) catches exceptions and counts each line as 'not judged' by cause (PROSE_JUDGE_CAUSES) Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
+  "updatedAt": "2026-12-06T17:56:39-06:00"
 }

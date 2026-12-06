@@ -1,7 +1,7 @@
 {
  "id": "blame-on-finished-red-job",
  "title": "Accept a batch blame once the named job has finished red",
- "status": "todo",
+ "status": "folded",
  "repo": "shivinate7/claude-settings",
  "phase": "next",
  "lane": "",
@@ -9,7 +9,7 @@
  "blockedBy": [],
  "why": "Owner 12:04 CST Nov 12, typed in batch runner 10: \"Yes raise that -- time waste for no output gain is just wasted time.\"",
  "source": "coordinator 12:06 CST Nov 12",
- "note": "`merge --batch-build N --blame PR --run URL` refuses while the run is still going (merge/merge.py about line 4921), so a batch waits for macOS and Windows after a finished red job already shows the cause (batch 104: red 11:55 CST, cause reproduced 11:57 CST). Fix: accept a blame once the named job has finished red; keep the refusal for a job still running. Red first. Coordinator 22:34 CST Nov 12: the fix is #2838 (built 18:36 CST, round 2 PASS); its lane was archived by mistake and is unarchived; #2838 is express. Retrospective 22:30 CST: batch 117 (#3067) went red about 21:56 CST; runner 10 woke at 22:02 and 22:07 CST and named the cause but waited about 30 min for the run to end, because `--blame` reads only a finished run. Red test: a run with one failed job and one in progress; blame names the lane.",
- "updatedAt": "2026-12-06T14:48:29-06:00",
+ "note": "`merge --batch-build N --blame PR --run URL` refuses while the run is still going (merge/merge.py about line 4921), so a batch waits for macOS and Windows after a finished red job already shows the cause (batch 104: red 11:55 CST, cause reproduced 11:57 CST). Fix: accept a blame once the named job has finished red; keep the refusal for a job still running. Red first. Coordinator 22:34 CST Nov 12: the fix is #2838 (built 18:36 CST, round 2 PASS); its lane was archived by mistake and is unarchived; #2838 is express. Retrospective 22:30 CST: batch 117 (#3067) went red about 21:56 CST; runner 10 woke at 22:02 and 22:07 CST and named the cause but waited about 30 min for the run to end, because `--blame` reads only a finished run. Red test: a run with one failed job and one in progress; blame names the lane. Closed 17:56 CST Dec 6 by triage as superseded: merge.py has no batch-build/drop code on main; per-lane merge replaced batches (decisions all-repos-switch-together, own-rolling-combine-train) Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
+ "updatedAt": "2026-12-06T17:56:39-06:00",
  "pr": "#2838"
 }

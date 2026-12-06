@@ -1,10 +1,10 @@
 {
   "title": "The guard refuses a git commit or push that skips git hooks",
   "why": "Lane bg-tail-loses-verdict, 23:56 CST Nov 8: a test-author (haiku) made its first commit with `git -c core.hooksPath=/dev/null`, which skips every git hook. It amended with hooks on before pushing, so the pushed head ecc7be4d1 (#2156) went through hooks and no harm landed, but nothing refused the bypass. Main's hooks/*.py hold no refusal of `--no-verify` or `core.hooksPath` (triage grep 23:57 CST).",
-  "note": "Refuse `-c core.hooksPath=<anything>` and `--no-verify` / `-n` on git commit, merge and push. Exempt hooks/mutate_shared.py's own internal worktree add (it sets core.hooksPath for a throwaway tree). Red case first.",
+  "note": "Refuse `-c core.hooksPath=<anything>` and `--no-verify` / `-n` on git commit, merge and push. Exempt hooks/mutate_shared.py's own internal worktree add (it sets core.hooksPath for a throwaway tree). Red case first. Closed 17:56 CST Dec 6 by triage as landed: hooks/guard.py:81 documents refusing core.hooksPath and --no-verify on commit; merged via batch-60 PR #1719 Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
   "phase": "next",
   "owner": "coordinator",
-  "status": "todo",
+  "status": "done",
   "order": 882,
-  "updatedAt": "2026-11-12T11:17:26-06:00"
+  "updatedAt": "2026-12-06T17:56:39-06:00"
 }

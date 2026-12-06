@@ -1,7 +1,7 @@
 {
  "id": "batch-drop-refusal-blame",
  "title": "--batch-drop takes a blame from a merge-tool refusal",
- "status": "todo",
+ "status": "folded",
  "repo": "shivinate7/claude-settings",
  "phase": "next",
  "lane": "session_013NEJL4AVqip661i2km7Azq",
@@ -9,7 +9,7 @@
  "blockedBy": [],
  "why": "Coordinator 11:37 CST Nov 13: express; lane session_013NEJL4AVqip661i2km7Azq.",
  "source": "coordinator 11:37 CST Nov 13",
- "note": "`--batch-drop` takes a blame from a merge-tool refusal, so a dropped lane carries the reason the merge tool refused it. Express (ruling drain-first-hold, part 5, a fix that tracks or lands work). Lane session_013NEJL4AVqip661i2km7Azq.",
- "updatedAt": "2026-12-06T14:48:29-06:00",
+ "note": "`--batch-drop` takes a blame from a merge-tool refusal, so a dropped lane carries the reason the merge tool refused it. Express (ruling drain-first-hold, part 5, a fix that tracks or lands work). Lane session_013NEJL4AVqip661i2km7Azq. Closed 17:56 CST Dec 6 by triage as superseded: merge.py has no batch-build/drop code on main; per-lane merge replaced batches (decisions all-repos-switch-together, own-rolling-combine-train) Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
+ "updatedAt": "2026-12-06T17:56:39-06:00",
  "pr": 3175
 }

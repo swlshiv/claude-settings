@@ -1,10 +1,10 @@
 {
   "title": "`merge <batch-pr> --confirm` on a draft batch PR goes through `--batch-build NAME --ready`",
   "why": "Round 3 on #2378 (lane batch-freeze-lane-set-enforce, [ended:Lane-batch-freeze-lane-set-enforce]), via the coordinator 23:55 CST Nov 8: `--confirm` on a draft batch PR still runs the old draft_step, with no lane lint and no freeze block, then Host.ready.",
-  "note": "Starts after #2378 merges.",
+  "note": "Starts after #2378 merges. Closed 17:56 CST Dec 6 by triage as superseded: merge.py has no batch-build/drop code on main; per-lane merge replaced batches (decisions all-repos-switch-together, own-rolling-combine-train) Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
   "phase": "next",
   "owner": "coordinator",
-  "status": "todo",
+  "status": "folded",
   "order": 880,
-  "updatedAt": "2026-11-08T23:50:00-06:00"
+  "updatedAt": "2026-12-06T17:56:39-06:00"
 }

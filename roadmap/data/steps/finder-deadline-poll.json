@@ -1,11 +1,11 @@
 {
   "title": "The time-pinned finder lists a poll inside a deadline loop as a hang guard, not a fixed sleep",
   "why": "Lane timing-tests ([ended:lane:-timing-tests]), 10:14 CST Nov 8: lint/find_time_pinned.py lists 12 poll intervals inside deadline loops as fixed sleeps, though each loop already waits on a condition (janitor/test_sweep.py, sim_lease, wait_pid, lane_lint, merge/test_merge.py, hooks/test_stall_watch.py).",
-  "note": "Filed 10:17 CST Nov 8 from that lane; note time-pinned-sleeps-left on branch lane/convert-time-pinned-tests. Decision test-practices P5. Goal step: time-pinned-tests-go.",
+  "note": "Filed 10:17 CST Nov 8 from that lane; note time-pinned-sleeps-left on branch lane/convert-time-pinned-tests. Decision test-practices P5. Goal step: time-pinned-tests-go. Closed 17:56 CST Dec 6 by triage as landed: PR #3669 finder-deadline-poll-3 merged: finder lists poll-loop sleeps as wait-cap (3c28ec86f8) Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
   "phase": "now",
   "owner": "claude-settings",
   "lane": "archived, handoff at handoffs/session_013NEJL1jPC89ae6X6Pa4jmf.md on archive/session-handoffs-2026-11-10",
-  "status": "todo",
+  "status": "done",
   "order": 725,
-  "updatedAt": "2026-11-10T11:20:00-06:00"
+  "updatedAt": "2026-12-06T17:56:39-06:00"
 }

@@ -1,7 +1,7 @@
 {
  "id": "mutate-timeout-crashed",
  "title": "One hung mutant aborts the whole mutation run",
- "status": "todo",
+ "status": "done",
  "repo": "shivinate7/claude-settings",
  "phase": "next",
  "lane": "session_013NEJKzHF38B9VCXKRVp1Ru",
@@ -9,7 +9,7 @@
  "blockedBy": [],
  "why": "hooks/mutate_guard.py run_suite lets subprocess.TimeoutExpired escape, so one hung mutant ends the run and every other mutant goes unscored.",
  "source": "lane brief-names-push-target (session_013NEJL371TsKz9QxefdQQgz) 19:53 CST Nov 12, #3044",
- "note": "Settled, no owner item: decision mutation-report-scores-suites says a timeout counts as crashed, not a kill and not a survivor. Fix: run_suite catches TimeoutExpired and records that mutant as crashed; the run goes on. Test red on main first with a mutant whose suite sleeps past the timeout.",
- "updatedAt": "2026-12-06T14:48:29-06:00",
+ "note": "Settled, no owner item: decision mutation-report-scores-suites says a timeout counts as crashed, not a kill and not a survivor. Fix: run_suite catches TimeoutExpired and records that mutant as crashed; the run goes on. Test red on main first with a mutant whose suite sleeps past the timeout. Closed 17:56 CST Dec 6 by triage as landed: hooks/mutate_guard.py run_suite catches TimeoutExpired and returns mutate_shared.timed_out_run (mutate_shared.py:347) Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
+ "updatedAt": "2026-12-06T17:56:39-06:00",
  "pr": 3047
 }

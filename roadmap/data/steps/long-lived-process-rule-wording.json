@@ -1,12 +1,12 @@
 {
   "id": "long-lived-process-rule-wording",
   "title": "rule outcomes-mechanize-rules reads as a bar on any long-lived process though it covers our own tracking, logging and",
-  "status": "todo",
+  "status": "done",
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-06T17:56:39-06:00",
   "why": "rule outcomes-mechanize-rules reads as a bar on any long-lived process though it covers our own tracking, logging and timers (his 13:30 Dec 2: 'it's a gap though that it was worded so difficultly')",
-  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none. Closed 17:56 CST Dec 6 by triage as landed: Commit 667c7754eb restored the clause; root CLAUDE.md outcomes-mechanize-rules now scopes limits to what we build and bars no tool the owner runs Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 197, row id step:long-lived-process-rule-wording"
 }

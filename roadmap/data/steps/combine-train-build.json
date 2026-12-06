@@ -1,7 +1,7 @@
 {
  "id": "combine-train-build",
  "title": "Extend merge/combine_train.py with a --build step: a local branch that merges each member with plain no-ff merges, re-reading each live head against the reviewed prefix",
- "status": "todo",
+ "status": "done",
  "repo": "shivinate7/claude-settings",
  "phase": "next",
  "lane": "",
@@ -9,6 +9,6 @@
  "blockedBy": [],
  "why": "11:48 CST Nov 15 (coordinator 11:47, lane words, relayed; not read by triage): extend merge/combine_train.py with a --build step: a local branch of plain `git merge --no-ff` per member, re-reading each live head against the reviewed prefix. Still no push, no ready mark, no PR. A guard-path change, so it needs a review round. It builds only after --from-rest lands (step combine-train-tool, branch lane/combine-train-rest).",
  "source": "Coordinator 11:47 CST Nov 15 (relayed, not read by triage)",
- "note": "Todo. Guard or check: yes (a guard-path change, one review round). Waits on --from-rest (step combine-train-tool). No lane yet. Filed 11:48 CST Nov 15.",
- "updatedAt": "2026-11-15T11:48:00-06:00"
+ "note": "Todo. Guard or check: yes (a guard-path change, one review round). Waits on --from-rest (step combine-train-tool). No lane yet. Filed 11:48 CST Nov 15. Closed 17:56 CST Dec 6 by triage as landed: PR #3742 merged (0c124c766f); merge/combine_train.py and test_combine_train.py on main Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
+ "updatedAt": "2026-12-06T17:56:39-06:00"
 }

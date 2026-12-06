@@ -1,7 +1,7 @@
 {
  "id": "verdict-cut-stream",
  "title": "G1: bin/verdict passes a cut log (bin/verdict:97-101)",
- "status": "todo",
+ "status": "done",
  "repo": "shivinate7/claude-settings",
  "phase": "now",
  "lane": "",
@@ -9,6 +9,6 @@
  "blockedBy": [],
  "why": "Consultant 15:22 CST Nov 18 (his sort of the owner's 11-item review, owner 14:54 CST; the feedback came from a local tile-windows coordinator session; all 11 open on main per the consultant's Explore read, not read by triage).",
  "source": "consultant relay 15:22 CST Nov 18",
- "note": "Owner pick pending (consultant's page question G1). Full text pending from the consultant. Prior-work search first. Owner 15:46 CST Nov 18 (page item 977, pick a, via the consultant): a cut log reads FAIL with 'cut' in its line; no new word. Consultant builds it.",
- "updatedAt": "2026-12-06T14:48:29-06:00"
+ "note": "Owner pick pending (consultant's page question G1). Full text pending from the consultant. Prior-work search first. Owner 15:46 CST Nov 18 (page item 977, pick a, via the consultant): a cut log reads FAIL with 'cut' in its line; no new word. Consultant builds it. Closed 17:56 CST Dec 6 by triage as landed: PR #3672 (merge 4fe1bcdf60) changed bin/verdict and lint/test_verdict.py: a cut log reads FAIL Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
+ "updatedAt": "2026-12-06T17:56:39-06:00"
 }

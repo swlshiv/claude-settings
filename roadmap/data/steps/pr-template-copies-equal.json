@@ -1,7 +1,7 @@
 {
  "id": "pr-template-copies-equal",
  "title": "A check keeps the two pull request template copies byte-equal",
- "status": "todo",
+ "status": "folded",
  "repo": "shivinate7/claude-settings",
  "phase": "next",
  "lane": "session_013NEJKz3XYDCqNt8Jyi2hcj",
@@ -9,7 +9,7 @@
  "blockedBy": [],
  "why": "Nothing stops the two copies of the PR template from drifting apart.",
  "source": "coordinator 23:10 CST Nov 11, from lane pr-template-merge-lines (PR #2613)",
- "note": "Code. Seen on PR #2613; the lane names the two copies. Unblocked: the guard test split merged (39e378f15, 07:16 CST Nov 12). Lane started 07:20 CST Nov 12 (coordinator, Sonnet, medium).",
- "updatedAt": "2026-12-06T14:48:29-06:00",
+ "note": "Code. Seen on PR #2613; the lane names the two copies. Unblocked: the guard test split merged (39e378f15, 07:16 CST Nov 12). Lane started 07:20 CST Nov 12 (coordinator, Sonnet, medium). Closed 17:56 CST Dec 6 by triage as duplicate: Same work as step pr-3579-pr-template-copies-equal (open draft PR 3579, revives closed #2708) Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
+ "updatedAt": "2026-12-06T17:56:39-06:00",
  "pr": 2708
 }

@@ -1,7 +1,7 @@
 {
   "id": "lane-start-checks-open-pr",
   "title": "A lane start for a step refuses when an open PR already names the step, unless the brief cites it",
-  "status": "todo",
+  "status": "done",
   "repo": "shivinate7/claude-settings",
   "phase": "now",
   "lane": "session_013NEJKzPPsyrrhA9scdu94P",
@@ -9,7 +9,7 @@
   "blockedBy": [],
   "why": "Coordinator 14:54 CST Nov 12: it started lanes outbox-ruling-home-check and round1-sonnet-guard-table without checking open PRs; draft #2767 and #1552 already held the work, so one lane stopped and one carries the old PR.",
   "source": "coordinator 14:54 CST Nov 12 (its own miss)",
-  "note": "At create_session for a cs-step tag, search open PRs naming the step (title, body, branch) and refuse the start when one is found unless the brief cites that PR. Red first on today's two starts. Rule building-mistake-names-its-guard. Lane started 14:55 CST Nov 12 (coordinator). PR #2983 handed to the batch runner at 2ce83361f (lane 16:23 CST Nov 12); no owner overrides printed. Follow-up step lane-start-open-pr-mutants. PR class (triage 11, REST 22:01 CST Nov 17): closed-unmerged #2983; the step is still doing with no live PR.",
-  "updatedAt": "2026-12-06T14:48:29-06:00",
+  "note": "At create_session for a cs-step tag, search open PRs naming the step (title, body, branch) and refuse the start when one is found unless the brief cites that PR. Red first on today's two starts. Rule building-mistake-names-its-guard. Lane started 14:55 CST Nov 12 (coordinator). PR #2983 handed to the batch runner at 2ce83361f (lane 16:23 CST Nov 12); no owner overrides printed. Follow-up step lane-start-open-pr-mutants. PR class (triage 11, REST 22:01 CST Nov 17): closed-unmerged #2983; the step is still doing with no live PR. Closed 17:56 CST Dec 6 by triage as landed: hooks/guard.py rule lane-step-dup refuses a start while an open PR of the cs-repo has the step's head Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
+  "updatedAt": "2026-12-06T17:56:39-06:00",
   "order": -310
 }

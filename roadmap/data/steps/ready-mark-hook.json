@@ -1,12 +1,12 @@
 {
   "id": "ready-mark-hook",
   "title": "**Ready-mark hook, PR 4180 then PR 4210** (guard split): Q65 the ready-head budget (63b brings back a reserve before",
-  "status": "todo",
+  "status": "done",
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-06T17:56:39-06:00",
   "why": "**Ready-mark hook, PR 4180 then PR 4210** (guard split): Q65 the ready-head budget (63b brings back a reserve before the head read, which changes 61a ('the scan stops at the budget's end')): 65a (the reserve is one measured head read as a hooks/limits.json row; the 2.868 s row stays until he says) RULED \"ya\" 11:17 CST Dec 3 (recorded on PR 4180, decision ready-mcp-mark-guard) Owner words kept: 'does this make more sense or no' ; 'ask a blind plan to think for a second on this and come back to me' ; 63b, his 09:47 Dec 3 'approved' ; 58b move 2 with 64c and 67d, his 'approved' Plan: group-plans/ready-head-window-plan.md Plan: group-plans/ready-head-window-plan-refuter.md Plans: group-plans/head-read-time-blind-plan-refuter.md, group-plans/head-read-time-blind-plan.md, group-plans/ready-head-read-plan-refuter.md, group-plans/ready-head-read-plan.md, group-plans/ready-head-read-questions-58-61.md",
-  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: open. PR none. Related step, only partly the same work: ready-mcp-mark-guard (todo).",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: open. PR none. Related step, only partly the same work: ready-mcp-mark-guard (todo). Closed 17:56 CST Dec 6 by triage as landed: PRs #4180 (a1eae43616 ready-one-head-read) and #4210 (30757a07cd ready-budget-derived-2) merged on origin/main Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 453, row id step:ready-mark-hook"
 }

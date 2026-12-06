@@ -1,12 +1,12 @@
 {
   "id": "ci-container-earns-its-pull",
   "title": "**Record ci-container-earns-its-pull (question 73c",
-  "status": "todo",
+  "status": "done",
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-06T17:56:39-06:00",
   "why": "**Record ci-container-earns-its-pull (question 73c; the Mac lane's)**: owner 17:04 CST Dec 3 on 73c: \"agreed -- if you could also surf the web and maybe ask a plan+refuter on this i'd be more keeno n it\". The Mac's web-backed plan and refuter (mail 0b23be2ac5df): 73c holds with changes. Plans: group-plans/ci-containers-all-repos-brief.md, group-plans/playwright-container-route-brief.md, group-plans/playwright-container-route-plan.md",
-  "note": "Ported once from the open-work sheet. Lane: Mac lane. State: open. PR none.",
+  "note": "Ported once from the open-work sheet. Lane: Mac lane. State: open. PR none. Closed 17:56 CST Dec 6 by triage as landed: PR #4241 merged (5128e3c8fc) ci-container-earns-its-pull; skills/ci-hygiene/SKILL.md names it Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 562, row id step:ci-container-earns-its-pull"
 }

@@ -1,7 +1,7 @@
 {
   "id": "merge-r3-reviewer-sonnet-only",
   "title": "Land #3269 and make --review-record round 3 accept only a Sonnet reviewer",
-  "status": "todo",
+  "status": "done",
   "repo": "shivinate7/claude-settings",
   "phase": "next",
   "lane": "session_013NEJL1k9L6aaoYwt9rkang",
@@ -9,6 +9,6 @@
   "blockedBy": [],
   "why": "The merge tool's round 3 check (merge.py ~4458) does not match ruling own-r3-reviewer-sonnet-high (14:05 CST Nov 13).",
   "source": "Consultant 20:59 CST Nov 13, from its Opus read-only audit of merge/merge.py at origin/main 309fa5ed5b; line numbers and debts are its, unchecked by triage.",
-  "note": "Triage 21:00 CST Nov 13: #3269 is the open R9 merge-tool draft, clean, head d02e8aa8f24b (consultant). Wave plan part 1 already orders #3269 before lane-cards #3328. Land it, then the round 3 change. Unchecked by triage. Coordinator 21:01 CST Nov 13 (21:00): lane merge-tool-audit-fixes (session_013NEJL1k9L6aaoYwt9rkang) started, built on #3269. Whether it covers this step: unchecked by triage. PR class (triage 11, 22:01 CST Nov 17): unsure; candidate #3377 (merged) from the saved match run, not confirmed.",
-  "updatedAt": "2026-12-06T14:48:29-06:00"
+  "note": "Triage 21:00 CST Nov 13: #3269 is the open R9 merge-tool draft, clean, head d02e8aa8f24b (consultant). Wave plan part 1 already orders #3269 before lane-cards #3328. Land it, then the round 3 change. Unchecked by triage. Coordinator 21:01 CST Nov 13 (21:00): lane merge-tool-audit-fixes (session_013NEJL1k9L6aaoYwt9rkang) started, built on #3269. Whether it covers this step: unchecked by triage. PR class (triage 11, 22:01 CST Nov 17): unsure; candidate #3377 (merged) from the saved match run, not confirmed. Closed 17:56 CST Dec 6 by triage as landed: #3269 merged (22231dd779); merge/merge.py ~9748 holds later review rounds to their row model, sonnet for round 3 Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
+  "updatedAt": "2026-12-06T17:56:39-06:00"
 }

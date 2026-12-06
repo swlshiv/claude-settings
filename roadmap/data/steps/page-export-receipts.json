@@ -1,7 +1,7 @@
 {
  "id": "page-export-receipts",
  "title": "The page export includes the receipts collection",
- "status": "todo",
+ "status": "done",
  "repo": "shivinate7/claude-settings",
  "phase": "next",
  "lane": "",
@@ -9,6 +9,6 @@
  "blockedBy": [],
  "why": "Git-home plan item 2.",
  "source": "coordinator 12:14 CST Nov 13, retrospective git-home plan",
- "note": "Todo, under page-data-one-store (git is home, ruling page-git-is-home). Add `receipts` to the exported collections (lint/layout.py:275).",
- "updatedAt": "2026-11-13T12:16:54-06:00"
+ "note": "Todo, under page-data-one-store (git is home, ruling page-git-is-home). Add `receipts` to the exported collections (lint/layout.py:275). Closed 17:56 CST Dec 6 by triage as landed: lint/layout.py:321 RECEIPTS; line 400 exports receipts even when an entry lists the old five collections Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
+ "updatedAt": "2026-12-06T17:56:39-06:00"
 }

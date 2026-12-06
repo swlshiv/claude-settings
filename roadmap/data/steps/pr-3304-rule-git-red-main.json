@@ -1,12 +1,12 @@
 {
   "id": "pr-3304-rule-git-red-main",
   "title": "PR 3304 Rule git-red-main-reverts: merges resume when the revert merges",
-  "status": "todo",
+  "status": "folded",
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-06T17:56:39-06:00",
   "why": "PR 3304 Rule git-red-main-reverts: merges resume when the revert merges",
-  "note": "Ported once from the open-work sheet. Lane: Unowned. State: draft; next: no item on the sheet. PR 3304.",
+  "note": "Ported once from the open-work sheet. Lane: Unowned. State: draft; next: no item on the sheet. PR 3304. Closed 17:56 CST Dec 6 by triage as superseded: Ruling Q5 v and decision no-merge-onto-red-main changed rule git-red-main-reverts; PR 3304 (open) predates it Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 128, row id PR 3304"
 }

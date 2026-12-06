@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T17:57:36-06:00",
+  "id": "octopus-push-4452-nits",
+  "title": "Two open nits on PR 4452's fix, both against decision octopus-push-refused: a missing test row and a cost comment",
+  "why": "The Coordinator's fix check on PR 4452 passed with two open nits. F7: no test row has a fetch that failed, a live read that answered, and a clone that holds none of the live heads, so a mutant that drops the fetch step in that case passes all 32 rows. F8: the cost comment at hooks/guard.py:3377-3379 omits the ls-remote and cat-file that a failed fetch adds. Both point to decision octopus-push-refused.",
+  "source": "Coordinator message to triage, 17:5x CST Dec 6; record https://github.com/swlshiv/claude-settings/pull/4452#issuecomment-7467340908. Not read by triage.",
+  "note": "Not started; no builder. The nits belong with PR 4452's writer or a follow-up PR on decision octopus-push-refused, since notes live in the repo's notes folder on main and triage writes only the record branch. First act: read the fix check comment and hooks/guard.py:3377-3379."
+}

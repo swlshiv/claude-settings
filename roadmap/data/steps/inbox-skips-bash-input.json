@@ -1,7 +1,7 @@
 {
  "id": "inbox-skips-bash-input",
  "title": "The feedback inbox skips bash-input echoes and pastes with no instruction",
- "status": "todo",
+ "status": "done",
  "repo": "shivinate7/claude-settings",
  "phase": "now",
  "lane": "",
@@ -9,6 +9,6 @@
  "blockedBy": [],
  "why": "Owner picks saved on the page 19:16 CST Nov 18 (items 983 a, 985 a, 981 a), from the consultant's Degen gap list (gaps 21, 30, 5b and 5c); the audit's reads are the consultant's, not read by triage.",
  "source": "owner picks via the waiting page 19:16 CST Nov 18",
- "note": "Owner pick a on item 983. Debt inbox-saves-other-notices is the home. Prior-work search first.",
- "updatedAt": "2026-12-06T14:48:29-06:00"
+ "note": "Owner pick a on item 983. Debt inbox-saves-other-notices is the home. Prior-work search first. Closed 17:56 CST Dec 6 by triage as landed: PR 3701 merged (fb46b480dd); hooks/local_time.py:294 is_bash_input_echo skips bash-input echoes Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv.",
+ "updatedAt": "2026-12-06T17:56:39-06:00"
 }

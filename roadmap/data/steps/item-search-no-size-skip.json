@@ -2,11 +2,11 @@
   "repo": "swlshiv/claude-settings",
   "phase": "now",
   "blockedBy": [],
-  "status": "todo",
-  "updatedAt": "2026-12-06T14:48:29-06:00",
+  "status": "done",
+  "updatedAt": "2026-12-06T17:56:39-06:00",
   "id": "item-search-no-size-skip",
   "title": "item-search reads files of any size, line by line, and skips only binary files",
   "why": "The folder walk leaves out a text file over the item-search-file-bytes limit, so a search can never read the merge tests.",
   "source": "Sim Manager relay 21:50 CST Dec 5; owner, 21:46 CST Dec 5, as the Sim Manager quotes it: \"isnt this part too generic though\".",
-  "note": "Read on origin/main: the limit is the row item-search-file-bytes in hooks/limits.json (2,000,000 bytes, from PR 4383), read by lint/search_claims.py (FILE_MAX_ROW); a file over it goes to the skipped list. merge/test_merge.py is 2,458,526 bytes per the relay (not rechecked). Fix: read any size line by line; keep only the binary skip; the limit row and its test (hooks/test_limits.py) go or change with it. A test-author is on branch item-search-no-size-skip; the Sim Manager runs the lane. Related: item-search-reads-code (PR 4383, merged)."
+  "note": "Read on origin/main: the limit is the row item-search-file-bytes in hooks/limits.json (2,000,000 bytes, from PR 4383), read by lint/search_claims.py (FILE_MAX_ROW); a file over it goes to the skipped list. merge/test_merge.py is 2,458,526 bytes per the relay (not rechecked). Fix: read any size line by line; keep only the binary skip; the limit row and its test (hooks/test_limits.py) go or change with it. A test-author is on branch item-search-no-size-skip; the Sim Manager runs the lane. Related: item-search-reads-code (PR 4383, merged). Closed 17:56 CST Dec 6 by triage as landed: PR 4402 merged (965b73d7e6): item-search reads files of any size Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv."
 }

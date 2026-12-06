@@ -2,11 +2,11 @@
   "repo": "swlshiv/claude-settings",
   "phase": "next",
   "blockedBy": [],
-  "status": "todo",
-  "updatedAt": "2026-12-06T14:48:29-06:00",
+  "status": "done",
+  "updatedAt": "2026-12-06T17:56:39-06:00",
   "id": "item-search-reads-code",
   "title": "item-search reads the .py cases in --in folders",
   "why": "shared-job-finder waits on it.",
   "source": "Sim Manager relay 19:44 CST Dec 5; PR 4383, open at 19:44.",
-  "note": "PR 4383 (branch item-search-reads-code), which the Sim Manager reported as merging. Its review findings are a repo note."
+  "note": "PR 4383 (branch item-search-reads-code), which the Sim Manager reported as merging. Its review findings are a repo note. Closed 17:56 CST Dec 6 by triage as landed: PR 4383 merged (b627eeaa52): item-search reads .py cases in --in folders Owner 'approved' on Q4 (spot-check 15, then close the confirmed steps), typed in lane backlog-health's chat 17:34 CST Dec 6 and relayed by that lane; list todo-closes-final.tsv."
 }
