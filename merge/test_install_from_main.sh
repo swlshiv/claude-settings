@@ -1352,15 +1352,38 @@ case33() {
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
-# ---- Case 34: nothing moves -> the install log is unchanged, no installer starts, at most one fetch ----
+# Network calls of the hook, read from a git shim's log. origin_calls NAME LOG counts the logged calls of git NAME
+# whose remote is origin; origin_call_line NAME LOG prints the first of them. A `fetch -q .` of the clone's own refs
+# (the local main move) names no origin, so it is not counted.
+origin_calls() { grep -cE " $1( -[^ ]+)* origin( |\$)" "$2" 2>/dev/null; }
+origin_call_line() { grep -E " $1( -[^ ]+)* origin( |\$)" "$2" 2>/dev/null | head -n 1; }
+
+# narrow_fetch_problem LINE: prints why the logged fetch LINE is not the narrowed SessionStart fetch, and nothing when it
+# is. The narrowed fetch names origin and then exactly two refs, refs/heads/main and refs/heads/stable: no bare origin
+# (which fetches every branch), no other branch such as roadmap, no wildcard. Flags are not pinned.
+narrow_fetch_problem() {
+  python3 -c '
+import sys
+tokens = sys.argv[1].split()
+rest = tokens[tokens.index("fetch") + 1:] if "fetch" in tokens else []
+refspecs = [token for token in rest if not token.startswith("-")][1:]
+if not refspecs:
+    sys.stdout.write("the fetch names no refspec, so it fetches every branch of origin: [%s]" % sys.argv[1])
+elif sorted(token.lstrip("+").split(":")[0] for token in refspecs) != ["refs/heads/main", "refs/heads/stable"]:
+    sys.stdout.write("the fetch names [%s], want refs/heads/main and refs/heads/stable only: [%s]"
+                     % (" ".join(refspecs), sys.argv[1]))
+' "$1"
+}
+
+# ---- Case 34: nothing moves -> the install log is unchanged, no installer starts, one ls-remote and one narrowed fetch ----
 case34() {
-  name="case34: when nothing moves the hook writes nothing to the install log, starts no installer, and runs at most one fetch"
+  name="case34: when nothing moves the hook writes nothing to the install log, starts no installer, and makes one ls-remote and one fetch of origin that names only main and stable"
   d="$work/case34"; hook_fixture "$d" main same
-  # A git that counts its fetches and then runs the real git.
+  # A git that logs its fetch and ls-remote calls and then runs the real git.
   real=$(command -v git)
   cat > "$d/shim/git" <<EOF
 #!/bin/sh
-case " \$* " in *" fetch "*) echo fetch >> "\$HOME/git-fetches.txt" ;; esac
+case " \$* " in *" fetch "*|*" ls-remote "*) echo "\$*" >> "\$HOME/git-net.txt" ;; esac
 exec "$real" "\$@"
 EOF
   chmod +x "$d/shim/git"
@@ -1370,9 +1393,16 @@ EOF
   log="$d/home/.claude-cfg/claude-settings-install.log"
   [ ! -s "$log" ] || why="$why; the install log was written: [$(cat "$log")]"
   [ ! -e "$d/home/ran-install.txt" ] || why="$why; the installer ran"
-  # Exactly one fetch: the count also shows the counting shim reached the hook at all.
-  fetches=$(grep -c . "$d/home/git-fetches.txt" 2>/dev/null)
-  [ "${fetches:-0}" -eq 1 ] || why="$why; the hook ran ${fetches:-0} fetches, want exactly 1"
+  # One fetch and one ls-remote of origin: the counts also show the counting shim reached the hook at all.
+  net="$d/home/git-net.txt"
+  fetches=$(origin_calls fetch "$net")
+  lsr=$(origin_calls ls-remote "$net")
+  if [ "${fetches:-0}" -ne 1 ]; then why="$why; the hook ran ${fetches:-0} fetches of origin, want exactly 1"
+  elif [ "${lsr:-0}" -ne 1 ]; then why="$why; the hook ran ${lsr:-0} ls-remote calls of origin, want exactly 1"
+  else
+    prob=$(narrow_fetch_problem "$(origin_call_line fetch "$net")")
+    [ -z "$prob" ] || why="$why; $prob"
+  fi
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
@@ -1648,10 +1678,10 @@ case46() {
   else ok "$name"; fi
 }
 
-# ---- Case 47: the pin at origin's stable tip, main one commit past it -> one fetch of origin, no helper, no move ----
+# ---- Case 47: the pin at origin's stable tip, main one commit past it -> one narrowed fetch of origin, no helper, no move ----
 # The hook's compare is with stable, not main: main is ahead here, so a compare with main would start the helper.
 case47() {
-  name="case47: SessionStart hook with the pin at origin's stable tip and main one commit ahead runs one fetch of origin, no helper, no move"
+  name="case47: SessionStart hook with the pin at origin's stable tip and main one commit ahead runs one fetch of origin that names only main and stable, no helper, no move"
   d="$work/case47"; hook_fixture "$d" trunk same
   git clone -q "$d/origin.git" "$d/pusher47"
   git -C "$d/pusher47" config user.email t@example.com
@@ -1678,14 +1708,15 @@ EOF
   chmod +x "$d/shim/git"
   run_hook "$d" || { bad "$name" "no SessionStart command reads CLAUDE.md in $HOOK_SETTINGS"; return; }
   # The local main move is a fetch from the clone itself ("fetch -q . ..."), not from origin, so only origin's fetches count.
-  fetches=$(grep -c ' fetch -q origin' "$d/home/git-fetches.txt" 2>/dev/null)
-  last=$(grep ' fetch -q origin' "$d/home/git-fetches.txt" 2>/dev/null | tail -n 1)
+  fetches=$(origin_calls fetch "$d/home/git-fetches.txt")
+  last=$(origin_call_line fetch "$d/home/git-fetches.txt")
+  prob=$(narrow_fetch_problem "$last")
   if [ "$hrc" -ne 0 ]; then bad "$name" "hook exited $hrc: $hout"
   elif [ -e "$d/home/ran-install.txt" ]; then bad "$name" "the helper ran an install from $(tail -n 1 "$d/home/ran-install.txt"), want no helper with the pin at stable $c0"
   elif [ "$(git -C "$d/clone-live" rev-parse HEAD)" != "$c0" ]; then bad "$name" "the pinned checkout moved to $(git -C "$d/clone-live" rev-parse HEAD), want stable $c0"
   elif [ -s "$d/home/.claude-cfg/claude-settings-install.log" ]; then bad "$name" "the install log was written: [$(cat "$d/home/.claude-cfg/claude-settings-install.log")]"
   elif [ "${fetches:-0}" -ne 1 ]; then bad "$name" "the hook ran ${fetches:-0} fetches of origin, want exactly 1"
-  elif ! printf '%s\n' "$last" | grep -q ' fetch -q origin$'; then bad "$name" "the fetch of origin is [$last], want fetch -q origin with no refspec"
+  elif [ -n "$prob" ]; then bad "$name" "$prob"
   else ok "$name"; fi
 }
 
