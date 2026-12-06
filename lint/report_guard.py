@@ -4248,7 +4248,7 @@ def _stop_hook():
     # The hand-off cite reads the refusals file before pending_refusals settles it away.
     reply = last_reply(hook)  # one read of the reply for the hand-off cite, the refusals and the report checks
     model_line = ""
-    try:  # the owner's model hold asks every reply for one line until the report ends it
+    try:  # a live model hold asks a reply that spawned an agent for one line, until the report or his next typed prompt ends the hold
         model_line = model_line_problem(hook, records, reply)
     except Exception as exc:  # a read that could not run is UNKNOWN, never a block
         print("model-line guard: UNKNOWN, the check did not run (%s), so the hold went unchecked."

@@ -868,7 +868,7 @@ def grant_model_ask(session_id, prompt, at, judge=None, transcript=None, source=
         return None
     length, roles = scope
     said = " ".join(text.split())
-    end = None if _ask_lengths(text) else HOLD_END_REPORT  # a length he states is his; with none, the report ends it
+    end = None if _ask_lengths(text) else HOLD_END_REPORT  # a length he states is his; with none, the report or his next typed prompt ends it
     timing = getattr(family, "timing", "")  # the ask's durations, when the judge is call_judge.model_ask
     context = [] if roles or family not in ABOVE_SONNET else _context_prompts(found, prompt, seed)
     if context:
@@ -1231,6 +1231,7 @@ def _read_hold(path):
 
 REPORT_BLOCK = re.compile(r"^\s*>", re.M)  # a report is a block of `>` lines, so a reply with none is no report
 ASSISTANT_LINE = re.compile(rb'"type":\s*"assistant"')  # the transcript lines that can hold a reply, found before any parse
+INTERRUPT_NOTE = "[Request interrupted by user"  # the harness's own record after an Esc, with or without " for tool use]": no prompt of his
 USER_LINE = re.compile(rb'"type":\s*"(?:user|attachment)"')  # the transcript lines that can hold an owner prompt (one typed while the session runs is a queued_command attachment), found before any parse
 
 
@@ -1280,7 +1281,8 @@ def _typed_prompt_since(hold, transcript=None, records=None):
     """True when the owner typed a prompt after the one that named `hold`: the end of a hold with no length of its own
     (a flow's end: decision owner-override, section The held model). The reads go backward from the end of the transcript at path
     `transcript` (_records_backward), or through the parsed `records`, over the owner's typed turns only (_owner_text): a
-    task-notification, a side-session or CI event, a peer message and an agent's own record (isSidechain) are not his words.
+    task-notification, a side-session or CI event, a peer message, an interrupt note (INTERRUPT_NOTE: an Esc mid-flow) and an
+    agent's own record (isSidechain) are not his words.
     The naming prompt is the latest typed turn whose words are the hold's `said`, else the latest one stamped at or before the
     hold's `at`, else the first one stamped after it (its record may be written after the hook's `at`). A hold with an empty
     `said` (a file the judge wrote with no words) has no words to match, so only the stamps name the prompt. It never ends its
@@ -1291,7 +1293,7 @@ def _typed_prompt_since(hold, transcript=None, records=None):
         if not isinstance(rec, dict) or rec.get("isSidechain"):
             continue
         text = _owner_text(rec)
-        if text is None:
+        if text is None or text.lstrip().startswith(INTERRUPT_NOTE):
             continue
         sent = _parse_when(rec.get("timestamp"))
         if said and " ".join(_strip_quotes(_strip_blocks(text)).split()) == said:
