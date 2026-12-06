@@ -10961,3 +10961,39 @@ test("page-item-placed: the card draws a Not placed warning for an item with no 
   assert.match(await card(page, UNPLACED).innerText(), /\bNot placed\b/, `No. ${UNPLACED.n} has no Not placed warning`);
   assert.doesNotMatch(await card(page, PLACED).innerText(), /\bNot placed\b/, `No. ${PLACED.n} has a rank and a reason and still draws Not placed`);
 });
+
+// ---------------------------------------------------------------- lucidity: tier key and placing time
+
+// The tier key names triage's order only for a tier that holds a ranked item (design point 4). A tier with none names its own order.
+test("page-tier-key: a tier holding a ranked item names triage's order, and a tier with none does not", async (t) => {
+  const RANKED = mk("key-ranked", 92, { rank: 1, rankWhy: "Blocks the release." });
+  const DUE = mk("key-due", 93, { by: "2030-01-01T00:00:00Z" });
+  const BLOCKING = mk("key-blocking", 94, { holds: "The release waits on it." });
+  const page = await open(t, { items: [RANKED, DUE, BLOCKING] }); if (!page) return;
+  await need(page.locator("#tier-calm"), "the tier holding the ranked item is not drawn");
+  assert.match(await page.locator("#tier-calm .tsub").textContent(), /triage['’]s order/i, "the tier holding a ranked item does not name triage's order");
+  for (const k of ["due", "holds"]) {
+    await need(page.locator(`#tier-${k}`), `the ${k} tier, holding no ranked item, is not drawn`);
+    assert.doesNotMatch(await page.locator(`#tier-${k} .tsub`).textContent(), /triage['’]s order/i, `the ${k} tier holds no ranked item but names triage's order`);
+  }
+});
+
+// One line above the tiers counts the open items added after the page writer placed the list (design point 4).
+test("page-tier-key: the page says how many open items arrived since it placed the list, and says nothing when none did", async (t) => {
+  const OLD = mk("arr-old", 95, { added: "2026-10-26T00:00:00Z" }), NEW = mk("arr-new", 96, { added: "2026-10-28T00:00:00Z" });
+  const page = await open(t, { items: [OLD, NEW], meta: { placed: "2026-10-27T00:00:00Z" } }); if (!page) return;
+  await need(page.locator("#tier-calm"), "no tier is drawn");
+  assert.match(flat(await page.locator("#qView").innerText()), /\b1 (?:items? )?arrived\b/, "the page does not count the one open item added after it placed the list");
+  const quiet = await open(t, { items: [OLD], meta: { placed: "2026-10-27T00:00:00Z" } }); if (!quiet) return;
+  await need(quiet.locator("#tier-calm"), "no tier is drawn on the quiet page");
+  assert.doesNotMatch(flat(await quiet.locator("#qView").innerText()), /arrived/i, "the page names an arrival though no open item was added after it placed the list");
+});
+
+// With no placing time the page cannot tell what arrived. It says so, and never says 0 arrived (design point 4).
+test("page-tier-key: with no placing time the page says it cannot tell what arrived, and never says 0 arrived", async (t) => {
+  const page = await open(t, { items: [mk("arr-untimed", 97)], meta: SAMPLE }); if (!page) return;
+  await need(page.locator("#tier-calm"), "no tier is drawn");
+  const text = flat(await page.locator("#qView").innerText());
+  assert.match(text, /cannot tell/i, "the page does not say it cannot tell what arrived, though no placing time is stamped");
+  assert.doesNotMatch(text, /\b0 (?:items? )?arrived\b/i, "the page says 0 arrived with no placing time");
+});
