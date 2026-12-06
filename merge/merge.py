@@ -18,7 +18,7 @@
                           Record-claim head). A FAIL or an unknown stops the step with the step lines and the log: nothing pushed, not
                           marked ready, and no flag lifts it. A repo with no list runs no ready check, and one line says so.
                           Cost per draft-step ready: one ci-job run per job of the list, and one worktree; the run time is unmeasured for a step subset
-                          (the LINT_SECONDS lint bound applies), and a head that lacks the default base's tip adds one merge commit, one more local `git merge` start and one push even when its page is current (a head that holds the tip with a current page pushes none; any head pushes at most once). No new file but ci-job's own log.
+                          (each ci-job step has only the hang stop, no time limit from merge), and a head that lacks the default base's tip adds one merge commit, one more local `git merge` start and one push even when its page is current (a head that holds the tip with a current page pushes none; any head pushes at most once). No new file but ci-job's own log.
                           After a landed merge onto the default branch (never a refused one, never a merge onto another base) it fetches origin/roadmap and reads
                           roadmap/live/live.json. A readAt later than the merge commit's time prints the `merge --idle-lanes` report. A report with a lane line
                           (a lane to archive, a joint line, or a lane flagged HOLD) beside an unknown line, and a stale file (read before the merge) whose report holds a lane line, then print one line that
@@ -249,9 +249,12 @@
                           integration PR's number runs it, since no hand-off PASS names that PR.
                           --touched-tests: after the lint passes, also runs each test file the diff against the base touches, once,
                           in that worktree, after the lint steps (any lane-lint target takes it; the batch ready route does not). HEAVY and needs-setup tests and
-                          .ps1 tests print `skip <test>: <reason>`. A failing test refuses, with its last output; a timeout, an
-                          unloadable selector or an unreadable diff is an unknown, lifted by --lint-unknown-ok. The PASS line names
-                          the run and skipped counts. Extra cost: the touched tests' own run time, bounded in all by LINT_SECONDS.
+                          .ps1 tests print `skip <test>: <reason>`. A failing test refuses, with its last output; an
+                          unloadable selector or an unreadable diff is an unknown, lifted by --lint-unknown-ok. Each test runs through
+                          the tool's own bin/verdict with the hang stop (no output and no CPU for 600 s): a hung test is an unknown that
+                          no --lint-unknown-ok reason lifts, and a test whose path names `mutate` runs with no hang stop. merge sets no
+                          time limit. The PASS line names the run and skipped counts. Extra cost: the touched tests' own run time, one
+                          bin/verdict start per test, and one read of bin/ci-job.
                           A PR number also reads the draft's lane-touched-tests run at the head (Windows and macOS jobs; never a ref or commit), after the cross-measure
                           and before the ci-job run. A failed job FAILs and names its link, never lifted. A run unfinished, or no `touched` job on the head, is an
                           unknown that --lint-unknown-ok lifts, logged. Cost: one check-runs read per call.
@@ -333,7 +336,6 @@ import stale_cites  # noqa: E402  the one home of the rule dirs (lint/stale_cite
 from ui_suffixes import SCREEN_SUFFIXES  # noqa: E402  the one home of the screen suffixes (lint/ui_suffixes.py); the type labels read it
 from pin_note import MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's marker (hooks/pin_note.py)
 import pin_files  # noqa: E402  the one home of the files the ste-lint pin hashes (hooks/pin_files.py)
-import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.json)
 
 class Stop(Exception):
     """A refusal. The message is the whole report."""
@@ -2945,7 +2947,9 @@ def records_proof(wt, base_ref):
         git(wt, "reset", "--hard", "-q", "HEAD")  # also ends a merge in progress
         git(wt, "clean", "-fdq")
 
-CI_JOB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "ci-job")  # the lint steps of a job, read from the workflow; the tool brings it
+TOOL_CI_JOB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "ci-job")  # the tool's own bin/ci-job file, the home of HANG_DEFAULT_SKIP (hang_default_skip reads it, whatever CI_JOB names)
+CI_JOB = TOOL_CI_JOB  # the lint steps of a job, read from the workflow; the tool brings it
+VERDICT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "verdict")  # the tool's own verdict, which stops a silent touched test (hang stop); never the lane's copy, so a lane cannot switch off its own stop
 PR_BODY_ENV = "PR_BODY"  # the aligned probe's body source (lint/compliance_probes.py); a name copied, as the line below
 CI_JOB_HEAD_SHA_ENV = "CI_JOB_HEAD_SHA"  # ci-job's head.sha when set (bin/ci-job HEAD_SHA_ENV); ci-job is a script, not a module, so the name is copied
 EMPTY_COMMIT_ROUTE = ("run CI on a new branch, never on the PR's branch: one empty commit on top of the head, the same tree and a different commit "
@@ -2971,12 +2975,6 @@ def draft_idle(host):
     return idle_prs_module().sweep(host, say, (Stop, OSError), DRAFT_ROUTES)
 
 DRAFT_SKIP_CHECK = REQUIRED_CHECK  # the one required check a draft run skips (actions/all-jobs-passed): its skip means the ready run is still to come, not green
-try:
-    LINT_SECONDS = limits.limit("merge-lint-seconds")
-except (OSError, KeyError, limits.LimitsError):  # the tool must still load with no readable limits file (the guard's copy with none is judged unknown, not unloadable): None stops every lint run as unknown (LINT_BOUND_UNREAD)
-    LINT_SECONDS = None
-LINT_BOUND_UNREAD = "the lint bound (row merge-lint-seconds in hooks/limits.json) could not be read, so no lint run starts"
-# Interim stopgap (owner 12:11 CST Nov 10, decision ci-job-caps; ends with step time-pinned-tests-go). The value and its measure are the row merge-lint-seconds in hooks/limits.json. The bound on the lint run of the merge result, and again on the suites it hits. Both run before the lock is taken, so neither extends it; confirm extends the lock only for a rate wait and before the debt and undo checks (LOCK_TTL_SECONDS)
 
 def merge_read(wt, base_ref, sha):
     """-> (state, files) of the merge of `sha` into the tip of `base_ref` (merge_tree): "clean", "conflict" with its paths, or "unknown" with one
@@ -4287,7 +4285,7 @@ def cross_measure(root, head, n, body, host, with_prs, base, fetched, head_clean
 def ci_job_run(wt, *args, notes=None, raw=None, head_sha=None, pr_body=None, script=None):
     """Run `bin/ci-job <args>` in the tree `wt`, the one home of that run: lane_lint and the draft step's ready checks call it.
     ci-job's stderr (a `start: <step>` line per step, verdict's heartbeat) passes live to this process's stderr; only its stdout is read.
-    -> (state, lines, log, liftable). state: "pass" (exit 0), "fail" (exit 1) or "unknown" (exit 2, a timeout, any other exit).
+    -> (state, lines, log, liftable). state: "pass" (exit 0), "fail" (exit 1) or "unknown" (exit 2, any other exit).
     lines: the FAIL or unknown lines ci-job printed, or one line saying what was read instead; on a pass, the names of the CI steps ci-job skipped (from its
     `skipped <step>: <why>` lines), so no pass hides a CI step that did not run. log: ci-job's log line, as a list of
     0 or 1 (the last one: the FAIL lines name it too). liftable: True only for ci-job's own exit 2, which names its unknown steps.
@@ -4303,12 +4301,7 @@ def ci_job_run(wt, *args, notes=None, raw=None, head_sha=None, pr_body=None, scr
         env[CI_JOB_HEAD_SHA_ENV] = head_sha
     if pr_body is not None:
         env[PR_BODY_ENV] = pr_body
-    if LINT_SECONDS is None:
-        return "unknown", [LINT_BOUND_UNREAD], [], False
-    try:
-        c, out = sh([sys.executable, script or CI_JOB, *args], cwd=wt, env=env, timeout=LINT_SECONDS, live_stderr=True, tree=True)
-    except subprocess.TimeoutExpired:
-        return "unknown", [f"ci-job did not finish in {LINT_SECONDS} s"], [], False
+    c, out = sh([sys.executable, script or CI_JOB, *args], cwd=wt, env=env, live_stderr=True, tree=True)  # no time limit: ci-job's own hang stop (bin/verdict, decision hang-stop) ends a silent step
     lines = out.splitlines()
     if raw is not None:
         raw.extend(lines)
@@ -4715,11 +4708,27 @@ TOUCHED_SELECTOR = ".github/scripts/touched-tests.py"  # the lint worktree's own
 TOUCHED_RUNNERS = {".py": sys.executable, ".sh": "bash", ".mjs": "node", ".js": "node"}  # bash, not sh: the suites use bashisms
 TOUCHED_TAIL_LINES = 15  # last output lines a failing test shows; the whole log would bury the assertion
 
+def hang_default_skip():
+    """-> HANG_DEFAULT_SKIP, the word that keeps a mutation step from the hang stop, read with ast from the tool's own bin/ci-job (its one home; CI's
+    lane-touched-tests.yml reads it the same way). "" when the file or the assignment cannot be read: the caller treats that as unknown, never as a skip that matches every path."""
+    try:
+        with open(TOOL_CI_JOB, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+    except (OSError, SyntaxError, ValueError):
+        return ""
+    for node in tree.body:
+        if (isinstance(node, ast.Assign) and any(isinstance(x, ast.Name) and x.id == "HANG_DEFAULT_SKIP" for x in node.targets)
+                and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)):
+            return node.value.value
+    return ""
+
 def run_touched_tests(wt, base, head):
     """Run the test files the diff base...head touches, inside the lint worktree `wt`, once the lint has passed. A test the selector keeps out (HEAVY, NEEDS_SETUP) or a .ps1 with no pwsh on the PATH is
-    skipped with its reason, never run and never a pass. The whole stage shares one LINT_SECONDS bound.
+    skipped with its reason, never run and never a pass. Each test runs through the tool's own bin/verdict with the hang stop's default (a test with no output and no CPU
+    for that long is stopped: an unknown line holding verdict's HANG line, which no reason lifts); merge sets no time limit of its own, so a long test that keeps working is never cut.
+    A test whose path names HANG_DEFAULT_SKIP (a mutation suite, quiet by design) runs through verdict with no hang stop.
     A path the head's diff touches that the merge with the base dropped (the base deleted or renamed it) gets a skip line, so no pass reads as covering it.
-    -> (run count, skip lines, fail texts, unknown lines). An unreadable diff, an unloadable selector and a timeout are unknowns, not passes."""
+    -> (run count, skip lines, fail texts, unknown lines). An unreadable diff, an unloadable selector, an unreadable skip word and a hang are unknowns, not passes."""
     skips = []
     c, diff = git(wt, "diff", "--name-only", "--no-renames", "-z", f"origin/{base}...{head}")  # -z: git quotes a non-ASCII or spaced name otherwise
     if c:
@@ -4749,10 +4758,10 @@ def run_touched_tests(wt, base, head):
         tests = sorted(set().union(*(candidates(p, tracked, **where) for p in diff.split("\0") if p and p in tracked)))
     except Exception as e:  # the lane's selector code: a bug in it must not read as a pass or a traceback
         return 0, [], [], [f"the selector's candidates() raised {type(e).__name__}: {e}"]
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
-    if LINT_SECONDS is None:
-        return 0, [], [], [LINT_BOUND_UNREAD]
-    end = time.monotonic() + LINT_SECONDS
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_") and k != "VERDICT_LOG"}  # no VERDICT_LOG: a test's verdict writes its own log, never into the log of a verdict that runs this merge
+    skip_word = hang_default_skip() if tests else None
+    if tests and not skip_word:  # an empty word would match every path and run every test with no hang stop
+        return 0, skips, [], ["HANG_DEFAULT_SKIP could not be read from the tool's own bin/ci-job, so no touched test runs: it would run with no hang stop"]
     ran, fails, unknowns = 0, [], []
     for t in tests:
         try:
@@ -4770,17 +4779,19 @@ def run_touched_tests(wt, base, head):
         if cmd[0] is None:
             unknowns.append(f"{t}: no interpreter is known for this file type")
             continue
-        left = end - time.monotonic()
-        if left <= 0:
-            unknowns.append(f"{t}: not run, the {LINT_SECONDS} s bound was spent")
-            continue
+        test_env = dict(env)
+        if skip_word in t:  # a mutation suite: no hang stop, as bin/ci-job and lane-touched-tests.yml run it
+            test_env.pop("VERDICT_HANG_SECONDS", None)
+        else:
+            test_env["VERDICT_HANG_SECONDS"] = str(_nowindow.HANG_SECONDS_DEFAULT)
         try:
-            c, out = sh(cmd, cwd=wt, env=env, timeout=left, tree=True)
-        except subprocess.TimeoutExpired:
-            unknowns.append(f"{t}: did not finish in the {LINT_SECONDS} s bound")
-            continue
+            c, out = sh([sys.executable, VERDICT, *cmd], cwd=wt, env=test_env, tree=True)
         except OSError as e:  # the interpreter is gone or not executable: the test never ran, so it says nothing
             unknowns.append(f"{t}: {cmd[0]} could not be started: {e}")
+            continue
+        hang = next((l.strip() for l in out.splitlines() if _nowindow.HANG_LINE.search(l)), None) if c == _nowindow.HANG_EXIT else None
+        if hang:  # verdict's one HANG line: the test went silent and was stopped, which says nothing about its assertions
+            unknowns.append(f"{t}: {hang}")
             continue
         if c:
             fails.append("\n".join([f"FAIL {t} (exit {c}); last output:", *out.splitlines()[-TOUCHED_TAIL_LINES:]]))
@@ -5074,6 +5085,9 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
         if fails:
             raise Stop("\n".join([f"the touched tests of {short} against {base} FAIL:", *fails, LANE_LINT_REMEDY]))
         if unknowns:
+            if any(_nowindow.HANG_LINE.search(l) for l in unknowns):  # decision hang-stop: a hang says nothing about the test, and no flag lifts it
+                raise Stop("\n".join([f"the touched tests of {short} against {base} are unknown, not a pass:", *unknowns,
+                                      "A touched test hung and was stopped, and no --lint-unknown-ok reason lifts a hang. Run `merge --lane-lint` again with --touched-tests. " + LANE_LINT_REMEDY]))
             if unknown_ok.strip():
                 say(f"merge: touched tests of {short} against {base} are unknown, not a pass. --lint-unknown-ok, reason: {unknown_ok.strip()}", *unknowns)
                 return 0
