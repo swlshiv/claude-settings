@@ -330,9 +330,13 @@ class _WtfRaised:
 
 
 def _wtf_remove(path):
-    """Delete a folder git wrote, with its read-only files cleared first (this host's remove cannot delete them otherwise)."""
+    """Delete a folder git wrote, with its read-only files cleared first (this host's remove cannot delete them otherwise).
+    A directory gets the owner's full mode, not read-write: without the search bit the walk cannot reach the files inside
+    it. Each directory is changed in its parent's pass, before os.walk lists it, so the walk enters it already searchable."""
     for folder, dirs, files in os.walk(path):
-        for name in dirs + files:
+        for name in dirs:
+            os.chmod(os.path.join(folder, name), stat.S_IRWXU)
+        for name in files:
             os.chmod(os.path.join(folder, name), stat.S_IREAD | stat.S_IWRITE)
     shutil.rmtree(path)
 
@@ -368,6 +372,16 @@ def _wtf_pair(name):
     make_repo(primary, {"f.txt": name + "\n"})
     linked = _wtf_add(primary, os.path.join(WTF, name + "-wa"), "wa")
     return primary, linked
+
+
+def _wtf_write_lf(path, text):
+    """Write a file git reads with LF endings whatever the host, after clearing its read-only bit. A HEAD with CRLF
+    endings is not the file a row names."""
+    if os.path.lexists(path):
+        os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+        os.remove(path)
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
 
 
 def _wtf_git_file(path, what):
@@ -491,6 +505,16 @@ def _wtf_build():
     _wtf_rewrite(os.path.join(_wtf_admin(layouts["hdbad-wa"]), "HEAD"), "garbage\n")
     _wtf_rewrite(os.path.join(_wtf_admin(layouts["hdname-wa"]), "HEAD"), "ref: refs/heads/a..b\n")
     _wtf_rewrite(os.path.join(layouts["hdremote"], ".git", "HEAD"), "ref: refs/remotes/origin/x\n")
+    sym = os.path.join(WTF, "sym")  # a primary whose HEAD names alias, a loose ref that is a symref to main: git says main
+    make_repo(sym, {"f.txt": "y\n"})
+    if run_vcs(sym, "symbolic-ref", "refs/heads/alias", "refs/heads/main").returncode != 0:
+        sys.exit("fixture setup failed in _wtf_build: git symbolic-ref refs/heads/alias failed in %r" % sym)
+    if run_vcs(sym, "symbolic-ref", "HEAD", "refs/heads/alias").returncode != 0:
+        sys.exit("fixture setup failed in _wtf_build: git symbolic-ref HEAD failed in %r" % sym)
+    layouts["sym"] = sym
+    twl, twl_wa = _wtf_pair("twl")  # a primary whose HEAD has a second line after its ref: git lists no branch for it
+    layouts["twl"], layouts["twl-wa"] = twl, twl_wa
+    _wtf_write_lf(os.path.join(twl, ".git", "HEAD"), "ref: refs/heads/main\nextra\n")
     noobj = os.path.join(WTF, "noobj")  # a repository whose object store is gone: git lists nothing
     make_repo(noobj, {"f.txt": "n\n"})
     _wtf_remove(os.path.join(noobj, ".git", "objects"))
@@ -615,6 +639,12 @@ WTF_DIFFERENTIAL = (
     ("two linked worktrees, the list holds both", "dfx", [("wt1", "refs/heads/wt1"), ("sp ace", "refs/heads/sp")]),
     ("a prunable worktree, its folder gone", "dfx", [("gone", "refs/heads/gone")]),
     ("a worktree path with a space", "sp ace", [("sp ace", "refs/heads/sp")]),
+    # A SYMREF HEAD. HEAD names alias, and the loose ref file refs/heads/alias is a symref to main. git names main for the
+    # primary; reading the file names alias, so the reader's answer differs from git's list.
+    ("the primary's HEAD names alias, a loose ref that is a symref to main", "sym", [("sym", "refs/heads/main")]),
+    # A HEAD WITH A SECOND LINE. The first line names main, but git reads the whole file as no ref: the primary is listed
+    # with no branch, so the row's holds name the primary on no branch (None), and the reader's answer must match that.
+    ("the primary's HEAD has a second line after its ref, so git lists it with no branch", "twl", [("twl", None)]),
 )
 # THE FALLBACK ROWS. Each is (label, where, holds, env): `env` maps a git location variable to the checkout key whose
 # `.git` folder it names, or is None. Each names a layout the files do not give, so git must be asked.
