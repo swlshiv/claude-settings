@@ -445,12 +445,18 @@ def probe_lanecap(root):
 
 # Child text that departs from a shared rule, in words. Narrow on purpose: a line that only agrees with a rule has none
 # of these, and nor has technical prose ("overrides the parent method", "unlike the shared pool").
-# Within one sentence, a cue ("overrides", "instead of", "unlike", "do not apply") beside a shared rule named by a
-# qualifier and a rule noun within three words, or by "claude-settings" alone; or "never/not inherited" beside a rule word.
+# Within one sentence, a cue ("overrides", "instead of", "unlike", "do not apply") that acts on a shared rule: the rule
+# sits within three plain words of the cue (no comma or backtick between), after the cue, or before it for "do not apply".
+# A shared rule is a qualifier and a rule noun within three words, or "claude-settings" alone. So "Read the claude-settings
+# record instead of copying it" and "the owner's `override` lifts it" are no departure. The other form is "never/not
+# inherited" beside a rule word.
 RULE_NOUN = r"(?:rules?|rulings?|CLAUDE\.md|instructions?)"
-SHARED_RULE = re.compile(r"\b(?:global|shared|parent)(?:\W+[\w'-]+){0,2}?\W+" + RULE_NOUN + r"\b|\bclaude-settings\b", re.I)
-OVERRIDE_CUE = re.compile(r"\boverrid(?:es?|den|ing)\b|\boverrode\b|\binstead of\b|\bunlike\b"
-                          r"|\b(?:do|does)(?: not|n['’]t)\s+apply\b", re.I)
+SHARED_RULE = r"(?:\b(?:global|shared|parent)(?:\W+[\w'-]+){0,2}?\W+" + RULE_NOUN + r"\b|\bclaude-settings\b)"
+# The owner's typed override (the noun, in backticks or after "owner's") is the glossary's `override`, not a cue.
+OVERRIDE_CUE = (r"(?<!`)(?<!owner's )(?<!owner\u2019s )\boverrid(?:es?|den|ing)\b(?!`)|\boverrode\b|\binstead of\b|\bunlike\b")
+APPLY_CUE = r"\b(?:do|does)(?: not|n['\u2019]t)\s+apply\b"
+NEAR = r"\s+(?:[\w'\u2019-]+\s+){0,3}"
+DEPARTURE = re.compile("(?:%s|%s)%s%s|%s%s(?:%s)" % (OVERRIDE_CUE, APPLY_CUE, NEAR, SHARED_RULE, SHARED_RULE, NEAR, APPLY_CUE), re.I)
 NOT_INHERITED = re.compile(r"\b(?:never|not|isn['’]t|aren['’]t) inherited\b", re.I)
 RULE_WORD = re.compile(r"\b(?:rules?|rulings?|designations?|tiers?|claude-settings)\b|CLAUDE\.md", re.I)
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
@@ -469,7 +475,7 @@ NA_SHARE = 0.9
 
 def departs(paragraph):
     for sentence in SENTENCE_END.split(paragraph):
-        if SHARED_RULE.search(sentence) and OVERRIDE_CUE.search(sentence):
+        if DEPARTURE.search(sentence):
             return True
         if NOT_INHERITED.search(sentence) and RULE_WORD.search(sentence):
             return True
