@@ -132,6 +132,10 @@ date with no year takes the build year, or the year before if it would be in the
 not exist is skipped. When the newest claim in a note is STALE_DAYS or more days old, the entry reads
 `<step id> (<date as written>)`. The row reads the notes only, so it needs no live file.
 
+The upkeep row "rulings with no step", just before the last row, names each open ruling in the store on origin/roadmap
+that names no step (open as lint/ruled_store.py open_entries reads it, no step as its steps_of reads it). Each entry is
+the ruling's id. An unreadable store, or no named checkout, reads one unknown entry.
+
 The last upkeep row, "done without check", names each done step that closed without showing its Done check green on
 main (step done-needs-check). Only a done step whose updatedAt is on or after DONE_CHECK_SINCE (an ISO UTC time) is read.
 Its note, why and ask are searched for the whole phrase `Done check` (any case; `Done checks` does not count). With no
@@ -285,6 +289,7 @@ from shared_names import (  # noqa: E402,F401  REPO_TAG: test_build pins build.R
 sys.path.insert(0, str(LINT))
 try:
     from report_guard import DONE_REF_RE  # noqa: E402  the one home of a source ref in a Done line (lint/report_guard.py)
+    import ruled_store  # noqa: E402  the one home of the ruling store reader (lint/ruled_store.py)
 finally:
     sys.path.remove(str(LINT))
 
@@ -1987,6 +1992,17 @@ def unfiled(steps, work):
     return out
 
 
+def rulings_with_no_step(repo):
+    """The id of each open ruling in the store on origin/roadmap that names no step, read by ruled_store (open_entries
+    and steps_of), or one unknown entry when the store cannot be read or the checkout was not named."""
+    if repo is None:
+        return ["unknown (the checkout was not named)"]
+    entries, state = ruled_store.read_store(repo)
+    if state == "unreadable":
+        return ["unknown (the ruling store could not be read)"]
+    return sorted(str(e.get("id", "?")) for e in ruled_store.open_entries(entries, repo) if not ruled_store.steps_of(e))
+
+
 def shown_green(text):
     """True when the text holds `Done check green on main:` (GREEN_PHRASE) and then, with no word between, a ref
     that DONE_REF_RE accepts. A URL holds its ref inside the word, and `PR 12` holds a space, so a ref counts when only
@@ -2411,6 +2427,7 @@ def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_br
             ("live file entries skipped", (work or {}).get("skipped", [])),
             ("open step waits on a closed unmerged PR", waits_on_closed_pulls(open_, work, repo, ref)),
             (DRIFT_LINE, [drift_why] if drift_why else ["%s (hand %s, derived %s)" % t for t in drift]),
+            ("rulings with no step", rulings_with_no_step(repo)),
             ("done without check", done_without_check(steps))]
     # A hold line is shown, never counted as a lane to archive.
     print("upkeep: " + "; ".join(

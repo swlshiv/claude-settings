@@ -33,8 +33,8 @@ only what it adds to the store ref's main line. A pure rename (same text, new na
 like an unreadable store; `check` then names the cause in its unknown line.
 
 Cost: this module keeps no process and no timer and writes no file. ruled_entries starts two read-only git processes
-(one ls-tree, one cat-file --batch). open_entries starts one more cat-file --batch, and only when an open entry names
-`lands_in`. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
+(one ls-tree, one cat-file --batch). open_entries starts one more cat-file --batch when an open entry names
+`lands_in`, and one more when a kept entry names a step. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
 rev-parse, to tell a missing ref from a lost commit or tree. A missing ref, a missing folder or a failed git start
 gives [], never an error. store_commit starts one rev-parse; read_store reads the store at any ref, a commit included. read_store_at_commit adds, only when the recorded
@@ -330,8 +330,9 @@ def _lands(entry):
 
 
 def open_entries(entries, repo_dir, main_ref=MAIN_REF):
-    """The entries main has not taken in: not closed, and no `lands_in.contains` text, whitespace-normalised, in the
-    blob at `lands_in.path` on main_ref. A path missing on main_ref leaves the entry open."""
+    """The entries main has not taken in: not closed, no `lands_in.contains` text, whitespace-normalised, in the
+    blob at `lands_in.path` on main_ref, and not every step it names done on STORE_REF (an entry that names no step, or
+    one step not done, stays). A path missing on main_ref leaves the entry open."""
     live = [e for e in entries if e.get("status") != "closed"]
     wanted = []
     for entry in live:
@@ -349,7 +350,10 @@ def open_entries(entries, repo_dir, main_ref=MAIN_REF):
             if needle and blob is not None and needle in _norm(blob.decode("utf-8", "replace")):
                 continue
         kept.append(entry)
-    return kept
+    stepped = [(e, steps_of(e)) for e in kept]
+    statuses = step_statuses(repo_dir, {slug for _e, slugs in stepped for slug in slugs}) if any(
+        slugs for _e, slugs in stepped) else {}
+    return [e for e, slugs in stepped if not (slugs and all(step_done(statuses, slug) for slug in slugs))]
 
 
 def _supersedes(entry):
@@ -705,7 +709,8 @@ def _check_state(repo_dir):
     for (_kind, name), ids in shared.items():
         if len(ids) > 1:
             problems.append("entries %s both supersede %s" % (_joined(ids), name))
-    stepped = [(e, steps_of(e)) for e in opened]
+    # An open entry whose steps are all done is no longer in open_entries, so this reads each status-open entry.
+    stepped = [(e, steps_of(e)) for e in entries if e.get("status") != "closed"]
     statuses = step_statuses(repo_dir, {slug for _e, slugs in stepped for slug in slugs})
 
     for entry, slugs in stepped:
