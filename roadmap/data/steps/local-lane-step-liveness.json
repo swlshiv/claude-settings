@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T12:46:00-06:00",
+  "id": "local-lane-step-liveness",
+  "title": "A doing step held by a local desktop lane reads as stalled, because the roadmap reads a step as live only by a cs-step tag or an open PR branch named for the step",
+  "why": "Windows mail f434e9362031 (12:43 CST Dec 6, relayed): the cs-step tag cannot be set on the lane-worker lane, a local desktop session; neither it nor Windows has a tool that sets tags on a local session (set_session_tags is a cloud-session tool). Its work is draft PR 4432 (branch lint-bound-removal, head 015dc460a5, REST read by triage 12:44 CST), a branch that is neither the step id lint-seconds-3600-in-merge-merge nor lane/<id>.",
+  "source": "Windows mail f434e9362031; roadmap skill SKILL.md \"The red line\" (liveness by cs-step tag, or an open pull whose branch is the id or lane/<id>); triage REST read of PR 4432.",
+  "note": "Effect: step lint-seconds-3600-in-merge-merge (status doing) can read as stalled and turn the roadmap build red though a lane works on it. Ways to close it (a builder picks): let a doing step name its open PR in a field the liveness test reads; or have a local lane use the branch name lane/<step id>. One sighting. Related: step:spawner-reads-lane-idle. Not started, no builder."
+}

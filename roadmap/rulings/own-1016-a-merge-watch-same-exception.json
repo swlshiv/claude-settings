@@ -1,0 +1,11 @@
+{
+ "id": "own-1016-a-merge-watch-same-exception",
+ "at": "2026-12-06T12:42:00-06:00",
+ "title": "The merge watch (`merge N --confirm`) runs under the same exception as CI wake: CI wake covers both starts",
+ "ruling": "Owner, 12:42 CST Dec 6, saved on the waiting page as option a on item 1016 (may the new merge watch run under the same exception as CI wake?): \"1016 a\". Option a reads: rule it under the same exception, so CI wake covers both `gh pr ready` and `merge N --confirm` (a watch of up to 3300 s, one python start per matched command, no timer). It is a records wording change only; it widens the exceptions in ruling stall-watch-exceptions-180a (his 12:19 CST Nov 6, 2026 ruling) by one start. The code is the roles lane's (draft PR 4420, lane 2, step nothing-acts-on-a-red-main); triage read none of it.",
+ "quote": "1016 a",
+ "source": "Owner, waiting page item 1016 saved answer, 12:42 CST Dec 6 (comment on the page's thread 33fd8f97-e436-49dd-b60c-fee28305a451, sent to triage 12:42 CST).",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "nothing-acts-on-a-red-main"
+}
