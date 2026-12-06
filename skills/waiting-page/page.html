@@ -1425,6 +1425,10 @@ const matchesFilter = (it) => FILTERS.every((f) => state.filter[f.k] === "" || f
 // A group never splits (as repoPlan): a member that fails the filter stays while a mate passes it.
 const passesFilter = (it) => !filterOn() || mates(it).some(matchesFilter);
 const outsideFilter = (it) => filterOn() && !matchesFilter(it) && passesFilter(it);
+// The words naming each filter that excluded a card, in the tag's own terms: "asked by sess-a", "lane x", "repo y".
+const outsideWhy = (it) => FILTERS.filter((f) => state.filter[f.k] !== "" && f.of(it) !== state.filter[f.k]).map((f) => f.k === "owner" ? "asked by " + (f.of(it) || "no session") : f.k === "lane" ? (f.of(it) ? "lane " + f.of(it) : "no lane") : "repo " + repoLabel(f.of(it))).join(" and ");
+// By lane files a whole group under one lane head (its first member's), so that head says nothing of a member in another lane. A member keeps its lane mark when a mate's lane differs from its own; the group never splits.
+const laneShown = (it) => { const l = laneOf(it); return !!l && (orderMode() !== "lane" || mates(it).some((x) => laneOf(x) !== l)); };
 // The order in force: "owner" or "lane" while the page has two or more of those values, else "" (page order).
 const orderMode = () => { const f = FILTERS.find((x) => x.k === state.order && ORDERS.some((o) => o.k === x.k)); return f && filterValues(f, openItems()).length > 1 ? f.k : ""; };
 // The line under a tier head that names its key. It says "This repo first" only when the tier holds this repo and another.
@@ -2040,13 +2044,13 @@ function buildCard(it) {
   const about = aboutOf(it);
   if (about) top.append(h("span", { class: "inrepo" }, "about " + about));
   if (showsAlone(it)) top.append(h("span", { class: "alone" }, svgEl(ALONE_SVG), placeFirst(it, showsAlone) ? "Stands alone" : h("span", { class: "sr" }, "Stands alone")));
-  if (outsideFilter(it)) top.append(h("span", { class: "outtag" }, "Outside your filter: asked by " + it.owner));
+  if (outsideFilter(it)) top.append(h("span", { class: "outtag" }, "Outside your filter: " + outsideWhy(it)));
   // A lane and a wait share one span, so "waits on" is said once. The link is the wait only.
-  const wt = waitsOf(it), lane = laneOf(it);
-  const laneHead = orderMode() === "lane";
-  if (lane && wt && !laneHead) top.append(h("span", { class: "onlane waits" }, "waits on lane " + lane + " and ", waitLink(wt)));
+  const wt = waitsOf(it);
+  const showLane = laneShown(it);
+  if (showLane && wt) top.append(h("span", { class: "onlane waits" }, "waits on lane " + laneOf(it) + " and ", waitLink(wt)));
   else if (wt) top.append(h("span", { class: "onlane waits" }, waitLink(wt, "waits on ")));
-  else if (lane && !laneHead) top.append(h("span", { class: "onlane" }, "waits on lane " + lane));
+  else if (showLane) top.append(h("span", { class: "onlane" }, "waits on lane " + laneOf(it)));
   card.append(top, h("h3", { class: "title", id: "t-" + it.id }, it.title));
   const bad = problem(it);
   if (bad) card.append(h("p", { class: "status broken", role: "alert" }, bad.text));
@@ -2211,7 +2215,7 @@ function holdView(ids, back) {
 const hourBucket = () => Math.floor(Date.now() / 36e5);
 function signature(it) {
   const d = eff(it) || {};
-  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, state.more[it.id], state.moreReply[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), orderMode(), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), hourBucket()]);
+  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, state.more[it.id], state.moreReply[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), laneShown(it), orderMode(), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), hourBucket()]);
 }
 const copyAttrs = (to, from) => { [...to.attributes].forEach((a) => to.removeAttribute(a.name)); [...from.attributes].forEach((a) => to.setAttribute(a.name, a.value)); };
 // Replace old's children with nu's but leave each kept node ([old node, nu stand-in, optional sync]) in place: moving an iframe reloads it.
@@ -2495,15 +2499,13 @@ function orderEl(k, rk, mode, v, count) {
 }
 const CLOCK_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
 const svgEl = (markup) => { const d = document.createElement("span"); d.innerHTML = markup; return d.firstChild; };
-// One line above the tiers: the open items added after the page writer placed the list. With no placing time the page cannot tell, and says so (never "0 arrived").
-// Drawn only when the page has a meta record: without one, no writer has stamped anything to compare.
+// One line above the tiers: the open items added after the page writer placed the list, among those the filter shows. With no placing time, or no meta record, the page cannot tell, and says so (never "0 arrived").
 function placedLine() {
-  if (!state.meta) return null;
-  const placed = Date.parse(state.meta.placed);
+  const placed = state.meta ? Date.parse(state.meta.placed) : NaN;
   if (isNaN(placed)) return h("p", { class: "placed unknown", id: "placed-line" }, svgEl(CLOCK_SVG), h("span", {}, "The page writer has not recorded when it placed this list, so the page cannot tell which items arrived since."));
-  const late = openItems().filter((i) => Date.parse(i.added) > placed);
+  const late = openItems().filter((i) => passesFilter(i) && Date.parse(i.added) > placed);
   if (!late.length) return null;
-  const links = late.map((i, n) => [n ? ", " : "", h("a", { href: "#item-" + i.id, onclick: (e) => { e.preventDefault(); jump("item-" + i.id); } }, "No. " + i.n)]);
+  const links = late.flatMap((i, n) => [n ? ", " : "", h("a", { href: "#item-" + i.id, onclick: (e) => { e.preventDefault(); jump("item-" + i.id); } }, "No. " + i.n)]);
   return h("p", { class: "placed", id: "placed-line" }, svgEl(CLOCK_SVG), h("span", {}, h("b", {}, late.length + (late.length === 1 ? " item" : " items")), " arrived after the page writer placed this list at " + fmt(state.meta.placed) + ". Their place is not yet weighed against the rest: ", links, "."));
 }
 function renderList() {
