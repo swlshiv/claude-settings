@@ -19,6 +19,9 @@ DL_SHARED = os.path.join(CMKROOT, "dl-shared")     # origin/main holds a misplac
 DL_AMEND = os.path.join(CMKROOT, "dl-amend")       # topic: a misplaced tip, unpushed, which a same-call amend rewrites clean
 DL_SAME = os.path.join(CMKROOT, "dl-same")         # topic at the base and pushed: nothing unpushed, so only a same-call message is judged
 DL_MAIN = os.path.join(CMKROOT, "dl-main")         # main: a misplaced commit, unpushed; the destination is main
+DL_PATHLESS = os.path.join(CMKROOT, "dl-pathless")  # topic: one commit whose prose line starts `Drops-lines:` with no ` -- ` (df5c219ac6's shape)
+DL_MIXED = os.path.join(CMKROOT, "dl-mixed")       # topic: a path-bearing misplaced commit, then a path-less misplaced commit
+DL_PROSE_LINE = "Drops-lines: the macOS-jobs sentence of the CI daily-schedule line"   # a path-less key line: no ` -- ` in its value
 # Acts a refusal must never name as its remedy (the forbidden targets of git-remedy-never-names-target).
 DL_FORBIDDEN_REMEDY = ("push --force", "--force", "rebase", "amend a pushed commit")
 # The one heredoc head and tail of a same-call message. section 43400 holds the same pair, but it loads after this one.
@@ -143,6 +146,20 @@ def _build_dl_main():
     _cmk_run(DL_MAIN, "config", "remote.origin.url", PUSHREMOTE)
 
 
+def _build_dl_pathless():
+    _cmk_pushed(DL_PATHLESS, {"a.txt": "base\n"})
+    _dl_commit(DL_PATHLESS, "p.txt", "p\n", "Prose line commit", DL_PROSE_LINE, DL_CO)
+    _dl_must(DL_PATHLESS, "HEAD", False, "the path-less line sits above Co-Authored-By, one paragraph up")
+
+
+def _build_dl_mixed():
+    _cmk_pushed(DL_MIXED, {"a.txt": "base\n"})
+    _dl_commit(DL_MIXED, "m.txt", "m\n", "Path commit", DL_WHY, DL_CO)
+    _dl_commit(DL_MIXED, "p.txt", "p\n", "Prose line commit", DL_PROSE_LINE, DL_CO)
+    _dl_must(DL_MIXED, "HEAD~1", False, "the path-bearing misplaced commit")
+    _dl_must(DL_MIXED, "HEAD", False, "the path-less misplaced commit")
+
+
 lazy_fixture([DL_MERGE], _build_dl_merge)
 lazy_fixture([DL_PROSE], _build_dl_prose)
 lazy_fixture([DL_MIDDLE], _build_dl_middle)
@@ -154,6 +171,8 @@ lazy_fixture([DL_SHARED], _build_dl_shared)
 lazy_fixture([DL_AMEND], _build_dl_amend)
 lazy_fixture([DL_SAME], _build_dl_same)
 lazy_fixture([DL_MAIN], _build_dl_main)
+lazy_fixture([DL_PATHLESS], _build_dl_pathless)
+lazy_fixture([DL_MIXED], _build_dl_mixed)
 
 
 def dl_refuse(name, command, cwd):
@@ -171,6 +190,11 @@ dl_refuse("a push of a two-parent merge whose line sits in its own paragraph abo
 # D2, the same-call message: a commit made earlier in the call, whose line sits in a middle paragraph.
 dl_refuse("a commit whose line sits in a middle paragraph, then a push, in one call",
           VCS + ' commit -m s -m "' + DL_WHY + '" -m "' + DL_CO + '" && ' + VCS + " push", DL_SAME)
+# A dry run between the commit and the real push. A dry run sends nothing, so it must not clear the commit the call made:
+# the push that does send that commit is judged with it.
+dl_refuse("a commit whose line sits in a middle paragraph, then a dry run and a push, in one call",
+          VCS + ' commit -m s -m "' + DL_WHY + '" -m "' + DL_CO + '" && ' + VCS + " push --dry-run origin topic && "
+          + VCS + " push origin topic", DL_SAME)
 # D3, a heredoc message whose last paragraph holds prose and the line together: git reads no trailer there either.
 dl_refuse("a heredoc commit whose last paragraph holds prose and the line, then a push",
           DL_HEREDOC_HEAD + "subj\n\nprose line\n" + DL_WHY + DL_HEREDOC_TAIL, DL_SAME)
@@ -178,6 +202,15 @@ dl_refuse("a pushed commit whose last paragraph holds prose and the line togethe
 # D4, a misplaced commit below a clean one. The refusal names the empty-commit fix, which the remedy check reads in full.
 sh("drops-lines-trailer: a misplaced commit below a clean commit is refused, and the refusal names the empty-commit fix",
    VCS + " push", "deny", DL_RULE, cwd=DL_MIDDLE, carries=("empty commit",))
+
+# A path-less key line: prose that starts `Drops-lines:` with no ` -- `. No empty commit clears it, since a line with no path
+# is never exempt, so the refusal says to reword the line before the push (the commit is unpushed). It names no forbidden remedy.
+sh("drops-lines-trailer: a push of a path-less Drops-lines line is refused, and the refusal says to reword the line, not add an empty commit",
+   VCS + " push", "deny", DL_RULE, cwd=DL_PATHLESS,
+   carries=("reword",), lacks=("empty commit", "--allow-empty") + DL_FORBIDDEN_REMEDY)
+# A mixed range: a path-bearing line gets the empty-commit fix, a path-less one the reword, so the refusal names both.
+sh("drops-lines-trailer: a range with a path-less line and a path-bearing one is refused, and the refusal names both fixes",
+   VCS + " push", "deny", DL_RULE, cwd=DL_MIXED, carries=("reword", "empty commit"))
 
 # Allowed: a clean trailer block, a misplaced line that the remote already holds, and a path a later trailer names.
 dl_allow("a push of a commit whose last paragraph is one trailer block with the line and Co-Authored-By", VCS + " push", DL_CLEAN)
@@ -207,8 +240,13 @@ dl_allow("an amend from a message file, --amend -F, then a push, whose message t
 dl_allow("an amend that gives a misplaced tip a clean message, then a push",
          DL_HEREDOC_HEAD.replace("commit -m", "commit --amend -m", 1) + "Tip commit\n\nWhy.\n\n" + DL_WHY + "\n" + DL_CO
          + DL_HEREDOC_TAIL, DL_AMEND)
+# The guard's own read of the tip fails. `HEAD^!` is a revision `git log` reads as the tip alone, but `rev-parse --verify`
+# does not resolve it to one commit, so the guard cannot tell which commit the amend rewrites. A refusal must not come from
+# the guard's own failed read, so the chain is allowed. git gives this answer on Windows too, so no stand-in git is needed.
+dl_allow("an amend that gives a misplaced tip a clean message, then a push whose tip read does not resolve",
+         VCS + ' commit --amend -m "Tip commit" -m "Why." && ' + VCS + " push origin HEAD^!:topic", DL_AMEND)
 
-# A9: a misplaced line that names a record path is refused by this rule. cite-by-id reads a commit message at commit time, not
+# A9:a misplaced line that names a record path is refused by this rule. cite-by-id reads a commit message at commit time, not
 # a push, so no other rule speaks here, and the refusal names no record path.
 sh("drops-lines-trailer: a misplaced line that names a record path is refused by this rule, and the refusal names no record path",
    VCS + " push", "deny", DL_RULE, cwd=DL_RECORD, lacks=("docs/decisions",))
