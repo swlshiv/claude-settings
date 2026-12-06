@@ -1427,10 +1427,17 @@ const passesFilter = (it) => !filterOn() || mates(it).some(matchesFilter);
 const outsideFilter = (it) => filterOn() && !matchesFilter(it) && passesFilter(it);
 // The words naming each filter that excluded a card, in the tag's own terms: "asked by sess-a", "lane x", "repo y".
 const outsideWhy = (it) => FILTERS.filter((f) => state.filter[f.k] !== "" && f.of(it) !== state.filter[f.k]).map((f) => f.k === "owner" ? "asked by " + (f.of(it) || "no session") : f.k === "lane" ? (f.of(it) ? "lane " + f.of(it) : "no lane") : "repo " + repoLabel(f.of(it))).join(" and ");
-// By lane files a card under a lane head, and a group under its first member's. That head already names the lane of a card whose lane equals the group head's, so the card drops its mark; a member whose lane differs from its head's keeps its mark.
+// An item with no valid date counts as oldest, so it comes last among the new items (it is never seen, so seen items still follow it); a group sits at its newest member, as the Answered section does.
+const born = (x) => { const t = ts(K(x).added); return t === Infinity ? -Infinity : t; };
+// The order of two items that share a tier, group and age: newest added, then higher n. A decision comes before other kinds in the calm tier.
+const byMember = (a, b) => born(b) - born(a) || b.n - a.n;
+const byKind = (a, b) => (a.kind === b.kind ? 0 : a.kind === "decision" ? -1 : 1);
+// The member a group is filed under: the first in the sort order of its tier. The list's By lane and By owner heads and the lane mark both read it, so they agree on one head.
+const groupHead = (it) => mates(it).slice().sort((a, b) => (tierOf(a) === "calm" ? byKind(a, b) : 0) || byMember(a, b))[0];
+// By lane files a card under a lane head, and a group under its first member's. That head (groupHead) already names the lane of a card whose lane equals the group head's, so the card drops its mark; a member whose lane differs from its head's keeps its mark.
 // A card the Lane filter excluded says its lane in its Outside your filter tag, so its wait line does not repeat it.
 const laneInTag = (it) => outsideFilter(it) && state.filter.lane !== "" && laneOf(it) !== state.filter.lane;
-const laneShown = (it) => { const l = laneOf(it); if (!l || laneInTag(it)) return false; return orderMode() !== "lane" || laneOf(mates(it)[0]) !== l; };
+const laneShown = (it) => { const l = laneOf(it); if (!l || laneInTag(it)) return false; return orderMode() !== "lane" || laneOf(groupHead(it)) !== l; };
 // The order in force: "owner" or "lane" while the page has two or more of those values, else "" (page order).
 const orderMode = () => { const f = FILTERS.find((x) => x.k === state.order && ORDERS.some((o) => o.k === x.k)); return f && filterValues(f, openItems()).length > 1 ? f.k : ""; };
 // The line under a tier head that names its key. It says "This repo first" only when the tier holds this repo and another.
@@ -1460,12 +1467,10 @@ function sorted() {
   // Newest answer first; a group sits at its newest member's time.
   const sentAt = (it) => Math.max(...mates(it).map((x) => Date.parse(sentOf(x).at) || 0));
   by.answered.sort((a, b) => sentAt(b) - sentAt(a) || a.n - b.n);
-  // An item with no valid date counts as oldest, so it comes last among the new items (it is never seen, so seen items still follow it); a group sits at its newest member, as the Answered section does.
-  const born = (x) => { const t = ts(K(x).added); return t === Infinity ? -Infinity : t; };
   const age = (it) => Math.max(...mates(it).map(born));
   const dl = (it) => Math.min(...mates(it).map((x) => ts(K(x).by)));
   // Newest first inside a tier (owner ruling page-newest-first, 2026-11-12 21:37 CST); rank and tiers still lead.
-  const byAge = (a, b) => age(b) - age(a) || born(b) - born(a) || b.n - a.n;
+  const byAge = (a, b) => age(b) - age(a) || byMember(a, b);
   // The writer's `rank` (lower first) orders items inside a tier; an unranked item follows the ranked ones. A group takes its best member's rank.
   const rk = (it) => Math.min(...mates(it).map((x) => (Number.isFinite(K(x).rank) ? K(x).rank : Infinity)));
   const byRank = (a, b) => { const x = rk(a), y = rk(b); return x === y ? 0 : x < y ? -1 : 1; };
@@ -1476,7 +1481,7 @@ function sorted() {
   const keys = {
     holds: part((a, b) => byStops(a, b) || byRank(a, b) || byAge(a, b)),
     due: part((a, b) => byRank(a, b) || dl(a) - dl(b) || byAge(a, b)),
-    calm: part((a, b) => byRank(a, b) || (a.kind === b.kind ? byAge(a, b) : a.kind === "decision" ? -1 : 1)),
+    calm: part((a, b) => byRank(a, b) || byKind(a, b) || byAge(a, b)),
   };
   Object.keys(keys).forEach((k) => {
     by.repos[k] = repoPlan(by[k], keys[k]);
@@ -2558,7 +2563,7 @@ function renderList() {
       if (!ofMode) part = run(g.items, T.k + "|" + g.key);
       else {
         // One head per session or lane. A group sits under its first member's value, so it never splits; no value comes last.
-        const at = new Map(g.items.map((it) => [it.id, ofMode(it.group ? g.items.find((x) => x.group === it.group) : it)]));
+        const at = new Map(g.items.map((it) => [it.id, ofMode(groupHead(it))]));
         const vals = [...new Set(at.values())].sort((a, b) => (a === "") - (b === "") || a.localeCompare(b));
         part = vals.map((v) => {
           const mine = g.items.filter((it) => at.get(it.id) === v), oe = orderEl(T.k, g.key, mode, v, mine.filter((i) => !isAnswered(i)).length);
