@@ -102,6 +102,31 @@ bounded_git() {
   bounded_run "$git_dir_arg" "$git_out_arg" /dev/null git "$@"
 }
 
+# fetch_store_key <dir>: sets fetch_key to the git store <dir> reads, its git common dir (resolved with pwd -P), or the
+# folder itself when git gives no common dir. Computed once per distinct <dir> string and kept in fetch_keys, so a memo
+# hit or a "did not run" check runs no git. Not run in $( ), or the cache is lost with the subshell.
+fetch_keys=""
+fetch_key=""
+fetch_store_key() {
+  fk_dir="$1"
+  fetch_key=""
+  while IFS= read -r fk_line; do
+    case "$fk_line" in
+      "$fk_dir"'|'*) fetch_key="${fk_line#*'|'}" ;;
+    esac
+  done <<EOF
+$fetch_keys
+EOF
+  [ -n "$fetch_key" ] && return 0
+  fetch_key=$(cd "$fk_dir" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)
+  if [ -z "$fetch_key" ]; then
+    fetch_key=$(cd "$fk_dir" 2>/dev/null && pwd -P)
+    fetch_key="${fetch_key:-$fk_dir}"
+  fi
+  fetch_keys="$fetch_keys
+$fk_dir|$fetch_key"
+}
+
 # bounded_fetch <dir>: one quiet, bounded `git fetch` in <dir> that names refs and never prunes or fetches all of
 # origin, so its cost does not grow with the remote's branch count (a prune fetch of a 429-branch remote did not finish
 # in 20 s; one ref takes well under a second). Returns 0 when the refresh ran, else not. The one home for every
@@ -127,11 +152,8 @@ fetch_target=""
 fetch_remote_read=""
 bounded_fetch() {
   bf_dir="$1"
-  bf_key=$(cd "$bf_dir" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)
-  if [ -z "$bf_key" ]; then
-    bf_key=$(cd "$bf_dir" 2>/dev/null && pwd -P)
-    bf_key="${bf_key:-$bf_dir}"
-  fi
+  fetch_store_key "$bf_dir"
+  bf_key="$fetch_key"
   bf_hit=""
   while read -r bf_r bf_k; do
     [ "$bf_k" = "$bf_key" ] && bf_hit="$bf_r"
@@ -187,19 +209,19 @@ $bf_rc $bf_key"
 }
 
 # fetch_mark_reported <dir>, fetch_was_reported <dir>: a check that prints its own "the fetch did not run" line
-# marks the checkout, so the session start prints one such line per checkout, not two.
+# marks the git store, so the session start prints one such line per store, not two.
 fetch_mark_reported() {
-  fr_key=$(cd "$1" 2>/dev/null && pwd -P)
+  fetch_store_key "$1"
   fetch_reported="$fetch_reported
-${fr_key:-$1}"
+$fetch_key"
 }
 fetch_was_reported() {
-  fr_key=$(cd "$1" 2>/dev/null && pwd -P)
+  fetch_store_key "$1"
   case "
 $fetch_reported
 " in
     *"
-${fr_key:-$1}
+$fetch_key
 "*) return 0 ;;
   esac
   return 1
