@@ -94,6 +94,47 @@ lazy_fixture([OCT_BROKEN], _build_octopus_broken)
 sh("octopus-push: a push whose remote cannot be fetched is refused, and the reason says the refs could not be "
    "refreshed", VCS + " push origin lane", "deny", OCT_RULE, cwd=OCT_BROKEN, carries="could not be refreshed")
 
+# A bare push from a branch with an upstream, with stale tracking refs and a failed refresh. Origin's main holds O, a
+# three-parent merge, as an ancestor of its live tip; this clone's origin/main is reset behind it. The topic merges
+# `src`, which holds O, so the range reads O: a hit that no remote-tracking ref hides. The refresh fails (origin's URL
+# names no repository, so no network is reached), so the hit stands. O is already on the remote, so the push sends no
+# new octopus and must pass. The control adds a truly new three-parent merge above it, which the push does send.
+OCT_LAG = os.path.join(ROOT, "oct-lag")          # origin's main holds O under a later commit; this clone's tracking ref does not
+OCT_LAG_NEW = os.path.join(ROOT, "oct-lag-new")  # as oct-lag, plus a new three-parent merge on topic
+
+
+def _oct_lagging(where, control):
+    _oct_on_origin_main(where)
+    _cmk_commit(where, "after.txt", "after\n", "main, after the octopus")
+    _cmk_run(where, "push", "-q", "origin", "src:refs/heads/main")
+    _oct_must(where, "origin/main..src", [], "src is pushed as the remote's live tip, on top of O")
+    base = _cmk_run(where, "rev-parse", "main")
+    _cmk_run(where, "update-ref", "refs/remotes/origin/main", base)
+    _oct_merge(where, "topic", ["src"])
+    _oct_must(where, "HEAD --not --remotes=origin", [2, 3], "the merge of src and O, past the lagging tracking tip")
+    if control:
+        _oct_branch(where, "x2", "x2.txt", "x2\n")
+        _oct_branch(where, "y2", "y2.txt", "y2\n")
+        _oct_merge(where, "topic", ["x2", "y2"])
+        _oct_must(where, "HEAD --not --remotes=origin", [2, 3, 3], "the new three-parent merge, on no remote ref")
+    _cmk_run(where, "config", "remote.origin.url", OCT_BROKEN_URL)
+
+
+def _build_octopus_lag():
+    _oct_lagging(OCT_LAG, control=False)
+
+
+def _build_octopus_lag_new():
+    _oct_lagging(OCT_LAG_NEW, control=True)
+
+
+lazy_fixture([OCT_LAG], _build_octopus_lag)
+lazy_fixture([OCT_LAG_NEW], _build_octopus_lag_new)
+oct_allow("a bare push from a branch with an upstream, with stale tracking refs and a failed refresh, passes when its "
+          "only octopus is one the remote already holds", VCS + " push", OCT_LAG)
+oct_refuse("a bare push from a branch with an upstream, with a truly new three-parent merge above an octopus the remote "
+           "holds, is refused when the refresh fails", VCS + " push", OCT_LAG_NEW)
+
 
 # The same broken remote, read for the remedy. The stale-refs sentence is in this refusal, and it must not name the
 # forbidden target after `Remedy:`. The case above passes on the same refusal, because it reads only the sentence.
