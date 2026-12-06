@@ -19522,18 +19522,41 @@ class CloudSession(Env):
         import lease
         holder = holder or self.cloud_holder()
         taken = lease.take(self.other, "origin", name, holder)
-        self.assertEqual(taken.status, "taken", "the lease was not taken for %s: %r" % (holder, taken))
+        self.assertIn(taken.status, ("taken", "own"), "the lease was not taken for %s: %r" % (holder, taken))  # own: this holder took it before, so no push
         if given:
             self.assertEqual(lease.give(self.other, "origin", name, holder), "given", "the lease was not given back")
         if lifted:
             self.assertEqual(lease.lift(self.other, "origin", name), "lifted", "the lease was not lifted")
         return holder
 
+    def assert_reads_standing(self):
+        """Scope first (P7): this cloud session reads as the standing role, by the same read the gate makes (merge.read_merge_role)."""
+        with self.cloud():
+            self.assertEqual(merge.read_merge_role(), merge.STANDING_ROLE, "scope: this session does not read as standing")
+
     def runner_setup(self):
         """A batch runner's setup for a case that tests something else: the lease it holds and the role file the writer used to leave. The
         lease is the proof after ruling 992a; the file is the proof before it, so the case passes on both."""
         self.put_role("batch-runner")
         self.take_lease("batch-runner")
+
+    def count_lease_reads(self, run):
+        """Run `run()` and count hooks/lease.py's reads (lease.read) and its git starts (lease._git) in it. -> (reads, starts, run's result).
+        The cost pin of ruling 992a: merge.py is the one lease reader, so a cloud run reads the lease at most once per hat it reads."""
+        import lease  # hooks/lease.py, on sys.path from the top of merge.py
+        reads, starts = [], []
+        real_read, real_git = lease.read, lease._git
+
+        def read(*args, **kwargs):
+            reads.append(args)
+            return real_read(*args, **kwargs)
+
+        def git(*args, **kwargs):
+            starts.append(args)
+            return real_git(*args, **kwargs)
+        with unittest.mock.patch.object(lease, "read", read), unittest.mock.patch.object(lease, "_git", git):
+            result = run()
+        return len(reads), len(starts), result
 
     def put_bytes(self, data):
         os.makedirs(os.path.dirname(self.role_file), exist_ok=True)
@@ -20382,6 +20405,16 @@ class MergeRoleCheck(CloudSession):
         self.assertEqual(rc, 0, out + err)
         self.assertTrue(self.host.merged)
 
+    def test_a_batch_runner_confirm_reads_the_lease_once_and_starts_at_most_four_git_processes(self):
+        # ruling 992a cost pin: one lease read per run, and a lease read is at most 4 git starts (ls-remote, the fetch and its retry, the log).
+        # Scope first: the run must read the lease at all (P7). Red on the old code, which reads the file and no lease.
+        self.take_lease("batch-runner")
+        reads, starts, (rc, out, err) = self.count_lease_reads(self.runner_confirm)
+        self.assertGreaterEqual(reads, 1, "scope: the confirm read no lease, so it was proved some other way: " + out + err)
+        self.assertEqual(reads, 1, "the confirm read the lease %d times, want once per run" % reads)
+        self.assertLessEqual(starts, 4, "the lease read started %d git processes, want at most 4" % starts)
+        self.assertEqual(rc, 0, out + err)
+
     def test_a_role_file_alone_refuses_the_batch_runner_confirm(self):
         # ruling 992a: a file that names batch-runner, with no lease held, proves nothing (the file was the proof before the lease)
         self.put_role("batch-runner")
@@ -20529,10 +20562,11 @@ class StandingMergeRole(CloudSession):
     bounded by line or file counts. The batch runner is not judged by this gate. A refusal names no tier word and no command."""
 
     def own_pr(self, changed, body=OWN_PR_BODY):
-        """Make pull request 7 a case's pull request: its body is `body`, its files are `changed`, and this session records standing."""
+        """Make pull request 7 a case's pull request: its body is `body`, its files are `changed`, and this session holds its standing lease
+        (ruling own-1009-b-lease-by-hand: the roster's standing file is no proof of the role)."""
         self.host.body = body
         self.host.changed = list(changed)
-        self.put_role("standing")
+        self.take_lease("coordinator")
 
     def scripted_records(self, *bodies):
         """Pull request 7's review records, served through both readers of record bodies (review_comments and issue_comments), so the
@@ -20543,6 +20577,7 @@ class StandingMergeRole(CloudSession):
 
     def standing_confirm(self):
         """`merge 7 --confirm --head <live head>` as this cloud session. The head is named, as a standing merge names it (decision auto-mode-owner-acts)."""
+        self.assert_reads_standing()
         return self.run_main("7", "--confirm", "--head", self.head())
 
     def assert_standing_refused(self):
@@ -20598,10 +20633,12 @@ class StandingMergeRole(CloudSession):
         self.assertEqual(rc, 0, out + err)
         self.assertTrue(getattr(self.host, "merged", False), out + err)
 
-    def test_a_standing_role_file_is_read_as_standing(self):
+    def test_a_standing_role_file_is_not_read_as_standing(self):
+        # ruling own-1009-b-lease-by-hand (owner, item 1009 b, 01:10 CST Dec 6): the roster's standing file is no proof of a standing role,
+        # and a standing session takes its lease by hand. A file that names the role alone reads as no role.
         self.put_role("standing")
         with self.cloud():
-            self.assertEqual(merge.read_merge_role(), "standing")
+            self.assertIsNone(merge.read_merge_role(), "the standing role file alone reads as a role")
 
     # ---- the gate lets through: the session's own pull request, on green
     def test_an_own_docs_only_pr_merges_under_standing(self):
@@ -21072,14 +21109,27 @@ class StandingMergeRole(CloudSession):
         self.assertEqual(rc, 0, out + err)
         self.assertTrue(getattr(self.host, "merged", False), out + err)
 
+    def test_a_coordinator_standing_confirm_reads_its_lease_at_most_four_times_and_starts_at_most_thirteen_git_processes(self):
+        # ruling 992a cost pin for the standing role: its read is the lease of each standing hat in turn, at most four reads, and at most
+        # 13 git starts (one ls-remote, then three per present lease of the four). Scope first (P7): the confirm must read a lease at all.
+        self.commit_feat({"docs/notes.md": "Notes.\n"})
+        self.host.body = OWN_PR_BODY
+        self.host.changed = [("docs/notes.md", "modified", 1)]
+        self.take_lease("coordinator")
+        reads, starts, (rc, out, err) = self.count_lease_reads(self.standing_confirm)
+        self.assertGreaterEqual(reads, 1, "scope: the standing confirm read no lease, so it was proved some other way: " + out + err)
+        self.assertLessEqual(reads, 4, "the standing confirm read the lease %d times, want at most 4" % reads)
+        self.assertLessEqual(starts, 13, "the standing lease read started %d git processes, want at most 13" % starts)
+        self.assertEqual(rc, 0, out + err)
+
     def test_a_standing_writer_call_outside_the_cloud_writes_nothing(self):
         for remote in (None, "", "false"):
             with self.subTest(remote=remote):
                 self.assert_writer_refused("--role", "standing", CLAUDE_CODE_REMOTE=remote)
                 self.assertEqual(self.role_files(), {})
 
-    def test_a_local_confirm_is_not_judged_by_a_standing_role_file(self):
-        self.put_role("standing")
+    def test_a_local_confirm_is_not_judged_by_a_standing_lease(self):
+        self.take_lease("coordinator")
         self.assert_reaches_host("7", "--confirm", CLAUDE_CODE_REMOTE=None, CLAUDE_CODE_REMOTE_SESSION_ID=None)
 
 
@@ -26854,7 +26904,8 @@ class UnparsedRecordStanding(CloudSession, ReviewEnv):
 
     def standing_refusal(self, *comments):
         """-> (rc, stdout, stderr) of `merge 7 --confirm --head <live head>` as this cloud session, on a code pull request whose records are `comments`."""
-        self.put_role("standing")
+        self.take_lease("coordinator")  # ruling own-1009-b-lease-by-hand: a standing session holds its lease, the roster file is no proof
+        self.assert_reads_standing()
         host = self.standing_host(*comments)
         with self.cloud():
             return self.run_args("7", "--confirm", "--head", REVIEW_HEAD, host=host)
@@ -32372,6 +32423,9 @@ class DraftReady(CloudSession):
         if role is None:  # a subtest's earlier role file would otherwise still name a role here
             if os.path.exists(self.role_file):
                 os.remove(self.role_file)
+        elif role == "standing":  # ruling own-1009-b-lease-by-hand: a standing session holds its lease, and the roster file is no proof
+            self.take_lease("coordinator")
+            self.assert_reads_standing()
         else:
             self.put_role(role)
         return self.run_main(str(n), "--ready")
