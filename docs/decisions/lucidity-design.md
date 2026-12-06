@@ -2,7 +2,7 @@
 
 ## Status
 
-Design, filed before any build. Owner picks Q1, Q3, Q4 and Q6 are open. Q2 (14 days) and Q5 (debt only) are taken as undoable picks, named in the report. Nothing here is built.
+Design, filed before any build. Owner picks Q1, Q3, Q4 and Q6 are open. Q2 (14 days) and Q5 (no debt: already ruled safe) are taken as undoable picks, named in the report. Nothing here is built.
 
 ## The ruling
 
@@ -33,13 +33,13 @@ Earlier, same gripe: the leader staying lucid (owner, 18:12 Dec 3); a close need
 - The guard proves a placement exists at write time, not that it is current or good. The page's "arrived since placed" line shows the gap.
 - The guard cannot read the stored `groups/<slug>.why`; a blank one shows on the page only.
 - Old unplaced items are shown, not refused, until they close.
-- Known hole, to file as a debt with its retire test in slice 1 (Q5 a): a pushed copy clears the Stop check for a held picture (`export_check`, `_cleared`; `export_check` gives up after one block, a choice of that guard).
+- A pushed copy clearing the Stop check for a held picture is already ruled safe (decision `page-check-at-export`: the copy is current, and a republish needs `--check`). No debt is filed (refuter, 13:40 CST, picks Q2 and Q5 undoable).
 - Unknown: whether an `update` to a missing doc creates an item.
 - Slice 3 tests include a rebuild after the guard lands.
 
 ## Slices
 
-1. Records: concept page, this decision's finished form, the debt. 2. Page screen (designer, builder, design reviewer). 3. Guard `item-placed` and export note (test-author, builder, reviewer). 4. Parked lines and id guard. 5. Ledger delete.
+1. Records: concept page, this decision's finished form. 2. Page screen (designer, builder, design reviewer). 3. Guard `item-placed` and export note (test-author, builder, reviewer). 4. Parked lines and id guard. 5. Ledger delete.
 
 Same-day sibling: the lane on one shared-savings model for every check surface. The two lanes agree which concept page holds what before either page lands.
 
