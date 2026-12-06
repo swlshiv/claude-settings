@@ -108,7 +108,7 @@ GUARD = os.environ.get("GUARD_UNDER_TEST") or os.path.abspath(os.path.join(HERE,
 # The real decision record the guard reads for the role table and the round rows.
 DECISION_RECORD = os.path.abspath(os.path.join(HERE, "..", "..", "..", "docs", "decisions", "agent-model-cap.md"))
 # The --role flag (plan R2). Each role below prints a brief that the real guard passes on the model the printer names.
-ROLES = ("builder", "test-author", "reviewer", "fix-verifier")
+ROLES = ("builder", "test-author", "reviewer", "fix-verifier", "plan", "explore")
 PRIOR = "#4373 (open)"  # the --prior-work text a build role's brief needs
 PRIOR_RULE = "spawn-searches-existing-builds"  # the rule a build brief with no Prior work line is refused under
 GUARD_FILE = "hooks/guard_kill.py"  # a guard module (mutate_guard GUARD_MODULE_FAMILIES): its brief carries Guard or check
@@ -669,6 +669,8 @@ class FixedLayout(BriefCase):
         fields = brief_fields(self)
         repo = self.make_repo(step=step_doc())
         for role in ROLES:
+            if role == "explore":
+                continue  # explore's brief has no Done-check: its headings are checked below the loop
             with self.subTest(role=role):
                 done = cli(*role_args(repo, role, "--prior-work", PRIOR))
                 self.assertEqual(done.returncode, 0, "--role %s did not exit 0 (exit %d): %s"
