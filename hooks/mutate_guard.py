@@ -3158,6 +3158,11 @@ MUTATIONS = [
      'if (not hold.get("judged") or not hold_covers_role(hold, role)',
      'if (not hold_covers_role(hold, role)',
      "guard", "owner-model-word: a model-less Opus file (a keyword-era file) refuses a test-author on sonnet under agent-role-model, as on main"),
+    # THE IN SERVICE LIFT (decision in-service; hooks/override.py take()). take() reads the in service grant before the
+    # one-act override, and returns SERVICE for a lift. The anchor is that return, the line the in service build writes
+    # in take(). A mutant that never returns it leaves every granted refusal standing, so the lift cases must go red.
+    ("in service take: a granted lift is never returned, so a granted refusal stands",
+     'return SERVICE', 'pass', "override", "in service: a grant lifts its rule's refusal"),
     # THE VETO AND THE TAKE (decision owner-override). never_lifted names the acts an override may not lift, and
     # override.take reads the one-act override. A mutant that lifts a never-lifted act, or reads no override, must go red.
     ("never-lifted: a shell kill of pid 1 is liftable, so an override reaches it",
