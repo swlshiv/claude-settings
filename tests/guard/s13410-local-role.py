@@ -454,10 +454,10 @@ hat_case("merge 12 --confirm -C a free checkout is refused when the lease sits i
 # skips the lease arm when a tag is set after the record, so this confirm is refused.
 hat_case("merge 12 --confirm is allowed after a set_session_tags call, with the lease held (ruling 992a)", "allow",
          HAT_CONFIRM, HB_HELD, transcript=HAT_TAGS_AFTER)
-# A batch-runner confirm reads lease/batch-runner only. A build that reads any role lease in
-# the checkout would allow this: the session holds lease/triage in o/r, and its tag proves batch-runner in o/a only.
-hat_case("a batch runner whose tag names o/a is refused a confirm in o/r, where it holds only lease/triage", "deny",
-         HAT_CONFIRM, LT_HELD_CLOUD, rule=HAT_CONFIRM_RULE, transcript=HAT_RUNNER_A)
+# Pick (a) of the 3b-1 plan: the confirm lease arm reads the standing role's lease names, so a standing lease held in the checkout
+# proves the confirm there, whatever tag names another checkout. The session holds lease/triage in o/r and its tag names o/a: allowed.
+hat_case("a batch runner whose tag names o/a confirms in o/r, where it holds lease/triage, and is allowed (pick a)", "allow",
+         HAT_CONFIRM, LT_HELD_CLOUD, transcript=HAT_RUNNER_A)
 
 # RED, ruling 992a: a cs-build tag is no proof of the batch flag any more. Cause: the batch arm of role_proof_hit reads the tag.
 hat_case("a cloud batch runner whose tag names batch-runner is refused the role flag with no lease (ruling 992a)", "deny",
@@ -575,8 +575,9 @@ def lt_cost_rows(scenarios):
 
 def lt_cost_check():
     """The lease read's git starts on a holder's push. A holder with no tag and no role file starts at most LT_COST_BOUND,
-    and the lease is read at all, so a zero count is not a push proved some other way. A push that the role file or the tag
-    already proves starts no lease git process. Each push is allowed, so each count comes from an allowed push."""
+    and the lease is read at all, so a zero count is not a push proved some other way. A push that a role file already proves
+    starts no lease git process. A tag proves nothing (ruling 992a), so the triage push reads its lease, at most LT_COST_BOUND.
+    Each push is allowed, so each count comes from an allowed push."""
     if _lt_git_version() < (2, 41):
         return SKIP, "git older than 2.41: the lease read's bound is stated for 2.41 or newer"
     local = {"CLAUDE_CODE_SESSION_ID": LT_SID}
@@ -584,7 +585,8 @@ def lt_cost_check():
         ("no tag and no role file, local holder", LT_HELD_SELF, LT_SID, LT_EMPTY, local, None, LT_COST_BOUND),
         ("no tag and no role file, cloud holder", LT_HELD_CLOUD, LT_CLOUD_HOLDER, LT_EMPTY, ROLE_ENV, LANE_TRANSCRIPT,
          LT_COST_BOUND),
-        ("tag proves triage", LT_HELD_CLOUD, LT_CLOUD_HOLDER, LT_EMPTY, ROLE_ENV, TRIAGE_TRANSCRIPT, 0),
+        ("triage lease proves the push, its tag does not", LT_HELD_CLOUD, LT_CLOUD_HOLDER, LT_EMPTY, ROLE_ENV, TRIAGE_TRANSCRIPT,
+         LT_COST_BOUND),
     )
     return lt_cost_rows(tuple(row + (LT_PUSH,) for row in scenarios))
 
