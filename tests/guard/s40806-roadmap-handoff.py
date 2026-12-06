@@ -378,7 +378,8 @@ def handoff_push_cost_case():
         ("a lane's handoff for another lane's slug", HANDOFF_PUSH, LANE, HANDOFF_REPO["add-other"], "deny", (1, 1, 1)),
         ("a lane's push to lane/foo", VCS + " push origin lane/foo", LANE, HANDOFF_REPO["modify-own"], "allow",
          (0, 0, 0)),
-        ("a triage push to roadmap", HANDOFF_PUSH, TRIAGE, HANDOFF_REPO["modify-own"], "allow", (0, 0, 0)),
+        # Triage is proved by its lease, not its tag (ruling 992a): LT_HELD_CLOUD's origin holds lease/triage for the cloud session.
+        ("a triage push to roadmap", HANDOFF_PUSH, TRIAGE, LT_HELD_CLOUD, "allow", (0, 0, 0)),
         ("a coordinator's push to roadmap", HANDOFF_PUSH, role_path("coordinator"), HANDOFF_REPO["modify-own"],
          "deny", (0, 0, 0)),
         ("another session's lane record", HANDOFF_PUSH, role_path("hand-other"), HANDOFF_REPO["modify-own"],
