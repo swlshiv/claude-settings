@@ -5,8 +5,8 @@
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-05T21:41:00-06:00",
   "why": "roadmap-one-writer still refuses Mailaudit triage's record-branch push after PR 4029 is live (checkout 8f4b11f25c): the remedy path failed at 12:38 CST Nov 29: push refused, get_session (self) run alone, retry refused with the same text. [gate: owner if it loosens]",
-  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none. Related step, only partly the same work: roadmap-one-writer (done).",
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none. Related step, only partly the same work: roadmap-one-writer (done). More evidence (Sim Manager relay 21:39 CST Dec 5, from Mailaudit Triage, not rechecked): the guard still refuses a child repo's triage push of its waiting-page copy ('no cs-build:triage tag'), and the Gmail triage hits it too. Mailaudit's page copy has had no export since Dec 2, so git is behind its page. The roles work should let any repo's triage push to the record branch.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 481, row id step:roadmap-writer-refuses-triage"
 }

@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T21:41:00-06:00",
+  "id": "page-checks-list-all-findings",
+  "title": "A page-item check refusal lists every finding at once, not one per write",
+  "why": "The page's reviewer checks (past-ruling, question-judge) refuse one finding per write, so a batch of items costs one round per finding.",
+  "source": "Sim Manager relay 21:39 CST Dec 5, from Mailaudit Triage.",
+  "note": "Measured by the reporter (relayed, not rechecked): loading 11 items took 7 rounds and was still going. Ask: each refusal names all its findings. Prior-work check at 21:40 CST: no step names this; related steps page-checks-match-db-write and page-checks-reach-triage cover where the checks run, not how many findings they print. Not started."
+}
