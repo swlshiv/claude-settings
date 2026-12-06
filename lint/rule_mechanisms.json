@@ -135,7 +135,7 @@
     "parallelism-no-mid-task-talk": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Judged by the SendMessage wording judge (model claude-sonnet-5-5, in hooks/sendmessage_state.py) for every send except a reply to a peer and a send to a standing role, which pass with no judge call, and no board state is read; it moves to a mechanism after the judge makes a real catch."
+        "reason": "Judged by the SendMessage wording judge (model claude-sonnet-5-5, in hooks/sendmessage_state.py) for every send except a reply to a peer and a send to a standing session, which pass with no judge call, and no board state is read; it moves to a mechanism after the judge makes a real catch."
       }
     },
     "parallelism-no-guessed-lane-cap": {

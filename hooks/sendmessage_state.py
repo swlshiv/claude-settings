@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Before a SendMessage, a past-ruling check, a pass for replies and standing roles, and a wording judge read the
+"""Before a SendMessage, a past-ruling check, a pass for replies and standing sessions, and a wording judge read the
 call. Any refusal can be lifted by an owner override (decision owner-override), as it lifts every guard.
 
 Rule: parallelism-no-mid-task-talk (a lane messages a peer only when the branch must hear
@@ -16,8 +16,8 @@ something that changes its work). Spec: docs/decisions/agent-model-cap.md, the S
   reply cited a decision a later ruling had replaced). Cost: two git processes, only for a settling message
   that cites a decision; any other message starts none. A missing store allows silently; an unreadable
   store, or a payload with no cwd, allows with one stderr line.
-- A send to a standing role or a reply passes with no model call (the owner's fast loosening of the rule). A reply: the target is the sender of a peer message record in the payload's own transcript, read in process
-  (lint/_transcript.peer_sender), no process start. A standing role: the target is the session id of a row of
+- A send to a standing session or a reply passes with no model call (the owner's fast loosening of the rule). A reply: the target is the sender of a peer message record in the payload's own transcript, read in process
+  (lint/_transcript.peer_sender), no process start. A standing session: the target is the session id of a row of
   the Standing sessions section of CLAUDE.md on origin/roadmap of the payload's cwd (own_session.roster_record, one
   local `git cat-file`, never a fetch). That read starts only for a target shaped like a session id, after the
   reply check fails, and only when the payload has a cwd. Any other send, or a read that fails, goes on to the judge.
@@ -46,7 +46,6 @@ try:
 except ImportError:  # a hook never dies for a missing helper (it lands a moment after the hook in an install)
     _nowindow = subprocess
 
-READER_PARTS = ("mods", "session-board", "hooks", "receiver-state.mjs")  # find_reader: no caller left, see its docstring
 OK_SHAPE = {"ok": (True, False)}
 # THE TIME BUDGET. One deadline for the whole hook: the settings.json PreToolUse entry's "timeout", the
 # command-hook-timeout row, less limits row BUSY_MARGIN_ROW, counted from the start of main(). The wording call is given
@@ -67,9 +66,9 @@ WORDING_PROMPT = (
     "\"reason\": \"<rule id and the fix, one line>\"}."
 )
 # A wording refusal ends with where to send instead: it names the routes the rule allows.
-GO_INSTEAD = ("Instead, reply to the session id in the `from` of the message you received, send to a standing role "
+GO_INSTEAD = ("Instead, reply to the session id in the `from` of the message you received, send to a standing session "
               "(its id is in the roster), or send to your parent.")
-TRANSCRIPT_SCAN_MAX = 16 << 20  # bytes read from the end of the sender's transcript to find a peer message (unmeasured)
+TRANSCRIPT_SCAN_MAX = 16 << 20  # bytes read from the end of the sender's transcript to find a peer message (a full miss reads in about 20 ms)
 PAST_RULE = "past-ruling"
 PAST_RULE_CITE = "(decision question-form, a settled answer must not rest on a decision a later ruling replaced)"
 RULINGS_PATH = "roadmap/rulings"
@@ -90,30 +89,14 @@ SLUG = re.compile(r"\w+(?:-\w+)+")
 REF_PATH = re.compile(r"\s*(?:docs/)?decisions/([\w-]+)(?:\.md)?\s*(?::\s*(.*))?$", re.S)
 REF_SLUG = re.compile(r"\s*([\w-]+)\s*(?::\s*(.*))?$", re.S)
 KEY_MIN_LETTERS, KEY_NEEDED = 5, 2  # a sentence is "shared" when the reply holds this many of its key words
-MESSAGE_MAX = 4000  # the prompt rides stdin (decision_watch.invoke_model), so no argv cap; the clip bounds cost and latency only (unmeasured)
-
-
-def find_reader():
-    """The session-board reader's path, or ''. Nothing in the hook calls it since the busy judge went off; it stays only
-    because hooks/test_sendmessage_state.py case_find_reader still pins it. Delete it with that case (a bandaid)."""
-    roots = []
-    try:
-        from guard_pointer import pointer_checkout
-        roots.append(pointer_checkout())
-    except Exception:
-        pass
-    roots.append(os.path.join(HERE, ".."))
-    for root in roots:
-        path = os.path.join(root, *READER_PARTS) if root else ""
-        if os.path.isfile(path):
-            return path
-    return ""
+MESSAGE_MAX = 4000  # the prompt rides stdin (decision_watch.invoke_model), so no argv cap; the clip bounds cost and latency only (a full miss reads in about 20 ms)
 
 
 def reply_target(payload, to):
-    """True when `to` is the sender of a peer message record in the payload's own transcript: the send is a reply.
-    Read in process from the end of the file, no process start (lint/_transcript, the one home of what a peer record
-    is). A missing or unreadable transcript, or no transcript_path, is False."""
+    """True when `to` is the sender of the most recent peer message record in the payload's own transcript: the send
+    answers the message the session last received, and an older peer message licenses nothing. Read in process from the
+    end of the file, no process start (lint/_transcript, the one home of what a peer record is). A missing or unreadable
+    transcript, no transcript_path, or no peer record is False."""
     path = payload.get("transcript_path")
     if not isinstance(path, str) or not path:
         return False
@@ -130,8 +113,8 @@ def reply_target(payload, to):
                 rec = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(rec, dict) and _transcript.peer_sender(rec) == to:
-                return True
+            if isinstance(rec, dict) and _transcript._is_peer(rec.get("origin")):
+                return _transcript.peer_sender(rec) == to  # the latest peer record decides
     except Exception:
         pass
     return False
@@ -340,7 +323,7 @@ def main():
         return refuse(payload, to if isinstance(to, str) else "",
                       "the judges' time limits (hooks/limits.json) could not be read, so this message cannot be judged. "
                       "Fix the limits file, then send it again; an owner override lifts this refusal.")
-    # A reply and a send to a standing role pass with no judge call. The past-ruling check and the limits check ran first.
+    # A reply and a send to a standing session pass with no judge call. The past-ruling check and the limits check ran first.
     if isinstance(to, str) and to.strip() and (reply_target(payload, to) or standing_role_target(payload, to)):
         return 0
     log_as = ("SendMessage", payload.get("session_id"))
