@@ -1894,7 +1894,7 @@ function itemFields() {
   try { const l = JSON.parse($("itemFields").textContent); return Array.isArray(l) && l.length && l.every((f) => typeof f === "string") ? l : null; } catch (e) { return null; }
 }
 const ITEM_FIELDS = itemFields();
-// The one JS copy of the placement rule (skills/waiting-page/tests/placement_cases.json holds its cases; the write guard's Python copy reads the same file).
+// The one JS copy of the placement rule (skills/waiting-page/tests/placement_cases.json holds its cases; the write guard's Python copy, built in a later slice, is to read the same file).
 // An open item is placed when it has its own `rank` and a non-blank `rankWhy`. Returns the missing parts, worded for the card; [] means placed. A closed item or a ruling is never asked to be placed.
 function placementProblem(it) {
   if (!it || it.status === "closed" || it.arbiter === true) return [];
@@ -2478,9 +2478,8 @@ function filterBar() {
     kids.push(e.el);
   }
   const on = filterOn();
-  fbar.count.hidden = !on && !state.cleared;
   fbar.count.replaceChildren(...(on ? [h("span", {}, "Showing ", h("b", {}, String(open.filter(matchesFilter).length)), " of ", h("b", {}, String(open.length)), "."), clearBtn("fb-clear")]
-    : state.cleared ? [h("span", {}, "Filters cleared. Showing all ", h("b", {}, String(open.length)), ".")] : []));
+    : [h("span", {}, state.cleared ? "Filters cleared. Showing all " : "Showing all ", h("b", {}, String(open.length)), ".")]));
   kids.push(fbar.count);
   reconcile(fbar.el, kids);
   return fbar.el;
