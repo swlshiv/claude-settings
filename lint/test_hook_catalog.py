@@ -2702,6 +2702,17 @@ class ConceptPage(unittest.TestCase):
         """The one generated line that records the store commit a page was built from."""
         return "Built from store commit %s" % sha
 
+    def decisions_store(self, pages, decisions):
+        """A rolled-out fixture repo: `pages` (path -> text) and `decisions` (slug -> text, under docs/decisions), with one
+        ruling in the store. --concepts writes the pages first, so each one is fresh when a case runs the check."""
+        files = {".claude/layout-extras.json": ROLLED_OUT_EXTRAS}
+        files.update(pages)
+        files.update(("docs/decisions/%s.md" % slug, text) for slug, text in decisions.items())
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        code, out = self.cli(root)
+        self.assertEqual(code, 0, "scope: --concepts should write the pages of the fixture, got %d (stdout %r)" % (code, out))
+        return root
+
     def add_store_commit(self, root, rulings, files=None, move_store=True):
         """One more commit on the fixture's HEAD, holding `rulings` and `files` (path -> text). origin/roadmap moves to it
         unless move_store is False. Returns the new HEAD's sha."""
@@ -2771,6 +2782,15 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
         code, out, err = generator(root, "--check")
         self.assertEqual(code, 0, "plain --check on a fresh concept page should exit 0, got %d (output %r)" % (code, out + err))
+
+    # Read C (decision shared-savings-every-surface): a decision under docs/decisions that no concept page lists fails the check.
+    def test_concept_check_exits_1_and_names_a_decision_on_no_page(self):
+        root = self.decisions_store({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
+                                    {"orphan-decision": concept_decision([MERGE_BULLET])})
+        code, out = self.cli(root, "--check")
+        self.assertNotIn("is stale", out, "scope: the page is fresh, so the check fails on the decision alone (stdout %r)" % out)
+        self.assertEqual(code, 1, "--concepts --check with a decision on no page should exit 1, got %d (stdout %r)" % (code, out))
+        self.assertIn("orphan-decision", out, "--concepts --check should name the decision on no page, got %r" % out)
 
     def test_concepts_rewrites_only_the_block(self):
         tail = "Tail text the rewrite must keep.\n"
