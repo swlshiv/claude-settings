@@ -89,7 +89,7 @@ SLUG = re.compile(r"\w+(?:-\w+)+")
 REF_PATH = re.compile(r"\s*(?:docs/)?decisions/([\w-]+)(?:\.md)?\s*(?::\s*(.*))?$", re.S)
 REF_SLUG = re.compile(r"\s*([\w-]+)\s*(?::\s*(.*))?$", re.S)
 KEY_MIN_LETTERS, KEY_NEEDED = 5, 2  # a sentence is "shared" when the reply holds this many of its key words
-MESSAGE_MAX = 4000  # the prompt rides stdin (decision_watch.invoke_model), so no argv cap; the clip bounds cost and latency only (a full miss reads in 20 to 85 ms)
+MESSAGE_MAX = 4000  # time-pinned-ok: our own clip on what the judge reads, no outsider sets it; the prompt rides stdin (decision_watch.invoke_model), so no argv cap; the clip bounds cost and latency only (a full miss reads in 20 to 85 ms)
 
 
 READ_MARKS = (b"peer", b"user", b"SendMessage", b"send_message")  # a line with none of these is no record the scan reads
