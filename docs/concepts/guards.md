@@ -140,9 +140,9 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit a99f6ab77ea655fdcb2961beb522b1cf1de08380
+Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
 
-Built from records commit 2de0cb3df88b11dbefb835cb8392c690fee5c50a
+Built from records commit 497ec8ee55e0a22474494232bfd8c2f84bf6342f
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -315,5 +315,11 @@ Built from records commit 2de0cb3df88b11dbefb835cb8392c690fee5c50a
 - record, 2026-10-29: A waiting-page task names the check that shows only the owner can do it, ruling text: `A session never hands the owner an act that a session can do.` — task-names-its-check, no step
 - record, 2026-11-02: A mockup that a waiting item or a roadmap step names lives in the design folder, ruling text: `Git is each artifact's home (owner ruling fb-1458-1, 2026-11-02 14:58 CST, option A).` — mockup-home, no step
 - record, no date: A question on another repo is checked with that repo, ruling text: `An open decision or task on a repo's waiting page names the repo it is about.` — cross-repo-question-checked, no step
+- record, no date: An agent's scratch files go in the scratchpad, never in a git folder, ruling text: `Owner, 22:49 CST Dec 2, 2026 (gripe fix, item 1 of 62a): refuse the write, and point the agent to the session scratchpad.` — agent-tree-scratch, no step
+- record, 2026-12-01: A manual run stays off an open PR's head, ruling text: `Sim Manager pick 1, 2026-12-01 02:44 CST: the guard refuses a manual run when its ref's commit is the head of an open pull request (PR) that shows any run: queu…` — dispatch-not-on-pr-head, no step
+- record, 2026-12-03: The guard reads the code inside python3 -c and node -e, and a call with a single-quoted body runs with no prompt, ruling text: `` Owner, 2026-12-03 09:36 CST, item fb-0936-1, option a, "approved": build the guard fix first, so the guard reads the code inside `python3 -c` and `node -e`. `` — inline-code-guard, no step
+- record, no date: A pull request opened by MCP carries its session's link in the body, ruling text: `` Question: may a session open a pull request by the GitHub MCP create tool with a body that holds no `Session: https://claude.ai/code/<id>` line for its own sess… `` — pr-create-session-link, no step
+- record, no date: A read-only agent moves no checkout it does not own, ruling text: `` Rule `readonly-shell-write` in `hooks/guard_readonly.py` also refuses a git verb that changes files or a branch, run by a read-only agent in a folder it did not… `` — readonly-agent-moves-no-checkout, no step
+- record, no date: A cancel of a moving CI run is refused, ruling text: `Question: may a session cancel a CI run?` — run-cancel, no step
 - unknown: record guard-reads-turn-guard-on has no ruling section
 <!-- concept-rulings:end -->

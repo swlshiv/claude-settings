@@ -25,7 +25,7 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 44585b7bd241d9ade818a6c2b08532ab305f7ea8
+Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
 
 Built from records commit 8d5b59c90887135aab3463c3dd1d3312a17a2413
 
@@ -84,5 +84,6 @@ Built from records commit 8d5b59c90887135aab3463c3dd1d3312a17a2413
 - record, no date: "Backends." — merge-lock, no step
 - record, no date: "Release." — merge-lock, no step
 - record, no date: "Unlock." — merge-lock, no step
+- record, 2026-11-24: Resource manager is planned, not built, ruling text: `The resource manager is PLANNED, NOT BUILT: one per machine, owning every shared resource there (sims, database branches).` — resource-manager, no step
 - unknown: record sim-lease-tool has no ruling section
 <!-- concept-rulings:end -->

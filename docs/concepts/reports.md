@@ -23,9 +23,9 @@ Reports covers the report shape, the labels, and the pace numbers. It holds each
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
 
-Built from records commit 3216b534e352d41704a2f4d8d22e85b45c493120
+Built from records commit 8f706d7cf6ef1501fc43b8240e94a24b50669cca
 
 - owner, 2026-11-13T22:28:32-06:00: `"A: Sign the six changes; a new lane edits the style file, with a red test first where a check cites a rule (recommended)"` — store own-807-a-stylisms-sign, step stylisms-rules-table
 - owner, 2026-11-13T22:25:52-06:00: `"dont drop that - i always prefer claude to do everything that it can for me , for me, i wanna always be lazy | i disagree on: CHANGE style-press-has-link: move to the waiting-page skill; the guard stays too, i prefer links/images in line where possible"` — store own-800-stylisms-two-keeps, step stylisms-rules-table
@@ -41,4 +41,5 @@ Built from records commit 3216b534e352d41704a2f4d8d22e85b45c493120
 - record, 2026-11-01: A reply never says a record was rewritten for a ruling it predates, ruling text: `` The report guard (`lint/report_guard.py`) checks each landed turn's reply. `` — rewrite-cite-predates-ruling, no step
 - record, 2026-11-06: A mistake Claude made means a guard is missing, ruling text: `Owner, 2026-11-06 11:38 CST: AI sometimes assumes it broke something by accident.` — mistake-means-missing-guard, no step
 - record, 2026-11-24: Checkpoints keep the handoff current, ruling text: `Auto-compact drops detail.` — precompact-handoff, no step
+- record, no date: The Central clock fill builds only the fill mark, ruling text: `The owner ruled 40a on question 40.` — clock-fill-mark-only, no step
 <!-- concept-rulings:end -->

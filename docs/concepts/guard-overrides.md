@@ -41,9 +41,9 @@ Guard overrides covers the overrides that lift a refusal or an ask, the false al
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit a99f6ab77ea655fdcb2961beb522b1cf1de08380
+Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
 
-Built from records commit 04ad9af4d3f53cc41bea4e08e60efdb0001b19e5
+Built from records commit 8ac69e586a9bc032a81c34e3f7edc335aea9059e
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-15T11:52:54-06:00: `"a"` — store own-879-a-record-print-override, step merge-role-raw-paths
@@ -77,4 +77,5 @@ Built from records commit 04ad9af4d3f53cc41bea4e08e60efdb0001b19e5
 - record, 2026-10-30: One question form, one guard, for the chat box and the waiting page, ruling text: `` Owner steer, 2026-10-30 12:50 CDT: a question to the owner has one form and one guard, for the chat question box (`AskUserQuestion`) and for a waiting-page item… `` — question-form, no step
 - record, no date: A refused tool call reaches the owner, ruling text: `Owner-side goal: when the auto-mode classifier refuses a tool call, the owner hears of it in the session's reply.` — refusals-reach-the-owner, no step
 - record, 2026-10-22: No STE hook runs on a write; CI carries the lint, ruling text: `` Owner, 2026-10-22 10:10 CDT: `settings.json` wires no STE write guard (`ste_gate.py`) and no markdown sweep (`md_sweep.py`). `` — ste-guard-fixes-not-nags, no step
+- record, 2026-11-25: The in service state turns a stale hook off, ruling text: `` Owner, 2026-11-25 11:08 CST, question Q11 (second half; the first half is quoted in decision `owner-override`), on going 'in service':… `` — in-service, no step
 <!-- concept-rulings:end -->

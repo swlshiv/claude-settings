@@ -60,9 +60,9 @@ Agents covers a spawned agent's role, brief, standing rules, tools and model. Th
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 7238898306cec8ff273162807d326b759d0cb617
+Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
 
-Built from records commit 6883cac70770a236f5aaf2b2f94d3e50322cdbc0
+Built from records commit 6dc2a24a2845916462f1c0d6a5906ac88d989108
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-16T00:04:00-06:00: `"B"` — store own-round3-builder-sonnet, step roles-third-round-builder-sonnet
@@ -114,4 +114,6 @@ Built from records commit 6883cac70770a236f5aaf2b2f94d3e50322cdbc0
 - record, no date: An agent commits the message it wrote itself, never a file from the shared scratchpad, ruling text: `` The guard refuses a `git commit` from an agent's call when a `-F` or `--file` message file (not `-`) resolves, by real path, into any session's scratchpad. `` — scratchpad-commit-msg-owner, no step
 - record, 2026-09-06: An agent outside its home tree must stop, ruling text: `Each session writes only inside its own checkout.` — an-agent-outside-its-home-tree-must-stop, no step
 - record, 2026-10-03: A discard or remove in a worktree, ruling text: `` Owner rulings: 2026-10-03 (the agent-owned worktree), 2026-10-11 ("Allow per-file", the untracked link), 2026-10-17 11:40 CDT (the per-file allow outside `.clau… `` — agent-worktree-discard-is-noted, no step
+- record, no date: An agent's scratch files go in the scratchpad, never in a git folder, ruling text: `Owner, 22:49 CST Dec 2, 2026 (gripe fix, item 1 of 62a): refuse the write, and point the agent to the session scratchpad.` — agent-tree-scratch, no step
+- record, no date: A read-only agent moves no checkout it does not own, ruling text: `` Rule `readonly-shell-write` in `hooks/guard_readonly.py` also refuses a git verb that changes files or a branch, run by a read-only agent in a folder it did not… `` — readonly-agent-moves-no-checkout, no step
 <!-- concept-rulings:end -->

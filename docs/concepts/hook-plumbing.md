@@ -42,7 +42,7 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 44585b7bd241d9ade818a6c2b08532ab305f7ea8
+Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
 
 Built from records commit b198114d39bbb2f6d1ec97b354e0bcd2ac559051
 
@@ -103,5 +103,6 @@ Built from records commit b198114d39bbb2f6d1ec97b354e0bcd2ac559051
 - record, no date: "No silent loss." — owner-feedback-inbox, no step
 - record, no date: "Compaction." — owner-feedback-inbox, no step
 - record, 2026-10-14: decision-watch runs as a mod, on the app's own login, ruling text: `The decision watch runs as a mod on the app's own login, so an expired CLI login no longer silences it.` — decision-watch-mod-limits, no step
+- record, 2026-12-02: Only an outsider's or the owner's number may stop or alter a run, ruling text: `A fixed number may stop, refuse, fail, cut, alter or affect a run only when an outsider imposes it or the owner picked it.` — outsider-fixed-numbers, no step
 - unknown: record hook-inputs-carry-token-counts has no ruling section
 <!-- concept-rulings:end -->

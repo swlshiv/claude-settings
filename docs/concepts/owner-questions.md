@@ -73,9 +73,9 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 68309a2a3211e980b4da0e9fd03a3e571ad50103
+Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
 
-Built from records commit 21d54d8ee5d155e97d5af792529850538cdada97
+Built from records commit 6420f4b1c075da47c11eff55c15152d857d38c92
 
 - owner, 2026-11-15T11:30:50-06:00: `"a"` — store own-3476-successor-a, step question-checks-rulings-first
 - owner, 2026-11-15T02:48:00-06:00: `"(b). No reader, no record: delete the six writer-written receipts, close #3486 with a one-line pointer, lastAnswer is the record for chat answers. My (b)/(a) at 02:44-02:45 are withdrawn. Keep step writer-never-writes-receipts."` — store own-no-receipt-for-chat-answer, step writer-never-writes-receipts
@@ -161,4 +161,5 @@ Built from records commit 21d54d8ee5d155e97d5af792529850538cdada97
 - record, 2026-10-27: A port keeps the existing app's behaviour, ruling text: `Owner, 2026-10-27 15:32 CDT: when a session ports or redesigns an existing app, the working app already answers most questions.` — port-keeps-behaviour, no step
 - record, 2026-10-27: A repo matches a shared format; the shared tool never grows a second form, ruling text: `Owner, 2026-10-27 12:51 CDT, topic t18 (one home, then variants): when a repo differs from a shared format, the repo changes to match it.` — uniform-over-variants, no step
 - record, 2026-11-02: A mockup that a waiting item or a roadmap step names lives in the design folder, ruling text: `Git is each artifact's home (owner ruling fb-1458-1, 2026-11-02 14:58 CST, option A).` — mockup-home, no step
+- record, 2026-11-13: An item the owner still owes comes back from Answered, ruling text: `A question that still waits on the owner does not stay in the Answered section.` — answered-returns-waiting, no step
 <!-- concept-rulings:end -->

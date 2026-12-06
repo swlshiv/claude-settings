@@ -43,9 +43,9 @@ Git shared trees covers branches, worktrees, pushes, deletes and archive branche
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
 
-Built from records commit 6cb5f3912026daa7bd5be559055309896353d2dd
+Built from records commit 36117047c3fc8cc2e4700e0cc6d609ac1e5f2686
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -111,4 +111,5 @@ Built from records commit 6cb5f3912026daa7bd5be559055309896353d2dd
 - record, no date: "Liveness." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Proof." — the-janitor-is-one-machine-wide-sweep, no step
 - record, no date: "Other tiers have their own records." — the-janitor-is-one-machine-wide-sweep, no step
+- record, no date: A read-only agent moves no checkout it does not own, ruling text: `` Rule `readonly-shell-write` in `hooks/guard_readonly.py` also refuses a git verb that changes files or a branch, run by a read-only agent in a folder it did not… `` — readonly-agent-moves-no-checkout, no step
 <!-- concept-rulings:end -->

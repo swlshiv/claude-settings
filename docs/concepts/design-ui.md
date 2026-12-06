@@ -24,9 +24,9 @@ Design-ui covers screens, mockups, designers, and design review. A member belong
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
 
-Built from records commit 690a3eb1d54eaf12fd208f59a86ef08f6e80bd2c
+Built from records commit f9bde97a5455e9494f81fece10079c9037f068e7
 
 - owner, 2026-11-13T18:24:00-06:00: `"a"` — store own-776-a-design-reviewer-lines, step model-layout-to-table
 - owner, 2026-11-13T14:01:00-06:00: `"for design reviewer move it to sonnet high"` — store own-756-design-reviewer-sonnet, step model-layout-to-table
@@ -43,4 +43,5 @@ Built from records commit 690a3eb1d54eaf12fd208f59a86ef08f6e80bd2c
 - record, 2026-10-17: One shared command takes every repo's screenshots, ruling text: `Owner, 2026-10-17: build one screenshot script in this repo.` — shoot-is-one-shared-command, no step
 - record, 2026-12-02: A test browser never asks for the owner's keychain, ruling text: `Two parts.` — render-browser-no-keychain, no step
 - record, 2026-11-01: A design picture is checked when the item is written, ruling text: `An item write whose picture the page would refuse, or would draw as a thin strip, is refused at write, with the page's own sentence.` — page-item-design, no step
+- record, 2026-11-01: A feel-fix closes only after a device trial, ruling text: `A feel-fix is a change to how a screen feels: its motion, touch, timing or scroll.` — feel-fix-waits-device-check, no step
 <!-- concept-rulings:end -->

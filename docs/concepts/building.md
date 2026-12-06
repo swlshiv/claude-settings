@@ -37,9 +37,9 @@ Building covers four principles: one home per capability, a port keeps behaviour
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 0be09e04c5ae3a16b21b6fc90ca0da6c788b0fe6
+Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
 
-Built from records commit 6dbe001744c4d2274dfac91b7f6fc9b18ec4a831
+Built from records commit b49ebf31bda7f80223edd512f92839e014b21b66
 
 - owner, 2026-11-15T18:18:00-06:00: `"im 10000% sure a pr already exists that rors that. u need to (abd all standing sessions frankly)) eed to first see if what they dpawn hasnt already been built somewhere before just starting it again | this guidance itself needs to be mechanized via a hook thats prob alrdy been built and if not u build it w subagents and see it thru main"` — store own-search-before-spawn, step spawn-searches-existing-builds — newer ruling: own-spawn-check-exempt-list
 - owner, 2026-11-14T20:17:00-06:00: `"I want max efficiency with no waste and remaining accurate at the fastest outcome possible that’s it."` — store own-goal-max-efficiency-accurate-fast
@@ -69,5 +69,6 @@ Built from records commit 6dbe001744c4d2274dfac91b7f6fc9b18ec4a831
 - record, 2026-11-02: A child repo names a claude-settings record and never copies it, ruling text: `Owner, 2026-11-02 10:41 CST, ruling fb-1041-2 ("Stop rule churn and drift in the other repos"):` — child-cites-not-copies, no step
 - record, 2026-11-15: A spawn names the prior work it searched, unless exempt or blind, ruling text: `` Rule `spawn-searches-existing-builds` (the search-before-spawn rule) in `hooks/guard.py` refuses a spawn whose brief has no `Prior work:` line that names someth… `` — spawn-searches-existing-builds, no step
 - record, no date: The merge asks where else a landed ruling applies, ruling text: `When a pull request lands a ruling, rule or guard, the merge tool asks the model once where else in the repo the same mistake class or principle applies.` — where-else-judge-prints-places, no step
+- record, 2026-12-02: Only an outsider's or the owner's number may stop or alter a run, ruling text: `A fixed number may stop, refuse, fail, cut, alter or affect a run only when an outsider imposes it or the owner picked it.` — outsider-fixed-numbers, no step
 - unknown: record shared-savings-every-surface has no ruling section
 <!-- concept-rulings:end -->

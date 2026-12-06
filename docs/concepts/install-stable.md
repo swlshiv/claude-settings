@@ -42,7 +42,7 @@ Install-stable covers install, the stable branch, and pins. It says how a sessio
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 2031dfc01b85f9d56c559cb0f2b4e01dcd954807
+Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
 
 Built from records commit 50498ad0c7c6af92b11f42bc9e1230e689164aa2
 
@@ -79,4 +79,5 @@ Built from records commit 50498ad0c7c6af92b11f42bc9e1230e689164aa2
 - record, 2026-11-24: CI pins the newest Python that passes its checks, ruling text: `Owner, 2026-11-24 20:38 CST, typed in the consultant's chat, agreeing to the pick "CI pins the newest Python that passes its checks":` — ci-pins-newest-interpreter, no step
 - record, 2026-10-16: Dependabot runs security updates only, ruling text: `Owner, 2026-10-16: security updates only.` — dependabot-security-only, no step
 - record, no date: A merge config change that needs new tool code lands in two pull requests, ruling text: `A pull request may change the merge config alone when the merge tool on the stable branch already reads each value and key it adds.` — config-lands-after-its-reader, no step
+- record, no date: The all-jobs-passed action pins `@stable`, ruling text: `Typed in the Sim Manager's chat, Dec 3 2026:` — all-jobs-passed-pins-stable, no step
 <!-- concept-rulings:end -->

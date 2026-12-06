@@ -85,9 +85,9 @@ Owner grants covers the permissions the owner gives, the owner's typed overrides
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit a99f6ab77ea655fdcb2961beb522b1cf1de08380
+Built from store commit 888e6c8e1b9446a8c21ce3bb83e3affcad8fd4a4
 
-Built from records commit 21d54d8ee5d155e97d5af792529850538cdada97
+Built from records commit 8d5b59c90887135aab3463c3dd1d3312a17a2413
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
@@ -217,4 +217,6 @@ Built from records commit 21d54d8ee5d155e97d5af792529850538cdada97
 - record, no date: "No silent loss." — owner-feedback-inbox, no step
 - record, no date: "Compaction." — owner-feedback-inbox, no step
 - record, 2026-10-11: Browser action prompts come from the app, ruling text: `Owner, 2026-10-11: claude-settings cannot disable the built-in browser pane's approval prompts on outside sites.` — browser-prompts-are-the-apps, no step
+- record, 2026-10-28: GitHub apps keep their access to claude-settings, ruling text: `Owner, 2026-10-28 14:40 CDT (waiting page item 9, roadmap step c153): keep the access that Renovate, Cloudflare and Render have to claude-settings as it is.` — github-apps-keep-access, no step
+- record, 2026-11-25: The in service state turns a stale hook off, ruling text: `` Owner, 2026-11-25 11:08 CST, question Q11 (second half; the first half is quoted in decision `owner-override`), on going 'in service':… `` — in-service, no step
 <!-- concept-rulings:end -->
