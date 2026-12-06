@@ -7586,14 +7586,24 @@ test("control: the Status tab with a live file that has no pulls list reads live
   assert.doesNotMatch(await statusPanelText(page), /Live work/, "the Status panel still says Live work");
 });
 // With no --live file the build says the live work is not read, and its line carries the same label: never Live work.
-test("with no live file, the live work line is labelled Threads and pull requests, never Live work", async (t) => {
-  const page = await open(t, { pageHtml: mergedPage() }); if (!page) return;
+// With no live file the build's stalled read is unknown, so a step's own paused record is what says it is paused.
+test("with no live file, the live work line is labelled Threads and pull requests, never Live work, and Open items reads a paused step Paused and a doing step In progress", async (t) => {
+  const steps = {
+    a3: dbStep("Paused step", 3, { status: "doing", paused: { why: "Waits for a month of CI numbers.", decides: "owner", at: "2026-11-05T16:20:00-06:00", by: "triage" } }),
+    d4: dbStep("Doing step", 4, { status: "doing" }),
+  };
+  const page = await open(t, { pageHtml: mergedPage(), dbExtra: { steps } }); if (!page) return;
   await openStatus(page);
   const line = page.locator(".livenone").filter({ hasText: /not read: / });
   assert.equal(await line.count(), 1, "the Status tab draws no not-read live work line with no live file");
   const label = (await line.locator(".lh").textContent()).trim();
   assert.equal(label, "Threads and pull requests", `the live work line with no live file is labelled "${label}", not "Threads and pull requests"`);
   assert.doesNotMatch(await statusPanelText(page), /Live work/, "the Status panel still says Live work");
+  assert.deepEqual(await marksOf(await openItemRow(page, "d4")), ["In progress"], "a doing step with no live file does not read In progress in Open items");
+  assert.deepEqual(await marksOf(await openItemRow(page, "a3")), ["Paused"], "a paused step with no live file does not read Paused in Open items");
+  const mix = page.locator('section[aria-label="Open items"] .mix');
+  assert.equal(await mix.count(), 1, "Open items draws no summary line of its steps with no live file");
+  assert.match(await mix.textContent(), /\b1 paused\b/, "the Open items summary does not count the paused step as paused with no live file");
 });
 
 // ---------------------------------------------------------------- the open pull requests' next acts (decision pr-ledger, part 3b)
