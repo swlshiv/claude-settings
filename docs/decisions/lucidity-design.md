@@ -37,6 +37,8 @@ Deleting `check_ledger.py` also drops the only enforcement that a session re-rea
 
 Data today (`skills/waiting-page/page.html`, `itemFields`; SKILL.md field list): `owner` is the asking session and is on every item; `lane` is the receiver's branch slug or tier, set when posted and dropped when no lane waits (SKILL.md line 159); `repo`, `group` and `home` exist, and `home` is free text in most items. No `concept` field exists, and no sort or filter by these. Design, pending the owner's pick (Q7): the page gains a filter and sort over `owner` (session), `lane` and `repo` now, with no data change. A `concept` field, set by the page writer from the item's record slug read against the concept pages' member lists (`docs/concepts/*.md`), comes after, because `home` free text cannot be read reliably.
 
+Owner, 14:14 CST, on `concept`: "shouldn't we just revise the hook that gets questions from sessions into the page writer to be fairly detailed so that stuff like concept and such is more often than not pre filled (and of course some reasoning is to be expected ...)". Variant 7c, from that: the asking session names the concept in a `Concept:` line of the question form, checked against the concept page names (`docs/concepts/*.md`, a closed list); the page writer corrects it with its own judgement; a one-time backfill covers the open items only. Pending the owner.
+
 ## Prior-work sweep
 
 13:52 CST, five sources, 15 `gh` search terms: nothing else covers the placement rule, `rankWhy`, "arrived since placed" or "lucid". Precedent for a write-time item-field guard: PR #3543 (merged).
