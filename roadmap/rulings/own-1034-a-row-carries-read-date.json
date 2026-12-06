@@ -1,0 +1,11 @@
+{
+ "id": "own-1034-a-row-carries-read-date",
+ "at": "2026-12-06T17:29:32-06:00",
+ "title": "Each tag row carries its read date and the PR's state then; a reopened PR drops its closed word on the next read",
+ "ruling": "Owner, 17:27 CST Dec 6, saved on the waiting page as option A on item 1034: \"Each row carries its read date and the PR's state then; a reopened PR drops its closed word on the next read\". Home: step ledger-tag-prs-haiku-sets-of-100.",
+ "quote": "Each row carries its read date and the PR's state then; a reopened PR drops its closed word on the next read",
+ "source": "Owner, waiting page save 17:27 CST Dec 6 (comment 8cdd0553064a02e9, thread 33fd8f97-e436-49dd-b60c-fee28305a451).",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "ledger-tag-prs-haiku-sets-of-100"
+}

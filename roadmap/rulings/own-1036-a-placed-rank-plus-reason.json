@@ -1,0 +1,11 @@
+{
+ "id": "own-1036-a-placed-rank-plus-reason",
+ "at": "2026-12-06T17:29:32-06:00",
+ "title": "A rank plus a one-line reason is enough to count an open page item as placed; a group and `alone` are optional",
+ "ruling": "Owner, 17:27 CST Dec 6, saved on the waiting page as option A on item 1036: \"Rank plus a one-line reason is enough; group and `alone` are optional\". Home: decision lucidity-design (draft PR 4439, the lucidity lane).",
+ "quote": "Rank plus a one-line reason is enough; group and `alone` are optional",
+ "source": "Owner, waiting page save 17:27 CST Dec 6 (comment 8cdd0553064a02e9, thread 33fd8f97-e436-49dd-b60c-fee28305a451).",
+ "status": "open",
+ "supersedes_none": true,
+ "lands_in": "decision lucidity-design"
+}

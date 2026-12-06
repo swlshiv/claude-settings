@@ -1,0 +1,11 @@
+{
+ "id": "own-1033-a-lost-feeds-bulk-close",
+ "at": "2026-12-06T17:29:32-06:00",
+ "title": "A tag changes nothing, except that a `lost` row feeds step bulk-close-needs-ledger",
+ "ruling": "Owner, 17:27 CST Dec 6, saved on the waiting page as option A on item 1033: \"A tag changes nothing, except that a `lost` row feeds step bulk-close-needs-ledger\". Home: step ledger-tag-prs-haiku-sets-of-100.",
+ "quote": "A tag changes nothing, except that a `lost` row feeds step bulk-close-needs-ledger",
+ "source": "Owner, waiting page save 17:27 CST Dec 6 (comment 8cdd0553064a02e9, thread 33fd8f97-e436-49dd-b60c-fee28305a451).",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "ledger-tag-prs-haiku-sets-of-100"
+}

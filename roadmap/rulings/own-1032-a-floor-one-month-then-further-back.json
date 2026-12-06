@@ -1,0 +1,11 @@
+{
+ "id": "own-1032-a-floor-one-month-then-further-back",
+ "at": "2026-12-06T17:29:32-06:00",
+ "title": "The tagging backfill goes back one month (to Nov 6), in files of 100, newest first, and continues further back until all PRs are tagged; the Windows session lands the work",
+ "ruling": "Owner, 17:27 CST Dec 6, saved on the waiting page as option A on item 1032, with his note: \"that deicsion of nov 14 was supposed to be a first pass as we then continue going further back (note that windows session is to land this tagging work btw not the mac) so now we do one month back, and eventually the goal will be all.\" Home: step ledger-tag-prs-haiku-sets-of-100; the Nov 14 line of decision pr-ledger (question 37) is a first pass, to be rewritten.",
+ "quote": "Your one month: tag back to Nov 6, in files of 100, newest first | that deicsion of nov 14 was supposed to be a first pass as we then continue going further back (note that windows session is to land this tagging work btw not the mac) so now we do one month back, and eventually the goal will be all.",
+ "source": "Owner, waiting page save 17:27 CST Dec 6 (comment 8cdd0553064a02e9, thread 33fd8f97-e436-49dd-b60c-fee28305a451).",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "ledger-tag-prs-haiku-sets-of-100"
+}

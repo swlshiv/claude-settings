@@ -1,0 +1,11 @@
+{
+ "id": "own-1038-b-claim-check-refuses",
+ "at": "2026-12-06T17:29:32-06:00",
+ "title": "The check on claims made from memory or an unchecked premise also refuses in lint/report_guard.py a cause sentence that carries neither `unchecked` nor `(measured <date>, <check>)`",
+ "ruling": "Owner, 17:27 CST Dec 6, saved on the waiting page as option B on item 1038: \"Add a refusal in lint/report_guard.py on a cause sentence without `unchecked` or `(measured <date>, <check>)`\". The lane's plan names about 14 percent of long replies as matching the trigger, with the false-alarm rate unmeasured, so the rate must be measured before the refusal ships (the lane's reading, not his words). It departs from decision reply-judge-samples-never-refuses for this check. Home: step report-claim-from-unchecked-premise.",
+ "quote": "Add a refusal in lint/report_guard.py on a cause sentence without `unchecked` or `(measured <date>, <check>)`",
+ "source": "Owner, waiting page save 17:27 CST Dec 6 (comment 8cdd0553064a02e9, thread 33fd8f97-e436-49dd-b60c-fee28305a451).",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "report-claim-from-unchecked-premise"
+}
