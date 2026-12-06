@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T23:21:19-06:00",
+  "id": "ios-a11y-audit-optional",
+  "title": "Make the iOS accessibility audit (performAccessibilityAudit) optional in docs/design/a11y.md and the ios-apps skill",
+  "why": "Owner's ask, relayed by the Mailaudit coordinator at 23:20 CST Dec 5 through the Sim Manager (his words not seen here): docs/design/a11y.md, section \"CI check, native iOS (Swift)\", has each changed screen run the XCUITest audit; he leans toward not requiring it. In mailaudit it turned pro-ui-b red on PR 452 and needed several helper fixes (relayed, not rechecked).",
+  "source": "Sim Manager relay 23:21 CST Dec 5; docs/design/a11y.md lines 38-55 on origin/main (read by triage 23:21 CST).",
+  "note": "Asked on the page as item 1003 (recommended: option a, optional for every repo, default off, a repo may opt in; option c, a per-repo exception, goes against the owner's rule that a repo changes to fit a shared tool). Relayed claims, not rechecked: Apple ships the audit as an optional developer tool (WWDC23 session 10035) and says a clean audit does not prove accessibility; App Review Guidelines have no rule that an app pass it; Accessibility Nutrition Labels are voluntary now. The record on main says \"No owner repo runs it yet (home, ios-adblock)\", which mailaudit's run contradicts, so the edit also fixes that line. Edit points once he picks: docs/design/a11y.md and the ios-apps skill (~/.claude/skills/ios-apps). Prior-work check 23:20 CST (grep of every step for performAccessibilityAudit, a11y and accessibility audit): no step covers it; near, different subjects: page-narrow-breaks-rest, web-design-guidelines. Not started."
+}
