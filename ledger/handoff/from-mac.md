@@ -1,3 +1,9 @@
+## #4406 merged bb9723dc2e, 00:38 CST Dec 6 (Mac lane, Triage's PR)
+
+Adds eight notes from the item-search and roadmap reviews (docs only).
+- Agents: Triage's; fix verifier PASS, as Triage reported.
+- Pace: 132 min from first commit (22:26 CST Dec 5) to merge. 26 agents ran in Triage's session in that window, at most 4 at once. 26 min with no agent running (the transcript covers until 00:33 CST; the last 5 min are not counted; reason not read). Load-brake refusals: none.
+
 ## #4405 merged 5e66ea9711, 00:27 CST Dec 6 (Mac lane, Triage's PR)
 
 Names the design folder's constant in the mockup-home ruling (a record edit, docs only).
