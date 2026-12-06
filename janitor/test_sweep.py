@@ -12557,6 +12557,34 @@ class LeftoverFolderTests(unittest.TestCase):
                          "a failed clear of the leftover folder was not recorded as the leftover")
         self.assertNotIn("error", decision, "a failed clear of the leftover folder set `error`, which keeps the branch")
 
+    def test_a_real_file_under_a_reparse_folder_that_is_not_a_link_keeps_the_leftover_whole(self):
+        # The leftover holds no real file but the one under PLACEHOLDER. `is_link` reports PLACEHOLDER as a link, as it
+        # does for a cloud placeholder, but it is neither a symlink nor a junction: a real folder, which rmtree enters.
+        leftover = os.path.join(ROOT, "leftover-reparse-file")
+        placeholder = os.path.join(leftover, "placeholder")
+        keep = os.path.join(placeholder, "keep.txt")
+        write(keep, "owner text\n")
+        real_is_link = sweep.is_link
+
+        def reparse_for_placeholder(path):
+            if os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(placeholder)):
+                return True
+            return real_is_link(path)
+
+        self.assertTrue(os.path.isfile(keep), "fixture: the real file is not there before the call")
+        self.assertFalse(real_is_link(placeholder), "fixture: the placeholder is a link without the patch")
+        with mock.patch.object(sweep, "is_link", new=reparse_for_placeholder):
+            self.assertTrue(sweep.is_link(placeholder), "fixture: the patch does not make the placeholder a link")
+            self.assertFalse(sweep.is_link(leftover), "fixture: the leftover folder itself reads as a link")
+            self.assertFalse(sweep._is_symlink_or_junction(os.lstat(placeholder)),
+                             "fixture: the placeholder is a symlink or junction, not a plain reparse folder")
+            result = sweep.clear_tree_leftover(leftover)
+        self.assertIsNotNone(result, "clear_tree_leftover cleared a leftover whose real file sits under a reparse folder "
+                                     "that is not a link: the real file read as absent")
+        self.assertTrue(os.path.isfile(keep), "the real file under a reparse folder that is not a link was deleted")
+        with open(keep, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "owner text\n", "the real file under the reparse folder changed")
+
 
 # The git starts `decide_worktree` makes for one clean, merged tree with nothing ignored, counted at the Popen layer
 # (`_git_children`): `status --porcelain` and `rev-parse HEAD`. Measured on Windows, before the ignored read was added.
