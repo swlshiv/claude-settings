@@ -2072,6 +2072,11 @@ OLDER_AT = "2026-11-10T09:00:00-06:00"
 UNREAD = "unread: triage has not read what this entry supersedes"
 
 
+# The layout's extras file of a rolled-out repo, as this repo has one: its decisions folder is docs/decisions, the folder the
+# decision check reads. A fixture with no extras file reads the legacy `decisions/` folder instead.
+ROLLED_OUT_EXTRAS = '{"kinds": {}, "rolled-out": true}\n'
+
+
 def concept_entry(entry_id, at, ruling, source="owner", quote=None, step=None, lands_in=None, status=None, supersedes=None,
                   supersedes_none=None):
     entry = {"id": entry_id, "at": at, "ruling": ruling, "source": source}
@@ -2722,13 +2727,25 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(read(path), before, "--concepts --check should leave the page's bytes alone")
 
     def test_concept_check_exits_0_on_a_fresh_page(self):
-        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
-                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
-        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
-        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
-        self.assertIn("\n" + self.built_from(self.head(root)) + "\n", read(path), "the written page does not record its store commit")
-        code, out = self.cli(root, "--check")
-        self.assertEqual(code, 0, "--concepts --check on a fresh page should exit 0, got %d (stdout %r)" % (code, out))
+        # Two rows: the page alone, and a rolled-out repo whose one decision sits on the page, beside a README. Every
+        # decision is on a page, so the check passes (decision shared-savings-every-surface, Read C).
+        rows = {
+            "page alone": {self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
+            "decision on the page": {
+                self.FIXTURE_PAGE: concept_page(["ruling: r-one", "record: placed-decision"]),
+                ".claude/layout-extras.json": ROLLED_OUT_EXTRAS,
+                "docs/decisions/placed-decision.md": concept_decision([MERGE_BULLET]),
+                "docs/decisions/README.md": "# Decisions\n\nOne file per decision.\n",
+            },
+        }
+        for name, files in rows.items():
+            with self.subTest(name):
+                root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+                path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+                self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
+                self.assertIn("\n" + self.built_from(self.head(root)) + "\n", read(path), "the written page does not record its store commit")
+                code, out = self.cli(root, "--check")
+                self.assertEqual(code, 0, "--concepts --check on a fresh page with every decision on it should exit 0, got %d (stdout %r)" % (code, out))
 
     # The plain check, with no --concepts, is the one CI runs, so it must catch a stale concept page too.
     def test_plain_check_exits_1_and_names_a_stale_concept_page(self):
