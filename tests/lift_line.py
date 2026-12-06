@@ -34,7 +34,16 @@ def names_lift(text, rule):
     return "override" in context and any(name and name in context for name in names)
 
 
+def names_service(text, name):
+    """True when `text` is the one line an in service lift prints (decision `in-service`), and its additionalContext
+    reads `in service: <name>`. `name` is the rule or the hook file the owner typed after `in service`. It is not a
+    line that says override, so names_lift never reads it."""
+    block = context_block(text)
+    return block is not None and bool(name) and ("in service: " + name) in block["additionalContext"]
+
+
 def lift_of(got, reason, rule):
     """True when a guard verdict is a lift of `rule`. decide() in tests/guard reads a line with no permissionDecision
-    as "unparsable", so only that verdict with the one line that names `rule` counts as a lift."""
-    return got == "unparsable" and names_lift(reason, rule)
+    as "unparsable", so only that verdict with the one line that names `rule` counts as a lift: an owner override's
+    line, or an in service line for the same rule."""
+    return got == "unparsable" and (names_lift(reason, rule) or names_service(reason, rule))
