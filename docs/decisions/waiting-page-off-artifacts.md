@@ -16,7 +16,7 @@ Why: each Claude account sees only its own artifacts, so a switch of account bre
 - Items, meta and the Status JSON for every repo go to a separate ref, `refs/heads/pages`, so `mail wait` never fetches them.
 - The phone holds one fine-grained token for the mailbox only. A box on the page takes it once per device. It is stored on the device, never in a commit.
 - Designs stay in each repo's `docs/design` (decision `mockup-home`), not on the pages ref. The `waiting/` copies on each `roadmap` branch are retired or justified in a later slice.
-- Hosting: GitHub Pages, "deploy from branch" on `stable`, with `.nojekyll`. No workflow.
+- Hosting: not chosen. GitHub Pages ("deploy from branch" on `stable`, `.nojekyll`, no workflow) was the lane's first lean, taken before the owner's other hosts were surveyed. Owner, 2026-12-06 13:50 CST, typed in the lane's chat: he keeps Cloudflare, Neon, Render, bespoke servers and Home Assistant connections as known items, and asked why Pages was picked at once. Q1 is reopened over all of them.
 - The page's JS builds the message text. A contract test holds it to `mail.HEADER`: Node runs the builder, then `HEADER` must parse the output and `open_messages` must list it.
 
 ### What round 2 of the refuter changed (verdict: holds with changes)
@@ -49,7 +49,7 @@ Also found: every Pages site under one account's `github.io` shares one origin, 
 
 ### Open questions
 
-- Q1: where the page code deploys. Recommended a: Pages on claude-settings, `stable` branch.
+- Q1: where the page code deploys, over every host the owner already runs. Not asked again yet. Known leads: Cloudflare (serves the joyous worker, `github-apps-keep-access`; `session-messages`: "Cloudflare stays a later swap behind `MAILBOX_REPO`"; `restart-plan` line 562: a Worker that holds the token and writes git keeps the token off the phone), Render, Neon, Home Assistant, GitHub Pages. Needs a survey of what is live.
 - Q2: the token. Recommended a: fine-grained, mailbox only, Contents read and write.
 - Q3: reword the Relayed Grant entry in `settings.json` to name "an answer `page_grant.py` reads".
 - Probe 0.
