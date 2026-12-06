@@ -100,7 +100,26 @@ def ovl_never_lifted_check():
     return True, "the write of the override file stays refused under %s, and no lift line names it" % OVL_NEVER_RULE
 
 
+def ovl_service_check():
+    """An in service grant lifts a kill refusal, and stdout holds one line whose context reads `in service: <rule>`
+    with no permissionDecision. The owner's typed line names the rule, so the line names the same rule."""
+    config, session = ov_config("notice-service"), "ovl-notice-service"
+    note, _ = ov_svc_type(config, session, "in service " + OVL_KILL_RULE)
+    if note:
+        return False, note
+    got, reason, stdout, _stderr = ovl_call("Bash", {"command": OV_KILL}, NOGIT, config, session, 60)
+    problem = ov_want(got, reason, "allow", OVL_KILL_RULE)
+    if problem:
+        return False, "the lifted act: %s" % problem
+    if len(stdout.splitlines()) != 1 or not lift_line.names_service(stdout, OVL_KILL_RULE):
+        return False, "the stdout is not one line that reads `in service: %s` with no permissionDecision: %r" % (
+            OVL_KILL_RULE, stdout[:160])
+    return True, "stdout holds one context line that reads `in service: %s`: %s" % (OVL_KILL_RULE, stdout[:100])
+
+
 OVL_CHECKS = (
+    ("in service notice: a grant lifts a kill, and stdout holds one context line that reads in service: <rule>",
+     ovl_service_check),
     ("override notice: a timed override lifts a kill, and stdout names the rule in a context line", ovl_timed_check),
     ("override notice: a one-act override lifts a kill, and stdout names the rule in a context line", ovl_once_check),
     ("override notice: an allowed call under a live override prints no output", ovl_quiet_check),

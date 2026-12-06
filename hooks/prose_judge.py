@@ -84,7 +84,7 @@ def refuse(payload, tool, reason, verdict=None):
     try:
         import guard_core
         guard_core.set_log_session(payload.get("session_id"))
-        guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"))
+        guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"), hook="prose_judge.py")
         guard_core.set_override_veto(lambda: False)  # a prose rule is no act that no override lifts
         import decision_watch  # loaded by the model call that gave the verdict
         guard_core.refuse(tool, "deny", RULE, text, decision_watch.with_durations(verdict))
