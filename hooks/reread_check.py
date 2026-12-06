@@ -657,10 +657,10 @@ def _held(text, token):
     return re.search(lead + re.escape(token) + end, text) is not None
 
 
-# The rewrite flag holds `blocked:` and a digest of the text the last Stop block judged ("1" before any). Only its first line is read;
-# an older flag's second line is ignored.
+# The rewrite flag holds `blocked:` and a digest of the text the last Stop block judged ("1" before any).
+# Only its first line is read; an older flag's second line is ignored.
 def rewrite_state(flag):
-    """The judged time from the rewrite flag file: its first line. Raises OSError when the file cannot be read."""
+    """The judged text's stamp from the rewrite flag file: its first line. Raises OSError when it cannot be read."""
     with open(flag, "r", encoding="utf-8") as f:
         return f.read().partition("\n")[0]
 
