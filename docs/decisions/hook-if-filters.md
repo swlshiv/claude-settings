@@ -1,8 +1,8 @@
-# The hook `if` field filters three hooks, by forms the probe proved
+# The hook `if` field filters three hooks, by glob forms
 
 ## The ruling
 
-Owner, 2026-10-21. The `if` field of a Claude Code hook filters three hooks, each by a form the probe below proved, built from the constant the hook's own check reads: `config_watch` on Edit and Write, `ci_wake` on Bash and PowerShell, and `reread_check` on Read. The owner's words on 2026-12-03: "look into it yeah", and "i mean take out the risk then just build well?". Reading, not ruled: the widening to `ci_wake` and `reread_check` at 14:46 CST on 2026-12-03 is Sim Manager's reading of those words, which name neither hook. Sim Manager brings the question to the owner. The `prose_judge` and `sim_boot_record` hooks stay unfiltered in this step. The `ste_gate` hook is removed (`ste-guard-fixes-not-nags`). A guard that silently skips is not worth the saving (`guard-hooks-fail-closed`, a guard whose script is missing refuses the call).
+Owner, 2026-10-21. The `if` field of a Claude Code hook filters three hooks, each by a form the probe below proved, built from the constant the hook's own check reads: `config_watch` on Edit and Write, `ci_wake` on Bash and PowerShell, and `reread_check` on Read. The owner's words on 2026-12-03: "look into it yeah", and "i mean take out the risk then just build well?". Reading, not ruled: the widening to `ci_wake` and `reread_check` at 14:46 CST on 2026-12-03 is Sim Manager's reading of those words, which name neither hook. Sim Manager brings the question to the owner. The `*confirm*` form on `ci_wake` is also reading, not ruled: the owner did not rule it, and no probe ran it (see The filters). The `prose_judge` and `sim_boot_record` hooks stay unfiltered in this step. The `ste_gate` hook is removed (`ste-guard-fixes-not-nags`). A guard that silently skips is not worth the saving (`guard-hooks-fail-closed`, a guard whose script is missing refuses the call).
 
 The `stall_watch` Windows gate (plan step 2) landed in the wrapper change merged on 2026-12-03, so it is not in this step.
 
@@ -13,7 +13,7 @@ Reopen a filter for `prose_judge` or `sim_boot_record` only when both are true:
 
 ## The filters
 
-A bad `if` never runs its hook and prints nothing (probe (a)), so each filter is a form the probe measured, and the hook keeps its own in-code check. A filter that is too wide costs one start. A filter that is too narrow misses a call. Each form below is wide on purpose.
+A bad `if` never runs its hook and prints nothing (probe (a)), so each filter should be a form the probe measured. `Bash(*confirm*)` and `PowerShell(*confirm*)` are not (see below). The hook keeps its own in-code check. A filter that is too wide costs one start. A filter that is too narrow misses a call. Each form below is wide on purpose.
 
 | Hook | Matcher | `if` | Built from | Unfiltered route kept |
 |---|---|---|---|---|
@@ -21,11 +21,15 @@ A bad `if` never runs its hook and prints nothing (probe (a)), so each filter is
 | `config_watch` | `^Write$` | `Write(*.json)`, `Write(*.JSON)` | the same | the same |
 | `ci_wake` | `Bash` | `Bash(*ready*)` | `READY_WORD` (`hooks/ci_wake.py`), which `ready_call` and the hook's own text check read | the MCP route (`mcp__github__update_pull_request`) |
 | `ci_wake` | `PowerShell` | `PowerShell(*ready*)` | the same | the same |
+| `ci_wake` | `Bash` | `Bash(*confirm*)` | `CONFIRM_WORD` (`hooks/ci_wake.py`), which the hook's own text check reads | none: a merge is a shell call, and the MCP route covers `ready` only |
+| `ci_wake` | `PowerShell` | `PowerShell(*confirm*)` | the same | the same |
 | `reread_check` | `Read` | `Read(*.md)` | the suffix of `precompact_handoff.handoff_path` | none: its own check picks the Read of the session's handoff |
 
 Why the extension form for `config_watch`: a path outside the cwd reaches the hook as the call spelled it and matches case-sensitively (probe (d)). A name glob such as `Edit(*settings.json)` misses a call that spells the file `SETTINGS.JSON`, and the hook would never see the write. The extension in both cases covers that spelling. The hook's own name check (`WATCHED_NAMES`, `watched_paths`) still decides what it acts on, so a `.json` file that is not watched costs one start and nothing else.
 
 Why `*ready*` for `ci_wake`: a narrow `Bash(gh pr ready *)` missed `-R o/r` before `pr`, a `.exe` path, `bash -c` and `timeout 5` (probe (c)). `*ready*` matched every shape `ci_wake.triggers` acts on. The hook's own check is now a case-sensitive test for `READY_WORD`, as the Bash `if` is, because `ready_call` reads only a lower-case `ready`. A `ready` spelled `re""ady` reaches neither the filter nor the hook's text check, and `triggers` reads quote-split text only after the check.
+
+Why `*confirm*` for `ci_wake`: `merge <N> --confirm` carries the word in its flag, so the glob matches each merge call. The probe ran no `*confirm*` form. Unmeasured: whether Claude Code matches `Bash(*confirm*)` and `PowerShell(*confirm*)` to a `merge 4399 --confirm` call as it matched `*ready*`. A miss means no merge watch, and nothing else shows it. The hook's own check (`CONFIRM_WORD`, case-sensitive) decides what the watch acts on, so a wider match costs one start and nothing else.
 
 Left out, with the reason:
 
@@ -43,9 +47,12 @@ A handler run is one hook start. Counted from the handlers `settings.json` runs 
 | Edit or Write of a watched settings file inside the cwd | 3 | 4 (both extension cases match inside the cwd, so `config_watch` starts twice; one start exits at once, see "The handler pair") |
 | Read of a file that is not `.md` | 1 | 0 |
 | Read of a `.md` file | 1 | 1 |
-| Bash with no `ready` in the command | 6 | 5 |
-| Bash with `ready` in the command | 6 | 6 |
-| PowerShell with no `ready` | 3 | 2 |
+| Bash with neither `ready` nor `confirm` in the command | 6 | 5 |
+| Bash with `ready` and no `confirm` | 6 | 6 |
+| Bash with `confirm` and no `ready` (unprobed) | 6 | 6 |
+| Bash with both `ready` and `confirm` (unprobed) | 6 | 7 |
+| PowerShell with neither `ready` nor `confirm` | 3 | 2 |
+| PowerShell with `confirm` and no `ready` (unprobed) | 3 | 3 |
 
 Each start costs about three process starts, which is unmeasured.
 
