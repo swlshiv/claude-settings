@@ -2,7 +2,7 @@
 """Prints a lane brief for one roadmap step, filled into templates/brief.md. Standard library only.
 
     python3 brief_from_step.py SLUG [--repo DIR] [--ref REF] [--topic SLUG] [--cap N]
-        [--role R] [--files PATH...] [--round N] [--prior-work TEXT] [--json]
+        [--role R] [--files PATH...] [--round N] [--prior-work TEXT] [--transcript F] [--json]
 
 The step is roadmap/data/steps/SLUG.json at REF in DIR (default: the current folder at origin/roadmap). The rulings
 are the store's entries (lint/ruled_store.py) whose step is SLUG, open or closed, plus each entry whose id or alias the
@@ -12,12 +12,16 @@ A step file has no field for files or a topic, and an optional `done_check` (tex
 a marker for each one missing, for the coordinator to fill, and invents nothing; `ci_only` adds `proved at batch CI`. Under Files it lists only the paths the step note names; it copies no other note text.
 An absent or unreadable store prints `Rulings: unknown (store ...)`, never "no rulings".
 
-`--role lane` (the default) prints the lane brief above. `--role builder|test-author|reviewer|fix-verifier` prints that
-agent's brief instead: the `## ` headings are BRIEF_FIELDS (hooks/shared_names.py), their bodies the matching sections of
-the same template, and the lane-only lines stay out. Its first line is the marker the role needs (`Round N of 3` from
-`--round N` for a builder or reviewer when N is 2 or 3, `Fix check` for a fix verifier, `Guard or check: yes` when a `--files`
-path is a guard module). `--files` lists the paths under Files and puts the suites `mutate_guard.py --tests-for` names
-for each under Done-check. `--prior-work` fills the Prior work line. `--json` prints {prompt, subagent_type, model,
+`--role lane` (the default) prints the lane brief above. `--role builder|test-author|reviewer|fix-verifier|plan|explore`
+prints that agent's brief instead: the `## ` headings are BRIEF_FIELDS (hooks/shared_names.py), their bodies the matching
+sections of the same template, and the lane-only lines stay out. An explore brief has Task, Files, Rulings and Report cap
+only; a plan brief adds the premise form (decision premise-format). A template line that starts `[lane] `, `[agent] ` or
+`[plan] ` prints, tag cut off, only in that kind of brief. A brief's first line is the marker the role needs (`Round N of 3`
+from `--round N` for a builder or reviewer when N is 2 or 3, `Fix check` for a fix verifier, `Guard or check: yes` when a
+`--files` path is a guard module). A fix verifier's brief also has a `Guard or check:` line and a finding line after its
+marker. `--files` lists the paths under Files and puts the suites `mutate_guard.py --tests-for` names
+for each under Done-check. `--prior-work` fills the Prior work line; `--transcript F` is the session transcript the guard
+reads to back a `none found for ...` there, so a none with no search in it exits 3. `--json` prints {prompt, subagent_type, model,
 effort}, the model and effort from the round rows and the role rows of decision agent-model-cap. The brief is judged by
 guard.spawn_brief_hits before it prints, so a printed brief is one the guard lets through. `--role refuter` prints
 nothing: its brief is the task and the plan word for word (decision plan-refuter).
@@ -39,14 +43,16 @@ import ruled_store  # noqa: E402  the one reader of the ruled store
 
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.append(os.path.join(ROOT, "hooks"))
-from shared_names import BRIEF_FIELDS, FIX_CHECK_MARKER, REVIEW_GUARD_MARKER  # noqa: E402  a brief's headings and markers
+from shared_names import BRIEF_FIELDS, FIX_CHECK_MARKER, REVIEW_GUARD_MARKER  # noqa: E402  glossary-ok: the name is the code's own; the rename to fix verifier is not built
 
 TEMPLATE = os.path.join(HERE, "..", "templates", "brief.md")  # the one template
 FILES_MARKER = "<coordinator names the files>"
 CHECK_MARKER = "<coordinator names the check that proves done>"
 TOPIC_MARKER = "<topic-slug>"
 PROVED = "proved at batch CI"  # the Done-check form for a check only batch CI can prove
-CI_ONLY_LINE = "[ci_only] "  # a template line that prints only when the step sets ci_only
+# A template line that starts with one of these tags prints, tag cut off, only in the brief it names: `ci_only` when the
+# step sets ci_only, `lane` in the lane brief, `agent` in each role brief, `plan` in the plan's brief.
+LINE_TAG = re.compile(r"\[(ci_only|lane|agent|plan)\] ")
 PARAPHRASE = "(paraphrase, no owner quote)"
 # A file name in step-note text; the same shape the test reads as "a path".
 PATH = re.compile(r"[\w./~-]+\.(?:py|md|json|sh|mjs|js|yml|yaml|html|txt|tmpl)\b")
@@ -146,12 +152,19 @@ def step_values(slug, step, repo, ref, topic, cap):
     }
 
 
-def fill(template, values, step):
-    """`template` with its placeholders filled. One pass, so a quote that holds `{{x}}` is never filled again."""
-    keep = step.get("ci_only") is True  # the batch-CI rule shows only for a step with such a check
-    lines = [l for l in template.split("\n") if keep or not l.startswith(CI_ONLY_LINE)]
-    template = "\n".join(l[len(CI_ONLY_LINE):] if l.startswith(CI_ONLY_LINE) else l for l in lines)
-    return PLACEHOLDER.sub(lambda m: values.get(m.group(1), m.group(0)), template)
+def fill(template, values, step, kind="lane"):
+    """`template` with its tagged lines chosen and its placeholders filled. `kind` is the brief's kind: lane, agent or
+    plan. One pass, so a quote that holds `{{x}}` is never filled again."""
+    shown = {"ci_only": step.get("ci_only") is True,  # the batch-CI rule shows only for a step with such a check
+             "lane": kind == "lane", "agent": kind != "lane", "plan": kind == "plan"}
+    lines = []
+    for line in template.split("\n"):
+        tag = LINE_TAG.match(line)
+        if tag is None:
+            lines.append(line)
+        elif shown[tag.group(1)]:
+            lines.append(line[tag.end():])
+    return PLACEHOLDER.sub(lambda m: values.get(m.group(1), m.group(0)), "\n".join(lines))
 
 
 def read_template():
@@ -167,17 +180,21 @@ def build(slug, repo=".", ref=ruled_store.STORE_REF, topic=None, cap=None):
 
 # The brief of one agent role. Each body is the template's own section; a role keeps the first paragraph of Done-check,
 # where the rest is the lane's own process.
-ROLE_AGENT = {"builder": "builder", "test-author": "test-author", "reviewer": "reviewer", "fix-verifier": "reviewer"}
+ROLE_AGENT = {"builder": "builder", "test-author": "test-author", "reviewer": "reviewer", "fix-verifier": "reviewer",
+              "plan": "Plan", "explore": "Explore"}
 BUILD_ROLES = ("builder", "test-author")  # their brief needs a Prior work line
 ROUND_ROLES = ("builder", "reviewer")  # a brief for these may open with `Round N of 3`
+EXPLORE_FIELDS = ("Task", "Files", "Rulings", "Report cap")  # a read-only search has no failure classes or done check
+EXPLORE_DROPS = ("Fences:", "For test or merge changes")  # Task lines of a role that changes nothing
+GRANT_PREFIX = "Grant:"  # a line of the step's Why that grants the lane something; a role's brief never carries it
+GUARD_LINE_UNKNOWN = "Guard or check: <coordinator names yes or no>"  # a fix verifier's line when --files names no path
+FINDING_LINE = "Finding: <coordinator names the finding the fix answers>"
 ROLE_TASK_LINE = {  # the line a role's Task adds, for the coordinator to fill
     "test-author": "Old sha for the red run: <coordinator names the base commit>",
     "reviewer": "PR and head: <coordinator names the pull request and its head sha>",
     "fix-verifier": "PR and head: <coordinator names the pull request and its head sha>",
 }
 PRIOR_WORK_PREFIX = "Prior work:"
-# A spawned agent has no triage or coordinator to send to and no other repo to port to, so its report line is its own.
-ROLE_REPORT = "Time: `~/.claude/bin/now-central`. Succinct, big rocks%s: Done, Deviations, Input Needed, Next."
 
 
 class BriefRefused(Exception):
@@ -225,13 +242,19 @@ def suites_for(files):
 
 
 def role_markers(role, rnd, files):
-    """The marker lines a role's brief opens with, in order: its round or fix-check marker, then the guard marker."""
+    """The lines a role's brief opens with, in order: its round or fix-check marker, then the guard marker. A fix
+    verifier's brief always has a `Guard or check:` line (yes, no, or a placeholder when no file is named) and a finding
+    line, so the verifier knows what it checks."""
+    guard = guard_module_files(files)
     lines = []
     if role == "fix-verifier":
-        lines.append(FIX_CHECK_MARKER)
-    elif role in ROUND_ROLES and rnd > 1:
+        lines.append(FIX_CHECK_MARKER)  # glossary-ok: the name is the code's own; the rename to fix verifier is not built
+        lines.append(REVIEW_GUARD_MARKER if guard else "Guard or check: no" if files else GUARD_LINE_UNKNOWN)
+        lines.append(FINDING_LINE)
+        return lines
+    if role in ROUND_ROLES and rnd > 1:
         lines.append("Round %d of 3" % rnd)
-    if guard_module_files(files):
+    if guard:
         lines.append(REVIEW_GUARD_MARKER)
     return lines
 
@@ -241,6 +264,8 @@ def role_task(body, role, prior_work):
     a build role (the guard refuses it, so the printer names the missing search), else left out; and the role's own line."""
     out = []
     for line in body.split("\n"):
+        if role == "explore" and line.startswith(EXPLORE_DROPS):
+            continue
         if not line.startswith(PRIOR_WORK_PREFIX):
             out.append(line)
         elif prior_work:
@@ -270,25 +295,31 @@ def role_brief(slug, role, repo=".", ref=ruled_store.STORE_REF, topic=None, cap=
     """The brief text for one agent role on step `slug`. Raises NoStep for a missing step."""
     step = read_step(slug, repo, ref)
     values = step_values(slug, step, repo, ref, topic, cap)
+    # The lane's grant line is the lane's own; a role's brief drops it from the step's Why.
+    values["why"] = "\n".join(l for l in values["why"].split("\n") if not l.lstrip().startswith(GRANT_PREFIX))
     sections = template_sections()
     files = list(files)
+    kind = "plan" if role == "plan" else "agent"
+    first = lambda name: fill(sections[name].split("\n\n")[0], values, step, kind)  # noqa: E731  a role keeps a section's first paragraph
     bodies = {
-        "Task": role_task(fill(sections["Task"], values, step), role, prior_work),
+        "Task": role_task(fill(sections["Task"], values, step, kind), role, prior_work),
         "Files": role_files(values["files"], files),
         "Rulings": values["rulings"],
         "Failure classes": sections["Failure classes"],
-        "Done-check": role_done_check(fill(sections["Done-check"].split("\n\n")[0], values, step), files),
-        "Report cap": ROLE_REPORT % values["cap"],
+        "Done-check": role_done_check(first("Done-check"), files),
+        "Report cap": first("Report cap"),  # the template's `[agent]` line: an agent has no triage, coordinator or other repo
     }
     head = role_markers(role, rnd, files)
+    fields = EXPLORE_FIELDS if role == "explore" else BRIEF_FIELDS
     return "".join(line + "\n" for line in head) + ("\n" if head else "") \
-        + "\n\n".join("## %s\n\n%s" % (name, bodies[name]) for name in BRIEF_FIELDS) + "\n"
+        + "\n\n".join("## %s\n\n%s" % (name, bodies[name]) for name in fields) + "\n"
 
 
-def refused(role, text):
-    """Raises BriefRefused when the guard's brief checks refuse `text` as the brief of `role`."""
+def refused(role, text, transcript=""):
+    """Raises BriefRefused when the guard's brief checks refuse `text` as the brief of `role`. `transcript` is the session
+    transcript path the guard reads to back a none found; empty reads as unknown, which the guard does not refuse."""
     import guard
-    hits = guard.spawn_brief_hits({"subagent_type": ROLE_AGENT[role], "prompt": text}, "")
+    hits = guard.spawn_brief_hits({"subagent_type": ROLE_AGENT[role], "prompt": text}, transcript)
     if hits:
         raise BriefRefused("%s: %s" % (hits[0][0], hits[0][1]))
 
@@ -304,13 +335,15 @@ def role_row(role, rnd, files):
         key = (str(rnd), "guard" if role == "reviewer" and rnd == 1 and guard_module_files(files) else "other")
     for pointer in (guard.pointer_checkout(), ROOT):
         rounds = guard.role_round_table(pointer)
-        model = guard.role_round_model(rounds, agent, *key) or (guard.role_model_table(pointer) or {}).get(agent)
+        models, efforts = guard.role_model_table(pointer) or {}, guard.role_effort_table(pointer) or {}
+        spelled = guard.role_name(models, agent)  # the table spells Plan and Explore with a capital
+        model = guard.role_round_model(rounds, agent, *key) or models.get(spelled)
         if not model:
             continue
         row = next((r for r in guard.role_round_rows(pointer) or () if (r[0], r[1], r[2]) == (agent,) + key), None)
         cell = row[4].strip().strip("|").split("|")[3] if row else ""
         word = guard.ROLE_FIRST_WORD.match(cell.replace("`", ""))
-        effort = word.group(1).lower() if word else (guard.role_effort_table(pointer) or {}).get(agent)
+        effort = word.group(1).lower() if word else efforts.get(spelled)
         return agent, model, effort or "unknown"
     return agent, "unknown", "unknown"
 
@@ -329,16 +362,17 @@ def main(argv):
     ap.add_argument("--files", nargs="+", default=[])
     ap.add_argument("--round", type=int, choices=(1, 2, 3), dest="rnd")
     ap.add_argument("--prior-work")
+    ap.add_argument("--transcript", default="")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     if a.role == "refuter":
         print("brief_from_step: the refuter has no printed brief: it gets the task brief and the plan word for word "
               "(decision plan-refuter)", file=sys.stderr)
         return 2
-    misfit = [flag for flag, given in (("--files", a.files), ("--round", a.rnd), ("--prior-work", a.prior_work),
-                                       ("--json", a.json)) if given] if a.role == "lane" else []
-    if a.rnd and a.role not in ROUND_ROLES:
-        misfit.append("--round")
+    other = ROLES[1:]  # every role but the lane
+    flags = (("--files", a.files, other), ("--round", a.rnd, ROUND_ROLES), ("--prior-work", a.prior_work, other),
+             ("--transcript", a.transcript, other), ("--json", a.json, other))  # (flag, given, the roles it fits)
+    misfit = [flag for flag, given, fits in flags if given and a.role not in fits]  # each flag once
     if misfit:
         print("brief_from_step: %s does not apply to --role %s" % (", ".join(misfit), a.role), file=sys.stderr)
         return 2
@@ -347,7 +381,7 @@ def main(argv):
             out = build(a.slug, a.repo, a.ref, a.topic, a.cap)
         else:
             out = role_brief(a.slug, a.role, a.repo, a.ref, a.topic, a.cap, a.files, a.rnd or 1, a.prior_work)
-            refused(a.role, out)
+            refused(a.role, out, a.transcript)
     except NoStep as e:
         print("brief_from_step: %s" % e, file=sys.stderr)
         return 1
