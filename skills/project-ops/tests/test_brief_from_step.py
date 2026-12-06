@@ -630,7 +630,7 @@ class Cli(BriefCase):
         self.assertEqual(done.returncode, 0, "--json did not exit 0 (exit %d): %s"
                          % (done.returncode, done.stderr.strip()))
         data = role_json(done.stdout, self)
-        self.assertEqual(data.get("subagent_type"), "builder", "--json does not name the subagent type")
+        self.assertEqual(data.get("subagent_type"), "builder", "--json does not name the agent type")
         self.assertRegex(str(data.get("model")), MODEL_NAME, "--json names no model from the round table")
         self.assertTrue(data.get("effort"), "--json names no effort from the round table")
 
