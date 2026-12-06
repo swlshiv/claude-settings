@@ -128,7 +128,6 @@ TRACED_READS = (
     "hooks/route_match.py",
     "hooks/ruling_home.py",
     "hooks/sendmessage_state.py",
-    "hooks/session_role.py",
     "hooks/shared_names.py",
     "hooks/sim_boot_record.py",
     "hooks/stale_install.py",

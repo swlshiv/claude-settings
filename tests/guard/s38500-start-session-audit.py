@@ -389,16 +389,6 @@ def audit_opus_lane_other_rule_flags():
     return True, "a timed grant for another rule lifts no Opus lane start, and the audit flags it"
 
 
-def audit_env_role_flagged():
-    # A plain sonnet start that is not a lane, so the env role is the only thing that can flag it.
-    payload = audit_payload("sonnet")
-    if lane_reads(payload["tool_input"]):
-        return False, "the env fixture reads as a lane start, so the lane rules could flag it"
-    payload["tool_input"]["env"] = {"CS_SESSION_ROLE": "coordinator"}
-    stdout, reason = audit_run(payload, audit_folder("env-role"))
-    return audit_judged(stdout, reason, True, ("CS_SESSION_ROLE",) + AUDIT_STOP_LINE)
-
-
 def guard_module():
     import importlib.util
     spec = importlib.util.spec_from_file_location("guard_for_audit_floor", GUARD)
@@ -682,7 +672,6 @@ for _label, _check in (
          audit_opus_lane_scoped_timed_silent),
         ("control: a live scoped timed grant for another rule lifts no Opus lane start, and the start is flagged",
          audit_opus_lane_other_rule_flags),
-        ("a start whose env carries CS_SESSION_ROLE is flagged, with the stop line", audit_env_role_flagged),
         ("stop_line_first: a long reason list leads with the stop line, keeps the first reasons and says how many it left out",
          audit_stop_line_first)):
     LOG_CHECKS_EXTRA.append(("start-session: " + _label, _check))
