@@ -1,0 +1,11 @@
+{
+ "id": "own-1027-b-leave-pages-as-is",
+ "at": "2026-12-06T16:03:39-06:00",
+ "title": "Leave mailaudit's GitHub Pages as it is; the clean up, prose rule and lints of option D on item 1001 go ahead",
+ "ruling": "Owner, 15:52 CST Dec 6, saved on the waiting page as option B on item 1027: \"Leave Pages as it is; the clean up, prose rule and lints of option D go ahead\". No Pages settings change and no Actions deploy; the public docs/ mockups stay, with fewer scanning alerts once the clean up and the path ignore land. Home: step code-scanning-non-shipped-record.",
+ "quote": "Leave Pages as it is; the clean up, prose rule and lints of option D go ahead",
+ "source": "Owner, waiting page save 15:52 CST Dec 6 (comment ae79bab2b5b31283, thread 33fd8f97-e436-49dd-b60c-fee28305a451).",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "code-scanning-non-shipped-record"
+}
