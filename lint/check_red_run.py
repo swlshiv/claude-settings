@@ -45,8 +45,9 @@ Case trailer (the CLI only): each non-merge, non-revert commit that adds test li
     Case: extended <path>::<case>                   the case exists in the commit's parent tree (git's tree, never the disk)
     Case: new: none covers <behaviour>              no case covers it; the commit needs a real Red-run, never `Red-run: none`
 
-An extended case that the parent tree lacks, and a new case beside `Red-run: none`, are FAIL lines that set exit 1. A commit
-with no valid Case trailer prints `check_red_run: OBSERVE: <sha> <subject>: no valid Case trailer` and fails nothing. The
+An extended case that the parent tree lacks, a new case beside `Red-run: none`, and a `Red-run: none` with no Case trailer at
+all, are FAIL lines that set exit 1. A commit with a real Red-run and no valid Case trailer prints
+`check_red_run: OBSERVE: <sha> <subject>: no valid Case trailer` and fails nothing. The
 cite is resolved by `citation_problem(exists_only=True)` in lint/rule_audit.py, the one home of that read. It judges a commit only
 when its parent's tree and <head>'s tree both hold this file, as `judge` does. `gaps` and `judge` never read a Case trailer.
 
@@ -254,7 +255,8 @@ def cited_problem(root, rev, cited):
 
 def case_gaps(root, rows, head="HEAD"):
     """(fails, observes) from the Case trailers of the commits of `rows` that add test lines. A fail is an extended case the
-    commit's parent tree lacks, or a new case beside `Red-run: none`. An observe is a commit with no valid Case trailer.
+    commit's parent tree lacks, a new case beside `Red-run: none`, or `Red-run: none` with no Case trailer. An observe is a
+    commit with a real Red-run and no valid Case trailer.
     Judges nothing when head's tree lacks the check file, and skips a commit whose parent's tree lacks it, so a commit from
     before the check landed is not judged. A revert and a commit with no valid Red-run trailer are not judged. A read git
     cannot finish (or a copy with no rule_audit, or a file or archive read that fails) stops the loop with one OBSERVE line, and the
@@ -267,9 +269,14 @@ def case_gaps(root, rows, head="HEAD"):
             if parent is None or not paths or REVERT.search(message) or not has_trailer(message) or not check_landed(root, parent):
                 continue  # a commit with no valid Red-run trailer is a FAIL already
             extended, new = case_lines(message)
+            has_none = any(NONE.match(line.rstrip()) for line in message.splitlines())
             if not extended and not new:
-                observes.append("check_red_run: OBSERVE: %s %s: no valid Case trailer" % (sha[:7], subject))
-            if new and any(NONE.match(line.rstrip()) for line in message.splitlines()):
+                if has_none:  # none skips the red run, so with no named case it is a new case with no red run
+                    fails.append("check_red_run: FAIL: %s %s: no Case trailer beside `Red-run: none` (a new case needs a real red run, "
+                                 "or name the case it extends)" % (sha[:7], subject))
+                else:
+                    observes.append("check_red_run: OBSERVE: %s %s: no valid Case trailer" % (sha[:7], subject))
+            if new and has_none:
                 fails.append("check_red_run: FAIL: %s %s: a Case new line beside `Red-run: none` (a new case needs a real red run)"
                              % (sha[:7], subject))
             for cited in extended:
