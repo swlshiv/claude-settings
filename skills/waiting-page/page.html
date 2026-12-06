@@ -1425,6 +1425,8 @@ const matchesFilter = (it) => FILTERS.every((f) => state.filter[f.k] === "" || f
 // A group never splits (as repoPlan): a member that fails the filter stays while a mate passes it.
 const passesFilter = (it) => !filterOn() || mates(it).some(matchesFilter);
 const outsideFilter = (it) => filterOn() && !matchesFilter(it) && passesFilter(it);
+// The open cards a head counts: with a filter on, only those it matches, as "Showing N of M" counts. An outside group mate is drawn but not counted.
+const counted = (it) => !isAnswered(it) && matchesFilter(it);
 // The words naming each filter that excluded a card, in the tag's own terms: "asked by sess-a", "lane x", "repo y".
 const outsideWhy = (it) => FILTERS.filter((f) => state.filter[f.k] !== "" && f.of(it) !== state.filter[f.k]).map((f) => f.k === "owner" ? "asked by " + (f.of(it) || "no session") : f.k === "lane" ? (f.of(it) ? "lane " + f.of(it) : "no lane") : "repo " + repoLabel(f.of(it))).join(" and ");
 // An item with no valid date counts as oldest, so it comes last among the new items (it is never seen, so seen items still follow it); a group sits at its newest member, as the Answered section does.
@@ -1433,7 +1435,17 @@ const born = (x) => { const t = ts(K(x).added); return t === Infinity ? -Infinit
 const byMember = (a, b) => born(b) - born(a) || b.n - a.n;
 const byKind = (a, b) => (a.kind === b.kind ? 0 : a.kind === "decision" ? -1 : 1);
 // The member a group is filed under: the first in the sort order of its tier. The list's By lane and By owner heads and the lane mark both read it, so they agree on one head.
-const groupHead = (it) => mates(it).slice().sort((a, b) => (tierOf(a) === "calm" ? byKind(a, b) : 0) || byMember(a, b))[0];
+// Under By lane with a Lane filter on, only a member the filter matches can file the group, so no head names a lane the filter excludes.
+const groupHead = (it) => {
+  const all = mates(it), byLane = state.filter.lane !== "" && orderMode() === "lane", fit = byLane ? all.filter(matchesFilter) : [];
+  return (fit.length ? fit : all).slice().sort((a, b) => (tierOf(a) === "calm" ? byKind(a, b) : 0) || byMember(a, b))[0];
+};
+// One repo run's cards in the order the list draws them under the order in force: one bucket per session or lane value, no value last. A group sits under its head's value, so it never splits.
+const orderBuckets = (items) => {
+  const mode = orderMode(); if (!mode) return [["", items]];
+  const of = FILTERS.find((f) => f.k === mode).of, at = new Map(items.map((it) => [it.id, of(groupHead(it))]));
+  return [...new Set(at.values())].sort((a, b) => (a === "") - (b === "") || a.localeCompare(b)).map((v) => [v, items.filter((it) => at.get(it.id) === v)]);
+};
 // By lane files a card under a lane head, and a group under its first member's. That head (groupHead) already names the lane of a card whose lane equals the group head's, so the card drops its mark; a member whose lane differs from its head's keeps its mark.
 // A card the Lane filter excluded says its lane in its Outside your filter tag, so its wait line does not repeat it.
 const laneInTag = (it) => outsideFilter(it) && state.filter.lane !== "" && laneOf(it) !== state.filter.lane;
@@ -2025,7 +2037,7 @@ const showsWhy = (it) => !isAnswered(it) && !placementProblem(it).length;
 const showsAlone = (it) => !isAnswered(it) && it.alone === true;
 function placeFirst(it, shows) {
   if (!shows(it)) return false;
-  const by = sorted(), first = TIERS.flatMap((T) => by[T.k]).find(shows);
+  const by = sorted(), first = TIERS.flatMap((T) => by.repos[T.k].flatMap((g) => orderBuckets(g.items).flatMap(([, mine]) => mine))).find(shows);
   return !!first && first.id === it.id;
 }
 const ORDER_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4"/></svg>';
@@ -2544,9 +2556,9 @@ function renderList() {
   TIERS.forEach((T) => {
     const items = by[T.k]; if (!items.length) return;
     const te = tierEl(T), body = [], plan = by.repos[T.k], heads = headsOn(T.k, plan);
-    te.count.textContent = String(items.filter((i) => !isAnswered(i)).length);
+    te.count.textContent = String(items.filter(counted).length);
     te.line.textContent = tierKey(T.k, plan, items.some((i) => Number.isFinite(K(i).rank)));
-    const mode = orderMode(), ofMode = mode ? FILTERS.find((f) => f.k === mode).of : null;
+    const mode = orderMode();
     plan.forEach((g) => {
       const done = new Set();
       // A run of cards. The seen divider repeats inside each run; its words show on the first one of the page.
@@ -2560,19 +2572,17 @@ function renderList() {
         return out;
       };
       let part;
-      if (!ofMode) part = run(g.items, T.k + "|" + g.key);
+      if (!mode) part = run(g.items, T.k + "|" + g.key);
       else {
-        // One head per session or lane. A group sits under its first member's value, so it never splits; no value comes last.
-        const at = new Map(g.items.map((it) => [it.id, ofMode(groupHead(it))]));
-        const vals = [...new Set(at.values())].sort((a, b) => (a === "") - (b === "") || a.localeCompare(b));
-        part = vals.map((v) => {
-          const mine = g.items.filter((it) => at.get(it.id) === v), oe = orderEl(T.k, g.key, mode, v, mine.filter((i) => !isAnswered(i)).length);
+        // One head per session or lane (orderBuckets).
+        part = orderBuckets(g.items).map(([v, mine]) => {
+          const oe = orderEl(T.k, g.key, mode, v, mine.filter(counted).length);
           reconcile(oe.el, [oe.head, ...run(mine, T.k + "|" + g.key + "|" + v)]);
           return oe.el;
         });
       }
       if (!heads) { body.push(...part); return; }
-      const sub = subEl(T.k, g, g.items.filter((i) => !isAnswered(i)).length);
+      const sub = subEl(T.k, g, g.items.filter(counted).length);
       reconcile(sub.el, [sub.head, ...part]);
       body.push(sub.el);
     });
@@ -2669,7 +2679,7 @@ function renderRail() {
   };
   TIERS.forEach((T) => {
     const list = by[T.k]; if (!list.length) return;
-    const open = list.filter((i) => !isAnswered(i)).length, row = headsOn(T.k, by.repos[T.k]) ? repoRuns(by.repos[T.k]) : chipRow(list);
+    const open = list.filter(counted).length, row = headsOn(T.k, by.repos[T.k]) ? repoRuns(by.repos[T.k]) : chipRow(list);
     kids.push(h("div", { class: "ov-tier" }, h("a", { class: "ov-head", href: "#tier-" + T.k, "aria-label": open + " open, " + T.name, onclick: (e) => { e.preventDefault(); jump("tier-" + T.k); } }, glyph(T.k), T.name, h("span", { class: "ct" }, String(open))), row));
   });
   // The Answered row: the section's chips. Its count is the section's size, and a press opens a folded section before it jumps.
