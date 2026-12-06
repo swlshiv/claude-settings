@@ -102,6 +102,8 @@ ENV.pop("CI_JOB_HEAD_SHA", None)  # the lane lint's pushed head: a case sets it,
 ENV.pop("CI_JOB_NO_CACHE", None)  # the rerun cache's knob: a case sets it, and the cache cases need it absent
 ENV["XDG_CACHE_HOME"] = os.path.join(RUN_FOLDER, "xdg-cache")  # the rerun cache's store: no case writes the real ~/.cache
 ENV.pop("VERDICT_HANG_SECONDS", None)  # ci-job's 600 s default is what the hang-stop cases read: a caller's value, from a CI step, must not leak in
+# Windows: a stand-in named with no extension is never run for `git` or `pipx`, since CreateProcess starts only .exe files.
+EXTENSIONLESS_STAND_IN_SKIP = "an extensionless stand-in on PATH cannot shadow git.exe or pipx.exe under CreateProcess"
 
 
 def workflow(*steps, job="lane", other=None, other_runner="ubuntu-latest", extra=()):
@@ -2312,7 +2314,7 @@ class SuiteSteps(Job):
                        {"hooks/bridge.py": "V = 2\n"})
         self.assertEqual(self.diff(), ["hooks/bridge.py"], "the scope: the diff holds only the file the suite opens")
         body = "false &&\npython3 hooks/test_wiring.py"
-        ci = subprocess.run(["bash", "-e", "-c", body], cwd=self.root, capture_output=True, text=True, env=ENV)
+        ci = subprocess.run([find_git_bash() or "bash", "-e", "-c", body], cwd=self.root, capture_output=True, text=True, env=ENV)
         self.assertNotEqual(ci.returncode, 0, "the fixture: CI's step fails, since `false &&` skips the suite\n"
                             + ci.stdout + ci.stderr)
         rc, lines, out = self.run_job(step("Wiring suite", body), args=self.LINT)
@@ -2335,7 +2337,7 @@ class SuiteSteps(Job):
                        {"hooks/bridge.py": "V = 2\n"})
         self.assertEqual(self.diff(), ["hooks/bridge.py"], "the scope: the diff holds only the file the suite opens")
         body = "true ||\npython3 hooks/test_wiring.py"
-        ci = subprocess.run(["bash", "-e", "-c", body], cwd=self.root, capture_output=True, text=True, env=ENV)
+        ci = subprocess.run([find_git_bash() or "bash", "-e", "-c", body], cwd=self.root, capture_output=True, text=True, env=ENV)
         self.assertEqual((ci.returncode, "one check ran" in ci.stdout), (0, False),
                          "the fixture: CI's step passes with the suite skipped, since `true ||` succeeds\n" + ci.stdout + ci.stderr)
         rc, lines, out = self.run_job(step("Wiring suite", body), args=self.LINT)
@@ -2357,7 +2359,7 @@ class SuiteSteps(Job):
         self.make_repo({"hooks/bridge.py": "V = 1\n", "hooks/test_wiring.py": suite}, {"hooks/bridge.py": "V = 2\n"})
         self.assertEqual(self.diff(), ["hooks/bridge.py"], "the scope: the diff holds only the file the suite opens")
         body = "printf bad |\npython3 hooks/test_wiring.py"
-        ci = subprocess.run(["bash", "-e", "-c", body], cwd=self.root, capture_output=True, text=True, env=ENV)
+        ci = subprocess.run([find_git_bash() or "bash", "-e", "-c", body], cwd=self.root, capture_output=True, text=True, env=ENV)
         self.assertNotEqual(ci.returncode, 0, "the fixture: CI's step fails, since the suite reads `bad` from the pipe\n"
                             + ci.stdout + ci.stderr)
         rc, lines, out = self.run_job(step("Wiring suite", body), args=self.LINT, stdin=subprocess.DEVNULL)
@@ -2372,7 +2374,7 @@ class SuiteSteps(Job):
         self.make_repo({"hooks/bridge.py": "V = 1\n", "hooks/test_wiring.py": suite}, {"hooks/bridge.py": "V = 2\n"})
         self.assertEqual(self.diff(), ["hooks/bridge.py"], "the scope: the diff holds only the file the suite opens")
         body = "printf ok |\npython3 hooks/test_wiring.py"
-        ci = subprocess.run(["bash", "-e", "-c", body], cwd=self.root, capture_output=True, text=True, env=ENV)
+        ci = subprocess.run([find_git_bash() or "bash", "-e", "-c", body], cwd=self.root, capture_output=True, text=True, env=ENV)
         self.assertEqual(ci.returncode, 0, "the fixture: CI's step passes when the pipe feeds `ok`\n" + ci.stdout + ci.stderr)
         rc, lines, out = self.run_job(step("Wiring suite", body), args=self.LINT, stdin=subprocess.DEVNULL)
         self.assertEqual((rc, by_step(lines)), (0, {"Wiring suite": "PASS"}),
@@ -2450,7 +2452,8 @@ def normal(lines):
     """Each output line with its shell and script, its seconds and its log path fixed, one space between words."""
     out = []
     for ln in lines:
-        ln = re.sub(r"\S*bash -e \S+\.sh", "SHELL", ln)
+        # A Windows shell path may hold a space (C:\Program Files\Git\bin\bash.exe), so a drive path is taken whole.
+        ln = re.sub(r"(?:[A-Za-z]:\\(?:[^\\]+\\)*)?\S*bash(?:\.exe)? -e \S+\.sh", "SHELL", ln)
         ln = re.sub(r"\(\d+\.\d+s\)", "(N)", ln)
         ln = re.sub(r"log=\S+", "log=L", ln)
         out.append(re.sub(r"\s+", " ", ln))
@@ -2815,7 +2818,13 @@ class Shallow(Job):
         self.work = os.path.join(self.root, "work")
         subprocess.run(["git", "clone", "-q", "--depth", "1", "file://" + origin, self.work], check=True, env=ENV)
         self.root = self.work
+        self.origin = origin
         return origin
+
+    def remove_origin(self):
+        """The origin of the clone goes, so its fetch fails. rmtree_quiet clears the read-only loose objects git writes (WinError 5 on Windows)."""
+        _test_temp.rmtree_quiet(self.origin)
+        self.assertFalse(os.path.exists(self.origin), "the origin is still there, so its fetch would not fail\n")
 
     def shallow(self):
         return subprocess.run(["git", "-C", self.work, "rev-parse", "--is-shallow-repository"], capture_output=True,
@@ -2838,14 +2847,16 @@ class Shallow(Job):
         self.assertEqual((rc, self.shallow()), (0, "true"), out)
 
     def test_a_failed_fetch_is_unknown_and_the_steps_still_run(self):
-        shutil.rmtree(self.clone())
+        self.clone()
+        self.remove_origin()
         rc, lines, out = self.run_job(*self.STEPS)
         self.assertEqual(rc, 1, out)
         self.assertTrue(lines[0].startswith("unknown") and "shallow" in lines[0], out)
         self.assertEqual(self.verdicts(lines)[1:], ["not run locally", "FAIL"], out)
 
     def test_a_failed_fetch_with_passing_steps_exits_two(self):
-        shutil.rmtree(self.clone())
+        self.clone()
+        self.remove_origin()
         rc, lines, out = self.run_job(self.STEPS[0], step("ok", "true"))
         self.assertEqual((rc, self.verdicts(lines)[0]), (2, "unknown"), out)
 
@@ -2863,8 +2874,9 @@ def checks_step(name, job="checks"):
         return next(st for st in step_blocks(job_block(f.read(), job)) if step_key(st, "name") == name) + "\n"
 
 
+# Windows names the tool pipx.exe, so a PATH folder that holds that file goes too.
 NO_PIPX = {"PATH": os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep)
-                                   if d and not os.path.exists(os.path.join(d, "pipx")))}
+                                   if d and not any(os.path.exists(os.path.join(d, name)) for name in ("pipx", "pipx.exe")))}
 ZIZMOR = "Workflow supply-chain audit (zizmor)"
 
 
@@ -2952,6 +2964,7 @@ class LintTools(Job):
         self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), out)
         self.assertIn("pipx", lines[0])
 
+    @unittest.skipIf(os.name == "nt", EXTENSIONLESS_STAND_IN_SKIP)
     def test_a_code_check_whose_pipx_cannot_fetch_ruff_is_unknown_and_names_ruff(self):
         self.lane({"a.py": 'print("fine")\n'})
         calls = os.path.join(self.root, "pipx-calls.txt")
@@ -2961,6 +2974,7 @@ class LintTools(Job):
         self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), out)
         self.assertIn("ruff", lines[0], out)
 
+    @unittest.skipIf(os.name == "nt", EXTENSIONLESS_STAND_IN_SKIP)
     def test_a_code_check_whose_pipx_runs_ruff_with_a_finding_still_fails(self):  # control
         self.lane({"a.py": 'print("fine")\n'})
         env = self.stub_path(pipx='case "$*" in *--version*) exit 0 ;; esac\necho "a.py:1:1: F401 unused"\nexit 1')
@@ -3911,6 +3925,7 @@ class PinnedHarness(Job):
         exports = self.stub_calls(calls, "archive")
         self.assertEqual(len(exports), 1, "two steps at one sha made %d exports, not one\n%s" % (len(exports), text))
 
+    @unittest.skipIf(os.name == "nt", EXTENSIONLESS_STAND_IN_SKIP)
     def test_a_pin_export_folder_names_the_ci_job_pid(self):
         """The export folder carries the pid of the ci-job run that made it, so a sweep can tell, after that run dies, that its pid is dead."""
         env, calls = self.git_stub(RUN_FOLDER)
@@ -4792,7 +4807,8 @@ class SuiteCarry(unittest.TestCase):
             env["SCOPE_FILES"] = "\n".join(files)
         else:
             env.update(EVENT="pull_request", BASE_SHA=base)
-        subprocess.run(["bash", ".github/scripts/ci-scope.sh"], cwd=self.root, check=True, capture_output=True, text=True, env=env, timeout=120)
+        # A bare bash on Windows is the WSL launcher, which drops env (hooks/git_bash.py).
+        subprocess.run([find_git_bash() or "bash", ".github/scripts/ci-scope.sh"], cwd=self.root, check=True, capture_output=True, text=True, env=env, timeout=120)
         with open(out, encoding="utf-8") as f:
             return dict(line.split("=", 1) for line in f.read().splitlines() if "=" in line)
 
@@ -5091,6 +5107,7 @@ class SuiteCarry(unittest.TestCase):
             scope = f.read()
         self.fail_safe_runs_again({".github/scripts/ci-scope.sh": scope + "\n# edit\n"}, "the script that sets every scope flag changed")
 
+    @unittest.skipIf(os.name == "nt", EXTENSIONLESS_STAND_IN_SKIP)
     def test_the_carry_check_starts_no_gh_and_at_most_three_git_diffs_of_the_saved_pair(self):
         self.suite_repo()
         shim = os.path.join(self.sandbox, "shim")
@@ -5808,8 +5825,19 @@ class LintListedSuites(Job):
     @staticmethod
     def as_platform(name):
         """The launch of a run whose ci-job reads sys.platform as `name`: the launcher sets it before ci-job runs in this process, the seam
-        that FIND_EVERY_TOOL and REFUSE_SYMLINKS use for the tool lookup and os.symlink."""
-        return ("-c", launcher("import sys\nsys.platform = %r" % (name,)))
+        that FIND_EVERY_TOOL and REFUSE_SYMLINKS use for the tool lookup and os.symlink. shutil.which reads PATHEXT only when sys.platform
+        is win32, so a lookup under the fake misses node.exe here: the lookup runs with this OS's platform, and the fake covers the rest."""
+        return ("-c", launcher(
+            "import shutil, sys\n"
+            "real_platform, real_which = sys.platform, shutil.which\n"
+            "def which(cmd, *a, **k):\n"
+            "    fake, sys.platform = sys.platform, real_platform\n"
+            "    try:\n"
+            "        return real_which(cmd, *a, **k)\n"
+            "    finally:\n"
+            "        sys.platform = fake\n"
+            "shutil.which = which\n"
+            "sys.platform = %r\n" % (name,)))
 
     def base(self, declared=None, raw=None):
         """main holds the scope script, the lint step's file, the two suites, and .github/stamp.json: `declared` as JSON, or `raw` as its
