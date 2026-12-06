@@ -62,6 +62,38 @@ def fetch_remote(where: str, remote: str, timeout: int = 10, prune: bool = False
     return False
 
 
+def ls_remote_heads(where: str, remote: str, timeout: int = 10):
+    """The branch-head shas of `remote`'s live branches (`git ls-remote --heads <remote>`), read in `where`; the clone
+    need not hold them. None when the read failed or timed out, so a caller can tell an empty remote from no answer. A
+    prompt is switched off, as in `fetch_remote`."""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    try:
+        done = _nowindow.run(
+            ["git", "-C", where, "ls-remote", "--heads", remote], capture_output=True, encoding="utf-8",
+            errors="replace", timeout=timeout, env=env, **_TREE,
+        )
+    except Exception:
+        return None
+    if done.returncode != 0:
+        return None
+    return [fields[0] for fields in (line.split() for line in done.stdout.splitlines()) if len(fields) == 2]
+
+
+def held_commits(where: str, shas):
+    """The shas of `shas` that the clone in `where` holds as commits, in order (one `git cat-file --batch-check`).
+    A failed read gives none."""
+    if not shas:
+        return []
+    done = _git(where, "cat-file", "--batch-check", stdin="".join(sha + "\n" for sha in shas))
+    if done is None or done.returncode != 0:
+        return []
+    held = []
+    for sha, line in zip(shas, done.stdout.splitlines()):
+        if line.split()[1:2] == ["commit"]:
+            held.append(sha)
+    return held
+
+
 def is_worktree(where: str):
     """True in a linked worktree, False in an ordinary checkout, None when unknown.
 
