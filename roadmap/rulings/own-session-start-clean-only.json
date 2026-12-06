@@ -1,0 +1,11 @@
+{
+ "id": "own-session-start-clean-only",
+ "at": "2026-12-06T16:13:53-06:00",
+ "title": "A change to something session start already does, that only trims or cleans it, is permitted; a change that adds a part, process, fetch, file or output to session start is not",
+ "ruling": "Owner, 15:12 CST Dec 6, typed in the session-start lane's question box and relayed by that lane and the Coordinator (relayed ruling, filed as his word): \"tell coordinator that if this is already stuff in session start and if anything u're just making it even cleaner, then u are permitted if that's what's actually happening\". Reading (the lane's, the Coordinator agrees; not his words): a change to something session start already does that only trims or cleans it is permitted; a change that adds a new part, process, fetch, file or output is not; each PR names the line that shows it adds nothing. It narrows page item 1020 (session start) for the session-start lane's work only. Home: lane session-start, step windows-arms-derive-reach-table (home of item 1020).",
+ "quote": "tell coordinator that if this is already stuff in session start and if anything u're just making it even cleaner, then u are permitted if that's what's actually happening",
+ "source": "Owner, typed 15:12 CST Dec 6 in the session-start lane's question box (local_a16e2771-34be-4604-ac31-3537f137df02); relayed by the Coordinator (local_072434c6-b316-4775-a642-90bebfd0e80a) to triage at 16:13 CST Dec 6. Relayed, not read first-hand.",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "windows-arms-derive-reach-table"
+}
