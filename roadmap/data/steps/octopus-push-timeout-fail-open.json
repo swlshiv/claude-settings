@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T16:59:33-06:00",
+  "id": "octopus-push-timeout-fail-open",
+  "title": "The octopus-push guard passes a push unjudged when its git read times out or raises, which is a fail-open",
+  "why": "Note octopus-push-timeout-fail-open (docs/notes/octopus-push-timeout-fail-open.md, origin/main): hooks/guard_merge.py:832 passes the push when its git read times out (git_reads.py:28, 10 s) or raises; the cost section of decision octopus-push-refused does not say so. The note's line numbers come from PR 2366 and may have moved.",
+  "source": "Coordinator message to triage, 16:58 CST Dec 6 (from Windows' transcript search, mail 936ed0735712, and his 16:44 CST ask); the notes and debt were read by triage on origin/main at 16:59 CST.",
+  "note": "Not started; no builder. Prior work (triage): no step existed (steps grep for octopus and timeout). Related: step octopus-push-bare-push-false-alarm (doing, PR 4452, the owner's 16:44 CST ruling own-4452-a-live-branch-check-on-failed-refresh covers a failed FETCH refresh, a different read than the rev-list read that times out here), step octopus-push-chain-unread, step octopus-merge-push-refused (done). The note adds a second gap: hooks/guard_push_delete.py:630, a push that mixes a delete and a send (`git push origin :old topic`) is not read; its live probe was not run. A fail-open that Claude can hit by mistake when a git read is slow is a guard gap, not a rare one: say how often in the first act. First act: read hooks/guard_merge.py near the cited line and write the red row (a push whose read times out must refuse or ask, not pass). A guard change: up to three review rounds. Needs a past-ruling read before any build."
+}

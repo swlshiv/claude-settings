@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T16:59:33-06:00",
+  "id": "builders-octopus-debt-until",
+  "title": "Debt builders-octopus-merge-conflict passed its Until date of 2026-11-25: renew it with a reason or retire it",
+  "why": "Debt builders-octopus-merge-conflict (docs/debts/notes.md:394, origin/main): a hand-committed merge of more than two parents is not judged by hooks/guard.py own_changes; it reads as unread, logs role-diff-unread and is allowed. Fix: none, 'rare and harmless'. Until: 2026-11-25, now 11 days past.",
+  "source": "Coordinator message to triage, 16:58 CST Dec 6 (from Windows' transcript search, mail 936ed0735712, and his 16:44 CST ask); the notes and debt were read by triage on origin/main at 16:59 CST.",
+  "note": "Not started; no builder. Prior work (triage): since the debt was written, the push of such a merge is refused (rule octopus-push; step octopus-merge-push-refused, done) and the lint reads each parent pair (check_silent_undo lost_lines, commits 94af7cec9b and c2f72b775f, the Coordinator's read), but own_changes (the builders-cannot-edit-tests check) was not read by triage, so whether the debt's gap is closed is unknown. Decide: RETIRE if own_changes now judges a merge of more than two parents; RENEW with a new Until and a stated reason if not. A docs edit to docs/debts/notes.md on main, so a record-writer PR; fold it into the one for step octopus-push-refused-prose if both go together. First act: read hooks/guard.py own_changes. Decision: builders-cannot-edit-tests."
+}

@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T16:59:33-06:00",
+  "id": "octopus-push-refused-prose",
+  "title": "Decision octopus-push-refused is rewritten in one record-writer PR: the failed-refresh sentence, the unbacked cites on lines 8 and 15, and the known-limit list",
+  "why": "Three prose faults on one record. (1) His 16:44 CST ruling own-4452-a-live-branch-check-on-failed-refresh replaces the sentence 'A fetch that fails or times out keeps the refusal'. (2) Note octopus-prose-cites-unbacked (docs/notes/octopus-prose-cites-unbacked.md, seen 2026-11-21): the merge tool flagged line 8 (cites page item 987 with no ruling text) and line 15 (names check_silent_undo with no file cite).",
+  "source": "Coordinator message to triage, 16:58 CST Dec 6 (from Windows' transcript search, mail 936ed0735712, and his 16:44 CST ask); the notes and debt were read by triage on origin/main at 16:59 CST.",
+  "note": "Not started; no builder. VERIFIED by triage on origin/main at 16:59 CST: line 15 still reads 'check_silent_undo' with no path (the file is lint/check_silent_undo.py); line 8 still cites item 987 in a parenthesis, after one sentence of ruling text, so whether the flag still fires is unread. The first sentence of fault (1) was not searched for in the file (the ruling says it exists). Also in scope, from docs/debts/notes.md lines 199 to 202: the decision's 'not read' list names a merge and a push in one command, a shell-variable source, a bare push on another remote, bash -c and eval, and --all, --mirror, tags-only; it should name each debt note by its slug. One docs-only record-writer PR, not code. Do it with the PR for PR 4452 so the decision is rewritten once. Related: octopus-push-bare-push-false-alarm (doing), octopus-push-chain-unread, octopus-push-timeout-fail-open."
+}

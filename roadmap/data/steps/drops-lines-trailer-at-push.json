@@ -1,12 +1,18 @@
 {
   "id": "drops-lines-trailer-at-push",
-  "title": "(no step file yet): a push-time guard calls lint/check_silent_undo.py's `misplaced` hint (reuse, no copy) and refuses a",
-  "status": "todo",
+  "title": "a push-time guard calls lint/check_silent_undo.py's `misplaced` hint (reuse, no copy) and refuses a",
+  "status": "doing",
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-06T16:59:33-06:00",
   "why": "(no step file yet): a push-time guard calls lint/check_silent_undo.py's `misplaced` hint (reuse, no copy) and refuses a push whose `Drops-lines:` line sits outside the last paragraph with Co-Authored-By (mistake: PR 3988 test-author, Nov 26; cost a fix-check round and a ready run). [gate: order 7]",
-  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none.",
-  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 461, row id drops-lines-trailer-at-push"
+  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR none. 16:59 CST Dec 6 (REST read by triage): PR 4430 is an open draft, branch drops-lines-trailer-push, title 'Refuse a push that sends a Drops-lines line git does not read as a trailer'; the step has a file, so the title prefix '(no step file yet)' was false. Windows says it is parked on the owner's round 4 grant (not read by triage). The branch is not this step's id, so the roadmap build cannot pair them.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 461, row id drops-lines-trailer-at-push",
+  "paused": {
+    "why": "Open draft PR 4430, parked on the owner's round 4 grant per Windows (not read by triage)",
+    "decides": "owner",
+    "at": "2026-12-06T16:59:33-06:00",
+    "by": "triage"
+  }
 }
