@@ -336,9 +336,23 @@ def _git_show_of_ref(segment, guard_core):
                for sub, args in guard_core.git_calls(segment))
 
 
+class _RawTokens(list):
+    """A segment's tokens plus `raw`: the same tokens with their quotes kept, index for index, so a reader can tell a
+    quoted `">"` (a word) from an unquoted `>` (a redirect). Only `_item_words` reads it."""
+    raw = None
+
+
 def _tokens(segment, guard_core):
-    tokens = guard_core.segment_tokens(segment) or segment.split()
-    return [t for i, t in enumerate(tokens) if not (i == 0 and re.fullmatch(r"\w+=\S*", t))] or tokens
+    tokens = guard_core.segment_tokens(segment)
+    if not tokens:
+        tokens = segment.split()
+        raw = None
+    else:
+        raw = guard_core.raw_tokens(segment, len(tokens))
+    keep = [i for i, t in enumerate(tokens) if not (i == 0 and re.fullmatch(r"\w+=\S*", t))] or range(len(tokens))
+    kept = _RawTokens(tokens[i] for i in keep)
+    kept.raw = [raw[i] for i in keep] if raw else None
+    return kept
 
 
 def _shell_searches(command):
@@ -466,18 +480,20 @@ def _item_words(tokens):
     path, with a .cmd or .py ending, or after python."""
     if not tokens:
         return None
-    name, rest = PATH_SPLIT_RE.split(tokens[0].lower())[-1], tokens[1:]
+    # Each token beside its quotes-kept twin: only an unquoted `>` is a redirect, and a plain token list has no twin.
+    pairs = list(zip(tokens, getattr(tokens, "raw", None) or tokens))
+    name, rest = PATH_SPLIT_RE.split(tokens[0].lower())[-1], pairs[1:]
     if PYTHON_NAME_RE.fullmatch(name):
-        while rest and rest[0].startswith("-"):
+        while rest and rest[0][0].startswith("-"):
             rest = rest[1:]
         if not rest:
             return None
-        name, rest = PATH_SPLIT_RE.split(rest[0].lower())[-1], rest[1:]
+        name, rest = PATH_SPLIT_RE.split(rest[0][0].lower())[-1], rest[1:]
     if re.sub(r"\.(?:cmd|exe|py)$", "", name) != ITEM_TOOL:
         return None
     words, skip = [], False
-    for token in rest:
-        redirect = REDIRECT_RE.fullmatch(token)
+    for token, raw in rest:
+        redirect = REDIRECT_RE.fullmatch(raw)
         if skip:
             skip = False
         elif token == IN_FLAG:
