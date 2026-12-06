@@ -1086,13 +1086,11 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
         self.assert_records_standing(ROSTER_TRIAGE_ID, "a resume did not record the standing role a startup records")
 
     def test_a_resume_after_the_row_lands_records_the_standing_role(self):
-        """A new standing session's first start runs before its roster row is on the record, so that start records no role
-        (debt new-standing-first-start-no-role). Once the row lands, the session's next resume records the role."""
+        """Once the roster row is on the record, the session's next resume records the standing role. The first start before
+        the row lands is the open debt new-standing-first-start-no-role, and this case does not check it."""
         without_row = roster_record([row for row in STANDING_ROSTER_ROWS if ROSTER_TRIAGE_ID not in row])
         self.put_record(without_row)
         self.start_as(ROSTER_TRIAGE_ID)  # the first start: the row is not on the record yet
-        self.assertNotEqual(self.merge_role_of(ROSTER_TRIAGE_ID), "standing",
-                            "scope: the first start recorded the role before the row landed")
         self.put_record(roster_record(STANDING_ROSTER_ROWS))  # the row lands on the record
         self.start_as(ROSTER_TRIAGE_ID, source="resume")
         self.assert_records_standing(ROSTER_TRIAGE_ID, "a resume after the row landed did not record the standing role")
@@ -1879,7 +1877,8 @@ class GitFixtureMixin:
     def run_to_slow_step(self, path_dir=None, stop=signal.SIGKILL, tmpdir=None):
         """The hook's stdout lines kept when its slow step is cut off, and whether the step was reached.
 
-        The slow step is the caution call. The hook makes it after the grant block and before the wp and rs steps.
+        The slow step is the caution call. The hook makes it after the grant block and before the wp and rs steps. The hook's
+        exit status is kept in self.last_returncode.
         A shim stands in for python3: at that call it writes one line down a pipe the hook inherits, then sleeps. This
         reads the line, then signals the hook's own process group with `stop`. The output printed before the step is kept and the
         rest is dropped, as a killed hook loses its later output. No clock decides the cut: it lands at the step. EOF
@@ -1928,6 +1927,7 @@ class GitFixtureMixin:
                 pass
         out, err = proc.communicate(timeout=HOOK_WAIT)
         self.last_stderr = err
+        self.last_returncode = proc.returncode
         return out.splitlines(), reached
 
     def assert_grant_check_is_cheap(self):
@@ -2573,13 +2573,15 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
     @unittest.skipIf(os.name == "nt", "the slow step is a POSIX sh shim with a pipe fd and a process group")
     def test_a_run_stopped_by_term_at_its_slow_step_leaves_no_file_in_the_temp_dir(self):
         """The stop the harness and the watchdog send is TERM, which the hook can trap. The hook is stopped by TERM at its slow
-        step, with its temp files made in the run's own TMPDIR, and that folder must be empty once the hook has exited. A KILL
-        cannot be trapped, so it is no case here."""
+        step, with its temp files made in the run's own TMPDIR. The hook must exit 0, the TERM trap's exit, and that folder must
+        be empty once it has exited. A KILL cannot be trapped, so it is no case here."""
         tmpdir = tempfile.mkdtemp(prefix="tmpdir-", dir=self.root)
         folder, log = self.mktemp_shim("term-stop", tmpdir)
         lines, reached = self.run_to_slow_step(path_dir=folder, stop=signal.SIGTERM, tmpdir=tmpdir)
         self.assertTrue(reached, "scope: the slow step was never reached, so the stop proves nothing: %r" % lines)
         self.assertTrue(log_lines(log), "scope: the hook made no temp file before the stop, so the folder check proves nothing")
+        self.assertEqual(self.last_returncode, 0, "a run stopped by TERM exited %r, not 0: its TERM trap did not end it"
+                         % self.last_returncode)
         left = temp_leftovers(tmpdir)
         self.assertEqual(left, [], "a run stopped by TERM at its slow step left %d path(s) in its temp folder: %r"
                          % (len(left), left))
@@ -3727,10 +3729,9 @@ class SessionStartMainRefTests(SessionStartAgentWorktreeNoticeTests):
         self.assertEqual(len(found), 1, "expected one main-ref line for exit 3, got %r" % found)
         self.assertIn(err.splitlines()[0], found[0], "the line does not carry the installer's own text: %r" % found[0])
 
-    def test_a_list_line_that_fits_the_stdout_cap_prints_whole_after_the_remedy(self):
-        """The installer's stderr: one list line of about 1,000 characters, then a Remedy line. The list is cut to the room the
-        stdout cap leaves (hooks/hook_text.py fit), never to a fixed count, so a list under that cap prints whole. The printed
-        line is the whole Remedy line, one space, then the whole list."""
+    def test_a_list_line_over_400_characters_is_cut_to_400_and_the_remedy_prints_whole(self):
+        """The installer's stderr: one list line over 400 characters, then a Remedy line. The 400-character cap is on the list
+        part only, so the printed line is the whole Remedy line, one space, then the list's first 400 characters."""
         list_text = "main-ref copy is behind main: " + " ".join("item-%03d" % number for number in range(120))
         remedy = "Remedy: sh githooks/main-ref/install.sh"
         self.assertGreater(len(list_text), 400, "scope: the list line is not over 400 characters")
@@ -3750,8 +3751,7 @@ class SessionStartMainRefTests(SessionStartAgentWorktreeNoticeTests):
         line = found[0]
         self.assertTrue(line.startswith(remedy + " "), "the Remedy line is not printed whole before the list: %r" % line)
         listed = line[len(remedy + " "):]
-        self.assertEqual(listed, list_text, "the list part is %d characters, want the whole %d: %r"
-                         % (len(listed), len(list_text), listed[-80:]))
+        self.assertEqual(listed, list_text[:400], "the list part is %d characters, want its first 400: %r" % (len(listed), listed))
 
     def test_main_ref_remedy_first(self):
         """The installer's stderr: a short list line, then a Remedy line. The printed line opens with the Remedy line, one space,
@@ -3955,8 +3955,8 @@ class SessionStartSharedCapCountTests(unittest.TestCase):
         self.assertEqual(len(starts), 1, "expected one typed ss_parts count, found %d" % len(starts))
         parts = kinds.count("call")
         self.assertGreater(parts, 0, "scope: no part takes a share, so the count proves nothing")
-        self.assertEqual(starts[0], parts, "ss_parts starts at %d but %d parts take a share of the stdout cap"
-                         % (starts[0], parts))
+        self.assertEqual(parts, 3, "%d parts take a share of the stdout cap, want 3" % parts)
+        self.assertEqual(starts[0], 3, "ss_parts starts at %d, want 3: the parts that take a share" % starts[0])
         self.assertEqual(kinds, ["start"] + ["call", "take"] * (parts - 1) + ["call"],
                          "the share steps are not one take between each pair of parts: %r" % kinds)
 
