@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-time port of the claude-settings open-work sheet into roadmap step files (owner ruling, 2026-12-05 18:04 CST).
+"""Ports the claude-settings open-work sheet into roadmap step files, for one run.
 
     port_open_work.py [--repo DIR] [--sheets-ref REF] [--steps-ref REF] [--list BUCKET] [--write CHECKOUT]
 
