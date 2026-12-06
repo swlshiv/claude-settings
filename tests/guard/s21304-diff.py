@@ -555,18 +555,22 @@ LOG_CHECKS_EXTRA.append((AGENT_OPENS_LABEL, agent_refusal_opens_with_rule_case))
 LOG_FAMILY[AGENT_OPENS_LABEL] = "push-delete"
 # The two-worktrees-one-branch log checks read the stand-in's call log. Each builds only its own fixture,
 # through decide's materialize_for, so a family run need not build every lazy fixture.
-TWO_OBSERVER_LABEL = "two-worktrees: the stand-in logs a worktree list read the guard makes today"
-TWO_LIST_ONCE_LABEL = "two-worktrees: the refused form reads the worktree list exactly once"
+TWO_OBSERVER_LABEL = "two-worktrees: the trace sees the worktree list read that worktree remove makes, with and without GIT_COMMON_DIR"
+TWO_LIST_ONCE_LABEL = "two-worktrees: the refused form reads the worktree list once under GIT_COMMON_DIR, and never from files"
 TWO_NO_LIST_LABEL = "two-worktrees: an unrelated git command reads no worktree list"
+TWO_PLAIN_LIST_LABEL = ("two-worktrees: checkout -B of a branch no worktree holds is allowed, with no location variable "
+                        "and no worktree list read")
 LOG_CHECKS_EXTRA.append((TWO_OBSERVER_LABEL, two_worktrees_observer_case))
 LOG_CHECKS_EXTRA.append((TWO_LIST_ONCE_LABEL, two_worktrees_reads_list_once_case))
 TWO_OWN_TREE_LABEL = "two-worktrees: the holder's own checkout -B x is no hit in the rule's own logic, from the holder's root"
 LOG_CHECKS_EXTRA.append((TWO_NO_LIST_LABEL, two_worktrees_unrelated_no_list_case))
 LOG_CHECKS_EXTRA.append((TWO_OWN_TREE_LABEL, two_worktrees_own_tree_case))
-for _label in (TWO_OBSERVER_LABEL, TWO_LIST_ONCE_LABEL, TWO_NO_LIST_LABEL, TWO_OWN_TREE_LABEL):
+LOG_CHECKS_EXTRA.append((TWO_PLAIN_LIST_LABEL, two_worktrees_plain_list_case))
+for _label in (TWO_OBSERVER_LABEL, TWO_LIST_ONCE_LABEL, TWO_NO_LIST_LABEL, TWO_OWN_TREE_LABEL, TWO_PLAIN_LIST_LABEL):
     LOG_FAMILY[_label] = TWO_RULE
 FIXTURELESS_CHECKS.update((two_worktrees_observer_case, two_worktrees_reads_list_once_case,
-                           two_worktrees_unrelated_no_list_case, two_worktrees_own_tree_case))
+                           two_worktrees_unrelated_no_list_case, two_worktrees_own_tree_case,
+                           two_worktrees_plain_list_case))
 # The route D2 worktree-list rows (s04342's WTF_LOG_CHECKS). Each builds its own clones, so each is fixtureless.
 for _label, _check in WTF_LOG_CHECKS:
     LOG_CHECKS_EXTRA.append((_label, _check))

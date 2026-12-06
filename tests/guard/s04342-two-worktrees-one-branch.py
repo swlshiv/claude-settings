@@ -125,9 +125,12 @@ sh("two-worktrees: switch --ignore-other-worktrees of a branch no worktree holds
 sh("two-worktrees: git -C <other> checkout -B x, where the holder holds x, is refused",
    VCS + " -C " + slash(TWACT) + " checkout -B x", "deny", TWO_RULE, cwd=TWACT)
 # A READ THAT FAILS REFUSES. The stand-in fails only the worktree list read, and `-B y` names no held
-# branch, so the refusal can only come from the failed read.
+# branch, so the refusal can only come from the failed read. GIT_COMMON_DIR is a git location variable, so route D2
+# gives no answer from files and the guard asks git: the failed read is then the list read. Without the variable the
+# files answer and the read never happens; that plain arm is the next case, and runs on every platform.
 stand_in_sh("two-worktrees: a failed worktree list read refuses, even for a branch no worktree holds",
-            VCS + " checkout -B y", "deny", TWO_RULE, cwd=TWACT, env_path=TWFAILSHIM + os.pathsep + GIT_PATH)
+            VCS + " checkout -B y", "deny", TWO_RULE, cwd=TWACT, env_path=TWFAILSHIM + os.pathsep + GIT_PATH,
+            env={"GIT_COMMON_DIR": os.path.join(TWBASE, ".git")})
 
 # THE CONTROLS. Each must pass now, before the rule is built, and after it.
 sh("two-worktrees: checkout -B of a branch no other worktree holds is allowed",
@@ -200,54 +203,88 @@ sh("two-worktrees: worktree add -f --detach, a forced detached add that takes no
    VCS + " worktree add -f --detach ../n2 x", "allow", cwd=TWACT)
 
 
-def _two_worktrees_calls(command, cwd):
-    """Run `command` through the guard with the logging stand-in on PATH. Returns (decision, reason, the
-    argv lines the stand-in logged for this one run)."""
-    log = os.path.join(TWLOGSHIM, "calls.log")
-    if os.path.exists(log):
-        os.remove(log)
-    decision, reason = decide({"raw": None, "tool": "Bash", "cwd": cwd, "session": None,
-                               "env_path": TWLOGSHIM + os.pathsep + GIT_PATH,
-                               "tool_input": {"command": command}})
-    calls = open(log, encoding="utf-8").read().splitlines() if os.path.exists(log) else []
-    return decision, reason, calls
+def _two_worktrees_starts(command, cwd, location=None):
+    """Run `command` through the guard with GIT_TRACE on, so each git start the guard makes is written to a trace
+    file. The count comes from the trace on every platform: no stand-in on PATH, so Windows runs it too. `location`
+    names the git location variables the run gets, as a case's env does; every other location variable is unset (None),
+    so the runner's own values never reach the run. Returns (decision, reason, the git subcommand of each start)."""
+    trace = os.path.join(ROOT, "two-trace-%s.log" % uuid.uuid4().hex)
+    env = {name: None for name in GIT_ENV_NAMES}
+    env.update(location or {})
+    env["GIT_TRACE"] = trace
+    decision, reason = decide({"raw": None, "tool": "Bash", "cwd": cwd, "session": None, "env_path": None,
+                               "tool_input": {"command": command}, "env": env})
+    return decision, reason, _rolemark_git_calls(trace)
+
+
+def _list_starts(starts):
+    """The git starts that read the worktree list."""
+    return [call for call in starts if call.startswith("worktree list")]
 
 
 def two_worktrees_reads_list_once_case():
-    """The refused form reads the worktree list exactly once, the one read the rule makes. The check goes red
-    on the old code because it reads no list at all, and the stand-in shows that it can see one."""
-    if os.name == "nt":
-        return SKIP, NO_STAND_IN
-    decision, _reason, calls = _two_worktrees_calls(VCS + " checkout -B x", TWACT)
-    listed = [line for line in calls if "worktree list" in line]
-    if len(listed) == 1:
-        return True, "checkout -B of a held branch reads the worktree list once"
-    return False, "checkout -B x reads the worktree list %d time(s), want exactly 1 (decision %s, calls %r)" % (
-        len(listed), decision, calls[:4])
+    """The refused form reads the worktree list exactly once when a git location variable (GIT_COMMON_DIR) makes the
+    files give no answer, and never from files (route D2). Both arms are refused, so the rule holds either way. The
+    located arm fails if a mutant drops the one read, and the plain arm fails if a mutant adds one."""
+    common = os.path.join(TWBASE, ".git")
+    decision, _reason, starts = _two_worktrees_starts(VCS + " checkout -B x", TWACT, {"GIT_COMMON_DIR": common})
+    listed = _list_starts(starts)
+    if decision != "deny" or len(listed) != 1:
+        return False, "located arm: checkout -B x (a held branch) gave %s with %d worktree list read(s), want deny and 1 (calls %r)" % (
+            decision, len(listed), starts[:4])
+    decision, _reason, starts = _two_worktrees_starts(VCS + " checkout -B x", TWACT)
+    listed = _list_starts(starts)
+    if decision != "deny" or listed:
+        return False, "plain arm: checkout -B x (a held branch) gave %s with %d worktree list read(s), want deny and 0 (calls %r)" % (
+            decision, len(listed), starts[:4])
+    return True, "checkout -B of a held branch reads the worktree list once with GIT_COMMON_DIR set, and never from files"
 
 
 def two_worktrees_observer_case():
-    """The stand-in sees a worktree list read that the guard makes today: `worktree remove` reads the list on the
-    old code. Green there, so the empty log of an unrelated command means no read, not a blind stand-in."""
-    if os.name == "nt":
-        return SKIP, NO_STAND_IN
-    _decision, _reason, calls = _two_worktrees_calls(VCS + " worktree remove " + slash(TWHOLD), TWBASE)
-    if any("worktree list" in line for line in calls):
-        return True, "the stand-in logs the worktree list the guard reads for worktree remove"
-    return False, "worktree remove logged no worktree list, so the stand-in cannot see the guard's reads: %r" % (
-        calls[:4],)
+    """The trace sees the worktree list read that `worktree remove` makes. The read is git's own (the lock check in
+    guard_core reads the list with git, not through clone_worktrees), so it shows with no location variable and with
+    GIT_COMMON_DIR set alike: one start each. Green there, so an empty trace of an unrelated command means no read, not a
+    blind sensor."""
+    common = os.path.join(TWBASE, ".git")
+    _decision, _reason, starts = _two_worktrees_starts(VCS + " worktree remove " + slash(TWHOLD), TWBASE,
+                                                       {"GIT_COMMON_DIR": common})
+    listed = _list_starts(starts)
+    if len(listed) != 1:
+        return False, "located arm: worktree remove read the worktree list %d time(s), want 1 (calls %r)" % (
+            len(listed), starts[:4])
+    _decision, _reason, starts = _two_worktrees_starts(VCS + " worktree remove " + slash(TWHOLD), TWBASE)
+    listed = _list_starts(starts)
+    if len(listed) != 1:
+        return False, "plain arm: worktree remove read the worktree list %d time(s), want 1 (calls %r)" % (
+            len(listed), starts[:4])
+    return True, "the trace sees the one worktree list read worktree remove makes, with and without GIT_COMMON_DIR"
 
 
 def two_worktrees_unrelated_no_list_case():
-    """An unrelated git command reads no worktree list. The observer case above proves the stand-in sees reads."""
-    if os.name == "nt":
-        return SKIP, NO_STAND_IN
+    """An unrelated git command reads no worktree list, with or without a location variable. The located arm is the
+    one that shows a read: with GIT_COMMON_DIR set, a read the files would have hidden becomes a git start."""
+    common = os.path.join(TWBASE, ".git")
     for command in (VCS + " status", VCS + " switch -c z"):
-        _decision, _reason, calls = _two_worktrees_calls(command, TWACT)
-        listed = [line for line in calls if "worktree list" in line]
-        if listed:
-            return False, "%s read the worktree list: %s" % (command, listed[0])
-    return True, "a plain status and a new-branch switch read no worktree list"
+        for location in ({"GIT_COMMON_DIR": common}, None):
+            _decision, _reason, starts = _two_worktrees_starts(command, TWACT, location)
+            listed = _list_starts(starts)
+            if listed:
+                return False, "%s (location %s) read the worktree list: %s" % (
+                    command, "GIT_COMMON_DIR" if location else "none", listed[0])
+    return True, "a plain status and a new-branch switch read no worktree list, with or without GIT_COMMON_DIR"
+
+
+def two_worktrees_plain_list_case():
+    """A checkout -B of a branch no worktree holds, with no location variable: the files give the list, so the call
+    reads no worktree list, and the rule allows it. This is the plain arm of the failed-read case above. It runs on
+    every platform, since its count comes from the trace."""
+    decision, _reason, starts = _two_worktrees_starts(VCS + " checkout -B y", TWACT)
+    listed = _list_starts(starts)
+    if decision != "allow" or listed:
+        return False, "checkout -B y (no branch held) gave %s with %d worktree list read(s), want allow and 0 (calls %r)" % (
+            decision, len(listed), starts[:4])
+    return True, "checkout -B of a branch no worktree holds is allowed with no worktree list read (%d git start(s) in all)" % (
+        len(starts),)
 
 
 def two_worktrees_own_tree_case():
@@ -325,6 +362,23 @@ def _wtf_admin(folder):
     return got.stdout.strip()
 
 
+def _wtf_pair(name):
+    """A primary `name` on main with one linked worktree `<name>-wa` on branch wa. Returns (primary, linked)."""
+    primary = os.path.join(WTF, name)
+    make_repo(primary, {"f.txt": name + "\n"})
+    linked = _wtf_add(primary, os.path.join(WTF, name + "-wa"), "wa")
+    return primary, linked
+
+
+def _wtf_git_file(path, what):
+    """Read one file git wrote, for a row that rewrites it. A read that fails stops the run: the row would prove nothing."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+    except OSError as exc:
+        sys.exit("fixture setup failed in _wtf_build: cannot read %s %r: %s" % (what, path, exc))
+
+
 def _wtf_build():
     """The clones the rows read, built once under WTF. git confirms each layout it needs, so a row never passes on a
     clone that is not what its name says. Keys: the checkouts by name, and `rt` (None when git takes no reftable)."""
@@ -377,6 +431,70 @@ def _wtf_build():
         layouts["rtwt"] = _wtf_add(rt, os.path.join(WTF, "rt-wt"), "rtwt")
     else:
         layouts["rt"] = None
+    # The layouts below each name one guard of the list fallback, and no other. Each is built here, so a row reads
+    # what its name says, and git confirms the state the row needs (scope) when the row runs.
+    bflag = os.path.join(WTF, "bflag")  # a primary whose own config sets core.bare true, and no other bare key
+    make_repo(bflag, {"f.txt": "b\n"})
+    cfg_path = os.path.join(bflag, ".git", "config")
+    _wtf_rewrite(cfg_path, _wtf_git_file(cfg_path, "config").replace("[core]\n", "[core]\n\tbare = true\n", 1)
+                 .replace("\tbare = false\n", ""))
+    layouts["bflag"] = bflag
+    layouts["bflag-wt"] = _wtf_add(bflag, os.path.join(WTF, "bflag-wt"), "bw")
+    sepwt = os.path.join(WTF, "sepgit-wt")  # a checkout whose git directory sits beside it, named not .git
+    sepdir = os.path.join(WTF, "sepgit.gitdir")
+    os.makedirs(sepwt, exist_ok=True)
+    if run_vcs(sepwt, "init", "-q", "-b", "main", "--separate-git-dir", sepdir, ".").returncode != 0:
+        sys.exit("fixture setup failed in _wtf_build: git init --separate-git-dir failed in %r" % sepwt)
+    write(os.path.join(sepwt, "f.txt"), "s\n")
+    run_vcs(sepwt, "add", "-A")
+    if run_vcs(sepwt, *IDENT, "commit", "-q", "-m", "first").returncode != 0:
+        sys.exit("fixture setup failed in _wtf_build: the first commit in %r failed" % sepwt)
+    layouts["sepgit-wt"] = sepwt
+    layouts["sepgit"] = sepdir
+    cfgwt = os.path.join(WTF, "cfgwt")  # extensions.worktreeConfig on; cfgwt-b's config.worktree sets core.worktree
+    make_repo(cfgwt, {"f.txt": "c\n"})
+    layouts["cfgwt"] = cfgwt
+    layouts["cfgwt-a"] = _wtf_add(cfgwt, os.path.join(WTF, "cfgwt-a"), "ca")
+    layouts["cfgwt-b"] = _wtf_add(cfgwt, os.path.join(WTF, "cfgwt-b"), "cb")
+    if run_vcs(cfgwt, "config", "extensions.worktreeConfig", "true").returncode != 0:
+        sys.exit("fixture setup failed in _wtf_build: git config extensions.worktreeConfig failed in %r" % cfgwt)
+    elsewhere = os.path.join(WTF, "cfgwt-elsewhere").replace("\\", "/")
+    write(os.path.join(_wtf_admin(layouts["cfgwt-b"]), "config.worktree"), "[core]\n\tworktree = %s\n" % elsewhere)
+    rtv = os.path.join(WTF, "rtv")  # a reftable repository whose HEAD files are rewritten to name valid branches
+    os.makedirs(rtv, exist_ok=True)
+    if run_vcs(rtv, "init", "-q", "-b", "main", "--ref-format=reftable", ".").returncode == 0:
+        write(os.path.join(rtv, "f.txt"), "v\n")
+        run_vcs(rtv, "add", "-A")
+        if run_vcs(rtv, *IDENT, "commit", "-q", "-m", "first").returncode != 0:
+            sys.exit("fixture setup failed in _wtf_build: the first commit in %r failed" % rtv)
+        layouts["rtv"] = rtv
+        layouts["rtvwt"] = _wtf_add(rtv, os.path.join(WTF, "rtv-wt"), "rtvwt")
+        _wtf_rewrite(os.path.join(rtv, ".git", "HEAD"), "ref: refs/heads/main\n")
+        _wtf_rewrite(os.path.join(_wtf_admin(layouts["rtvwt"]), "HEAD"), "ref: refs/heads/rtvwt\n")
+    else:
+        layouts["rtv"] = None
+    for name in ("gdfno", "gdfrel", "gdfmulti"):  # a linked worktree whose gitdir file is rewritten, one form each
+        primary, linked = _wtf_pair(name)
+        layouts[name], layouts[name + "-wa"] = primary, linked
+    gdfno_gd = os.path.join(_wtf_admin(layouts["gdfno-wa"]), "gitdir")
+    original = _wtf_git_file(gdfno_gd, "gitdir").strip()
+    _wtf_rewrite(gdfno_gd, original[:-len("/.git")] + "\n")  # the path without its /.git
+    gdfrel_gd = os.path.join(_wtf_admin(layouts["gdfrel-wa"]), "gitdir")
+    relative = os.path.relpath(os.path.join(layouts["gdfrel-wa"], ".git"), _wtf_admin(layouts["gdfrel-wa"]))
+    _wtf_rewrite(gdfrel_gd, relative.replace("\\", "/") + "\n")  # relative to the admin folder, as git reads it
+    gdfmulti_gd = os.path.join(_wtf_admin(layouts["gdfmulti-wa"]), "gitdir")
+    once = _wtf_git_file(gdfmulti_gd, "gitdir").strip()
+    _wtf_rewrite(gdfmulti_gd, once + "\n" + once + "\n")  # two lines, the second ending /.git: the reader's "\n" check
+    for name in ("hdbad", "hdname", "hdremote"):  # a linked worktree or a primary whose HEAD names no valid branch
+        primary, linked = _wtf_pair(name)
+        layouts[name], layouts[name + "-wa"] = primary, linked
+    _wtf_rewrite(os.path.join(_wtf_admin(layouts["hdbad-wa"]), "HEAD"), "garbage\n")
+    _wtf_rewrite(os.path.join(_wtf_admin(layouts["hdname-wa"]), "HEAD"), "ref: refs/heads/a..b\n")
+    _wtf_rewrite(os.path.join(layouts["hdremote"], ".git", "HEAD"), "ref: refs/remotes/origin/x\n")
+    noobj = os.path.join(WTF, "noobj")  # a repository whose object store is gone: git lists nothing
+    make_repo(noobj, {"f.txt": "n\n"})
+    _wtf_remove(os.path.join(noobj, ".git", "objects"))
+    layouts["noobj"] = noobj
     layouts["cw"] = _cdf_build()["core-worktree"]  # D1's layout: core.worktree set on a primary
     _WTF.update(layouts)
     return _WTF
@@ -507,6 +625,28 @@ WTF_FALLBACK = (
     ("core.worktree set", "cw", [("cw", "refs/heads/main")], None),
     ("a linked worktree whose gitdir file is removed, so git drops it", "gdm", [("gdm", "refs/heads/main")], None),
     ("a linked worktree whose HEAD names refs/remotes, not refs/heads", "hs-h", [("hs-h", "refs/remotes/origin/x")], None),
+    ("a checkout whose own config sets core.bare true, read from its linked worktree", "bflag-wt",
+     [("bflag-wt", "refs/heads/bw")], None),
+    ("a separate git directory not named .git, the checkout beside it", "sepgit-wt", [("sepgit", "refs/heads/main")], None),
+    ("a config.worktree that sets core.worktree in a sibling worktree", "cfgwt-a",
+     [("cfgwt-a", "refs/heads/ca"), ("cfgwt-b", "refs/heads/cb")], None),
+    ("a linked worktree whose gitdir file has no /.git suffix", "gdfno",
+     [("gdfno", "refs/heads/main"), ("gdfno-wa", "refs/heads/wa")], None),
+    ("a linked worktree whose gitdir file is relative to its admin folder", "gdfrel",
+     [("gdfrel", "refs/heads/main"), ("gdfrel-wa", "refs/heads/wa")], None),
+    ("a linked worktree whose gitdir file has two lines, the second ending /.git", "gdfmulti",
+     [("gdfmulti", "refs/heads/main")], None),
+    ("a linked worktree whose HEAD is neither a ref nor an id", "hdbad",
+     [("hdbad", "refs/heads/main"), ("hdbad-wa", None)], None),
+    ("a linked worktree whose HEAD names a branch git refuses", "hdname",
+     [("hdname", "refs/heads/main"), ("hdname-wa", None)], None),
+    ("a primary whose HEAD names refs/remotes", "hdremote",
+     [("hdremote", "refs/remotes/origin/x"), ("hdremote-wa", "refs/heads/wa")], None),
+)
+# THE REFUSED ROWS. Git gives no list for the checkout (its object store is gone), so the reader must give none as well,
+# and must ask git to find that out. A reader that answers from files would name a list git does not give.
+WTF_REFUSED = (
+    ("a repository whose object store is gone, git gives no list", "noobj"),
 )
 
 
@@ -542,6 +682,37 @@ def wtf_reftable_fallback_case():
                          [(build["rt"], "refs/heads/main"), (build["rtwt"], "refs/heads/rtwt")])
 
 
+def _wtf_refused_check(row, where):
+    """The check of one refused row: git gives no list for `where`, and the reader gives none too. git dies in its
+    repository setup here, before its trace line, so no start is counted; the answer is the evidence."""
+    def check():
+        build = _wtf_build()
+        with _cdf_env():
+            want = _wtf_git_list(build[where])
+            answer, _starts = _wtf_read(build[where])
+        if want is not None:
+            return False, "%s: scope: git gives a list for %r, want none, so the row proves nothing" % (row, where)
+        if answer is not None:
+            return False, "%s: the reader gave %s, git gives none" % (row, _wtf_show(answer))
+        return True, "%s: the reader gives none, as git does" % row
+    return check
+
+
+def wtf_reftable_valid_case():
+    """A reftable repository whose HEAD files are rewritten to name valid branches. git ignores those files, so the
+    reader would answer from them unless the refstorage check sends it to git. The row checks the config names
+    reftable, then that git's list is the answer, with a git start counted."""
+    build = _wtf_build()
+    if build["rtv"] is None:
+        return SKIP, "git does not take --ref-format=reftable here, so the reftable row cannot be built"
+    with _cdf_env():
+        storage = run_vcs(build["rtv"], "config", "--get", "extensions.refstorage").stdout.strip()
+    if storage != "reftable":
+        return False, "scope: extensions.refstorage reads %r in the reftable repository, want reftable" % storage
+    return _wtf_fallback("a reftable repository whose HEAD files name valid branches", build["rtv"],
+                         [(build["rtv"], "refs/heads/main"), (build["rtvwt"], "refs/heads/rtvwt")])
+
+
 # THE REGISTRY. s21304 appends each (label, check) beside the TWO_* checks, sets its family and marks it fixtureless.
 WTF_LOG_CHECKS = (
     tuple(("two-worktrees: list from files, %s, the reader gives git's list and makes no git start" % row,
@@ -550,6 +721,10 @@ WTF_LOG_CHECKS = (
              _wtf_fall_check(row, where, holds, env)) for row, where, holds, env in WTF_FALLBACK)
     + (("two-worktrees: list fallback to git, a reftable repository, the reader asks git and gives git's list",
         wtf_reftable_fallback_case),)
+    + (("two-worktrees: list fallback to git, a reftable repository whose HEAD files name valid branches, the reader asks git",
+        wtf_reftable_valid_case),)
+    + tuple(("two-worktrees: list refused as git refuses, %s, the reader gives none" % row,
+             _wtf_refused_check(row, where)) for row, where in WTF_REFUSED)
 )
 
 # =========================================================================== 1b. the pointer HEAD
