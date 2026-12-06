@@ -1856,11 +1856,15 @@ class StalledStep(UpkeepFixture):
                          "the stray space still names c2's lane, so c2 is not stalled")
 
     def test_valid_paused_field_exits_0_and_lists_the_step_as_paused(self):
-        self.commit_step("c2", status="doing", order=2, paused=self.PAUSE)
+        self.commit_step("c2", status="doing", order=2, title="Paused title c2", paused=self.PAUSE)
         self.publish(sessions=[], items=[])
         page, out = self.build_from_main("--live", str(self.live))
         stalled = self.stalled_block(page)
-        self.assertIn("c2", stalled["paused"], "a valid paused step is listed in paused")
+        paused = stalled["paused"]
+        self.assertTrue(paused and isinstance(paused[0], dict), "paused rows are not objects: %r" % (paused,))
+        self.assertEqual(paused, [{"id": "c2", "title": "Paused title c2", "why": self.PAUSE["why"],
+                                   "decides": self.PAUSE["decides"], "at": self.PAUSE["at"]}],
+                         "a paused row lacks its id, title or pause details")
         self.assertEqual(stalled["steps"], [], "a paused step is not stalled, and a known read lists [] for none")
         self.assertEqual(self.stalled_lines(out), [])
 
