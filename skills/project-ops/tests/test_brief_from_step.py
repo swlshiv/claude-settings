@@ -43,6 +43,7 @@ TITLE = "Fill the lane brief from a step file"
 WHY = "Hand-written briefs drop the owner's rulings, so lanes rebuild decided work."
 SOURCE = "page item 412, Nov 13"
 GRANT = "Grant: <owner words>, <time>"
+GRANT_WHY = "Grant: opus for the lane, owner, 10:05 CST."  # a grant line a step's Why holds: a lane's brief prints it
 FILES_MARKER = "<coordinator names the files>"
 CHECK_MARKER = "<coordinator names the check that proves done>"
 PARAPHRASE = "(paraphrase, no owner quote)"
@@ -612,6 +613,20 @@ class FixedLayout(BriefCase):
         files = section(done.stdout, "Files")
         self.assertIsNotNone(files, "the brief has no ## Files section")
         self.assertIn(PLAIN_FILE, files, "--files %s is not under the Files heading" % PLAIN_FILE)
+
+    def test_role_brief_drops_the_lane_grant_line_that_the_step_why_holds(self):
+        # The lane's brief prints the grant line from the step's Why (control). No other role's brief prints it.
+        repo = self.make_repo(step=step_doc(why=WHY + "\n" + GRANT_WHY))
+        lane = cli(*role_args(repo, "lane"))
+        self.assertEqual(lane.returncode, 0, "control: the lane brief did not exit 0 (exit %d)" % lane.returncode)
+        self.assertIn(GRANT_WHY, lane.stdout, "control: the lane brief does not print the grant line from Why")
+        for role in ROLES:
+            with self.subTest(role=role):
+                done = cli(*role_args(repo, role, "--prior-work", PRIOR))
+                self.assertEqual(done.returncode, 0, "--role %s did not exit 0 (exit %d): %s"
+                                 % (role, done.returncode, done.stderr.strip()))
+                self.assertNotIn(GRANT_WHY, done.stdout,
+                                 "the %s brief prints the lane's grant line from the step's Why" % role)
 
 
 class TemplateTail(unittest.TestCase):
