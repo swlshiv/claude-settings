@@ -36,7 +36,8 @@ Plan picks of the Roles lane, not owner words. The owner has not confirmed them.
 - Grant words. `in service <name>` grants every session. `in service here <name>` grants this session and its agents. `in service off <name>` ends that grant. `in service off` ends every grant.
 - The words never start with `override`, so no override form reads them. Only an owner-typed prompt grants. The gates are the plain asks' gates.
 - A name is one guard rule id or one hook file name.
-- Veto at grant time. These names never go in service: `load-brake` (the load brake), `handoff-unread` (the refusal for an unread handoff after compaction), `precompact_handoff.py` (the hook that builds the handoff before compaction), `reread_check.py` (the hook that checks the handoff is re-read), `local_time.py` (the clock and prompt hook), `rm_prompt_answer.py` (the hook that answers guarded delete prompts) and `guard-crash` (the refusal after a guard crash). A hook grants only when it lifts through `refuse()`. Any other hook grants nothing.
+- Veto. The names that never go in service are the ones in `SERVICE_NEVER`, in the override hook. That constant is the one list. The veto runs at grant time on the name, and again at lift time on the refusal's rule id. Its names include `load-brake` (the load brake), `guard-crash` (the refusal after a guard crash), `local_time.py` (the clock and prompt hook) and `rm_prompt_answer.py` (the hook that answers guarded delete prompts), and the pre-compact handoff family below. A hook grants only when it lifts through `refuse()`. Any other hook grants nothing.
+- Pre-compact handoff family. Plan pick of the Roles lane, not an owner word. The family never goes in service, by hook file or by rule id. It is `compaction-audit`, the rules whose id begins `handoff-` (`handoff-unread` is the refusal for an unread handoff after compaction), and the hook files `precompact_handoff.py` (the hook that builds the handoff before compaction) and `reread_check.py` (the hook that checks the handoff is re-read). A `guard.py` grant lifts none of them. The constant decides; this bullet only names the family.
 - A rule id grants only when a guard emits it. A hook name grants only when settings.json wires it.
 - No recent refusal is needed to grant. Unlike `override <rule-id>`, which needs one (decision `owner-override`).
 - Only refusals made through `refuse()` are covered. A hook that blocks without it gets no lift. The follow-up step `in-service-hooks-without-refuse` covers those hooks.
@@ -46,7 +47,7 @@ Plan picks of the Roles lane, not owner words. The owner has not confirmed them.
 Build facts that differ from the picks, read from the code on branch `in-service-build`:
 
 - The rule form accepts only ids that the rule audit's `emitted_rule_ids` lists. That list reads the guard files and the config watch hook. So `in service prose-judge` is refused ("no guard emits that rule id"), and `in service prose_judge.py` works.
-- A hook grant lifts each refusal that hook makes. The lift notice then names both the rule and the hook: `in service: <rule>` and `in service: <hook>`.
+- A hook grant lifts each refusal that hook makes, except one whose rule id is in `SERVICE_NEVER`. The lift notice then names both the rule and the hook: `in service: <rule>` and `in service: <hook>`.
 - A grant for every session and a `here` grant for one name share one file. The last typed wins.
 - Each grant and each end prints one context line. Each lift writes one guard.log line, `in-service`, and prints `in service: <name>` in additionalContext. A file that cannot be read is no grant: the refusal stands and the log gets `in-service-unread`.
 
