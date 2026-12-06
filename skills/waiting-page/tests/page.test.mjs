@@ -2784,11 +2784,11 @@ test("a Send on the open page moves no card and no New reply mark", async (t) =>
 test("a step updated after the last visit draws open, and its row says Updated since your last visit", async (t) => {
   const steps = stepsOf([["c1", "v2", 1, "active"], ["a2", "v2", 2, "todo"]]);
   steps.a2.updatedAt = REPLIED_AT;
-  const page = await open(t, { pageHtml: phasePage(steps), storage: VISIT }); if (!page) return;
-  await assertBaked(page, steps);
+  const page = await open(t, { pageHtml: mergedPage(), storage: VISIT, dbExtra: { steps } }); if (!page) return;
   await openStatus(page);
+  await assertSeeded(page, steps);
   const row = page.locator('button[data-row="a2"]');
-  await need(row, "the step a2 has no row in the phase list");
+  await need(row, "the step a2 has no row in Open items");
   assert.equal(await row.getAttribute("aria-expanded"), "true", "a2 draws closed though it was updated after the last visit");
   assert.match(await page.locator("#s-a2").getAttribute("class"), /\bopen\b/, "a2's row does not carry the open class");
   const label = await row.getAttribute("aria-label");
@@ -2798,11 +2798,11 @@ test("a step updated after the last visit draws open, and its row says Updated s
 // A step updated before the last visit stays closed, with no Updated words.
 test("a step updated before the last visit stays closed, with no Updated words", async (t) => {
   const steps = stepsOf([["c1", "v2", 1, "active"], ["a2", "v2", 2, "todo"]]);
-  const page = await open(t, { pageHtml: phasePage(steps), storage: VISIT }); if (!page) return;
-  await assertBaked(page, steps);
+  const page = await open(t, { pageHtml: mergedPage(), storage: VISIT, dbExtra: { steps } }); if (!page) return;
   await openStatus(page);
+  await assertSeeded(page, steps);
   const row = page.locator('button[data-row="a2"]');
-  await need(row, "the step a2 has no row in the phase list");
+  await need(row, "the step a2 has no row in Open items");
   assert.equal(await row.getAttribute("aria-expanded"), "false", "a2 draws open though it was last updated before the visit");
   assert.doesNotMatch(await row.getAttribute("aria-label"), /Updated since your last visit/, "a2's row names an update before the visit");
 });
@@ -2834,14 +2834,14 @@ test("a reload that keeps storage drops the first load's marks: the card and the
   const it = repliedCard();
   const steps = stepsOf([["c1", "v2", 1, "active"], ["a2", "v2", 2, "todo"]]);
   steps.a2.updatedAt = REPLIED_AT;
-  const page = await open(t, { pageHtml: phasePage(steps), items: [it], answers: answerOf(it, "a", { note: "Kept the red one." }), storage: VISIT, keepStorage: true, clock: LOAD_AT }); if (!page) return;
+  const page = await open(t, { pageHtml: mergedPage(), dbExtra: { steps }, items: [it], answers: answerOf(it, "a", { note: "Kept the red one." }), storage: VISIT, keepStorage: true, clock: LOAD_AT }); if (!page) return;
   const fold = card(page, it).locator("button.unfold");
   await need(fold, `No. ${it.n} has no fold control on the first load`);
   assert.equal(await fold.getAttribute("aria-expanded"), "true", "the first load does not open the reply card");
   assert.equal(await markName(page, it), NEW_MARK, `the first load draws no New reply mark on No. ${it.n}`);
   await openStatus(page);
   const row = page.locator('button[data-row="a2"]');
-  await need(row, "the step a2 has no row in the phase list");
+  await need(row, "the step a2 has no row in Open items");
   assert.equal(await row.getAttribute("aria-expanded"), "true", "the first load does not open the updated step");
   // The reload runs the page's load again, with the visit the first load wrote (storage is kept, not reset).
   await page.reload();
@@ -7083,7 +7083,7 @@ test("an option whose links is a string, not a list, renders with no page error 
 // ---------------------------------------------------------------- one page: the Status tab (lane c136)
 // The roadmap data block is built by skills/roadmap/build.py --block and spliced into PAGE by
 // skills/waiting-page/splice.py, as the writer republishes it (tests/merged_page.py does both).
-// The status panel reads only window.ROADMAP_DATA, never the artifact database.
+// The status panel reads window.ROADMAP_DATA and its steps' rows, never the roadmap's topics or meta docs in the database.
 
 const MERGED = path.join(HERE, "merged_page.py");
 function mergedPage(...flags) {
@@ -7251,6 +7251,7 @@ test("a 20 KB open note is drawn whole in Open items: no Show all control, and i
   await openStatus(page);
   const row = page.locator('section[aria-label="Open items"] li').filter({ hasText: "Noted step" });
   assert.equal(await row.count(), 1, "the noted step is not drawn in Open items");
+  await row.locator("button.orow").click(); // a closed row hides its note: innerText reads only what the open row draws
   assert.match(await row.innerText(), /END-OF-NOTE/, "the note is cut short: its last words are not drawn");
   assert.equal(await row.getByRole("button", { name: /Show all/ }).count(), 0, "the note has a Show all control");
 });
@@ -7271,12 +7272,10 @@ function phasePage(steps, phases = {}) {
   assert.ok(steps.c1, "the fixture names no c1: make_repo would add its own cleanup step c1");
   return mergedPage("--data", JSON.stringify({ steps, meta: { phases } }));
 }
-// Each step's phase, id to phase, null where the step has none. Fixture and baked data are compared in this form.
-const phaseOf = (steps) => Object.fromEntries(Object.entries(steps).map(([id, s]) => [id, s.phase ?? null]));
-// Before any phase is asked about: the build bakes every fixture step under the fixture's phase, so a red below is the page's.
-async function assertBaked(page, steps) {
-  const baked = await page.evaluate(() => Object.fromEntries(Object.entries(window.ROADMAP_DATA.steps).map(([id, s]) => [id, s.phase ?? null])));
-  assert.deepEqual(baked, phaseOf(steps), "the roadmap build did not bake the fixture's steps under their phases, so the page is not the one the case set up");
+// Once the Status tab is open: each fixture step is a database row that Open items draws, so a red below is the page's.
+// The block bakes the open count only (ROADMAP_DATA = {open, read}), so the steps are seeded through dbExtra.
+async function assertSeeded(page, steps) {
+  for (const id of Object.keys(steps)) await openItemRow(page, id);
 }
 
 // ---------------------------------------------------------------- the Status tab's Work in progress section (stalled, paused, in progress)
@@ -7299,10 +7298,14 @@ function stalledFixture() {
   return steps;
 }
 const stalledPage = (stalled) => withStalled(phasePage(stalledFixture()), stalled);
-// The built page for the section: the fixture's steps, and a live file whose two lanes are a4 and d6.
+// The built page for the section: the fixture's steps, and a live file whose two lanes are a4 and d6. The live file is read
+// now (the build is a child process on the real clock, so a fixed readAt would be stale), with a sessions list: a4 and d6
+// have a running session row of this repo (--github names it), so the stalled part is read and only c1, a2 and a5 are stalled.
 const LANE_THREADS = [{ title: "Lane: a4", state: "working", step: "a4" }, { title: "Lane: d6", state: "working", step: "d6" }];
+const LANE_SESSIONS = ["a4", "d6"].map((s) => ({ id: "session_" + s, session_status: "SESSION_STATUS_RUNNING", tags: ["cs-repo:owner/fixture", "cs-step:" + s] }));
 const wipPage = () => mergedPage("--data", JSON.stringify({ steps: stalledFixture(), meta: { phases: {} } }),
-  "--live", JSON.stringify({ readAt: LIVE_READ, threads: LANE_THREADS, pulls: [] }));
+  "--live", JSON.stringify({ readAt: new Date().toISOString(), sessions: LANE_SESSIONS, threads: LANE_THREADS, pulls: [] }),
+  "--github", "owner/fixture");
 const wip = (page) => page.locator('section[aria-label="Work in progress"]');
 // The section, or a failed count that names the cause: a page with no section never reaches a row read.
 async function wipSection(page) {
