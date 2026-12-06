@@ -619,7 +619,7 @@ class Cli(BriefCase):
     def test_plan_role_prints_the_premise_form_and_exits_0(self):
         # A plan's brief prints the premise form of decision premise-format: a line with its Source: and its Checked.
         repo = self.make_repo(step=step_doc())
-        done = cli(*role_args(repo, "plan"))
+        done = cli(*role_args(repo, "plan", "--prior-work", PRIOR))
         self.assertEqual(done.returncode, 0, "--role plan did not exit 0 (exit %d): %s"
                          % (done.returncode, done.stderr.strip()))
         self.assertTrue(has_premise_line(done.stdout), "the plan brief prints no premise-form line with Source: and Checked")
@@ -739,7 +739,7 @@ class FixedLayout(BriefCase):
     def test_plan_premise_line_prints_only_in_the_plan_brief(self):
         # The plan's premise line is the control: the plan brief prints it. No other role's brief does.
         repo = self.make_repo(step=step_doc())
-        plan = cli(*role_args(repo, "plan"))
+        plan = cli(*role_args(repo, "plan", "--prior-work", PRIOR))
         self.assertEqual(plan.returncode, 0, "control: the plan brief did not exit 0 (exit %d)" % plan.returncode)
         self.assertTrue(has_premise_line(plan.stdout), "control: the plan brief prints no premise-form line")
         for role in ROLES:
