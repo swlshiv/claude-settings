@@ -28,8 +28,8 @@ a turn end in these cases:
     pass unchecked and a systemMessage says so;
   - an open page item (`[page] -> page:<n>`: the owner answers waiting-page item n; checked in
     every block that holds one, burst or not; a `[closed]` one is never checked) has a home that is not
-    `page:<digits>`, or the session's transcript shows no send after the owner's message: send_message
-    or SendMessage naming n as a whole token, or an ArtifactData set, update or batch whose input has
+    `page:<digits>`, or the session's transcript shows no send after the owner's message: a send tool (SEND_TOOLS)
+    naming n as a whole token, or an ArtifactData set, update or batch whose input has
     key n equal to the item number under collection `items` (Pages; lint/_transcript.py reads the
     transcript). The k-th block with text T anchors to the k-th owner record with text T, line ends made
     the same. Owner records are user records and queued_command attachments (_transcript.owner_text):
@@ -40,7 +40,7 @@ a turn end in these cases:
     the home is read as a ruling home is (home_path): a matching pair of backticks or quotes comes off,
     a `#anchor` drops, a trailing `:,;.` strips; then each part must match `[A-Za-z0-9._-]+`, else the
     home is malformed and blocks; checked in every block that holds one, burst or not; a `[closed]` one is never checked) has no send after the owner's
-    message: send_message or SendMessage whose message names `<owner>/<name>` as a whole token, without
+    message: a send tool (SEND_TOOLS) whose message names `<owner>/<name>` as a whole token, without
     case (REPO_HOME, _names_repo). A sentence period or a URL path after the name still counts;
     `acme/widgets.v2` and `acme/widgets-x` are other names. It needs no handoff id. It shares the
     transcript read and the anchoring of the page check (Pages.sent takes the proof). Its stand-down systemMessage reads
@@ -983,8 +983,8 @@ def page_problem(item_id, rest, text, k, stamp, pages, homes=None):
                 " `items` with no out_dir); then end the turn again"
                 % (item_id, n, branch, n, folder, branch, n))
     return ("%s [page] page:%s: the transcript shows no send of the owner's ruling to the page writer after"
-            " the owner's message; send the ruling to the page writer (send_message naming %s, or an"
-            " ArtifactData write with n %s)" % (item_id, m.group(1), m.group(1), m.group(1)))
+            " the owner's message; send the ruling to the page writer, naming %s in the message, or write"
+            " it with ArtifactData with n %s. %s" % (item_id, m.group(1), m.group(1), m.group(1), _transcript.send_remedy()))
 
 
 def _names_repo(use, owner, name):
@@ -1039,8 +1039,8 @@ def repo_problem(item_id, rest, text, k, stamp, pages):
     if pages is None or pages.sent(text, k, lambda use: _names_repo(use, *m.groups()), stamp, "repo"):
         return None
     return ("%s [repo] repo:%s: the transcript shows no send naming %s after the owner's message; send the"
-            " owner's message to that repo's triage session (send_message naming %s)%s"
-            % (item_id, slug, slug, slug, paused_ignored(rest)))
+            " owner's message to that repo's triage session, naming %s in the message%s. %s"
+            % (item_id, slug, slug, slug, paused_ignored(rest), _transcript.send_remedy()))
 
 
 def answer_numbers(text):
@@ -1072,8 +1072,9 @@ def answer_problem(b, text, k, homes, pages):
     if not unsent:
         return None
     return ("the owner's chat answer at %s names page item %s, and the transcript shows no send of it to the"
-            " page writer after the owner's message; send each answer to the page writer (send_message naming"
-            " the item number, or an ArtifactData write with n set to it)" % (b["stamp"], ", ".join(unsent)))
+            " page writer after the owner's message; send each answer to the page writer, naming"
+            " the item number in the message, or write it with ArtifactData with n set to it. %s"
+            % (b["stamp"], ", ".join(unsent), _transcript.send_remedy()))
 
 
 def unfenced(text):
