@@ -3506,6 +3506,10 @@ MUTATIONS = [
      '            lane = tags is not None and LANE_TAG in tags',
      '            lane = tags is not None', "guard",
      "roadmap-one-writer handoff: a coordinator's push of a handoff is refused"),
+    ("roadmap-one-writer handoff: the lane-or-local gate reads any tag as a lane, so a coordinator's push may hand off a lane's slug",
+     '            if ((lane or local) and len(destinations) == 1 and root',
+     '            if ((tags is not None or local) and len(destinations) == 1 and root', "guard",
+     "roadmap-one-writer handoff: a coordinator's push of a handoff is refused"),
     # RULE simulator-boot-bypass (decision sim-test-is-the-one-boot-path, ruling 4). Each mutant breaks one arm.
     ("simulator-boot-bypass: a raw simctl boot is never read",
      '        if _simctl_boot_args(word, rest) is not None:\n            return',
