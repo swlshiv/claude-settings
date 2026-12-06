@@ -31,8 +31,7 @@ Timing: the answer cases set READER_TIMEOUT to None, so a slow runner cannot cut
 that never answers ends at run_hook's cap as one FAIL line that names the case: a hang guard, not a speed
 check. Only the hang and hold cases set a short timeout, and they need it to fire.
 
-Mutation: SENDMESSAGE_STATE_UNDER_TEST names another copy of the hook to run instead. Its
-find_reader looks for mods/ beside that copy, so a copy needs a mods/ folder beside its hooks/.
+Mutation: SENDMESSAGE_STATE_UNDER_TEST names another copy of the hook to run instead.
 """
 import atexit
 import importlib.util
@@ -288,8 +287,8 @@ def detail(r):
 
 
 def point_reader_at_stub(cfg, base):
-    """Point the hook's pointer checkout (guard_pointer.pointer_checkout) at a temp clone whose
-    receiver-state.mjs is STUB_READER. find_reader then returns the stub, and node runs it."""
+    """Put STUB_READER where the session-board reader would be found, so a reader start shows in the record.
+    No send starts the reader now, so a case that counts reader calls expects none."""
     clone = os.path.join(base, "clone")
     reader = os.path.join(clone, "mods", "session-board", "hooks", "receiver-state.mjs")
     os.makedirs(os.path.dirname(reader))
@@ -365,73 +364,13 @@ def row(sid, name, status, cwd="/x/app"):
     return {"sessionId": sid, "cwd": cwd, "name": name, "status": status}
 
 
-# ---- the reader find (in-process; the pointer and the hooks folder are swapped in)
+# ---- the hook helpers
 
 def load_hook():
     spec = importlib.util.spec_from_file_location("sendmessage_state_under_test", HOOK)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
-
-
-def reader_at(root):
-    path = os.path.join(root, "mods", "session-board", "hooks", "receiver-state.mjs")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("")
-    return path
-
-
-def find_with(mod, pointer, here):
-    """find_reader() with guard_pointer.pointer_checkout and the hooks folder swapped in."""
-    fake = types.ModuleType("guard_pointer")
-    fake.pointer_checkout = pointer
-    saved_module, saved_here = sys.modules.get("guard_pointer"), mod.HERE
-    sys.modules["guard_pointer"] = fake
-    mod.HERE = here
-    try:
-        return mod.find_reader()
-    finally:
-        mod.HERE = saved_here
-        if saved_module is None:
-            sys.modules.pop("guard_pointer", None)
-        else:
-            sys.modules["guard_pointer"] = saved_module
-
-
-def same_path(a, b):
-    return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
-
-
-def case_find_reader():
-    mod = load_hook()
-    base = tempfile.mkdtemp(prefix="find_", dir=ROOT)
-    pointer_root = os.path.join(base, "pointer")
-    pointer_reader = reader_at(pointer_root)
-    sibling_root = os.path.join(base, "sibling")
-    sibling_reader = reader_at(sibling_root)
-    here = os.path.join(sibling_root, "hooks")
-    os.makedirs(here)
-    empty_here = os.path.join(base, "empty", "hooks")
-    os.makedirs(empty_here)
-
-    def boom():
-        raise OSError("no pointer file")
-
-    got = find_with(mod, lambda: pointer_root, here)
-    check("find_reader: the pointer checkout wins over the sibling clone",
-          same_path(got, pointer_reader), repr(got))
-    got = find_with(mod, lambda: "", here)
-    check("find_reader: no pointer falls back to the sibling clone",
-          same_path(got, sibling_reader), repr(got))
-    got = find_with(mod, boom, here)
-    check("find_reader: a pointer that raises falls back to the sibling clone",
-          same_path(got, sibling_reader), repr(got))
-    got = find_with(mod, lambda: os.path.join(base, "no-such-root"), here)
-    check("find_reader: a pointer with no reader falls back to the sibling clone",
-          same_path(got, sibling_reader), repr(got))
-    got = find_with(mod, lambda: "", empty_here)
-    check("find_reader: neither found returns empty", got == "", repr(got))
 
 
 # ---- the hook, run as a child with the harness's stdin shape
@@ -1220,6 +1159,7 @@ def case_hook_runs():
                  case_busy_receiver_never_starts_a_holding_reader,
                  case_standing_role_target_passes_with_no_judge_call,
                  case_reply_to_a_peer_passes_with_no_judge_call,
+                 case_only_the_latest_peer_record_licenses_a_reply,
                  case_settled_superseded_is_refused_for_a_reply_and_for_a_role,
                  case_git_popen_is_recorded,
                  case_settled_superseded_is_denied,
@@ -1322,6 +1262,22 @@ def case_reply_to_a_peer_passes_with_no_judge_call():
         r = run_hook(hook_input(to=to, message=REPLY, transcript=path), wording=FLAG)
         check("control, %s: the wording judge reads the reply, and its FLAG refuses" % label,
               denied(r) is not None and len(r.wording_calls) == 1, detail(r))
+
+
+def case_only_the_latest_peer_record_licenses_a_reply():
+    # Only the most recent peer record in the sender's transcript licenses a reply. M1 comes from FROM_CLOUD, then 40
+    # assistant turns, then M2 from OTHER_PEER. A send to FROM_CLOUD is no reply now: the wording judge reads it, and its
+    # FLAG refuses. A send to OTHER_PEER, the latest peer record, passes with no judge call.
+    turns = [{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Working."}]}}
+             for _ in range(40)]
+    path = peer_transcript("latest-peer.jsonl", [cloud_peer_record(FROM_CLOUD)] + turns + [cloud_peer_record(OTHER_PEER)])
+    r = run_hook(hook_input(to=FROM_CLOUD, message=REPLY, transcript=path), wording=FLAG)
+    check("reply to M1's sender, 40 turns after M1 and M2 since: not a reply, the wording judge reads it and refuses",
+          denied(r) is not None and len(r.wording_calls) == 1 and not r.model_calls, detail(r))
+    r = run_hook(hook_input(to=OTHER_PEER, message=REPLY, transcript=path), wording=FLAG)
+    check("reply to M2's sender, the latest peer record: allow, no wording call, no busy call, no board read",
+          r.code == 0 and r.out == "" and r.err == "" and not r.wording_calls and not r.model_calls
+          and not r.reader_calls, detail(r))
 
 
 def case_settled_superseded_is_refused_for_a_reply_and_for_a_role():
@@ -1637,7 +1593,6 @@ class CostTests(unittest.TestCase):
 
 if __name__ == "__main__":
     write_launchers()
-    case_find_reader()
     case_hook_runs()
     if not cost_probe.run_class(CostTests):
         FAILED.append("CostTests")
