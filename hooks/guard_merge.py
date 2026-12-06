@@ -3111,9 +3111,9 @@ def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of
             destinations = push_destinations(args, where, overrides)
             if not {record, DEFAULT_RECORD_BRANCH} & set(destinations):
                 continue
-            # The lease is read at the folder the push acts in; a folder the guard cannot read (an unassigned variable) falls back to the session's own checkout, as the
-            # old tag proof, which was session-wide, covered it.
-            proof_root = root if root and os.path.isdir(root) else _checkout_top(cwd)
+            # The lease is read at the folder the push acts in. In a cloud session, a folder the guard cannot read (an unassigned variable) falls back to the session's
+            # own checkout, as the old tag proof, which was session-wide, covered it. A local session's unreadable folder is read as before: no proof.
+            proof_root = root if root and os.path.isdir(root) else (_checkout_top(cwd) if is_cloud() else root)
             if _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, proof_root):  # glossary-ok: RECORD_WRITER_TIER is the existing name
                 continue
             unread = _unread_folder_names(where)
