@@ -22,8 +22,6 @@ The steps cost less at each level than one wall at 90%. A seven-day window can h
 
 Measured 2026-12-06 (Haiku probes, one run each): a mod's `{ deny }` refuses a main-session call and a call inside an Explore subagent. Unmeasured: workflow agents and engine forks; how often an account runs out mid-work.
 
-Not built yet: the Build section below still describes 90/93/97 until the build lands.
-
 ## Where the brake lives
 
 Question 14.Q2 (where the brake lives) is closed. It was put to the owner at 22:49 CST Dec 4. Its option (a) read "Session-board mod only". Option (c) was mod plus guard.
@@ -44,12 +42,14 @@ The brake applies to subscription accounts only. Token-billed accounts have no l
 
 ## Build (not ruled, unmeasured)
 
-Built in `mods/session-board`. These are design picks, not owner rulings. Each one agrees with the ruled thresholds above. The type file read for the picks is `mods/types/claude-code.d.ts` of the claude-code-plugins marketplace (not tracked in this repo).
+Built in `mods/session-board`. These are design picks, not owner rulings. Each one agrees with the ruled levels above. The type file read for the picks is `mods/types/claude-code.d.ts` of the claude-code-plugins marketplace (not tracked in this repo).
 
-- Read: the `session.measure` event. Its `rateLimits` list holds windows `{ kind, percentUsed, resetsAt }`. The level is the higher of `five_hour` and `seven_day`. `spend_limit` is ignored. An empty list, or no reading yet, means no brake: a token-billed account never brakes, and a subscription account is free until its first reading.
-- At 90%: start no new work. `tool.call` returns `{ deny }` for `Workflow`, the two session starts (`SESSION_START_TOOLS`) and each `Agent` or `Task` spawn. A spawn passes when its `subagent_type` is `reviewer`, `refuter` or `Explore`, or its brief's first non-blank line begins `Round 2 of 3`, `Round 3 of 3` or `Fix check`, so open work can land.
-- At 93%: wind-down. The mod sends the session one queued prompt, the `/safe-stop` text (`safeStop` in `mods/session-board/hooks/register.mjs`), once per crossing. Close work lands. Far work is saved, committed and marked in the handoff. The store key `brake:<id>` marks the crossing, so a mod reload inside it sends nothing. A reading under 93% removes the marker.
-- At 97%: all agents stop. `tool.call` returns `{ deny }` for every call, the main session's and each agent's, except, in the main session only, one `git push`, `git status`, `git add` or `git commit` line and a write to the session's own `handoffs/<id>.md`. Every agent call is refused, `git push` included. The command must not chain a second command. `chainsCommands` in `mods/session-board/hooks/lib.mjs` reads a command as chaining when:
+- Table: one list, `BRAKE_LEVELS` in `mods/session-board/hooks/lib.mjs`. A level is a row (`at`, the refusal text, a test for the calls it stops). Each row adds to the rows under it, and the refusal text is built from the row, so it never names a stale number. A new level is a row, not a branch.
+- Read: the `session.measure` event of the session itself. Its `rateLimits` list holds windows `{ kind, percentUsed, resetsAt }`. The level is the `seven_day` window only. `five_hour`, per-model windows and `spend_limit` are ignored. An empty list, or no reading yet, means no brake: a token-billed account never brakes, and a subscription account is free until its first reading.
+- At 88%: `tool.call` returns `{ deny }` for `Workflow`.
+- At 90%: also for the two session starts (`SESSION_START_TOOLS`). Every `Agent` and `Task` spawn passes.
+- At 92%: also for each `Agent` or `Task` spawn, unless its `subagent_type` is `reviewer`, `refuter` or `Explore`, or its brief's first non-blank line begins `Round 2 of 3`, `Round 3 of 3` or `Fix check`, so open work can land. The mod sends the session one queued prompt, the `/safe-stop` text (`safeStop` in `mods/session-board/hooks/register.mjs`), once per crossing. Close work lands. Far work is saved, committed and marked in the handoff. The store key `brake:<id>` marks the crossing, so a mod reload inside it sends nothing. The marker clears at the first reading under 92%. A jump from 80% to 96% is one crossing and sends one prompt.
+- At 95%: all agents stop. `tool.call` returns `{ deny }` for every call, the main session's and each agent's, except, in the main session only, one `git push`, `git status`, `git add` or `git commit` line and a write to the session's own `handoffs/<id>.md`. Every agent call is refused, `git push` included. The command must not chain a second command. `chainsCommands` in `mods/session-board/hooks/lib.mjs` reads a command as chaining when:
   - Outside quotes: `;`, `|`, `&`, a backtick, `$(`, a line break (`\n` or `\r`), or a `<` or `>` redirect. A fd duplicate does not chain: `>&N`, `<&N` or `>&-`, such as `2>&1` or `>&2`.
   - Inside double quotes: a backtick or `$(`. Nothing else.
   - Inside single quotes: nothing.
@@ -57,17 +57,17 @@ Built in `mods/session-board`. These are design picks, not owner rulings. Each o
   - An unclosed single or double quote.
   - A backslash makes the next character plain, outside quotes and inside double quotes.
   `(`, `)`, `{` and `}` are not in the list.
-  So at 97%, a `$(` or a backtick inside double quotes, a line break outside quotes, and a file redirect each make the command chain, so it is refused. A heredoc commit message (`git commit -m "$(cat <<'EOF' ... EOF)"`) is refused. Commit with a plain `-m` instead. A session pick, not an owner ruling: the owner's words are "97% hard stop".
+  So at 95%, a `$(` or a backtick inside double quotes, a line break outside quotes, and a file redirect each make the command chain, so it is refused. A heredoc commit message (`git commit -m "$(cat <<'EOF' ... EOF)"`) is refused. Commit with a plain `-m` instead.
 - Where it refuses: `tool.call`, not `tool.check`, because only `tool.call` carries `agentId` (type file, `AgentLoop`). The refusal names rule `usage-brake`.
 - Override: `hooks/override.py` `take` is the one home. A refusal runs one python start that calls `take`, writes the `guard.log` line and prints the override offer. A timed override or a scoped one lifts; a one-act blanket override never reaches an agent's call (`_take_override`). A python that cannot start leaves the refusal standing.
 - Platform: no switch. Python finds the config folder itself when the mod has none.
-- Cost: no process start while nothing refuses and no 93% crossing happens. A refusal starts python once, and a second time with `python` when `python3` fails (unmeasured); the same start writes its `guard.log` line. Each 93% crossing starts python for the handoff paths, as `/safe-stop` does, with nothing refused (unmeasured; two starts when `python3` fails), and writes one store key (unmeasured). It deletes the key at the first reading under 93% (unmeasured). No timer. `mods/session-board/session-board.test.mjs` (the "usage brake" cases) pins the zero starts while nothing refuses, at most one start per refusal when `python3` runs, and one store write per crossing.
+- Cost: no process start while nothing refuses and no 92% crossing happens. A refusal starts python once, and a second time with `python` when `python3` fails (unmeasured); the same start writes its `guard.log` line. Each 92% crossing starts python for the handoff paths, as `/safe-stop` does, with nothing refused (unmeasured; two starts when `python3` fails), and writes one store key (unmeasured). It deletes the key at the first reading under 92% (unmeasured). No timer. `mods/session-board/session-board.test.mjs` (the "usage brake" cases) pins the zero starts while nothing refuses, at most one start per refusal when `python3` runs, and one store write per crossing.
 
-Departs from: the earlier build note read the override file directly and claimed zero process starts. The build asks `hooks/override.py` instead, so the override rules stay in one home, and pays one python start per refusal. It also sends the 93% prompt to every session, update-ready ones too, where the note said non-update-ready only: the session cannot know that a reload left its handoff current, and the prompt is cheap. It reads `session.measure` only, not `$.session.usage()` on the 30-second beat, and it refuses in `tool.call`, where the note said `tool.check`.
+Departs from: the earlier build note read the override file directly and claimed zero process starts. The build asks `hooks/override.py` instead, so the override rules stay in one home, and pays one python start per refusal. It also sends the 92% prompt to every session, update-ready ones too, where the note said non-update-ready only: the session cannot know that a reload left its handoff current, and the prompt is cheap. It reads `session.measure` only, not `$.session.usage()` on the 30-second beat, and it refuses in `tool.call`, where the note said `tool.check`.
 
 Open points:
 
-- Whether a mod's `deny` reaches calls inside agents. Unmeasured. The type file says `tool.call` carries `agentId` for an agent's loop, and the probes that tested the refusal hung. Until a probe returns, the 97% hard stop is certain for the main session only.
+- Whether a mod's `deny` reaches calls inside agents. Unmeasured. The type file says `tool.call` carries `agentId` for an agent's loop, and the probes that tested the refusal hung. Until a probe returns, the 95% hard stop is certain for the main session only.
   Probe: a test `tool.call` returns `{ deny }` for one tool name. An Agent then calls that tool. The probe records whether the inner call is refused.
 - Whether a workflow's agents and the engine's own forks pass through `tool.call` at all. The type file says they carry ids no agent list names. Unmeasured.
 
@@ -76,14 +76,14 @@ Clash, settled at build: decision `session-board-mod-limits` (the mod's limits r
 ## Unmeasured
 
 - Whether a cloud session or a terminal hook can read the percentages. Unmeasured.
-- Where the host gets the percentages. The value comes through the engine's `$.session.usage()`. This repo does not show its source. Unmeasured.
+- Where the host gets the `rateLimits` it puts in `session.measure`. This repo does not show its source. Unmeasured.
 
 ## Measured on main
 
 Measured at main commit `7639443c62`, all tracked files, for `rateLimits`, `percentUsed`, `five_hour` and `seven_day`:
 
 - One reader: the desktop status line mod, `mods/desktop-statusline/hooks/register.tsx`. Its `refresh` reads `$.session.usage()` and maps `usage.rateLimits` to `percentUsed`. If `isOnDesktop` does not hold, it returns early. It reads on the desktop surface only.
-- Its warnings fire at 80% and 95% (`WARN_AT`). They do not fire at 90%, 93% or 97%.
+- Its warnings fire at 80% and 95% (`WARN_AT`). They are separate from the brake's levels.
 - Two other mods call `$.session.usage()` for context fill, not rate limits: `mods/session-board/hooks/register.mjs` and `mods/token-weather/hooks/token-weather.mjs`.
 - `mods/desktop-statusline/desktop-statusline.test.mjs` mocks an empty `rateLimits` list. It reads no percentage.
 
