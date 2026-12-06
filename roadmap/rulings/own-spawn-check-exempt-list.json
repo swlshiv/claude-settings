@@ -1,0 +1,19 @@
+{
+ "id": "own-spawn-check-exempt-list",
+ "at": "2026-12-05T22:29:00-06:00",
+ "title": "Every spawn gets the prior-work check unless its role is on the one exempt list, or the owner asks for it blind",
+ "ruling": "Owner, 22:29 CST Dec 5, typed in the Sim Manager's chat and relayed word for word by the Sim Manager (RELAYED, not typed to triage): \"ya rly it hsould be any get the prior-work check unless if explicitly excluded, rather than defining an included list vs excluded list to keep two in sync, make snese?\". The Sim Manager's reading, NOT his words: every spawn gets the prior-work check unless its role is on the one exempt list (reviewer, Explore, refuter, design-reviewer) or he asks for it blind; there is no maker list. Reshapes own-921-search-makers-only (his 21:54 words named ten roles in two lists) and own-996-plan-advisor-checked (the Plan agent and the advisor fall under the default, checked, so the blind exception is the only way out). Open: whether the fix check stays on the exempt list (his 21:54 list had it; the Sim Manager's reading of this ruling drops it from the four named). Step prior-work-maker-spawns, now built by the Sim Manager's guard lane as an exempt list. Records: decision spawn-searches-existing-builds (draft PR 4403 has the old two-list text and a stale item-996 line), to be rewritten by a record-writer after 4403 merges.",
+ "quote": "ya rly it hsould be any get the prior-work check unless if explicitly excluded, rather than defining an included list vs excluded list to keep two in sync, make snese?",
+ "source": "Owner, Sim Manager's chat 22:29 CST Dec 5; relayed by the Sim Manager to triage at 22:34 CST.",
+ "status": "open",
+ "supersedes": [
+  {
+   "kind": "ruling",
+   "ref": "own-921-search-makers-only reshaped to an exempt list"
+  },
+  {
+   "kind": "ruling",
+   "ref": "own-996-plan-advisor-checked reshaped: checked by default, blind to exempt"
+  }
+ ]
+}
