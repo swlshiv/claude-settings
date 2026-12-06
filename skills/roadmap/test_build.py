@@ -4912,10 +4912,13 @@ class BlockOnly(Fixture):
     """--block writes only the roadmap data block, for the page writer to splice in
     (one-page notes, "Build constraints": the build never publishes and never writes ROADMAP_DB)."""
 
-    def block_from_main(self, *extra):
+    BLOCK_PANELS = ("Steps", "Merges", "Live work")  # the three lists' stamps the block keeps (block_info cuts the rest)
+
+    def block_from_main(self, *extra, expect=(0, None)):
         self.on_main()
         code, out = run_build("--repo", str(self.repo), "--block", "--out", str(self.out), *extra)
-        self.assertIn(code, (0, None), out)
+        self.code = code
+        self.assertIn(code, expect, out)
         return self.out.read_text(encoding="utf-8")
 
     def on_roadmap(self):
@@ -4959,9 +4962,20 @@ class BlockOnly(Fixture):
         block = self.block_from_main()
         data = baked(block, "window.ROADMAP_DATA = ")
         self.assertEqual(data.get("open"), 1, "the block must bake the open count: STEP is the one open step here")
-        got, want = baked(block, "window.ROADMAP_BUILD = "), build_info(page)
-        got.pop("builtAt"), want.pop("builtAt")  # the build time differs between the two builds
-        self.assertEqual(got, want)
+        got, full = baked(block, "window.ROADMAP_BUILD = "), build_info(page)
+        got.pop("builtAt"), full.pop("builtAt")  # the build time differs between the two builds
+        # The block drops health, records and ready (BLOCK_DROPS), keeps the three lists' panels, and drops the raw landedPulls.
+        for key in ("health", "records", "ready"):
+            full.pop(key)
+        got_panels, want_panels = got.pop("panels"), full.pop("panels")
+        self.assertEqual([p["name"] for p in got_panels], list(self.BLOCK_PANELS), "the block's panels are not the three lists")
+        self.assertEqual(got_panels, [p for p in want_panels if p["name"] in self.BLOCK_PANELS],
+                         "a block panel differs from the full build's panel of the same name")
+        got_live, want_live = got.pop("live", None), full.pop("live", None)
+        if isinstance(want_live, dict):
+            want_live = {k: v for k, v in want_live.items() if k != "landedPulls"}
+        self.assertEqual(got_live, want_live, "the block's live part is not the full build's less landedPulls")
+        self.assertEqual(got, full, "the rest of the block's build info differs from the full build's")
 
     def test_no_record_branch_bakes_null_data_and_says_why(self):
         self.on_main()
@@ -5016,9 +5030,13 @@ class BlockOnly(Fixture):
         self.commit_step("s1", status="doing", order=2, title="Stalled title s1")
         self.commit_step("p1", status="doing", order=3, title="Paused title p1",
                          paused={"why": "Waits on the owner.", "decides": "owner", "at": "2026-10-26T18:00:00Z", "by": "triage"})
-        flag = self.live_file()
-        build = baked(self.block_from_main(*flag), "window.ROADMAP_BUILD = ")
-        stalled = build["stalled"]
+        self.use_origin("owner/fixture")  # the GitHub name the cs-repo tags carry; without it the sessions read unknown
+        flag = self.live_file(sessions=[])  # a fresh read with a sessions list: the stalled part is read, not unknown
+        # The build's clock is fixed one minute after the live file's readAt (test-practices P5): no case reads the real date.
+        with mock.patch.object(build, "datetime", fixed_clock("2026-10-26T21:01:00Z")):
+            info = baked(self.block_from_main(*flag, expect=(0, 1)), "window.ROADMAP_BUILD = ")
+        self.assertEqual(self.code, 1, "s1 is stalled, so the build must exit 1")
+        stalled = info["stalled"]
         rows = {r.get("id"): r for r in stalled.get("steps") or [] if isinstance(r, dict)}
         self.assertEqual(rows.get("s1", {}).get("title"), "Stalled title s1", "a stalled row does not bake its title")
         paused = stalled.get("paused") or []
@@ -5228,11 +5246,23 @@ class SingleBranchOrigin(Fixture):
         self.assertFalse(self.has_ref(clone, "refs/remotes/origin/roadmap"), "the clone already holds origin/roadmap")
         self.assertFalse(self.has_ref(clone, "refs/heads/roadmap"), "the clone holds a local roadmap branch")
 
-    def block(self, clone):
+    def block(self, clone, *extra):
         """(block text, output) of a --block build of `clone`, which must write the file."""
-        code, out = run_build("--repo", str(clone), "--block", "--out", str(self.out))
+        code, out = run_build("--repo", str(clone), "--block", "--out", str(self.out), *extra)
         self.assertIn(code, (0, None), out)
         return self.out.read_text(encoding="utf-8"), out
+
+    def delta(self, name):
+        """(flags, folder): the --db-delta flags of a build, cut from an empty listing, and the folder the delta lands in.
+        The block holds no step text, so the record branch's steps are read from this folder."""
+        listing = pathlib.Path(self.tmp.name) / (name + "-listing")
+        listing.mkdir()
+        folder = pathlib.Path(self.tmp.name) / (name + "-delta")
+        return ["--db-delta", str(folder), "--db-listing", str(listing)], folder
+
+    def delta_steps(self, folder):
+        """{id: step} of the step files a database delta holds (deletes.json left out)."""
+        return {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in folder.glob("*.json") if p.name != "deletes.json"}
 
     def steps_read(self, block):
         return next(p for p in baked(block, "window.ROADMAP_BUILD = ")["panels"] if p["name"] == "Steps")["read"]
@@ -5241,11 +5271,12 @@ class SingleBranchOrigin(Fixture):
         origin, clone = self.clone_origin("with-roadmap", "main", "roadmap")
         self.assert_single_branch(clone)
         self.assertTrue(self.has_ref(origin, "refs/heads/roadmap"), "origin lacks the record branch the case needs")
-        block, out = self.block(clone)
-        data = baked(block, "window.ROADMAP_DATA = ")
-        self.assertIsNotNone(data, "the block baked null: origin's roadmap branch was never fetched\n" + out)
-        self.assertIn("s1", data["steps"], "the block lacks origin's step s1")
-        self.assertEqual(data["steps"]["s1"]["title"], "Only on origin")
+        flags, folder = self.delta("with-roadmap")
+        block, out = self.block(clone, *flags)
+        self.assertIsNotNone(baked(block, "window.ROADMAP_DATA = "), "the block baked null: origin's roadmap branch was never fetched\n" + out)
+        steps = self.delta_steps(folder)
+        self.assertIn("s1", steps, "the database delta lacks origin's step s1\n" + out)
+        self.assertEqual(steps["s1"]["title"], "Only on origin")
 
     def test_a_second_build_reads_a_step_origin_gained_after_the_first(self):
         # The first build leaves origin/roadmap behind. The second build must ask origin again, or it reads that stale ref.
@@ -5261,11 +5292,12 @@ class SingleBranchOrigin(Fixture):
                       "origin lacks step s2 on its record branch")
         self.assertNotIn("roadmap/data/steps/s2.json", git(clone, "ls-tree", "-r", "--name-only", "refs/remotes/origin/roadmap"),
                          "the clone's origin/roadmap already holds s2, so a stale read would pass")
-        second, out = self.block(clone)
-        data = baked(second, "window.ROADMAP_DATA = ")
-        self.assertIsNotNone(data, "the second build baked null:\n" + out)
-        self.assertIn("s2", data["steps"], "the second build did not read origin's step s2, added after the first build\n" + out)
-        self.assertEqual(data["steps"]["s2"]["title"], "Added after the first build")
+        flags, folder = self.delta("second-build")
+        second, out = self.block(clone, *flags)
+        self.assertIsNotNone(baked(second, "window.ROADMAP_DATA = "), "the second build baked null:\n" + out)
+        steps = self.delta_steps(folder)
+        self.assertIn("s2", steps, "the second build did not read origin's step s2, added after the first build\n" + out)
+        self.assertEqual(steps["s2"]["title"], "Added after the first build")
 
     def test_block_leaves_origin_roadmap_as_a_remote_tracking_ref(self):
         origin, clone = self.clone_origin("tracking", "main", "roadmap")
