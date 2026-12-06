@@ -27,6 +27,15 @@ The owner, 13:35 CST, typed in the Mac lane's chat on Windows' read: "this is a 
 - jq 1.8.2 was installed on the Windows PC by winget on the owner's 13:18 CST yes (Windows mail d394b8200598, relayed; step winget-accept-flag-needs-ask).
 - Does PR 3968 or 3975 merge first? Triage's reading, unchecked: yes for 3968. The probe and the lint both read the list, and 3968 is the wiring that makes the list run in CI; a list built before it would sit unread, as `.tool-versions` does today. Whether 3968's round 3 pass still holds on current main is unread. The Mac lane's Explore asked Windows for its own search (mail 9498d8c3e368); its hits are not in yet.
 
+## The Coordinator's prior-work sweep on required tools (Explore, 13:44 CST Dec 6; file /private/tmp/claude-501/s/964308915166/scratchpad/tools/prior-work-sweep.md; not verified by triage)
+
+The step remolds decision tool-pins into the one home, per ruling own-missing-tool-not-a-thing (the Coordinator's ask). The big rocks:
+- No record lists the required tools per platform or how each is installed; winget and brew appear in no PR title, decision, debt or note. No record covers pwsh or bash as required tools. The current zizmor pin is unknown (actions/zizmor/run.sh:13 not read; PR 153 pinned 1.30.1).
+- No rule covers a missing tool across the board; each script picks its own outcome: skip, unknown, 127, refuse or fail. Examples: bin/ci-job:637-638 (unknown), bin/ios-ship:205 (refuses on missing jq), install.sh:1288-1311 (jq missing: settings written without the refresh hook), install.sh:1394-1406 (pipx failure only warns), bin/claude-janitor:5-7 (exit 127), bin/rm:50 (runs the real rm unjudged), bin/shoot:151-157 (one-line failure), merge/merge.py:9766 and :9779 (gh that cannot start reads unknown).
+- Contradiction: decision guard-hooks-fail-closed (missing Python exits 2 and refuses) against README.md:285-288 (missing Python: the hooks exit silently and the machine "runs without the guards").
+- Related homes: decisions tool-pins, hook-if-filters (docs/decisions/hook-if-filters.md:149: 127 does not refuse; a 2026-10-21 probe, not re-run), page-check-at-export (docs/decisions/page-check-at-export.md:13: no node gives `checks unknown`), one-browser-setup-no-apt; debts gh-version-unpinned, cloud-pipx-pep668 (docs/debts/notes.md:672), touched-tests-ps1-skipped-in-pass (docs/debts/notes.md:2033); note pipx-found-on-windows-path; merged PRs 771, 1297, 2371, 3876, 4162, 153, 122, 580, 128.
+- Transcripts: 40 files matched, the cap of the search (2026-09-11 to 2026-11-29); none read. No roadmap step lists required tools.
+
 ## The large part
 
 Moving the 87 + 13 + 25 call sites to the marker (Windows' count, not re-measured by triage) is the large part. The builder plans it before the first change.

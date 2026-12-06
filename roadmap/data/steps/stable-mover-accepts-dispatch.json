@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T13:49:14-06:00",
+  "id": "stable-mover-accepts-dispatch",
+  "title": "actions/stable-mover moves stable for a workflow_dispatch run on the default branch, not only for push and schedule",
+  "why": "Gripe from Degen's coordinator via the Resource Manager, 13:4x CST Dec 6: actions/stable-mover/run.sh line 18 accepts only `schedule` and `push`, and action.yml line 17 says any other value moves nothing. Degen's checks.yml is dispatch-only (a cost ruling), so each green main run there is a dispatch. Degen's new stable.yml (swlshiv/degen PR 1138) passes the literal event `push`, a named bandaid.",
+  "source": "Resource Manager cross-session message, 13:4x CST Dec 6 (relayed gripe; not read by triage). Prior work its sender checked: merged PRs 2793 (stable mover) and 3591 (stable follows each green push run) built the current rule; no PR or note covers dispatch.",
+  "note": "Not started; no builder. Fix at the shared home: stable-mover accepts a dispatched run on the default branch; test file actions/stable-mover/test_action.sh. Needs the owner's word only if the push-or-schedule limit was a ruling: check decision main-branch-protection and PR 3591's reasoning. Neighbours by name, not read by triage: steps merge-tool-ignores-dispatch-runs and ios-adblock-pin-bump-red-on-dispatch. When PR 1138 merges, the bandaid (event `push`) is removed in degen. A guard or check change if it alters the verdict: tests and review."
+}

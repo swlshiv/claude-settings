@@ -1,0 +1,11 @@
+{
+ "id": "own-fact-fix-needs-no-grant",
+ "at": "2026-12-06T13:49:14-06:00",
+ "title": "A factual correction of a record line that is false against main, citing the proving commit, needs no grant",
+ "ruling": "Owner, 13:47 CST Dec 6, typed in the Lucidity lane's chat and relayed by the Coordinator, answering the lane's request for a grant to rewrite two stale \"not built\" Status lines in decisions open-work-to-roadmap and gripe-loop while port commit fb809fe8db exists: \"u shudnt have needed to ask?\" and \"the fact u had to ask is a gripe for coordinator\". Reading (the Coordinator's, filed as relayed): a factual correction of a record line that is false against main, citing the proving commit, needs no grant. The stale-decision protocol (CLAUDE.md outcomes-stale-decision-protocol) covers a rotted argument, not a false status line. Second over-ask that day; the first was the Coordinator's handoff premise P8 at 13:13 CST (folded into step handoff-ruling-guard); the even-mechanization lane treats over-asking as one class. Home: step fact-fix-not-a-grant.",
+ "quote": "u shudnt have needed to ask?",
+ "source": "Owner, typed in the Lucidity lane's chat 13:47 CST Dec 6, relayed by the Coordinator (cross-session message, 13:4x CST).",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "fact-fix-not-a-grant"
+}

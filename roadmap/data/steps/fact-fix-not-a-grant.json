@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T13:49:14-06:00",
+  "id": "fact-fix-not-a-grant",
+  "title": "The rule text says in one sentence that correcting a record line that is false against main, with the proving commit cited, needs no grant",
+  "why": "Owner, 13:47 CST Dec 6 (relayed by the Coordinator): \"u shudnt have needed to ask?\". The Lucidity lane asked for a grant to rewrite two stale \"not built\" Status lines (decisions open-work-to-roadmap and gripe-loop) when port commit fb809fe8db exists. Second over-ask that day; the first was the Coordinator's handoff premise P8 (step handoff-ruling-guard).",
+  "source": "Coordinator message to triage, 13:4x CST Dec 6 (relayed owner words); ruling own-fact-fix-needs-no-grant.",
+  "note": "Not started; no builder. Home: the CLAUDE.md protocol sentence (outcomes-stale-decision-protocol): the stale-decision protocol covers a rotted argument, not a false status line. Add one sentence: a factual correction of a record line that is false against main, citing the proving commit, needs no grant. A rule-text change (global CLAUDE.md in the settings repo); the even-mechanization lane treats over-asking as one class, so check with it before writing."
+}
