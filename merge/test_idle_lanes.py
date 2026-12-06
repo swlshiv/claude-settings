@@ -4,9 +4,12 @@
 Run: python3 merge/test_idle_lanes.py
 
 WHAT IT PROVES. The command prints one line per lane to archive, then one `hold (...)` line per idle lane that a hold
-reason keeps from archiving now, then one summary line that counts both. A hold line is never archived. Its reasons:
-no cs-step tag; a step off the record branch with no Step trailer on main; or a step still doing under the lane and
-not landed on main. A waiting lane prints no line. A whole-read failure prints one `unknown (` line and exits 1. It
+reason keeps from archiving now, then one summary line. Its `N lanes to archive` counts the lane lines that are not held;
+its `M held` counts the hold lines and the held lane lines. A hold line is never archived. Its reasons: no cs-step tag; a
+step off the record branch with no Step trailer on main; a step still doing under the lane and not landed on main; or a
+merge still inside the CI wake watch window, which prints `hold (merge still inside the CI wake watch window until
+HH:MM:SSZ; lane <sid>)`. That lane counts in the returned count but not in the printed `N lanes to archive`. A waiting
+lane prints no line. A whole-read failure prints one `unknown (` line and exits 1. It
 takes its steps, marks and repo name from the checkout, as the roadmap build does. It stands alone: no other flag, and
 no merge role in a cloud session. A missing --live file exits 1 and prints no summary, so an unread list never reads
 as an empty one. A lane that only stale drafts hold prints one `joint (` line instead of nothing; the summary counts it
