@@ -142,7 +142,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .bundle > header p { margin: 0; font-size: 15px; max-width: 72ch; }
 .inbundle { font-weight: 600; color: var(--acc); }
 /* The lane the item waits on: the weight and colour of "goes with No. 4". It never holds the owner's answer, so it is no stake line. */
-.onlane { font-weight: 600; color: var(--acc); min-width: 0; overflow-wrap: anywhere; }
+.onlane, .onsess { font-weight: 600; color: var(--acc); min-width: 0; overflow-wrap: anywhere; }
 /* A wait on a CI run or a PR extends the lane span: same weight and accent, and its link is the one target in it. */
 .onlane.waits a { display: inline-flex; align-items: center; gap: 2px; min-height: 24px; color: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; border-radius: 4px; }
 .onlane.waits a:hover { text-decoration-thickness: 2.5px; }
@@ -1410,8 +1410,9 @@ function headsOn(k, plan) {
   return on || !!headed[k];
 }
 /* ---------- Filter and order: narrow the list by session, lane or repo. The state lasts one visit and is stored nowhere. ---------- */
+const ownerOf = (it) => (typeof it.owner === "string" ? it.owner.trim() : "");
 const FILTERS = [
-  { k: "owner", name: "Asked by", of: (it) => (typeof it.owner === "string" ? it.owner.trim() : ""), word: (v) => v || "No session" },
+  { k: "owner", name: "Asked by", of: ownerOf, word: (v) => v || "No session" },
   { k: "lane", name: "Lane", of: (it) => laneOf(it), word: (v) => v || "No lane" },
   { k: "repo", name: "Repo", of: (it) => repoKey(it), word: (v) => v || repoLabel("") },
 ];
@@ -1434,10 +1435,10 @@ const born = (x) => { const t = ts(K(x).added); return t === Infinity ? -Infinit
 // The order of two items that share a tier, group and age: newest added, then higher n. A decision comes before other kinds in the calm tier.
 const byMember = (a, b) => born(b) - born(a) || b.n - a.n;
 const byKind = (a, b) => (a.kind === b.kind ? 0 : a.kind === "decision" ? -1 : 1);
-// The member a group is filed under: the first in the sort order of its tier. The list's By lane and By owner heads and the lane mark both read it, so they agree on one head.
-// Under By lane with a Lane filter on, only a member the filter matches can file the group, so no head names a lane the filter excludes.
+// The member a group is filed under: the first in the sort order of its tier. The list's By lane and By session heads and both marks read it, so they agree on one head.
+// With a filter on (any of the three), only a member it matches can file the group, so no head names a session or lane the filter excludes. With none on, every member matches.
 const groupHead = (it) => {
-  const all = mates(it), byLane = state.filter.lane !== "" && orderMode() === "lane", fit = byLane ? all.filter(matchesFilter) : [];
+  const all = mates(it), fit = all.filter(matchesFilter);
   return (fit.length ? fit : all).slice().sort((a, b) => (tierOf(a) === "calm" ? byKind(a, b) : 0) || byMember(a, b))[0];
 };
 // One repo run's cards in the order the list draws them under the order in force: one bucket per session or lane value, no value last. A group sits under its head's value, so it never splits.
@@ -1449,7 +1450,11 @@ const orderBuckets = (items) => {
 // By lane files a card under a lane head, and a group under its first member's. That head (groupHead) already names the lane of a card whose lane equals the group head's, so the card drops its mark; a member whose lane differs from its head's keeps its mark.
 // A card the Lane filter excluded says its lane in its Outside your filter tag, so its wait line does not repeat it.
 const laneInTag = (it) => outsideFilter(it) && state.filter.lane !== "" && laneOf(it) !== state.filter.lane;
-const laneShown = (it) => { const l = laneOf(it); if (!l || laneInTag(it)) return false; return orderMode() !== "lane" || laneOf(groupHead(it)) !== l; };
+// Under By lane a card with no lane under a head that has one says so too; under any other order a card with no lane says nothing.
+const laneShown = (it) => { const l = laneOf(it); if (laneInTag(it)) return false; return orderMode() === "lane" ? laneOf(groupHead(it)) !== l : !!l; };
+// By session mirrors the lane mark: a member whose session differs from its head's says whose it is, unless its Outside your filter tag already names the Asked by filter.
+const sessionInTag = (it) => outsideFilter(it) && state.filter.owner !== "" && ownerOf(it) !== state.filter.owner;
+const sessionShown = (it) => orderMode() === "owner" && !sessionInTag(it) && ownerOf(groupHead(it)) !== ownerOf(it);
 // The order in force: "owner" or "lane" while the page has two or more of those values, else "" (page order).
 const orderMode = () => { const f = FILTERS.find((x) => x.k === state.order && ORDERS.some((o) => o.k === x.k)); return f && filterValues(f, openItems()).length > 1 ? f.k : ""; };
 // The line under a tier head that names its key. It says "This repo first" only when the tier holds this repo and another.
@@ -2066,7 +2071,9 @@ function buildCard(it) {
   if (outsideFilter(it)) top.append(h("span", { class: "outtag" }, "Outside your filter: " + outsideWhy(it)));
   // A lane and a wait share one span, so "waits on" is said once. The link is the wait only.
   const wt = waitsOf(it);
-  const showLane = laneShown(it);
+  const showLane = laneShown(it) && !!laneOf(it);
+  if (sessionShown(it)) top.append(h("span", { class: "onsess" }, "asked by " + (ownerOf(it) || "no session")));
+  if (laneShown(it) && !laneOf(it)) top.append(h("span", { class: "onlane" }, "no lane"));
   if (showLane && wt) top.append(h("span", { class: "onlane waits" }, "waits on lane " + laneOf(it) + " and ", waitLink(wt)));
   else if (wt) top.append(h("span", { class: "onlane waits" }, waitLink(wt, "waits on ")));
   else if (showLane) top.append(h("span", { class: "onlane" }, "waits on lane " + laneOf(it)));
@@ -2234,7 +2241,7 @@ function holdView(ids, back) {
 const hourBucket = () => Math.floor(Date.now() / 36e5);
 function signature(it) {
   const d = eff(it) || {};
-  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, state.more[it.id], state.moreReply[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), laneShown(it), orderMode(), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), hourBucket()]);
+  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, state.more[it.id], state.moreReply[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), laneShown(it), sessionShown(it), orderMode(), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), hourBucket()]);
 }
 const copyAttrs = (to, from) => { [...to.attributes].forEach((a) => to.removeAttribute(a.name)); [...from.attributes].forEach((a) => to.setAttribute(a.name, a.value)); };
 // Replace old's children with nu's but leave each kept node ([old node, nu stand-in, optional sync]) in place: moving an iframe reloads it.
