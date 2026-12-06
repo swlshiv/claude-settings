@@ -36,7 +36,7 @@ Building covers four principles: one home per capability, a port keeps behaviour
 <!-- concept-rulings:begin -->
 Built from store commit 2031dfc01b85f9d56c559cb0f2b4e01dcd954807
 
-Built from records commit d1f8216eb479ce6df2c0df42d638ff231c8ac9ee
+Built from records commit 30c7108cce28df5bfd0d7a164cf52c1ebc3fc6a6
 
 - owner, 2026-11-15T18:18:00-06:00: `"im 10000% sure a pr already exists that rors that. u need to (abd all standing sessions frankly)) eed to first see if what they dpawn hasnt already been built somewhere before just starting it again | this guidance itself needs to be mechanized via a hook thats prob alrdy been built and if not u build it w subagents and see it thru main"` — store own-search-before-spawn, step spawn-searches-existing-builds — newer ruling: own-921-search-makers-only
 - owner, 2026-11-14T20:17:00-06:00: `"I want max efficiency with no waste and remaining accurate at the fastest outcome possible that’s it."` — store own-goal-max-efficiency-accurate-fast
