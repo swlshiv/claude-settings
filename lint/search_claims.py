@@ -713,7 +713,7 @@ TODO_STORE = _kind_path("todo")
 DEFAULT_STORES = (_kind_path("decisions"), _kind_path("debts"), NOTES_STORE, TODO_STORE)
 REPO_STORES_FILE = ".claude/item-stores.txt"  # one repo-relative path per line; replaces DEFAULT_STORES when it exists
 USER_STORES_FILE = "item-stores.txt"  # in the config folder: one absolute path per line, added after the repo's stores
-STORE_SUFFIXES = (".md", ".txt")
+STORE_SUFFIXES = (".md", ".txt", ".py")  # .py: an --in folder of test or hook code is read too
 SHOWN_MAX = 40  # most hit lines printed; the last line still counts every hit  # time-pinned-ok: display only, the count line still counts every hit
 HIT_TEXT_MAX = 200  # time-pinned-ok: display only, cuts the printed text of a hit, the count line is unchanged
 Store = namedtuple("Store", "label path")  # label: what the stores line names; path: the file or folder to read
@@ -775,7 +775,7 @@ def item_stores(repo):
 
 
 def _store_files(path, failed=None):
-    """The text files of one store: the file itself, or each .md and .txt file under the folder, in name order. A folder
+    """The text files of one store: the file itself, or each .md, .txt and .py file under the folder, in name order. A folder
     that cannot be listed adds its path to the list `failed` (when given)."""
     if os.path.isfile(path):
         return [path]
@@ -856,7 +856,7 @@ def main(argv):
     <words>`. Each `--in` path (a file or a folder) is searched after the stores and named in the stores line, so a
     session with no stores file can name the file it needs. A path that does not exist prints `absent: <path>`, and a store
     with a file that cannot be read prints `unreadable: <path>`; both are left out of the stores line: it was not read, so no
-    count covers it. Exit 0 on hits and on none, so the exit code never
+    count covers it. So is a folder that holds no .md, .txt or .py file. Exit 0 on hits and on none, so the exit code never
     tells one from the other; 2 for a call with no word or with no store at all."""
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -876,7 +876,9 @@ def main(argv):
         if not os.path.exists(path):
             print("absent: %s" % given.replace("\\", "/"))
         elif not any(os.path.normcase(os.path.abspath(s.path)) == os.path.normcase(path) for s in stores):
-            stores.append(Store(given.replace("\\", "/"), path))
+            unlisted = []
+            if _store_files(path, unlisted) or unlisted:  # no file read and none failed: leave it out of the stores line
+                stores.append(Store(given.replace("\\", "/"), path))
     if not stores:
         print("item-search: no store of %s exists (looked for %s and the stores files)" % (repo, ", ".join(DEFAULT_STORES)),
               file=sys.stderr)
