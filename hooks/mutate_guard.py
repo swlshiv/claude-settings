@@ -3158,6 +3158,15 @@ MUTATIONS = [
      'if (not hold.get("judged") or not hold_covers_role(hold, role)',
      'if (not hold_covers_role(hold, role)',
      "guard", "owner-model-word: a model-less Opus file (a keyword-era file) refuses a test-author on sonnet under agent-role-model, as on main"),
+    # THE IN SERVICE LIFT (decision in-service; hooks/override.py take()). take() reads the in service grant before the
+    # one-act override, and returns SERVICE for a lift. The anchor is that return, the line the in service build writes
+    # in take(). A mutant that never returns it leaves every granted refusal standing, so the lift cases must go red.
+    ("in service take: a granted lift is never returned, so a granted refusal stands",
+     'return SERVICE', 'pass', "override", "in service: a grant lifts its rule's refusal"),
+    # THE VETO AT TAKE (hooks/override.py in_service). A rule in SERVICE_NEVER is covered by no grant, so a guard.py grant
+    # never lifts the handoff and pre-compact family. A mutant that never reads the veto lets the grant lift those refusals.
+    ("in service take: the SERVICE_NEVER veto is never read, so a guard.py grant lifts a handoff-family refusal",
+     'rule.lower() in SERVICE_NEVER', 'False', "override", "in service: a guard.py grant lifts no handoff"),
     # THE VETO AND THE TAKE (decision owner-override). never_lifted names the acts an override may not lift, and
     # override.take reads the one-act override. A mutant that lifts a never-lifted act, or reads no override, must go red.
     ("never-lifted: a shell kill of pid 1 is liftable, so an override reaches it",
@@ -3213,8 +3222,8 @@ MUTATIONS = [
      'return "sonnet" not in model',
      "calljudge", 'explore: an Explore spawn on opus is not vetoed'),
     ("call judge: the agent id is not passed, so a one-act override lifts an agent's call",
-     'guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"))',
-     'guard_core.set_override_context(payload.get("session_id"), None)',
+     'guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"), hook="call_judge.py")',
+     'guard_core.set_override_context(payload.get("session_id"), None, hook="call_judge.py")',
      "calljudge", "agent: one blanket one-act override, an agent's call leaves the deny"),
     ("call judge: the question judge runs on Sonnet",
      'QUESTION_MODEL = "claude-opus-5-5"  # at the model\'s default effort',
@@ -3386,7 +3395,7 @@ MUTATIONS = [
      "guard", "lane-title-slug: a lane start with a free title is denied"),
     # ---- lane_start_hits, the one collection. This drops lane-effort-pin from it. No other mutant touches its line, and a
     # dropped rule must show in the one-rule case, the count of seven, or both.
-    ("lane-effort-pin: the rule is left out of the lane-start collection, so a lane start with effort high alone is allowed",
+    ("lane-effort-pin: the rule is left out of the lane-start collection, so a lane start with effort medium alone is allowed",
      '    if lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
      '    if False and lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
      "guard", "lane-start-pass: a lane start that breaks all seven lane-start rules"),

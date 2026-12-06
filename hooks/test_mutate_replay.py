@@ -35,7 +35,8 @@ The git and line helpers come from hooks/test_mutate_js.py, the one home of them
 the run folder of lint/_test_temp.py. The sweep of old run folders is proven once, in
 hooks/test_mutate_js.py (TempRunFolderTests).
 
-Process checks use `ps` and so run on POSIX only, as the CI step does (ubuntu-latest).
+Process checks read the process table: `ps` on POSIX (the CI step runs them on ubuntu-latest), and the
+Toolhelp table of hooks/_nowindow.py on Windows, where there is no `ps`.
 """
 import contextlib
 import inspect
@@ -56,6 +57,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(REPO, "lint"))
+import _nowindow  # noqa: E402  the process table on Windows (hooks/_nowindow.py, the one home of it)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import mutate_guard  # noqa: E402  REPLAY_PROFILES, the banchi per-module runner among them
@@ -1053,6 +1055,11 @@ def survivor_set(row):
 
 def live_pids():
     """Pid -> parent pid for each process that is not a zombie. The `ps` run itself is left out."""
+    if os.name == "nt":
+        rows, _, note = _nowindow.proc_table()  # Windows has no ps; its rows are all live, as Windows has no zombie
+        if note:
+            raise AssertionError("cannot list processes: %s" % note)
+        return {int(row[0]): int(row[1]) for row in rows.values()}
     done = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,stat=,comm="], capture_output=True, text=True)
     if done.returncode != 0:
         raise AssertionError("cannot list processes: %s" % done.stderr.strip())
@@ -2002,6 +2009,16 @@ class CostTests(unittest.TestCase):
         self.assertEqual(os.listdir(folder), [])
         self.assertEqual(descendants() - procs, set())
 
+    def test_descendants_sees_a_child_until_it_ends(self):
+        child = _nowindow.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        self.addCleanup(child.wait, 10)  # runs last
+        self.addCleanup(child.kill)  # runs first: a child that a failed assert leaves running is ended
+        self.assertIn(child.pid, descendants(), "a child this test started is not among its descendants")
+        self.assertIn(child.pid, live_pids(), "a child this test started is not in the process table")
+        child.terminate()
+        child.wait(timeout=10)
+        self.assertNotIn(child.pid, descendants(), "an ended child is still among the descendants")
+
 
 # Playwright output in the shape `playwright test` prints on a non-terminal: a failure block headed by its
 # number, its title and a rule of box-drawing dashes, then the error text, then the source frame of the line
@@ -2208,15 +2225,23 @@ class NonUtf8Tests(unittest.TestCase):
 class InstallTimeoutTests(unittest.TestCase):
     """An install that times out leaves no process of its own alive, its grandchildren included."""
 
+    @unittest.skipIf(
+        os.name == "nt",
+        "on Windows a timed-out install leaves its sleep processes alive, because the replay's group kill ends only "
+        "the install's shell (debt win-orphans-dead-parent): this case would fail by design here, so it is skipped "
+        "until that debt is paid",
+    )
     def test_an_install_that_times_out_leaves_no_process_alive(self):
         repo, sha = tool_fixture()
         real = shutil.which("sleep")
         self.assertIsNotNone(real, "no sleep on PATH")
         bin_dir, log = fresh(), os.path.join(fresh(), "sleeps.log")
-        # A shim on PATH logs the pid of each sleep, then execs the real one, so the pid is the sleep's own.
+        # A shim on PATH logs its pid, then execs the real sleep. Under Git Bash the shim's Windows pid is logged: the
+        # exec gives the sleep a new Windows pid, a child of the shim's, so a live child of a logged pid counts as alive.
         shim = os.path.join(bin_dir, "sleep")
         with open(shim, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write('#!/bin/sh\necho $$ >> "$SLEEP_LOG"\nexec "%s" "$@"\n' % real)
+            handle.write('#!/bin/sh\np=$$\nif [ -r /proc/$$/winpid ]; then read -r p < /proc/$$/winpid; fi\n'
+                         'echo "$p" >> "$SLEEP_LOG"\nexec "%s" "$@"\n' % real)
         os.chmod(shim, 0o755)
         profile = dict(JS_PROFILE, install=["sh", "-c", "sleep 30 & sleep 30"], lockfile="package-lock.json")
         env = {"PATH": bin_dir + os.pathsep + os.environ.get("PATH", ""), "SLEEP_LOG": log}
@@ -2227,12 +2252,14 @@ class InstallTimeoutTests(unittest.TestCase):
             pids = pids_in(log)
             self.assertTrue(pids, "no install sleep ran, so the check proves nothing")
             alive = live_pids()
-            self.assertEqual([pid for pid in pids if pid in alive], [], "an install process is alive")
+            held = [pid for pid in pids if pid in alive or (os.name == "nt" and pid in alive.values())]
+            self.assertEqual(held, [], "an install process is alive")
         finally:
-            for pid in pids_in(log):
-                if pid in live_pids():
+            alive = live_pids()
+            for pid in pids_in(log):  # only the pids this case logged, and the live processes each one parents
+                for victim in [p for p in alive if p == pid or alive[p] == pid]:
                     try:
-                        os.kill(pid, signal.SIGKILL)  # only the pids this case logged
+                        os.kill(victim, getattr(signal, "SIGKILL", signal.SIGTERM))
                     except OSError:
                         pass
 

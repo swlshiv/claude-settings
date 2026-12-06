@@ -30,6 +30,8 @@ Incident, 2026-11-25 12:47 and 12:57 CST: the owner's typed `override` failed tw
 Owner, 2026-11-25 11:08 CST, question Q11 (grant design; the filed ruling is in the owner-decisions file, line 381):
 "if the agent knows what was denied, it should be able to say, grant me override for <guard/rule/etc here> and it keeps narorw in that sense?"
 
+The in service rulings, including the second half of question Q11, live in decision `in-service`.
+
 Owner, 2026-12-03 20:28 CST, relayed by Mac mail 53c55a17f87f:
 "override should moreso be scoped to the exact element its blocked and the override is offered for the targeted bypass of the specific blocker im encountering"
 
@@ -41,7 +43,7 @@ Owner, 2026-12-03 22:15 CST, typed on the Mac and relayed by Mac mail de3cb06585
 
 Orchestrator's call, not an owner grant:
 
-- An override covers only the session where the owner typed it.
+- An override covers only the session where the owner typed it. The in service state is the one exception (decision `in-service`).
 - A one-act override (blanket or for one rule) that nothing uses ends after 10 minutes (`ONCE_WINDOW`).
 - A bare number is minutes: `override 15` is 15 minutes. The units are `m` and `h`.
 - `override off` ends any override at once.
@@ -132,6 +134,9 @@ Vetoed rules stay never lifted. The veto is `never_lifted` in `hooks/guard.py`. 
 - Owner, 2026-10-18 18:37 CDT, `Never lift it`: `worktree-home`, the guard that keeps an agent inside its own worktree (`an-agent-outside-its-home-tree-must-stop`, an agent outside its home tree must stop).
 - Orchestrator's call, because no override check can reach them: the missing-module refusal in `hooks/guard.py`, the `bin/rm` shim and the `bin/merge` shim. The shims run inside the command, after the guard, and the failed guard cannot check the acts above. Each of these refusals says that no override lifts it.
 - Step c85: the Agent spawn judge and the AskUserQuestion reviewer (`hooks/call_judge.py`) and the prose judge (`hooks/prose_judge.py`) refuse through `refuse()`, so an override lifts them. The `pkill` and `killall` deny entries left `settings.json`, because `hooks/guard_kill.py` refuses both through `refuse()`. An Explore spawn on a model that is neither Sonnet nor Opus is the Explore row of `agent-model-cap`, a model guard, so no override lifts it.
+
+The in service state turns a rule or hook off only for a name the in-service veto allows; the veto list lives in decision `in-service`.
+
 Why: the owner needs a way to force through a refusal that stops real work. Two examples are the removal of an unrecognized worktree and the stop of a runaway process.
 
 Kind: build

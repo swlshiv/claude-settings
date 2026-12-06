@@ -72,9 +72,9 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit 68309a2a3211e980b4da0e9fd03a3e571ad50103
 
-Built from records commit 7ade954c0068bea3d51c6771b79ab02e5335bd2e
+Built from records commit 21d54d8ee5d155e97d5af792529850538cdada97
 
 - owner, 2026-11-15T11:30:50-06:00: `"a"` — store own-3476-successor-a, step question-checks-rulings-first
 - owner, 2026-11-15T02:48:00-06:00: `"(b). No reader, no record: delete the six writer-written receipts, close #3486 with a one-line pointer, lastAnswer is the record for chat answers. My (b)/(a) at 02:44-02:45 are withdrawn. Keep step writer-never-writes-receipts."` — store own-no-receipt-for-chat-answer, step writer-never-writes-receipts
@@ -131,7 +131,7 @@ Built from records commit 7ade954c0068bea3d51c6771b79ab02e5335bd2e
 - record, 2026-10-26: "The waiting page" — questions-go-to-owner, no step
 - record, 2026-11-01: "Same turn to the page" — questions-go-to-owner, no step
 - record, 2026-10-26: "No box while work runs" — questions-go-to-owner, no step
-- record, no date: "A lane never writes the waiting page, unless it wears triage's hat in a run with one lane." — questions-go-to-owner, no step
+- record, 2026-12-05: "A lane writes the waiting page only as the page writer, when it holds the triage lease." — questions-go-to-owner, no step
 - record, 2026-11-10: "Each page has one writer, and the writer ranks." — questions-go-to-owner, no step
 - record, 2026-10-29: "The page runs main's code" — questions-go-to-owner, no step
 - record, 2026-10-28: "Answer on the page, not in a comment thread" — questions-go-to-owner, no step
