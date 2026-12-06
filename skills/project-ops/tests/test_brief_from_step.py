@@ -114,6 +114,8 @@ PRIOR_RULE = "spawn-searches-existing-builds"  # the rule a build brief with no 
 GUARD_FILE = "hooks/guard_kill.py"  # a guard module (mutate_guard GUARD_MODULE_FAMILIES): its brief carries Guard or check
 PLAIN_FILE = "skills/project-ops/scripts/brief_from_step.py"  # not a guard module
 SUITE = "skills/project-ops/tests/test_brief_from_step.py"  # the suite `mutate_guard.py --tests-for` names for PLAIN_FILE
+UNLISTED_FILES = ("merge/merge.py", "lint/x.py", ".github/workflows/x.yml", "hooks/mutate_x.py")  # no guard module row lists these
+REVIEW_GUARD_LINE = "Guard or check: yes"  # the line a guard module's brief opens with, after its marker
 
 
 def setUpModule():
@@ -971,22 +973,34 @@ class DoneCheckFields(BriefCase):
         self.assertFalse(any(line.startswith("Guard or check:") for line in plain_lines),
                          "a brief for %s, not a guard module, has a Guard or check: line" % PLAIN_FILE)
 
-    def fix_verifier_lines(self):
-        """The lines of a fix-verifier brief for PLAIN_FILE, after its control: the brief opens with Fix check."""
+    def fix_verifier_lines(self, path=PLAIN_FILE):
+        """The lines of a fix-verifier brief for `path`, after its control: the brief opens with Fix check."""
         repo = self.make_repo(step=step_doc())
-        done = cli(*role_args(repo, "fix-verifier", "--files", PLAIN_FILE))
-        self.assertEqual(done.returncode, 0, "--role fix-verifier --files did not exit 0 (exit %d): %s"
-                         % (done.returncode, done.stderr.strip()))
+        done = cli(*role_args(repo, "fix-verifier", "--files", path))
+        self.assertEqual(done.returncode, 0, "--role fix-verifier --files %s did not exit 0 (exit %d): %s"
+                         % (path, done.returncode, done.stderr.strip()))
         lines = done.stdout.splitlines()
         self.assertEqual(lines[0].strip() if lines else "", "Fix check",
-                         "control: the fix-verifier brief does not open with its Fix check marker")
+                         "control: the fix-verifier brief for %s does not open with its Fix check marker" % path)
         return lines[1:]
 
     def test_fix_verifier_brief_names_guard_or_check_for_a_plain_file(self):
-        # The line's yes or no is not pinned: a yes on a plain file would lift the reviewer onto the guard row.
+        # A path that no guard module row lists gets the coordinator's placeholder, never `no`: the printer cannot tell a
+        # check from a plain file. A guard module's line is `yes`, the control.
         after = self.fix_verifier_lines()
         self.assertTrue(any(line.strip().startswith("Guard or check:") for line in after),
                         "a fix-verifier brief for %s, a plain file, has no Guard or check: line" % PLAIN_FILE)
+        for path in UNLISTED_FILES:
+            with self.subTest(path=path):
+                lines = [line.strip() for line in self.fix_verifier_lines(path) if line.strip().startswith("Guard or check:")]
+                self.assertEqual(len(lines), 1, "a fix-verifier brief for %s has %d Guard or check: lines, not one"
+                                 % (path, len(lines)))
+                self.assertIsNotNone(re.fullmatch(r"Guard or check: <[^<>]+>", lines[0]),
+                                     "a fix-verifier brief for %s does not print the placeholder for its guard line: %r"
+                                     % (path, lines[0]))
+        guard = [line.strip() for line in self.fix_verifier_lines(GUARD_FILE)]
+        self.assertIn(REVIEW_GUARD_LINE, guard,
+                      "control: the fix-verifier brief for %s, a guard module, has no %r line" % (GUARD_FILE, REVIEW_GUARD_LINE))
 
     def test_fix_verifier_brief_names_a_finding_below_its_marker(self):
         # A placeholder line that names the finding follows Fix check, so the verifier's brief names what it checks.
