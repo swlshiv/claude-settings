@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T21:48:00-06:00",
+  "id": "retire-gripes-decisions-file",
+  "title": "The gripes decisions file is retired, and the older ruling that kept findings in it is deleted",
+  "why": "Owner, 21:46 CST Dec 5, typed in the Sim Manager's chat, relayed word for word: \"very weird a ruling was made on suhch a temporal file... delete that ruling and yes retire the gripes file\". Answers waiting-page item 989, pick a.",
+  "source": "Sim Manager relay 21:47 CST Dec 5; waiting-page item 989.",
+  "note": "Two acts. (1) The record: a draft PR (branch file-retire-gripes-file) deletes decision gripe-solved-by-noncompliance and rewrites open-work-to-roadmap in place. (2) The retire itself: the owner-decisions sheet (ledger/claude-settings-gripes-owner-decisions.md) leaves use. Its archive push waits on waiting-page item 991 (the old sheets sit on a public branch and name work tooling). Before the file goes: its 8 settled entries' ruling homes were never checked (step ported-steps-triage-pass), and 4 settled by Windows' verdicts name homes on main. Not started."
+}
