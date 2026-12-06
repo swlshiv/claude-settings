@@ -19532,7 +19532,7 @@ class CloudSession(Env):
     def assert_reads_standing(self):
         """Scope first (P7): this cloud session reads as the standing role, by the same read the gate makes (merge.read_merge_role)."""
         with self.cloud():
-            self.assertEqual(merge.read_merge_role(), merge.STANDING_ROLE, "scope: this session does not read as standing")
+            self.assertEqual(merge.read_merge_role(self.co), merge.STANDING_ROLE, "scope: this session does not read as standing")
 
     def runner_setup(self):
         """A batch runner's setup for a case that tests something else: the lease it holds and the role file the writer used to leave. The
@@ -20280,34 +20280,34 @@ class MergeRoleCheck(CloudSession):
         # ruling 992a: a cloud session's role is the lease it holds. No role file is written here, so the file cannot answer for it.
         self.take_lease("batch-runner")
         with self.cloud():
-            self.assertEqual(merge.read_merge_role(), "batch-runner")
+            self.assertEqual(merge.read_merge_role(self.co), "batch-runner")
 
     def test_a_role_file_alone_gives_no_batch_runner_role(self):
         # ruling 992a: the file names batch-runner, but no lease holds it, so the cloud reader gives no role
         self.put_role("batch-runner")
         with self.cloud():
-            self.assertIsNone(merge.read_merge_role())
+            self.assertIsNone(merge.read_merge_role(self.co))
 
     def test_a_lease_under_the_raw_remote_id_gives_no_role(self):
         # control, green on the old code: hooks/lease.py holder_id maps cse_<x> to session_<x>, the holder a take writes. The raw cse_<x> holds nothing.
         self.take_lease("batch-runner", holder=ROLE_SESSION)
         with self.cloud():
-            self.assertIsNone(merge.read_merge_role())
+            self.assertIsNone(merge.read_merge_role(self.co))
 
     def test_the_reader_gives_no_role_for_a_recorded_coordinator(self):
         # decision session-tiers: a coordinator record is no merge role, so the reader gives None
         with self.cloud():
             self.put_role("coordinator")
-            self.assertIsNone(merge.read_merge_role())
+            self.assertIsNone(merge.read_merge_role(self.co))
 
     def test_the_reader_gives_none_for_a_missing_malformed_or_unreadable_file(self):
         with self.cloud():
-            self.assertIsNone(merge.read_merge_role())  # no file
+            self.assertIsNone(merge.read_merge_role(self.co))  # no file
             self.put_bytes(b'{"session": ')
-            self.assertIsNone(merge.read_merge_role())
+            self.assertIsNone(merge.read_merge_role(self.co))
             os.remove(self.role_file)
             os.makedirs(self.role_file)  # a folder at the path: open() fails on every platform, as for an unreadable file (chmod proves nothing as root)
-            self.assertIsNone(merge.read_merge_role())
+            self.assertIsNone(merge.read_merge_role(self.co))
 
     # ---- the role check refuses
     def test_no_role_file_refuses_before_any_host_read_or_lock(self):
@@ -20406,13 +20406,15 @@ class MergeRoleCheck(CloudSession):
         self.assertTrue(self.host.merged)
 
     def test_a_batch_runner_confirm_reads_the_lease_once_and_starts_at_most_four_git_processes(self):
-        # ruling 992a cost pin: one lease read per run, and a lease read is at most 4 git starts (ls-remote, the fetch and its retry, the log).
+        # ruling 992a cost pin: each merge.main run reads the lease once, and a read is at most 4 git starts (ls-remote, the fetch and its
+        # retry, the log). A two-step confirm is two runs, the claim run and the merge run, so it reads once in each, not once in all.
         # Scope first: the run must read the lease at all (P7). Red on the old code, which reads the file and no lease.
         self.take_lease("batch-runner")
         reads, starts, (rc, out, err) = self.count_lease_reads(self.runner_confirm)
+        runs = len(self.run_texts)
         self.assertGreaterEqual(reads, 1, "scope: the confirm read no lease, so it was proved some other way: " + out + err)
-        self.assertEqual(reads, 1, "the confirm read the lease %d times, want once per run" % reads)
-        self.assertLessEqual(starts, 4, "the lease read started %d git processes, want at most 4" % starts)
+        self.assertEqual(reads, runs, "the confirm read the lease %d times in %d runs, want once per run" % (reads, runs))
+        self.assertLessEqual(starts, 4 * reads, "the lease reads started %d git processes, want at most 4 per read" % starts)
         self.assertEqual(rc, 0, out + err)
 
     def test_a_role_file_alone_refuses_the_batch_runner_confirm(self):
@@ -20521,7 +20523,7 @@ class MergeRoleCheck(CloudSession):
         self.put_role("lane", step="feat")  # the lane tier is the one the writer records, so the earlier record it must leave alone is a lane's
         self.assert_writer_refused("--role", "lane")
         with self.cloud():
-            self.assertEqual(merge.read_merge_role(), "lane")
+            self.assertEqual(merge.read_merge_role(self.co), "lane")
 
     def test_role_refuses_outside_the_cloud_and_writes_nothing(self):
         for remote in (None, "", "false", "1", "TRUE"):
@@ -20638,7 +20640,7 @@ class StandingMergeRole(CloudSession):
         # and a standing session takes its lease by hand. A file that names the role alone reads as no role.
         self.put_role("standing")
         with self.cloud():
-            self.assertIsNone(merge.read_merge_role(), "the standing role file alone reads as a role")
+            self.assertIsNone(merge.read_merge_role(self.co), "the standing role file alone reads as a role")
 
     # ---- the gate lets through: the session's own pull request, on green
     def test_an_own_docs_only_pr_merges_under_standing(self):
@@ -22141,9 +22143,9 @@ class BatchRunnerHead(CloudSession):
         self.runner_setup()
 
     def assert_scope(self):
-        """The case probes the batch-runner branch, so the role it probes is read back first (P7)."""
+        """The case probes the batch-runner branch, so the role it probes is read back first (P7). The read names the clone, not the process directory."""
         with self.cloud():
-            self.assertEqual(merge.read_merge_role(), "batch-runner", "the case did not record the batch-runner role it probes")
+            self.assertEqual(merge.read_merge_role(self.co), "batch-runner", "the case did not record the batch-runner role it probes")
 
     def refused_without_head(self):
         """`merge 7 --confirm` with no --head in the batch runner's session: rc 1, a line on stderr, nothing merged. -> stderr"""
@@ -26920,6 +26922,7 @@ class UnparsedRecordStanding(CloudSession, ReviewEnv):
     def assert_refusal_names(self, body, causes):
         """`body` does not parse (scope). The refusal exits 1 with no traceback, names the comment by its id and holds one of `causes`, and claims nothing."""
         self.assertIsNone(review_fn(self, "parse_review")(body), "fixture: the body parses, so the case tests nothing")
+        self.take_lease("coordinator")  # the lease push is set-up, so it lands before the snapshot; the refusal's own take is then a no-push "own"
         refs = self.refs()
         rc, out, err = self.standing_refusal(review_comment(UNPARSED_CID, 7, body))
         self.assertEqual(rc, 1, out + err)
