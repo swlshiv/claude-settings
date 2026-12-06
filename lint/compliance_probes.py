@@ -447,13 +447,14 @@ def probe_lanecap(root):
 # of these, and nor has technical prose ("overrides the parent method", "unlike the shared pool").
 # Within one sentence, a cue ("overrides", "instead of", "unlike", "do not apply") beside a shared rule named by a
 # qualifier and a rule noun within three words, or by "claude-settings" alone; or "never/not inherited" beside a rule word.
-# Two exclusions keep agreeing lines clean. "claude-settings" followed by a record noun (record, decision, debt, step, or
-# ruling and a backticked id) names a record to cite, so it is no shared rule on its own. `override` in backticks or after
-# "owner's" names the owner's typed override, so it is no cue.
+# Two exclusions keep agreeing lines clean. "instead of" followed within two words by copying, restating, repeating or
+# pasting is the cite-not-copy wording ("read the record instead of copying it"), so it is no cue; any other "instead of"
+# still is. `override` in backticks or after "owner's" names the owner's typed override, so it is no cue.
 RULE_NOUN = r"(?:rules?|rulings?|CLAUDE\.md|instructions?)"
 SHARED_RULE = re.compile(r"\b(?:global|shared|parent)(?:\W+[\w'-]+){0,2}?\W+" + RULE_NOUN + r"\b"
-                         r"|\bclaude-settings\b(?!\s+(?:records?|decisions?|debts?|steps?)\b|\s+rulings?\s+`)", re.I)
-OVERRIDE_CUE = re.compile(r"(?<!`)(?<!owner's )(?<!owner\u2019s )\boverrid(?:es?|den|ing)\b(?!`)|\boverrode\b|\binstead of\b|\bunlike\b"
+                         r"|\bclaude-settings\b", re.I)
+OVERRIDE_CUE = re.compile(r"(?<!`)(?<!owner's )(?<!owner\u2019s )\boverrid(?:es?|den|ing)\b(?!`)|\boverrode\b"
+                          r"|\binstead of\b(?!(?:\W+[\w'-]+){0,2}?\W+(?:copying|restating|repeating|pasting)\b)|\bunlike\b"
                           r"|\b(?:do|does)(?: not|n['\u2019]t)\s+apply\b", re.I)
 NOT_INHERITED = re.compile(r"\b(?:never|not|isn['’]t|aren['’]t) inherited\b", re.I)
 RULE_WORD = re.compile(r"\b(?:rules?|rulings?|designations?|tiers?|claude-settings)\b|CLAUDE\.md", re.I)
