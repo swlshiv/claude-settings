@@ -1,0 +1,15 @@
+{
+ "id": "own-lint-bound-c-4115-first",
+ "at": "2026-12-06T00:51:00-06:00",
+ "title": "Merge Windows' PR 4115 (5400 s) first, then remove the lane-lint time bound LINT_SECONDS",
+ "ruling": "Owner, 00:51 CST Dec 6, typed in the Mac lane's chat on the lint-bound question (a remove LINT_SECONDS now; b keep it until step time-pinned-tests-go closes; c merge Windows' PR 4115 first, then remove under a) and relayed to triage by the Mac lane (not read from the page, not typed to triage). His words as relayed: \"c: merge PR 4115 (5400 s) first, then remove the bound under a. Gain: quick relief. Lose: one more hand-set number on the way out.\" then \"approved\". The Mac lane's reading, not his words: this supersedes the 3600 s stopgap line in decision ci-job-caps and applies R2 in decision hang-stop to LINT_SECONDS. Windows owns PR 4115 (author ssemwal-cdc, draft); the Mac lane mailed it the words and touches nothing on it. The removal is step lint-seconds-3600-in-merge-merge.",
+ "quote": "c: merge PR 4115 (5400 s) first, then remove the bound under a.",
+ "source": "Owner, typed in the Mac lane's chat at 00:51 CST Dec 6; relayed by the Mac lane (cross-session message to triage, 00:51 CST).",
+ "status": "open",
+ "supersedes": [
+  {
+   "kind": "decision",
+   "ref": "ci-job-caps, the 3600 s stopgap line for LINT_SECONDS in merge/merge.py"
+  }
+ ]
+}
