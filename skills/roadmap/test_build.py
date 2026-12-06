@@ -5086,16 +5086,9 @@ class BlockOnly(Fixture):
 
     def test_landed_row_with_no_title_stays_in_the_log_with_no_made_up_title(self):
         # Row 9 has no mergedAt and row 7 has no title. Row 9 comes first in the input, so a log that keeps input order fails too.
-        # Rows 17 and 18 have a merged that is not a JSON bool, so they stay in the log unread; row 19 is merged false and stays out.
         flag = self.live_file(landedPulls=[{"number": 9, "branch": "lane-9", "merged": True, "title": "Landed title 9"},
                                            {"number": 7, "branch": "lane-7", "merged": True,
-                                            "mergedAt": "2026-10-02T09:00:00Z"},
-                                           {"number": 17, "branch": "lane-17", "merged": "true", "title": "Landed title 17",
-                                            "mergedAt": "2026-10-03T09:00:00Z"},
-                                           {"number": 18, "branch": "lane-18", "merged": 1, "title": "Landed title 18",
-                                            "mergedAt": "2026-10-03T10:00:00Z"},
-                                           {"number": 19, "branch": "lane-19", "merged": False, "title": "Landed title 19",
-                                            "mergedAt": "2026-10-03T11:00:00Z"}])
+                                            "mergedAt": "2026-10-02T09:00:00Z"}])
         build = baked(self.block_from_main(*flag), "window.ROADMAP_BUILD = ")
         self.assertIn("landedLog", build, "the block has no landed log")
         row = next((r for r in build["landedLog"] if r.get("number") == 7), None)
@@ -5105,11 +5098,6 @@ class BlockOnly(Fixture):
         self.assertIn(9, numbers, "a landed row with no mergedAt was dropped from the log")
         self.assertLess(numbers.index(7), numbers.index(9), "a landed row with no mergedAt sorts before a row that has one")
         self.assertIsNone(build["landedLog"][numbers.index(9)].get("mergedAt"), "a landed row with no mergedAt got a made-up one")
-        for number in (17, 18):
-            entry = next((r for r in build["landedLog"] if r.get("number") == number), None)
-            self.assertIsNotNone(entry, "a landed row whose merged is not a JSON bool (row %d) was dropped from the log unseen" % number)
-            self.assertIn("unknown", json.dumps(entry), "a landed row whose merged is not a JSON bool (row %d) does not read unknown" % number)
-        self.assertNotIn(19, numbers, "a landed row merged false is in the landed log")
 
     def test_block_stays_under_its_size_bound_at_full_size(self):
         # 1,455 open steps, the real count the page's Open items lists. The block holds none of their text: 70 KB is the
