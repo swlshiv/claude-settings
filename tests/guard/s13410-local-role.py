@@ -232,19 +232,20 @@ add("local-tier folder: an append to W (W+=) changes the folder, so the push thr
     tool="Bash", command="W=" + slash(LT_HELD_SELF) + "; W+=/b; " + VCS + ' -C "$W" push origin HEAD:roadmap',
     cwd=NOGIT, session=LT_SID, env=LT_FOLDER_ENV, config=LT_EMPTY)
 
-# CONTROL, green on the old code: a cloud triage proof is read from the transcript, never from the folder.
-sh("roadmap-one-writer folder: a cloud triage session's push through an assigned folder is allowed", ASSIGN_PUSHFEAT,
-   "allow", silent=True, transcript=TRIAGE_TRANSCRIPT, env=CLOUD_FOLDER_ENV, cwd=PUSHFEAT)
-# RED. Cause: the folder refusal runs before the cloud proof, so an unreadable folder refuses a push that the cloud triage
-# proof covers. origin/main allows this push.
-sh("roadmap-one-writer folder: a cloud triage session's push through an unassigned folder is allowed",
+# The folder cases below prove the push by the cloud lease the session holds (ruling 992a: a tag is no proof), so they name the
+# held checkout LT_HELD_CLOUD. The folder logic is the subject, not the proof. CONTROL, green on the old code and after: an assigned
+# folder that the lease holder names is read, and the lease at that checkout proves the push.
+sh("roadmap-one-writer folder: a cloud lease holder's push through an assigned folder is allowed",
+   "W=" + slash(LT_HELD_CLOUD) + "; " + VCS + " -C $W push origin HEAD:roadmap", "allow", silent=True,
+   transcript=role_path("no-record"), env=CLOUD_FOLDER_ENV, session=LT_CLOUD_HOLDER, cwd=PUSHFEAT)
+# RED. Cause: the folder refusal runs before the cloud proof, so an unreadable folder refuses a push that the lease covers.
+sh("roadmap-one-writer folder: a cloud lease holder's push through an unassigned folder is allowed",
    VCS + " -C $X push origin HEAD:roadmap", "allow", silent=True,
-   transcript=TRIAGE_TRANSCRIPT, env=CLOUD_FOLDER_ENV, cwd=PUSHFEAT)
+   transcript=role_path("no-record"), env=CLOUD_FOLDER_ENV, session=LT_CLOUD_HOLDER, cwd=LT_HELD_CLOUD)
 # RED. Same cause, with the folder named by a command substitution. `$(pwd)` is the session's own folder, so the push is its own.
-# origin/main allows it.
-sh("roadmap-one-writer folder: a cloud triage session's push through a command-substitution folder is allowed",
+sh("roadmap-one-writer folder: a cloud lease holder's push through a command-substitution folder is allowed",
    VCS + ' -C "$(pwd)" push origin HEAD:roadmap', "allow", silent=True,
-   transcript=TRIAGE_TRANSCRIPT, env=CLOUD_FOLDER_ENV, cwd=PUSHFEAT)
+   transcript=role_path("no-record"), env=CLOUD_FOLDER_ENV, session=LT_CLOUD_HOLDER, cwd=LT_HELD_CLOUD)
 # RED. The same push from a coordinator, which holds no triage proof. A pure lane is not used here: on a machine with under
 # 5 GB free the load brake stops a pure lane's shell before the rule runs (guard_load_brake.py lane_session_hit). The record rule
 # refuses every non-triage session, so the coordinator reaches it.
@@ -320,6 +321,15 @@ sh("triage-lease: a cloud session that holds lease/triage, whose tags were set a
    LT_PUSH, "deny", rule=RECORD_RULE, lacks=LT_LACKS, transcript=role_path("triage-then-tags"), env=ROLE_ENV,
    session=LT_CLOUD_HOLDER, cwd=LT_HELD_CLOUD)
 
+# RED, ruling 992a (22:16 CST, Dec 5, 2026): a cloud triage tag is no proof of the push. Cause: _own_role_proved's triage tag arm
+# allows it. Only a lease the session holds proves the push.
+sh("triage-lease: a cloud session tagged cs-build:triage, with no lease, is refused a push to roadmap (ruling 992a)", LT_PUSH, "deny",
+   rule=RECORD_RULE, lacks=LT_LACKS, transcript=role_path("triage"), env=ROLE_ENV, session=LT_CLOUD_HOLDER, cwd=LT_FREE)
+# RED, ruling 992a: a cloud session's lease is judged by its remote id (cse_<x> as session_<x>), not by the hook payload's id. Cause:
+# _own_role_proved compares the lease holder with the payload id, which differs here, so the push is refused.
+sh("triage-lease: a cloud session whose remote id holds lease/triage is allowed a push when the hook id differs (ruling 992a)", LT_PUSH,
+   "allow", silent=True, transcript=role_path("no-record"), env=ROLE_ENV, session=LT_SID, cwd=LT_HELD_CLOUD)
+
 # =========================================================================== the role lease proves the cloud merge role (decision lease)
 #
 # Decision lease and decision session-tiers: in a cloud session, a role lease proves the merge role its role names where a
@@ -366,26 +376,25 @@ def hat_case(name, expected, command, cwd, rule=None, transcript=HAT_NO_RECORD, 
        env=env, lacks=("lease take", "--role") if refused else (), silent=not refused, **kw)
 
 
-# RED. Cause: the merge-role proof reads the cs-build tag only, so a cloud holder of lease/batch-runner with no tag is refused.
-hat_case("a cloud holder of lease/batch-runner runs merge --role batch-runner with no tag, and is allowed", "allow",
-         HAT_RUNNER_CMD, HB_HELD)
-# RED. Cause: the standing proof reads the cs-build tags only, so a cloud holder of lease/coordinator with no tag is refused.
-hat_case("a cloud holder of lease/coordinator runs merge --role standing with no tag, and is allowed", "allow",
-         HAT_STANDING_CMD, HS_HELD)
-# RED. Cause: the standing arm reads the STANDING_HOLDERS leases only, so a batch-runner lease this session holds proves nothing for
-# the standing role. Any role lease proves a standing session (ruling 96b, 09:26 CST, Dec 4, 2026).
-hat_case("a cloud holder of lease/batch-runner runs merge --role standing with no tag, and is allowed", "allow",
-         HAT_STANDING_CMD, HB_HELD)
-# RED. Cause: the confirm needs a cs-repo tag that names the checkout, and this session has no record to read one from.
-hat_case("a cloud holder of lease/batch-runner confirms in its own checkout with no cs-repo tag, and is allowed", "allow",
-         HAT_CONFIRM, HB_HELD)
-# RED. Cause: the confirm judges the checkout that -C names, which holds the lease, and the hook's cwd is a free checkout.
-hat_case("a cloud holder of lease/batch-runner confirms with -C into its held checkout, and is allowed", "allow",
-         MERGE_SHIM + " -C '" + HB_HELD + "' 12 --confirm --head " + LT_HEAD, HB_FREE)
-# RED. Ruling 104b (22:33 CST, Dec 4, 2026) accepts this until part 3: a lane-tagged holder is proved like any other holder,
-# and the tag proof is removed in part 3. The record names this hole. Cause: the lane's record has no cs-build:batch-runner.
-hat_case("a lane-tagged cloud session that holds lease/batch-runner runs merge --role batch-runner, and is allowed (ruling 104b)",
-         "allow", HAT_RUNNER_CMD, HB_HELD, transcript=HAT_LANE)
+# RED. Ruling 992a (22:16 CST, Dec 5, 2026): the role flag is refused for batch-runner and standing in every cloud session. The lease
+# proves the confirm (merge.py reads it), not the flag. Cause: the old batch and standing arms prove the role flag from the lease.
+hat_case("a cloud holder of lease/batch-runner runs merge --role batch-runner with no tag, and is refused (ruling 992a)", "deny",
+         HAT_RUNNER_CMD, HB_HELD, rule=ROLE_RULE)
+# RED. Ruling 992a: the standing flag is refused too, so a coordinator's lease proves nothing for it.
+hat_case("a cloud holder of lease/coordinator runs merge --role standing with no tag, and is refused (ruling 992a)", "deny",
+         HAT_STANDING_CMD, HS_HELD, rule=ROLE_RULE)
+hat_case("a cloud holder of lease/batch-runner runs merge --role standing with no tag, and is refused (ruling 992a)", "deny",
+         HAT_STANDING_CMD, HB_HELD, rule=ROLE_RULE)
+# RED. Ruling 992a and the Taken block of the 3b plan: the batch confirm arm of the guard is deleted, not widened, so a lease with no
+# cs-repo tag that names the checkout no longer proves the confirm. merge.py judges the lease, and the guard refuses first.
+# Consequence (reported): until part 3b-2, a lease-only cloud batch runner with no cs-repo tag cannot confirm.
+hat_case("a cloud holder of lease/batch-runner confirms in its own checkout with no cs-repo tag, and is refused (ruling 992a)", "deny",
+         HAT_CONFIRM, HB_HELD, rule=HAT_CONFIRM_RULE)
+hat_case("a cloud holder of lease/batch-runner confirms with -C into its held checkout with no cs-repo tag, and is refused (ruling 992a)",
+         "deny", MERGE_SHIM + " -C '" + HB_HELD + "' 12 --confirm --head " + LT_HEAD, HB_FREE, rule=HAT_CONFIRM_RULE)
+# A lane-tagged holder: ruling 104b accepted the role flag until part 3. Part 3 (ruling 992a) removes the flag proof for every holder.
+hat_case("a lane-tagged cloud session that holds lease/batch-runner runs merge --role batch-runner, and is refused (ruling 104b, 992a)",
+         "deny", HAT_RUNNER_CMD, HB_HELD, rule=ROLE_RULE, transcript=HAT_LANE)
 
 # REFUSED on both. A lease proves nothing when another session holds it, or it is free, given back, lifted or unreadable.
 hat_case("merge --role batch-runner is refused when another session holds lease/batch-runner", "deny",
@@ -440,11 +449,13 @@ hat_case("merge 12 --confirm is refused after a set_session_tags call, with the 
 hat_case("a batch runner whose tag names o/a is refused a confirm in o/r, where it holds only lease/triage", "deny",
          HAT_CONFIRM, LT_HELD_CLOUD, rule=HAT_CONFIRM_RULE, transcript=HAT_RUNNER_A)
 
-# CONTROLS, allowed by the tag proof alone. A tag still proves the role with no lease, or with another session's lease.
-hat_case("a cloud batch runner whose tag proves the role is allowed with no lease", "allow", HAT_RUNNER_CMD, HB_FREE,
-         transcript=HAT_RUNNER_TAG)
-hat_case("a cloud batch runner whose tag proves the role is allowed with another session's lease", "allow", HAT_RUNNER_CMD,
-         HB_OTHER, transcript=HAT_RUNNER_TAG)
+# RED, ruling 992a: a cs-build tag is no proof of the batch flag any more. Cause: the batch arm of role_proof_hit reads the tag.
+hat_case("a cloud batch runner whose tag names batch-runner is refused the role flag with no lease (ruling 992a)", "deny",
+         HAT_RUNNER_CMD, HB_FREE, rule=ROLE_RULE, transcript=HAT_RUNNER_TAG)
+hat_case("a cloud batch runner whose tag names batch-runner is refused the role flag with another session's lease (ruling 992a)", "deny",
+         HAT_RUNNER_CMD, HB_OTHER, rule=ROLE_RULE, transcript=HAT_RUNNER_TAG)
+# CONTROL, green on the old code and after: a cs-repo tag that names the checkout still proves the confirm (the cs-repo arm stays
+# until part 3b-2, for lanes; ruling 992a's tag removal reaches the lane and cs-repo arms in that part).
 hat_case("a cloud batch runner whose cs-repo tag names the checkout is allowed to confirm with no lease", "allow",
          HAT_CONFIRM, HB_FREE, transcript=HAT_RUNNER_TAG)
 
