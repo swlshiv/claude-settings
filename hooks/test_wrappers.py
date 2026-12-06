@@ -859,30 +859,38 @@ def stand_in(folder, name, log, body):
     os.chmod(path, 0o755)
 
 
-# An `if` names one tool, so ci_wake has one PostToolUse handler per route: the Bash and PowerShell routes, and the MCP
-# route. The three handlers must run one command, byte for byte.
+# An `if` names one tool and one word, so ci_wake has one PostToolUse handler per route and word. The ready rows
+# (`<tool>(*ready*)`) run for a `gh pr ready`, the MCP route (no `if`) for the cloud's draft-false ready, and the confirm
+# rows (`<tool>(*confirm*)`) for a `merge --confirm`. The handlers of one word run one command, byte for byte.
 CI_WAKE_ROUTES = ("Bash", "PowerShell", MCP_UPDATE)
 CI_WAKE_SHAPE = "PostToolUse has no single ci_wake handler per route (Bash, PowerShell, MCP) running one command"
 
 
-def wrapper_entry(event, script, routes=()):
+def wrapper_entry(event, script, routes=(), word=None):
     """The entry under `event` whose command runs `script`, or None. With no `routes`, that is the one such entry.
-    With `routes`, each route needs exactly one entry whose matcher covers it, no other entry may run the script, and
-    the entries must carry one command. The first route's entry is returned."""
+    With `routes`, each route needs exactly one entry whose matcher covers it, and the entries must carry one command.
+    With `word`, a shell route's entry is the one whose `if` is `<route>(*<word>*)`, and the MCP route's entry is the one
+    with no `if`. The entries of the other words are not this wrapper's, so they are not counted. The first route's entry
+    is returned."""
     needle = "/%s\"" % script
     found = [(group.get("matcher") or "", h) for group in load()["hooks"].get(event, [])
              for h in group.get("hooks", []) if needle in command_of(h)]
     if not routes:
         return found[0][1] if len(found) == 1 else None
-    per_route = [[h for matcher, h in found if re.fullmatch(matcher, route)] for route in routes]
+    wanted = None if word is None else {
+        route: None if route == MCP_UPDATE else "%s(*%s*)" % (route, word) for route in routes}
+    if wanted is not None:
+        found = [(matcher, h) for matcher, h in found if h.get("if") in wanted.values()]
+    per_route = [[h for matcher, h in found if re.fullmatch(matcher, route)
+                  and (wanted is None or h.get("if") == wanted[route])] for route in routes]
     if len(found) != len(routes) or any(len(hits) != 1 for hits in per_route):
         return None
     commands = {command_of(hits[0]) for hits in per_route}
     return per_route[0][0] if len(commands) == 1 else None
 
 
-def wrapper_command(event, script, routes=()):
-    entry = wrapper_entry(event, script, routes)
+def wrapper_command(event, script, routes=(), word=None):
+    entry = wrapper_entry(event, script, routes, word)
     return None if entry is None else command_of(entry)
 
 
@@ -1005,7 +1013,7 @@ def hook_shell_ostype_case():
 def ci_reach_case(stdin, want_reach):
     """ci_wake's PostToolUse wrapper reaches python for `want_reach` and for no other call."""
     def check():
-        command = wrapper_command("PostToolUse", "hooks/ci_wake.py", CI_WAKE_ROUTES)
+        command = wrapper_command("PostToolUse", "hooks/ci_wake.py", CI_WAKE_ROUTES, word="ready")
         if command is None:
             return False, CI_WAKE_SHAPE
         r, starts = stand_in_run(command, stdin)
@@ -1021,7 +1029,7 @@ def ci_plain_starts_case():
     def check():
         if BASH is None:
             return False, "no bash beside sh (%s): the bash path cannot run" % POSIX_TOOLS
-        command = wrapper_command("PostToolUse", "hooks/ci_wake.py", CI_WAKE_ROUTES)
+        command = wrapper_command("PostToolUse", "hooks/ci_wake.py", CI_WAKE_ROUTES, word="ready")
         if command is None:
             return False, CI_WAKE_SHAPE
         r, starts = stand_in_run(command, bash_call("ls -la"), shell=BASH)
@@ -1041,7 +1049,7 @@ def bash_path(command):
 def ci_no_cat_case():
     """The bash path of ci_wake's gate holds no $(cat): under bash, stdin is read with the read builtin."""
     def check():
-        command = wrapper_command("PostToolUse", "hooks/ci_wake.py", CI_WAKE_ROUTES)
+        command = wrapper_command("PostToolUse", "hooks/ci_wake.py", CI_WAKE_ROUTES, word="ready")
         if command is None:
             return False, CI_WAKE_SHAPE
         return "$(cat)" not in bash_path(command), "the bash path reads stdin with $(cat), one process start per Bash call"
@@ -1122,7 +1130,7 @@ def no_fork_control_case():
 def ci_no_grep_pipe_case():
     """The bash path of ci_wake's gate pipes to no grep: under bash, the match is [[ =~ ]]."""
     def check():
-        command = wrapper_command("PostToolUse", "hooks/ci_wake.py", CI_WAKE_ROUTES)
+        command = wrapper_command("PostToolUse", "hooks/ci_wake.py", CI_WAKE_ROUTES, word="ready")
         if command is None:
             return False, CI_WAKE_SHAPE
         return re.search(r"\|\s*grep\b", bash_path(command)) is None, "the bash path pipes text to grep, one process start per Bash call"
@@ -1139,6 +1147,18 @@ def ci_keeps_async_case():
                if (e.get("timeout"), e.get("asyncRewake")) != (3600, True)]
         return not bad, "%d of %d ci_wake handlers lack timeout 3600 and asyncRewake true: %s" % (
             len(bad), len(entries), bad)
+    return check
+
+
+def ci_confirm_rows_case():
+    """The confirm rows (`Bash(*confirm*)` and `PowerShell(*confirm*)`) run the ready rows' command, byte for byte. The
+    other ci_wake cases read the ready rows' command, so this ties the confirm rows to those cases."""
+    def check():
+        ready = wrapper_command("PostToolUse", "hooks/ci_wake.py", CI_WAKE_ROUTES, word="ready")
+        confirm = wrapper_command("PostToolUse", "hooks/ci_wake.py", CI_WAKE_ROUTES[:2], word="confirm")
+        if ready is None or confirm is None:
+            return False, "no single handler per shell route for the confirm word, or no single ready handler per route"
+        return confirm == ready, "the confirm rows run a command other than the ready rows' command"
     return check
 
 
@@ -1197,6 +1217,7 @@ def wrapper_start_cases():
         ("no subshell fork control: the same check passes the unset-branch forms and flags the rest", no_fork_control_case()),
         ("ci_wake: the bash path pipes to no grep", ci_no_grep_pipe_case()),
         ("ci_wake: each handler keeps timeout 3600 and asyncRewake true", ci_keeps_async_case()),
+        ("ci_wake: the confirm rows run the ready rows' command, byte for byte", ci_confirm_rows_case()),
     ]
     return stall + ci
 

@@ -295,10 +295,9 @@
   merge --role TIER       cloud only: record this session's merge role (batch-runner, lane with `--step SLUG`, the cs-step slug of the session's own
                           record, or standing: a coordinator, triage or the consultant merges only its own pull request, see standing_refusal). In a cloud session `--confirm`
                           runs only when that role is recorded for the session (read_merge_role). A lane's confirm needs --head and runs only on its own ready pull request: a head ref of that step
-                          (lane_own_pr_refusal). A lane marks its own draft ready after its review, and again after any return to draft, with --role, --step and --ready in one call, on a pull request whose head is that step's lane branch. A local session reads the role the launcher
-                          (bin/claude-role) recorded in its role file instead: a session with its own role file runs `--confirm` only when
-                          that file names batch-runner, and one the launcher started (CS_SESSION_ROLE set) with no matching own file is refused.
-                          A session with neither is as it was, whatever other sessions' files are on disk.
+                          (lane_own_pr_refusal). A lane marks its own draft ready after its review, and again after any return to draft, with --role, --step and --ready in one call, on a pull request whose head is that step's lane branch. A local session is judged by the lease it
+                          holds instead: a session that holds lease/batch-runner (CLAUDE_CODE_SESSION_ID, local_batch_runner_record) is a batch runner and runs
+                          `--confirm` only with --head. A session that holds none is unjudged, whatever another session holds.
 
 Git half: the merge lock, the temporary worktree, the claim, the push, the revert, resume, the
 local base branch, afterMerge and the branch delete. GitHub half (`Host`): required checks, the wait,
@@ -3975,7 +3974,7 @@ def combine_hint(root, host, trigger=None, exclude=None):
         say(f"merge: {who}. Ready PRs with passing records: {names}. This checkout has no combine command.{clash}")
     elif not verdict.fold:
         say(f"merge: {who}. Ready PRs with passing records ({len(ready)}): {names}. They merge alone and no train is built: {verdict.reason}.{alone}{clash}")
-    elif exclude and read_merge_role() != "batch-runner":
+    elif exclude and read_merge_role(root) != "batch-runner":
         say(f"merge: {who}. {len(ready)} ready PRs with passing records ({names}) could merge as one train: {verdict.reason}. Hand them to the batch runner, which builds it.{clash}")
     else:
         say(f"merge: {who}. Combine the {len(ready)} ready PRs with passing records ({names}) instead of linting one by one ({verdict.reason}): "
@@ -9189,26 +9188,36 @@ LANE_ROLE = "lane"  # a lane's merge role: its role record also names its step, 
 STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a coordinator, triage or the consultant merges its own pull request (decision session-tiers)
 MERGE_ROLES = {"batch-runner", LANE_ROLE, STANDING_ROLE}  # the tiers that may run `merge <pr> --confirm` in a cloud session; the standing one only past standing_refusal, the lane one only on its own pull request
 LANE_MERGE_REPO = SETTINGS_REPO  # the one repo whose pull requests a lane merges itself; the lane role covers it alone
-LOCAL_MERGE_ROLES = {"batch-runner"}  # the roles a local session's role file may name; the lane role is a cloud role only
+LOCAL_LEASE_REMOTE = "origin"  # the remote a hat lease lives on (hooks/lease.py); a local session's batch-runner lease is read there
 
 
 def role_path():
     return pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")) / "state" / "merge-role.json"
 
-def read_merge_record():
-    """This session's recorded merge record, a dict with "role" (and "step" for a lane), or None: no session id (cloud, else the local CLAUDE_CODE_SESSION_ID with the launcher's file), no file, unreadable or malformed, another session's, a tier outside MERGE_ROLES (LOCAL_MERGE_ROLES for a local session), or a lane with no step.
-    Every failure is None, so the check fails closed. An absent id never equals an absent record."""
+def local_batch_runner_record(repo_dir=None):
+    """A local session's merge record: {"role": "batch-runner"} when lease/batch-runner on the origin of the checkout at `repo_dir` (-C; None: the
+    process directory's) is live and held by CLAUDE_CODE_SESSION_ID (decision lease), else None. A failed read, no id and no checkout are None,
+    which means unjudged. Cost: none with no id; else one rev-parse and one lease read (at most 5 git starts in all: the rev-parse and the lease read's 4; the lease read has the one 10 s budget)."""
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not sid:
+        return None
+    try:
+        import lease  # hooks/lease.py, on sys.path from the top of this file: the one reader of a lease
+        code, root = sh(["git", "rev-parse", "--show-toplevel"], cwd=repo_dir)
+        if code or not lease.holds(root, LOCAL_LEASE_REMOTE, "batch-runner", sid):
+            return None
+    except Exception:
+        return None
+    return {"role": "batch-runner"}
+
+def read_merge_record(repo_dir=None):
+    """This session's recorded merge record, a dict with "role" (and "step" for a lane), or None: no session id (cloud, else the local CLAUDE_CODE_SESSION_ID with its batch-runner lease, local_batch_runner_record), no file, unreadable or malformed, another session's, a tier outside MERGE_ROLES, or a lane with no step.
+    Every failure is None, so the check fails closed. An absent id never equals an absent record. `repo_dir` is the checkout a local session's lease is read in."""
     sid = os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
     if not sid:
         if os.environ.get("CLAUDE_CODE_REMOTE") == "true":  # a cloud session with no id has no role, whatever file is on disk
             return None
-        # no cloud id: a local session reads the role the launcher recorded for its own id (hooks/session_role.py, the one reader)
-        try:
-            import session_role
-            role = session_role.own_role(os.environ.get("CLAUDE_CODE_SESSION_ID"))
-        except Exception:
-            return None
-        return {"role": role} if role in LOCAL_MERGE_ROLES else None
+        return local_batch_runner_record(repo_dir)
     try:
         data = json.loads(role_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):  # UnicodeDecodeError and JSONDecodeError are ValueErrors
@@ -9223,9 +9232,9 @@ def read_merge_record():
         return {"role": role, "step": step} if isinstance(step, str) and step else None
     return {"role": role}
 
-def read_merge_role():
+def read_merge_role(repo_dir=None):
     """This session's recorded merge role (read_merge_record), or None."""
-    record = read_merge_record()
+    record = read_merge_record(repo_dir)
     return record["role"] if record else None
 
 def lane_own_pr_refusal(info, h, marking_ready=False):
@@ -9247,20 +9256,6 @@ def lane_own_pr_refusal(info, h, marking_ready=False):
     if info["draft"] and not marking_ready:
         return "this session may merge only its own ready pull request, and this one is a draft. Mark it ready first, with the ready flag of this tool. Nothing was claimed or pushed."
     return None
-
-LOCAL_ROLE_REFUSAL = "this session may not merge: its own role record does not name the batch runner. Hand the pull request to the batch runner, or ask the owner. Nothing was claimed or pushed. " + ROLE_CITE
-
-def local_role_allows_confirm():
-    """A local session's confirm check, judged by the session's OWN record only (hooks/session_role.py local_judgement, rules a, b, c). The id is
-    CLAUDE_CODE_SESSION_ID. An own file must name a LOCAL_MERGE_ROLES role; with no own file and no CS_SESSION_ROLE nothing is judged and today's
-    local behaviour stands, whatever other sessions' files are on disk; CS_SESSION_ROLE set with no matching own file refuses.
-    Fails closed: a reader that cannot load or run is a refusal, since the caller's crash path would otherwise let the confirm through."""
-    try:
-        import session_role  # hooks/session_role.py, on sys.path from the top of this file
-        judged, record = session_role.local_judgement(os.environ.get("CLAUDE_CODE_SESSION_ID"))
-        return not judged or (record is not None and record["role"] in LOCAL_MERGE_ROLES)
-    except Exception:
-        return False
 
 def write_merge_role(role, step=None):
     """Record `role` as this cloud session's merge role. Refuses outside the cloud, with no session id, for a role outside MERGE_ROLES, for a lane with no step (with the hint-free text of a role outside the set), and for a step with any other role; nothing is written then.
@@ -9807,7 +9802,7 @@ def main(argv, host=None, lock=None, hosts=None):
                 raise Stop("not in a git checkout " + LANE_LINT_CITE)
             with release_on_signals():  # a signal ends the run through lane_lint's `finally`, which removes the worktree
                 with_prs = parse_with(a.with_prs, int(a.pr)) if a.with_prs is not None else ()  # a bad list stops before any read
-                return lane_lint(root, a.pr, host, a.base, a.lint_unknown_ok, with_prs, a.touched_tests, pre_join=read_merge_role() == "batch-runner")  # before the role check and any lock: it merges no pull request, and pushes nothing
+                return lane_lint(root, a.pr, host, a.base, a.lint_unknown_ok, with_prs, a.touched_tests, pre_join=read_merge_role(a.repo_dir) == "batch-runner")  # before the role check and any lock: it merges no pull request, and pushes nothing
         if a.release_check:
             try:
                 c, root = sh(["git", "rev-parse", "--show-toplevel"], cwd=a.repo_dir)  # -C names the checkout; None is the process directory's
@@ -9828,9 +9823,7 @@ def main(argv, host=None, lock=None, hosts=None):
             return 0 if ok else 1
         if a.confirm and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and not read_merge_role():  # before any host read or lock
             raise Stop("this session may not merge. Run `merge --lane-lint <pr>` first. Then post the review record on the pull request; the batch runner finds it. " + ROLE_CITE)
-        if a.confirm and os.environ.get("CLAUDE_CODE_REMOTE") != "true" and not local_role_allows_confirm():  # a local session the launcher started; before any host read or lock
-            raise Stop(LOCAL_ROLE_REFUSAL)
-        if a.confirm and not a.head and read_merge_role() in MERGE_ROLES - {STANDING_ROLE}:  # before the lock, a claim or any write
+        if a.confirm and not a.head and read_merge_role(a.repo_dir) in MERGE_ROLES - {STANDING_ROLE}:  # before the lock, a claim or any write
             raise Stop(BATCH_RUNNER_NEEDS_HEAD)
         if a.confirm and not a.head and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and read_merge_role() == STANDING_ROLE:
             raise Stop("the merge needs the head the CI ran on, so pass it with the --head flag (decision auto-mode-owner-acts). Nothing was claimed or pushed. " + ROLE_CITE)  # names no valid role: BATCH_RUNNER_NEEDS_HEAD names the runner

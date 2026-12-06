@@ -36,7 +36,6 @@ reread_check.py
 route_match.py
 route_rows.json
 ruling_home.py
-session_role.py
 shared_names.py
 stale_install.py
 stall_watch.py
