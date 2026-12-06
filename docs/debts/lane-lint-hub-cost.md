@@ -9,3 +9,5 @@
 **Retire.** None yet. The proposed step `lane-lint-hub-cost`, for triage, would close this with a runnable test. Until then a close needs a cited run (`debt-close-runs-retire`: the merge tool runs the Retire check at close).
 
 Fix: none — no fix is built, and the time per suite is unmeasured, so a fix cannot be sized yet. A step is proposed to triage as `lane-lint-hub-cost`. Until: 2026-11-21 (coordinator ruling 04:13 CST Nov 8).
+
+Seen: 2026-12-06 x2
