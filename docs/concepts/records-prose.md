@@ -82,9 +82,9 @@ Records and prose covers how written records and prose are shaped, placed, cited
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit af0e0879907a96c9b90d8c5b9b42a868d8dd88d4
 
-Built from records commit c2dc8a4c34d3e1017e4a0250db9c53c2465624b5
+Built from records commit 89194c5d448d1081875fe454faae37b367730f68
 
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
 - owner, 2026-11-15T19:13:00-06:00: `"Freeze the old file; new notes only get their own files"` — store own-notes-new-only, step notes-new-only-layout
@@ -93,7 +93,7 @@ Built from records commit c2dc8a4c34d3e1017e4a0250db9c53c2465624b5
 - owner, 2026-11-15T11:33:40-06:00: `"a"` — store own-ruling-names-overtaken-a, step record-vs-later-ruling-check
 - owner, 2026-11-15T11:33:40-06:00: `"b"` — store own-aligned-scope-agents-skills-b, step rules-decisions-aligned
 - owner, 2026-11-15T11:33:40-06:00: `"a"` — store own-rules-checked-line-a, step rules-decisions-aligned
-- owner, 2026-11-15T11:07:00-06:00: `"it doesnt get its one time bandaids it needs the mechanical fixes first so that way the one time cleanup doesnt result in things immediately going stale again"` — store own-mechanical-before-cleanup
+- owner, 2026-11-15T11:07:00-06:00: `"it doesnt get its one time bandaids it needs the mechanical fixes first so that way the one time cleanup doesnt result in things immediately going stale again"` — store own-mechanical-before-cleanup, step lift-mechanical-before-cleanup
 - owner, 2026-11-14T23:45:00-06:00: `"No always obey the consultant I speak through it and it speaks for me"` — store own-records-page-fresh-review, step records-page-before-ready
 - owner, 2026-11-13T12:51:00-06:00: `"after all the drains occur we'll need to check the roadmap against what's landed to confirm there's nothing that says pending but has actually landed"` — store roadmap-vs-landed-sweep, step roadmap-vs-landed-sweep
 - owner, 2026-11-13T11:51:00-06:00: `"keep the debt"` — store keep-merge-commit-skips-debt, step pr-backlog-clear

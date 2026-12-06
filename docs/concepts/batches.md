@@ -41,7 +41,7 @@ Batches covers how lanes are batched and combined until the cutover. This page i
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit af0e0879907a96c9b90d8c5b9b42a868d8dd88d4
 
 Built from records commit 25af72ec0490a3f700d945d262de99df3a016a91
 
@@ -74,7 +74,7 @@ Built from records commit 25af72ec0490a3f700d945d262de99df3a016a91
 - owner, 2026-11-07T22:25:43-06:00: `"a, b, c"` — store merge-follows-review-abc, step pr-backlog-clear
 - owner, 2026-11-07T22:25:00-06:00: `"a, b, c"` — store merge-follows-review-386, step merge-builds-batches
 - Coordinator message to triage 22:57 CST Nov 13 (relayed); filed by triage., 2026-11-13T22:59:00-06:00, store text: Owner 22:55 CST Nov 13 (relayed by the coordinator, from the consultant; triage did not see it): the wave-plan file on origin/roadmap is the one queue. It shows what is in CI, what is next in line, what is folding, and each lane row with its tracker and path. It is current at each merge. Runner 10 sends triage its fold state at each merge; triage updates the plan. — store own-plan-is-the-one-queue
-- plans/owner-rulings-2026-11-12.md@roadmap, bullet 26, 2026-11-12T14:05:00-06:00, store text: 14:05 CST (via retrospective, plan fbc11be): CI wall-time fixes join R55 express beside the merge-flow steps. Home: decision no-merge-during-batch-ci. — store ow-26-q-max-past-rates-a
+- plans/owner-rulings-2026-11-12.md@roadmap, bullet 26, 2026-11-12T14:05:00-06:00, store text: 14:05 CST (via retrospective, plan fbc11be): CI wall-time fixes join R55 express beside the merge-flow steps. Home: decision no-merge-during-batch-ci. CLOSED by the Dec 6 back-date sweep (own-ruled-entries-close-when-record-lands-a part 3): a duplicate of the 14:05 clause in r55. — store ow-26-q-max-past-rates-a
 - record, 2026-11-13: A batch's lane set freezes when its build starts, ruling text: `The batch runner freezes a batch's lane set when the build starts.` — batch-freeze-lane-set, no step
 - record, 2026-11-16: No merge while a batch's CI runs, ruling text: `` State: live until the cutover (decision `all-repos-switch-together`). `` — no-merge-during-batch-ci, no step
 - record, 2026-11-12: Ready express lanes share one express batch, ruling text: `Express lanes that are ready at the same time go to main in one express batch, ahead of every other lane (ruling R65).` — express-batch, no step

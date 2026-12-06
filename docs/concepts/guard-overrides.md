@@ -40,13 +40,13 @@ Guard overrides covers the overrides that lift a refusal or an ask, the false al
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit af0e0879907a96c9b90d8c5b9b42a868d8dd88d4
 
-Built from records commit a78b33a249956ceaab1fd54b0ab9d883eb849a72
+Built from records commit 8ac69e586a9bc032a81c34e3f7edc335aea9059e
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-15T11:52:54-06:00: `"a"` — store own-879-a-record-print-override, step merge-role-raw-paths
-- owner, 2026-11-14T20:18:00-06:00: `"Any sorta hook/rule/guardrail that goes against that is just plain stale"` — store own-goal-stale-guard-is-stale
+- owner, 2026-11-14T20:18:00-06:00: `"Any sorta hook/rule/guardrail that goes against that is just plain stale"` — store own-goal-stale-guard-is-stale, step lift-stale-guard-ruling
 - owner, 2026-11-14T20:18:00-06:00: `"Nothing can’t be undone don’t wait on me"` — store own-goal-dont-wait-on-me
 - owner, 2026-11-13T22:25:52-06:00: `"A: Ship now, measure the false-alarm rate after (recommended by the lane)"` — store own-cry-wolf-gate-waived, step ci-wait-subscribes-first
 - owner, 2026-11-13T18:24:00-06:00: `"a"` — store own-778-a-reword-offer-for-lane, step override-plain-ask

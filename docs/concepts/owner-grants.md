@@ -83,9 +83,9 @@ Owner grants covers the permissions the owner gives, the owner's typed overrides
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 3a5e010e4bb1f4b61e61112400938cb86ecb5897
+Built from store commit af0e0879907a96c9b90d8c5b9b42a868d8dd88d4
 
-Built from records commit 38f08b1c2254c3e8d15efdb06fe86977f80e0a09
+Built from records commit f3fa6d4266326f9e4765c100df0e1eed1dd06a63
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
@@ -151,7 +151,7 @@ Built from records commit 38f08b1c2254c3e8d15efdb06fe86977f80e0a09
 - owner, 2026-11-10T16:10:00-06:00: `"yes this statement of opus 4h etc also feels super arbitrary; i dont want to do such rigid word grants moreso like if i say send a swarm of opus agents that just works too yanno? A is good though but it should be override <anytime> or override not just override and override 4h; override 15m please; may an override travel by relay?; q1 -- yes; An override covers only the session where the owner typed it"` — store r12, step owner-override-one-route
 - owner, 2026-11-06T17:44:00-06:00: `"why do you need the text to fix this? the problem occurs in a uniform way and u dont need to see it for the fix do u"` — store override-status-block-320, step override-strips-status-block
 - owner, 2026-11-06T12:41:00-06:00: `"the word "never" does too much firm heavy lifting, it should be moreso guindeliney-- a repo should change to fit the shared tool than the other way around etc"` — store widening-guideline-278, step widening-rule-guideline
-- plans/owner-rulings-2026-11-12.md@roadmap, bullet 32, 2026-11-12T14:20:00-06:00, store text: 14:20 CST: typed yes in the coordinator for the 632/633 records lane (item 638). — store ow-32-q-max-past-rates-a
+- plans/owner-rulings-2026-11-12.md@roadmap, bullet 32, 2026-11-12T14:20:00-06:00, store text: 14:20 CST: typed yes in the coordinator for the 632/633 records lane (item 638). CLOSED by the Dec 6 back-date sweep (own-ruled-entries-close-when-record-lands-a part 3): a one-off grant to start one lane. — store ow-32-q-max-past-rates-a
 - record, 2026-10-18: An owner override lets a refused or asked act through, ruling text: `` The owner starts a prompt with the word `override`, or puts it alone on a line of a prose prompt. `` — owner-override, no step
 - record, 2026-10-10: Standing merge grant, ruling text: `Owner rulings, 2026-10-10, 2026-10-29 16:47 CDT, 2026-10-29 20:33 CDT, 2026-10-30 15:06 CDT, 2026-11-01 17:37 CST, 2026-11-01 19:23 CST, 2026-11-02 14:02 CST, 2…` — standing-merge-grant, no step
 - record, 2026-10-30: Which acts auto mode allows with no ask, ruling text: `Owner, 2026-10-30 16:24 CDT, relayed by the coordinator session: the auto-mode classifier keeps refusing the coordinator's routine acts, which the owner always …` — auto-mode-owner-acts, no step

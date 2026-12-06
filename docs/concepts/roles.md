@@ -72,13 +72,13 @@ Roles covers the session roles: coordinator, triage, batch runner, consultant, l
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 68309a2a3211e980b4da0e9fd03a3e571ad50103
+Built from store commit af0e0879907a96c9b90d8c5b9b42a868d8dd88d4
 
-Built from records commit 21d54d8ee5d155e97d5af792529850538cdada97
+Built from records commit 89194c5d448d1081875fe454faae37b367730f68
 
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
 - owner, 2026-11-16T12:58:00-06:00: `"No now everyone merges message consultant, ensure it gives you the shpeal, and then spread the message to your lanes"` — store own-everyone-merges, step rewrite-merge-decisions-for-lane-merge
-- owner, 2026-11-16T01:44:04-06:00: `"triage is absolutely allowed to start subagents"` — store own-subagents-allowed-triage
+- owner, 2026-11-16T01:44:04-06:00: `"triage is absolutely allowed to start subagents"` — store own-subagents-allowed-triage, step tiny-fixes-b
 - owner, 2026-11-15T23:22:00-06:00: `"runner 12’s repos it has standing merge authority in just like any session anything can merge rn isnt that not a surprise"` — store own-r12-standing-merge-authority
 - owner, 2026-11-15T18:24:00-06:00: `"this is correct. kind of. remember its either or depending on whats faster which is the isntruction u messaged batch runber a while ago, it applies conceptually here too"` — store own-merge-or-hand-off-by-speed, step lane-merges-own-pr-code
 - owner, 2026-11-15T18:18:00-06:00: `"im 10000% sure a pr already exists that rors that. u need to (abd all standing sessions frankly)) eed to first see if what they dpawn hasnt already been built somewhere before just starting it again | this guidance itself needs to be mechanized via a hook thats prob alrdy been built and if not u build it w subagents and see it thru main"` — store own-search-before-spawn, step spawn-searches-existing-builds — newer ruling: own-921-search-makers-only
