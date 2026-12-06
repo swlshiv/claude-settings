@@ -1,3 +1,9 @@
+## #4403 merged c2448fea56, 22:53 CST Dec 5 (Mac lane, Triage's PR)
+
+Narrows the prior-work search rule to makers (docs and concept pages), for the owner's 21:54 CST ruling.
+- Agents: Triage's; round 1 FAIL by reviewer haiku, fix check PASS by sonnet, as Triage reported.
+- Pace: 49 min from first commit (22:03) to merge. 20 agents ran in Triage's session in that window, at most 4 at once. 16 min with no agent running (reason not read). Load-brake refusals: none.
+
 ## #4382 merged 97f832e15b, 21:02 CST Dec 5 (Mac lane, Triage's PR)
 
 Session-model rows in the model-cap record. It conflicted with #4375 (lane effort high); Triage resolved it and reviewed the new head (fix check PASS).
