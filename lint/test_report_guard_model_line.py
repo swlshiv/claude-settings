@@ -233,6 +233,29 @@ class SpawnTurnTests(ModelLineFixture):
         self.assertFalse(line_refused(out),
                          "the spawn is a sidechain call, an agent's own, so the session's turn spawned no agent: %r" % out)
 
+    def test_a_peer_ack_of_this_turns_send_keeps_the_spawn_in_the_turn(self):
+        # Catches: _turn_spawned reading the turn start with no ack map. The peer's ack of this turn's send to it starts
+        # no turn, so the spawn before the ack stays in the turn and the line is asked. With no map the ack starts a turn
+        # that holds no spawn, and the turn end passes.
+        self.hold("s-model-line", "haiku")
+        peer = "s-model-line-peer"
+        records = clock([
+            human(OWNER_HAIKU),
+            trg.tool_use_msg("SendMessage", {"to": peer, "message": "Start the audit."}, id_="toolu_send0"),
+            trg.tool_result_msg("toolu_send0"),
+            trg.tool_use_msg("Agent", {"prompt": "Run the audit.", "model": "haiku"}, id_="toolu_spawn0"),
+            trg.tool_result_msg("toolu_spawn0"),
+            trg.peer_msg("Got it, running the audit.", from_session=peer),
+            assistant_text("Running it."),
+        ])
+        out = self.stop(records)
+        self.assertTrue(line_refused(out),
+                        "the spawn sits after the send and before the peer's ack, so the ack starts no turn and the model "
+                        "line is asked: %r" % out)
+        self.assertEqual(out.get("decision"), "block",
+                         "the reply carries no model line, so the turn end is refused: %r" % out)
+        self.assertIn("Model haiku is on for", out.get("reason", ""), "the refusal names the line: %r" % out)
+
     def test_every_spawn_name_the_guard_reads_asks_for_the_line_in_its_turn(self):
         for name in spawn_names():
             with self.subTest(spawn=name):
