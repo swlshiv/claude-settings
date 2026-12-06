@@ -19,7 +19,7 @@ DL_SHARED = os.path.join(CMKROOT, "dl-shared")     # origin/main holds a misplac
 DL_AMEND = os.path.join(CMKROOT, "dl-amend")       # topic: a misplaced tip, unpushed, which a same-call amend rewrites clean
 DL_SAME = os.path.join(CMKROOT, "dl-same")         # topic at the base and pushed: nothing unpushed, so only a same-call message is judged
 DL_MAIN = os.path.join(CMKROOT, "dl-main")         # main: a misplaced commit, unpushed; the destination is main
-DL_PATHLESS = os.path.join(CMKROOT, "dl-pathless")  # topic: one commit whose prose line starts `Drops-lines:` with no ` -- ` (df5c219ac6's shape)
+DL_PATHLESS = os.path.join(CMKROOT, "dl-pathless")  # topic: one commit whose prose line starts `Drops-lines:` with no ` -- `, a line no empty commit clears
 DL_MIXED = os.path.join(CMKROOT, "dl-mixed")       # topic: a path-bearing misplaced commit, then a path-less misplaced commit
 DL_PROSE_LINE = "Drops-lines: the macOS-jobs sentence of the CI daily-schedule line"   # a path-less key line: no ` -- ` in its value
 # Acts a refusal must never name as its remedy (the forbidden targets of git-remedy-never-names-target).
@@ -183,7 +183,7 @@ def dl_allow(name, command, cwd):
     sh("drops-lines-trailer: %s is allowed" % name, command, "allow", cwd=cwd)
 
 
-# Refused: the range holds a commit whose Drops-lines line git does not read as a trailer. D1 is the incident shape, a
+# Refused: the range holds a commit whose Drops-lines line git does not read as a trailer. D1 is a
 # lane's two-parent merge; its line is a paragraph above Co-Authored-By. It also pins a known false alarm: prose that
 # starts a line with the key is refused, because the reader cannot tell prose from a lane's line.
 dl_refuse("a push of a two-parent merge whose line sits in its own paragraph above Co-Authored-By", VCS + " push", DL_MERGE)
