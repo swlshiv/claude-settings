@@ -8735,6 +8735,22 @@ class LintResumesPassedJobs(LaneFixture):
         rc, out = self.lint_at(self.DATE_A)
         self.assertEqual(self.ran(), ran, "the pass that outran the old bound was not saved: its rerun ran the job again: " + out)
 
+    def test_a_tool_with_no_limits_file_still_runs_its_lint_and_reads_no_bound(self):
+        """merge reads no limits row. A copy of the tool whose hooks/limits.json is gone still runs the lane lint's ci-job and is not
+        refused for a bound it cannot read (the one unread-bound stop, LINT_BOUND_UNREAD, is gone with the row)."""
+        self.use_ci_job(PASSING, 0)
+        tree = self.merge_tree_copy()
+        os.remove(os.path.join(tree, "hooks", "limits.json"))
+        with unittest.mock.patch.dict(sys.modules):  # the copy's hooks/limits.py is imported fresh, so it reads the copy's folder, not this process's
+            sys.modules.pop("limits", None)
+            module = self.load_merge_from(tree)
+            module.CI_JOB = self.stub
+            ran = self.ran()
+            rc, out = self.lint_at(self.DATE_A, module=module)
+        self.assertNotIn("could not be read", out, "a copy of the tool with no limits file refused its lint for an unread bound: " + out)
+        self.assertEqual(self.ran(), ran + 1, "a copy of the tool with no limits file did not run its ci-job: " + out)
+        self.assertEqual(rc, 0, "a copy of the tool with no limits file did not pass its lint: " + out)
+
     def test_a_job_that_gave_no_verdict_is_run_again_and_a_later_pass_is_saved(self):
         self.scope_and_save()
         self.push_second_lane_commit()
