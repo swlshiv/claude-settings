@@ -3,10 +3,10 @@
   "phase": "next",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-05T22:17:04-06:00",
+  "updatedAt": "2026-12-06T12:50:00-06:00",
   "id": "designs-pruned-at-republish",
   "title": "The page writer's republish drops mockups that no open card names",
   "why": "Home Triage, relayed by the Sim Manager, owner asked 22:11 CST Dec 5: skill waiting-page designs.md says a mockup leaves the page when its question closes and the page is next republished, but stale_pages.py --write and splice.carry keep designData byte for byte, and no tool removes closed cards' designs. Measured in home today: 10.7 MB of the 16 MB page cap was designData no open card used; they pruned by hand to fit 44 cards.",
   "source": "Sim Manager relay 22:16 CST Dec 5 (measure is Home Triage's, not rechecked).",
-  "note": "Ask: a prune step in the writer's republish that drops designs no open card names (git keeps the copy in waiting/page/designData.json), plus a test. Near: P8 of triage's own handoff, the export empties the copy's designData when the new page has none. Not started."
+  "note": "Ask: a prune step in the writer's republish that drops designs no open card names (git keeps the copy in waiting/page/designData.json), plus a test. Near: P8 of triage's own handoff, the export empties the copy's designData when the new page has none. Not started. NOTE 12:50 CST Dec 6 (Sim Manager audit, relayed): the claude-settings page's designs and roadmap block were already empty before triage's 05:46 CST republish; they emptied in a Dec 5 21:58 CST rebuild (record copy 7f22d9feab, meta \"page code from main 4a65623535\"), which looks like a plain page.html republish. The designs are lost from the live page; record commit 2c1a483799 (Nov 19) holds full copies, but 4.67 MB breaks the read-before-publish limit (page item 988), so the restore waits on this step."
 }

@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T12:50:00-06:00",
+  "id": "republish-routes-unreachable-to-repo-triage",
+  "title": "A page the writer cannot reach (not found or unknown) is sent to that repo's own triage session to republish, not left stale",
+  "why": "Sim Manager, 12:4x CST Dec 6 (relayed; its own mistake): after PR 4417 its republish agent could not reach the degen and mailaudit pages (their extras URLs read \"not found\") and it left them stale instead of messaging those repos' triage sessions, which write their own pages. The owner caught it at 12:44 CST.",
+  "source": "Sim Manager message to triage, 12:4x CST Dec 6.",
+  "note": "Fix (the Sim Manager's): skills/waiting-page/reference/repo-pages.md \"Update a repo's pages\" step 2 sends each `not-found` or `unknown` page to that repo's triage session (from its roster) to republish, rather than only reporting it. Related: step extras-page-urls-not-found (the stale URLs themselves; the owner's 12:31 CST ruling makes the entry a list). Guard that would have stopped it: this step. Not started, no builder."
+}
