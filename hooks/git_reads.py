@@ -351,14 +351,28 @@ _BAD_BRANCH_NAME = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]|\.\.|@\{|//|^[/.]|[/.]$
 _HEAD_UNREAD = object()  # `_head_branch` found no HEAD it can read as git does
 
 
-def _head_branch(git_dir: str):
+def _head_branch(git_dir: str, common: str):
     """The branch ref `refs/heads/<name>` that GIT_DIR/HEAD names, None for a detached HEAD (a full hex id), or
-    `_HEAD_UNREAD` for any other HEAD (a ref outside refs/heads, a stub, an odd file), where git must say."""
-    head = _first_line(os.path.join(git_dir, "HEAD"))
-    if _is_hex_id(head):
+    `_HEAD_UNREAD` for any other HEAD (a ref outside refs/heads, a stub, an odd file), where git must say. COMMON is the
+    common directory that holds the branch refs. A HEAD file of more than one line is unread: git lists no branch for it.
+    A branch whose loose ref file is itself a symref (`ref: ...`) is unread: git lists the branch it points at, and
+    following it by hand would copy git's resolution. Symrefs are always loose, so packed-refs needs no check."""
+    with open(os.path.join(git_dir, "HEAD"), encoding="utf-8") as handle:
+        text = handle.read(4097).strip()
+    if "\n" in text or len(text) > 4096:
+        return _HEAD_UNREAD
+    if _is_hex_id(text):
         return None
-    name = head[len("ref: refs/heads/"):] if head.startswith("ref: refs/heads/") else ""
-    return "refs/heads/" + name if name and not _BAD_BRANCH_NAME.search(name) else _HEAD_UNREAD
+    name = text[len("ref: refs/heads/"):] if text.startswith("ref: refs/heads/") else ""
+    if not name or _BAD_BRANCH_NAME.search(name):
+        return _HEAD_UNREAD
+    try:
+        with open(os.path.join(common, "refs", "heads", *name.split("/")), encoding="utf-8") as handle:
+            if handle.read(4).startswith("ref:"):
+                return _HEAD_UNREAD
+    except FileNotFoundError:
+        pass  # packed or unborn: no loose file to be a symref
+    return "refs/heads/" + name
 
 
 def _linked_root(admin: str):
@@ -389,9 +403,9 @@ def _worktrees_from_files(where: str):
         admins = [os.path.join(folder, name) for name in sorted(os.listdir(folder))] if os.path.isdir(folder) else []
         if any(_config_names_other_layout(common, git_dir) for git_dir in [common] + admins):
             return None
-        pairs = [(os.path.dirname(common), _head_branch(common))]
+        pairs = [(os.path.dirname(common), _head_branch(common, common))]
         for admin in admins:
-            pairs.append((_linked_root(admin), _head_branch(admin)))
+            pairs.append((_linked_root(admin), _head_branch(admin, common)))
         if any(root is None or branch is _HEAD_UNREAD for root, branch in pairs):
             return None
         return [(os.path.realpath(root), branch) for root, branch in pairs]
