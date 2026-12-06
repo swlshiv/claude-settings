@@ -1476,6 +1476,12 @@ def write_call(c):
     return {"file_path": os.path.join(c.proj, "notes.md"), "content": "x"}
 
 
+# The Prior work line each Agent spawn here carries when it names none (rule spawn-searches-existing-builds). These cases test
+# other rules, so the spawn gets a named line and is not refused under that one. A named line passes without a search. The
+# text matches the owner-judge helper's default, which this file cannot import: it runs as its own process.
+PRIOR_WORK_DEFAULT = "Prior work: fixture default, no real build"
+
+
 def guard_proc(c, sid, tool, tool_input, agent_id=None, home=None, extra_env=None, src=None,
                transcript=SESSION_TRANSCRIPT):
     """One PreToolUse payload through hooks/guard.py, as Claude Code sends it: the process result (Result), for a case
@@ -1484,6 +1490,9 @@ def guard_proc(c, sid, tool, tool_input, agent_id=None, home=None, extra_env=Non
     `extra_env` adds variables to the guard's environment; `src` replaces the launcher (ROOMY_DISK_SRC).
     `transcript` is the payload's transcript_path (SESSION_TRANSCRIPT by default, as Claude Code sends it);
     None leaves the key out."""
+    if tool == "Agent" and isinstance(tool_input, dict) and isinstance(tool_input.get("prompt"), str) \
+            and "Prior work" not in tool_input["prompt"]:
+        tool_input = dict(tool_input, prompt=tool_input["prompt"] + "\n" + PRIOR_WORK_DEFAULT)
     body = {"hook_event_name": "PreToolUse", "session_id": sid, "tool_name": tool,
             "tool_input": tool_input, "cwd": c.proj}
     if transcript:
