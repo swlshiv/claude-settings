@@ -1,5 +1,6 @@
 {
   "added": "2026-11-15T05:39:00-06:00",
+  "closed": "2026-12-05T23:23:05-06:00",
   "command": {
     "mac": "cd ~/claude-settings && for u in $(xcrun simctl list devices booted | grep -Eo '[0-9A-F]{8}-[0-9A-F-]{27}'); do echo \"$u\"; hinge -d \"$u\" get; done; bin/sim-lease status; ls ~/Library/Logs/DiagnosticReports | grep -cE 'SpringBoard|PosterBoard'"
   },
@@ -25,6 +26,8 @@
   ],
   "owner": "lane sim-lease-gaps (session_013NEJKznM1N14vJ5WzhkgMk) via coordinator (session_013NEJL1gw6EdrSyvHkTUEx6) 05:37 CST Nov 15; posted by triage (session_013NEJKzCzoWhfP8FMCPtQU6)",
   "ref": "coordinator message 05:37 CST Nov 15; PR 3482",
+  "replied": "2026-12-05T23:23:05-06:00",
+  "reply": "Stale, as you said at 23:12 CST Dec 5. Closed. PR 3482 was closed unmerged on Nov 19, and the per-CPU load brake replaced its load-bar design on Dec 4, so there is no command to run. (An audit agent's read of main at 23:21 CST, not rechecked.) Left for the record, not for you: step sim-lease-gaps still reads doing with PR 3482.",
   "repo": "shivinate7/claude-settings",
   "short": "Run a read-only sim-lease command on your Mac",
   "shown": [
@@ -37,7 +40,7 @@
       "label": "Later"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Run one read-only command on your Mac so the sim-lease fix and the load bar get real data",
   "why": "Only your Mac can show what real hinge prints and whether the phones crash. It only reads. Nothing waits on it."
 }

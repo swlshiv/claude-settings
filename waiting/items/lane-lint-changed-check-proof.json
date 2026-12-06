@@ -1,0 +1,58 @@
+{
+  "added": "2026-12-05T23:23:05-06:00",
+  "context": "Goal: a lane cannot make a check pass by editing the check.\nProblem (rule): lane lint's tree is a merge of base and head, so a check the lane changed is judged by the lane's own copy (merge/merge.py:4985). The hole is still open: step check-judged-by-main-copy is blocked with no PR, and the two lane branches sit unmerged.\nBased on (notes): an audit agent's read at 23:21 CST, not rechecked: main has mutation testing on changed guard lines, but it only reports (hooks/mutate_guard.py --changed); of the last 150 non-merge commits on main, 48 touch lint/ or hooks/test_ files and 8 touch non-test lint/*.py checks (the old item's 53 of 150 was a reviewer's count, not re-run).\nBased on (read): the old item 952's own reply called leaving it a bandaid and offered an outcome gate; you had not answered it. You called it stale at 23:12 CST.\nDeparts from: main judges a lane that changes a check by the lane's own copy \u2014 options a and b change that.\nWaiting on: step check-judged-by-main-copy stays blocked; nothing else is stopped; a builder drafts the change once you pick.",
+  "home": "step check-judged-by-main-copy",
+  "kind": "decision",
+  "n": 1004,
+  "options": [
+    {
+      "gain": "Proof that the check works, whichever copy is read.",
+      "how": "A lane that changes a check must show a test that fails on the old check, or a mutant of the new check that its test kills; the merge refuses without it.",
+      "id": "red-fixture-or-killed-mutant",
+      "key": "a",
+      "label": "Require a red fixture or a killed mutant for any changed check",
+      "lose": "A build; how many checks have no fixture is uncounted."
+    },
+    {
+      "gain": "A lane cannot weaken the check that judges it.",
+      "how": "Lane lint runs main's copy of the lint/*.py checks; the lane's own copy of a check is judged after it merges.",
+      "id": "main-copy-for-lint-checks",
+      "key": "b",
+      "label": "Judge lint/*.py checks by main's copy",
+      "lose": "A lane that fixes a broken check fails until main has the fix; about 8 of the last 150 commits (audit count)."
+    },
+    {
+      "gain": "Nothing to build.",
+      "how": "No change.",
+      "id": "leave-it",
+      "key": "c",
+      "label": "Leave it as it is",
+      "lose": "The hole stays: a lane can edit a check until it passes."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "Replaces stale item 952 (lane-lint-main-copy); audit read of origin/main c2448fea at 23:21 CST Dec 5; owner chat 19:45 CST Nov 17 (relayed by the consultant)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Lane lint and changed checks",
+  "shown": [
+    {
+      "id": "red-fixture-or-killed-mutant",
+      "key": "a",
+      "label": "Require a red fixture or a killed mutant for any changed check"
+    },
+    {
+      "id": "main-copy-for-lint-checks",
+      "key": "b",
+      "label": "Judge lint/*.py checks by main's copy"
+    },
+    {
+      "id": "leave-it",
+      "key": "c",
+      "label": "Leave it as it is"
+    }
+  ],
+  "status": "open",
+  "title": "How should lane lint judge a lane that changes a check?",
+  "why": "It proves the check works whichever copy is read; its cost, checks with no fixture, is uncounted."
+}

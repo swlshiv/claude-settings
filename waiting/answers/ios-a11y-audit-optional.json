@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-06T05:23:20.576Z",
+  "choice": "a",
+  "item": "ios-a11y-audit-optional",
+  "label": "A: Make the audit optional for every repo, default off",
+  "n": 1003,
+  "note": "",
+  "optionId": "audit-optional-for-all"
+}

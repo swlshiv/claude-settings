@@ -1,0 +1,45 @@
+{
+  "added": "2026-12-05T23:23:05-06:00",
+  "context": "Goal: you can see which pull requests hold lost work, with the gaps named.\nProblem (rule): the ledger tool writes nothing when any read is unknown (merge/merge.py:8579 and :8681). The old item said 89 of 478 rows were unreadable; that population is gone: 88 pull requests are open now (85 draft), and 783 closed since Nov 18 (710 merged).\nBased on (notes): an audit agent's counts from gh pr list at 23:21 CST, not rechecked (the closed count may be capped at 1000). Whether a fresh run still yields unknown rows is unknown; nobody ran it.\nBased on (rule): a read that could not run is reported as unknown, never as clear or broken (CLAUDE.md rule verification-report-unknown-reads).\nDeparts from: main's ledger tool writes nothing when any read is unknown \u2014 option a writes the rows it has and marks the rest unknown.\nWaiting on: nothing is stopped; a builder reruns the ledger and, on a, changes the tool once you pick.",
+  "home": "step lost-work-ledger-no-merge-base",
+  "kind": "decision",
+  "n": 1005,
+  "options": [
+    {
+      "gain": "A ledger now, with its gaps named.",
+      "how": "A session reruns the ledger on the 88 open pull requests; the tool writes the readable rows and marks each unread row unknown.",
+      "id": "rerun-publish-unknown-marked",
+      "key": "a",
+      "label": "Rerun on the open PRs, and publish unread rows marked unknown",
+      "lose": "Some rows say unknown; the tool changes to write when a read is unknown."
+    },
+    {
+      "gain": "No row you cannot trust.",
+      "how": "A session reruns it; if every row reads, publish; if any is unknown, wait for a thread list with a source.",
+      "id": "rerun-publish-nothing-if-unknown",
+      "key": "b",
+      "label": "Rerun on the open PRs, and publish nothing while any row is unread",
+      "lose": "No ledger while any read has no source; the tool stays as it is today."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "Replaces stale item 962 (ledger-unknown-rows); audit read of origin/main c2448fea at 23:21 CST Dec 5; coordinator relay 05:43 CST Nov 18",
+  "repo": "swlshiv/claude-settings",
+  "short": "Ledger with unknown rows",
+  "shown": [
+    {
+      "id": "rerun-publish-unknown-marked",
+      "key": "a",
+      "label": "Rerun on the open PRs, and publish unread rows marked unknown"
+    },
+    {
+      "id": "rerun-publish-nothing-if-unknown",
+      "key": "b",
+      "label": "Rerun on the open PRs, and publish nothing while any row is unread"
+    }
+  ],
+  "status": "open",
+  "title": "Rerun the lost-work ledger on the open PRs, and publish any rows still unread as unknown?",
+  "why": "Your own rule is to report an unread as unknown, so publishing the rows we can read with the gaps marked fits it."
+}

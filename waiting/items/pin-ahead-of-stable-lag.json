@@ -1,0 +1,45 @@
+{
+  "added": "2026-12-05T23:23:05-06:00",
+  "context": "Goal: a repo that pins the tool at main's newest commit is not marked red for a gap that fixes itself.\nProblem (rule): stable (origin/stable) moves on each green main push run, so it lags main by tens of minutes after a merge (the last 12 main push runs took 15 seconds to 50 minutes; 5 were cancelled). A repo that pins main's newest commit reads as ahead of stable in that gap. Main's bin/ste-changed has no stable compare: it diffs the pin against this copy and exits 3 on drift. PR 3551, which had the compare, is still an open draft, 22 commits, last updated Dec 2, based on Nov 15.\nBased on (notes): an audit agent's read at 23:21 CST, not rechecked: the old reply's \"32 commits behind\" is not verified; the ruling's words \"compare to the stable branch head\" were added after your saved pick, which had no note.\nDeparts from: main marks a pin that differs from this copy as drift (exit 3) \u2014 option a passes an ahead pin once main has that commit.\nWaiting on: PR 3551 waits on this; nothing else is stopped.",
+  "home": "step lane-lint-pin-ahead-of-stable",
+  "kind": "decision",
+  "n": 1007,
+  "options": [
+    {
+      "gain": "No false red in the lag.",
+      "how": "Rebase or redo PR 3551's compare so an ahead pin passes when main already has it.",
+      "id": "pass-ahead-pin-once-main-has-it",
+      "key": "a",
+      "label": "Pass an ahead pin once main has that commit",
+      "lose": "A code change; PR 3551 is a stale 22-commit draft and main's tool lacks the compare."
+    },
+    {
+      "gain": "Nothing to build; the rule is simple.",
+      "how": "No code; a repo waits for stable to catch up and reruns.",
+      "id": "accept-false-red-close-3551",
+      "key": "b",
+      "label": "Accept the false red in the lag and close PR 3551",
+      "lose": "Tens of minutes after a busy merge, a repo that pins main's newest commit reads red."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "b",
+  "ref": "Replaces stale item 954 (pin-ahead-of-stable); audit read of origin/main c2448fea at 23:21 CST Dec 5; consultant relay 21:45 CST Nov 17 (pull request 3551); ruling own-727-a-pin-tree-drop-pinned",
+  "repo": "swlshiv/claude-settings",
+  "short": "Pin ahead of stable",
+  "shown": [
+    {
+      "id": "pass-ahead-pin-once-main-has-it",
+      "key": "a",
+      "label": "Pass an ahead pin once main has that commit"
+    },
+    {
+      "id": "accept-false-red-close-3551",
+      "key": "b",
+      "label": "Accept the false red in the lag and close PR 3551"
+    }
+  ],
+  "status": "open",
+  "title": "A repo's pin is ahead of stable for a while after each main merge: accept a false red, or pass it?",
+  "why": "The gap is short and fixes itself, and the compare is a stale draft that main's tool never got."
+}

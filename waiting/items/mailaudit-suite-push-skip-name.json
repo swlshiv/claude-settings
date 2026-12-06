@@ -1,0 +1,45 @@
+{
+  "added": "2026-12-05T23:23:05-06:00",
+  "context": "Goal: a main push skips test jobs that already passed on the pull request, in every repo alike.\nProblem (rule): the shared push-skip tool matches job names exactly (actions/push-skip/push-skip.py:168, :202, :232), so mailaudit's sharded job suite (1, 2, 3) is never found. Mailaudit's checks.yml has one suite job with matrix shard [1,2,3] and no push-skip step at all.\nBased on (notes): an audit agent's read at 23:21 CST, not rechecked and its run ids not verified: q_max has a working form in checks.yml (line 138: a name that adds a suffix on one shard, plus the shared push-skip@stable step at lines 509-512); a bare name on a matrix job still gets the suffix, so the old reply's \"name each plainly suite\" was incomplete.\nDeparts from: mailaudit's suite job has no push-skip step today \u2014 option a adds q_max's name form and the shared step; the shared tool does not change.\nWaiting on: nothing is stopped; the mailaudit coordinator builds option a once you pick.",
+  "home": "step push-skip-main-run",
+  "kind": "decision",
+  "n": 1006,
+  "options": [
+    {
+      "gain": "Mailaudit's shards skip on a main push like q_max's; no change to the shared tool.",
+      "how": "One name line and one push-skip step in mailaudit's checks.yml, then one run that proves a main push skips the shards.",
+      "id": "add-q-max-form-to-mailaudit",
+      "key": "a",
+      "label": "Add q_max's name form and the shared push-skip step to mailaudit's suite job",
+      "lose": "One line, one step and one proving run; the form is untested in mailaudit."
+    },
+    {
+      "gain": "Nothing to build.",
+      "how": "No change.",
+      "id": "leave-parked",
+      "key": "b",
+      "label": "Leave mailaudit parked",
+      "lose": "Mailaudit's suite shards run again on each main push."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "Replaces stale item 917 (mailaudit-matrix-push-skip); audit read of mailaudit checks.yml and q_max checks.yml at 23:21 CST Dec 5; mailaudit lane push-skip-main-run failed review round 3 of 3",
+  "repo": "swlshiv/claude-settings",
+  "short": "Mailaudit suite matrix skip",
+  "shown": [
+    {
+      "id": "add-q-max-form-to-mailaudit",
+      "key": "a",
+      "label": "Add q_max's name form and the shared push-skip step to mailaudit's suite job"
+    },
+    {
+      "id": "leave-parked",
+      "key": "b",
+      "label": "Leave mailaudit parked"
+    }
+  ],
+  "status": "open",
+  "title": "Wire q_max's push-skip name form into mailaudit's suite matrix, or leave it parked?",
+  "why": "The same form already works in q_max, and the shared tool stays as it is."
+}

@@ -1,0 +1,63 @@
+{
+  "added": "2026-12-05T23:21:19-06:00",
+  "choice": "a",
+  "closed": "2026-12-05T23:23:20-06:00",
+  "context": "Goal: a screen is not blocked by a check that Apple itself does not require.\nProblem (rule): docs/design/a11y.md has each changed iOS screen run the XCUITest audit performAccessibilityAudit. In mailaudit it turned pro-ui-b red on PR 452 and needed several helper fixes. You lean toward not requiring it.\nBased on (read): docs/design/a11y.md on origin/main, lines 38-55 (read 23:21 CST): the audit runs on each changed screen in a UI test on a simulator; the record also says no owner repo runs it yet (home, ios-adblock), which mailaudit's run contradicts.\nBased on (notes): the Sim Manager's relay of the Mailaudit coordinator, not rechecked here: Apple ships the audit as an optional developer tool (WWDC23 session 10035) and says a clean audit does not prove an app is accessible; the App Review Guidelines have no rule that an app must pass it; Apple's only store duty is the Accessibility Nutrition Labels, voluntary now and required over time with no date found.\nDeparts from: docs/design/a11y.md on main requires the audit on each changed screen \u2014 option a makes it optional, default off.\nWaiting on: nothing is stopped; the Sim Manager edits a11y.md and the ios-apps skill once you pick.",
+  "home": "step ios-a11y-audit-optional; ruling own-1003-a-ios-audit-optional",
+  "kind": "decision",
+  "n": 1003,
+  "options": [
+    {
+      "gain": "No red build from a developer tool Apple does not require; same rule for every repo.",
+      "how": "docs/design/a11y.md and the ios-apps skill say a repo may opt in; no repo is required to run it. The hand checks stay.",
+      "id": "audit-optional-for-all",
+      "key": "a",
+      "label": "Make the audit optional for every repo, default off",
+      "lose": "A real accessibility fault the audit would catch goes unflagged in a repo that does not opt in."
+    },
+    {
+      "gain": "Every changed screen gets the audit check.",
+      "how": "No change to docs/design/a11y.md or the skill.",
+      "id": "audit-stays-required",
+      "key": "b",
+      "label": "Keep the audit required on each changed screen",
+      "lose": "More red builds and helper fixes, as in mailaudit PR 452, for a check Apple does not require."
+    },
+    {
+      "gain": "Mailaudit is unblocked now; other repos keep the audit.",
+      "how": "a11y.md lists the audit as required, and a repo with an entry skips it.",
+      "id": "audit-per-repo-exception",
+      "key": "c",
+      "label": "Keep it required but let a repo carry an exception",
+      "lose": "Goes against your ruling: a repo changes to fit a shared tool, never the tool to fit a repo.",
+      "widens": true
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "Mailaudit coordinator's relay of the owner's ask, 23:20 CST Dec 5, through the Sim Manager; mailaudit PR 452 (pro-ui-b red on the audit); docs/design/a11y.md section CI check, native iOS (Swift); your ruling that a repo changes to fit a shared tool, never the tool to fit a repo",
+  "replied": "2026-12-05T23:23:20-06:00",
+  "reply": "You picked a (saved 23:23 CST Dec 5): the iOS accessibility audit (performAccessibilityAudit) becomes optional for every repo, default off, a repo may opt in. Filed as a ruling. I tell the Sim Manager, who edits docs/design/a11y.md and the ios-apps skill; the hand checks stay, and the line saying no owner repo runs it is fixed too.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Is the iOS a11y audit required?",
+  "shown": [
+    {
+      "id": "audit-optional-for-all",
+      "key": "a",
+      "label": "Make the audit optional for every repo, default off"
+    },
+    {
+      "id": "audit-stays-required",
+      "key": "b",
+      "label": "Keep the audit required on each changed screen"
+    },
+    {
+      "id": "audit-per-repo-exception",
+      "key": "c",
+      "label": "Keep it required but let a repo carry an exception"
+    }
+  ],
+  "status": "closed",
+  "title": "Should the iOS accessibility audit (performAccessibilityAudit) stay required on each changed screen?",
+  "why": "Apple does not require the audit, it cost mailaudit a red build, and one rule for every repo needs no exception list."
+}

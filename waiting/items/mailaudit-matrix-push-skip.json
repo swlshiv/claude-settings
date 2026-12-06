@@ -1,5 +1,6 @@
 {
   "added": "2026-11-16T00:55:59-06:00",
+  "closed": "2026-12-05T23:23:05-06:00",
   "context": "Goal: mailaudit's runs skip the work a passing branch already proved, as other repos do.\nProblem (rule): the shared skip tool looks for one job named `suite`, but mailaudit's `suite` runs as three parts named `suite (1)` to `suite (3)`, so the skip never fires; a lane tried to fix it and failed its third review round.\nBased on (read): a reviewer ran the shared tool's real reader at 00:54 CST: it lists every pull-request job except four named ones, and a job named like `suite (N)` is never matched.\nBased on (ruling): your ruling uniform-over-variants (owner, 2026-10-27 12:51 CDT): a repo changes to fit the shared format, never the tool to fit a repo. This item is asked because option a changes a lot in mailaudit and a fourth review round needs your grant.\nDeparts from: main \u2014 the shared skip finds only a job named exactly `suite`; option a renames mailaudit's jobs, option b makes the shared tool read split names, option c changes nothing.\nWaiting on: nothing is stopped; the work is saved on a branch and mailaudit keeps its own skip step; nothing waits.",
   "home": "push-skip-main-run",
   "kind": "decision",
@@ -39,8 +40,8 @@
   "owner": "coordinator (session_013NEJL1gw6EdrSyvHkTUEx6); posted by triage (session_013NEJL2kLm8c5qDhosD6Nqb)",
   "recommended": "c",
   "ref": "mailaudit lane push-skip-main-run (failed review round 3 of 3), archive branch archive/push-skip-main-run",
-  "replied": "2026-12-06T00:21:51Z",
-  "reply": "Yes, split test jobs are normal; this repo uses them. The shared skip matches job names exactly. Mailaudit could keep three parts and name each plainly 'suite', changing mailaudit and not the shared tool. That form was reported to work in q_max; untested in mailaudit. Do that, or stay parked?",
+  "replied": "2026-12-05T23:23:05-06:00",
+  "reply": "Stale, as you said at 23:12 CST Dec 5. Closed and replaced by item 1006: q_max already has a working name form for a sharded job, so the question is whether to add it and the shared skip step to mailaudit, with no change to the shared tool.",
   "repo": "shivinate7/claude-settings",
   "short": "Mailaudit matrix vs push-skip",
   "shown": [
@@ -60,7 +61,7 @@
       "label": "Leave it parked; mailaudit keeps its own hand-written skip step"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Mailaudit's split test job is invisible to the shared skip: change mailaudit, change the shared tool, or leave it?",
   "why": "The coordinator recommends c: it costs nothing and mailaudit still has a working skip. Option b goes against your ruling, so it is never recommended."
 }

@@ -1,0 +1,45 @@
+{
+  "added": "2026-12-05T23:23:05-06:00",
+  "context": "Goal: each repo's page shows a roadmap block built from its own steps.\nProblem (rule): the old item asked who publishes the blocks for banchi, q_max and joyous. Your 22:28 CST ruling (own-997) makes the triage lease the right to write the page and the roadmap, and any session may take it when no triage session runs. Whether that covers child-repo pages is unknown: the ruling's text names this project. Runner 11, option a of the old item, is still archived.\nBased on (notes): an audit agent's read at 23:21 CST, not rechecked: banchi's roadmap branch has 169 steps (last commit Dec 6 05:01Z) and a page link in .claude/layout-extras.json; q_max has 1 step (Nov 10) and joyous 2 (Nov 18), and neither lists a waiting-page link. What the three pages show now is unknown; the other-account pages were not read.\nDeparts from: main has no rule on who builds a child repo's roadmap block \u2014 adds one: the lease holder builds it, only for a repo that has steps.\nWaiting on: step roadmap-blank-pages waits on this; nothing else is stopped.",
+  "home": "step roadmap-blank-pages",
+  "kind": "decision",
+  "n": 1008,
+  "options": [
+    {
+      "gain": "No rebuilds for repos with one or two steps.",
+      "how": "A session holding the triage lease rebuilds banchi's block; q_max and joyous get a block when each has a real set of steps and a recorded page.",
+      "id": "lease-holder-banchi-now-others-wait",
+      "key": "a",
+      "label": "The lease holder rebuilds banchi's block now; q_max and joyous wait until they have steps",
+      "lose": "q_max's and joyous's pages show no roadmap until then."
+    },
+    {
+      "gain": "All three pages are current.",
+      "how": "A session holding the triage lease builds banchi's, q_max's and joyous's blocks.",
+      "id": "rebuild-all-three-now",
+      "key": "b",
+      "label": "Rebuild all three blocks now under the lease",
+      "lose": "Two pages show one or two steps, and no recorded page link is known for them."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "Replaces stale item 970 (roadmap-pages-publisher); audit read of each repo's roadmap branch at 23:21 CST Dec 5; ruling own-997-a-one-lease-page-writer; coordinator relay 11:41 CST Nov 18",
+  "repo": "swlshiv/claude-settings",
+  "short": "Roadmap blocks for child pages",
+  "shown": [
+    {
+      "id": "lease-holder-banchi-now-others-wait",
+      "key": "a",
+      "label": "The lease holder rebuilds banchi's block now; q_max and joyous wait until they have steps"
+    },
+    {
+      "id": "rebuild-all-three-now",
+      "key": "b",
+      "label": "Rebuild all three blocks now under the lease"
+    }
+  ],
+  "status": "open",
+  "title": "Skip the q_max and joyous roadmap blocks until those repos have steps?",
+  "why": "Only banchi has steps worth a block today, and the other two have no recorded page."
+}

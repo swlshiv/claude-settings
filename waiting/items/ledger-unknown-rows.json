@@ -1,5 +1,6 @@
 {
   "added": "2026-11-18T05:44:00-06:00",
+  "closed": "2026-12-05T23:23:05-06:00",
   "context": "Goal: publish the list of open pull requests whose work may be lost, so each can be sorted.\nProblem (rule): The ledger tool writes nothing when any read fails, and 89 of 478 rows cannot be read today, so only you can say whether unread rows may be published marked unknown.\nBased on (measured): the fourth run (73 minutes, 05:40 CST Nov 18) wrote nothing and printed 89 unknown rows; only the newest 100 of 2,304 sessions were refreshed, and three earlier runs failed on time limits and a stale input file.\nBased on (read): the coordinator at 05:43 CST says no session can read project chat threads, so the thread list has no source, and a full session list is about 23 calls of 64 KB each that it will not spend unless you ask.\nDeparts from: main \u2014 the ledger tool refuses to write when a read is unknown; option a changes it to write the row marked unknown.\nWaiting on: the ledger stays unpublished; triage 11 acts next on your pick (option a: change the tool, run it, publish; option b: wait for a source of the thread list).",
   "home": "step lost-work-ledger-no-merge-base",
   "kind": "decision",
@@ -30,8 +31,8 @@
   "owner": "triage 11 (session_013NEJKzyLYRTQKeLpis8JKJ), from the coordinator's relay at 05:43 CST Nov 18",
   "recommended": "a",
   "ref": "coordinator relay 05:43 CST Nov 18; ledger run four, 05:40 CST Nov 18",
-  "replied": "2026-12-06T00:21:51Z",
-  "reply": "Ownerless PRs are not the problem; GitHub lists them all. The tool writes nothing when it cannot tell what a holding session is doing, and an unlisted session counts. The coordinator reported 653 sessions on Nov 18. The promised 'no live owner' fix is not on main. Publish with unknown rows, or wait?",
+  "replied": "2026-12-05T23:23:05-06:00",
+  "reply": "Stale, as you said at 23:12 CST Dec 5. Closed and replaced by item 1005: the old row counts are gone (88 pull requests are open now), so the new question is whether to rerun the ledger and publish any unread rows marked unknown.",
   "repo": "shivinate7/claude-settings",
   "short": "Lost-work ledger unknowns",
   "shown": [
@@ -46,7 +47,7 @@
       "label": "Wait for a thread list and a full session list"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Publish the lost-work ledger with unread rows marked unknown, or wait for full reads?",
   "why": "a publishes the 389 rows that were read now and keeps each unread row visible; b has no source for the thread list, so it may never finish. The coordinator also recommends a."
 }
