@@ -837,14 +837,13 @@ AUDIT_SPAWN_PASSED: list = []
 def audit_flag_clear_after_allow(payload) -> None:
     """Two acts once judge() returned, or main() failed open on a crash in it, so no rule refused the call (a refusal,
     an ask or an override lift all end judge() in sys.exit). When the call was the Audit: spawn, mark the audit flag
-    sent: the hold keeps the session until the audit agent ends (audit_hold_judge). When it was the session's own write
-    to its handoff while the rewrite flag is set, owe the one whole read of the rewrite (reread_check.rewrite_read_owed).
-    Then print the write's warnings (HANDOFF_WARNINGS) as one systemMessage.
+    sent: the hold keeps the session until the audit agent ends (audit_hold_judge). The main session's write to its
+    handoff consumes the Stop checkpoint's flag (checkpoint_write_seen), and sets no read. Then print the write's warnings (HANDOFF_WARNINGS) as one systemMessage.
     The name stays: guard.py main() calls it on both paths. Never raises."""
     try:
         if AUDIT_SPAWN_PASSED:
             reread_check.audit_mark_sent(payload)
-        reread_check.rewrite_read_owed(payload)
+        reread_check.checkpoint_write_seen(payload)
     except Exception:
         pass
     if HANDOFF_WARNINGS:
