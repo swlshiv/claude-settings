@@ -24,6 +24,7 @@ Run with:
 
     python3 lint/test_item_search.py -v
 """
+import json
 import os
 import re
 import shutil
@@ -35,6 +36,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  the commit-signing opt-out, imported before any fixture that commits (one home)
+import _test_standin  # noqa: E402  the stand-in programs of a test: a gh and a git on PATH, one home (lint/_test_standin.py)
 import _test_temp  # noqa: E402  the run folder of this run, swept of old siblings (lint/_test_temp.py)
 import search_claims  # noqa: E402  the guard's reader of an item-search call's words (`_item_words`)
 sys.path.insert(0, search_claims.HOOKS_DIR)
@@ -448,6 +450,251 @@ class InWordsTests(unittest.TestCase):
             with self.subTest(command=command):
                 got = item_words(command)
                 self.assertEqual(got, words, "an unquoted redirect read as a search word, or its target read as one: %r" % (got,))
+
+
+# ---- --prior-work: one run that searches every source of prior work (decision shared-savings-every-surface, Read A)
+# The run prints each hit, then `sources searched: N/N`, then the unchanged last line. gh and git are stand-ins on PATH:
+# gh answers the pull-request rows of PRIOR_STUB_GH_OUT and logs each call, and git logs each call and refuses the network
+# verbs. Each case runs the tool in a fixture repo of this run's run folder, so no run reaches the network or a real origin.
+PRIOR_WORD = "prune"
+SOURCES = re.compile(r"^sources searched: (\d+)/(\d+)$")
+NETWORK_VERBS = ("fetch", "ls-remote", "pull", "push", "clone")
+GH_PR_MARKER = "pr-marker-p1"
+BRANCH_MARKER = "marker-b1"  # the branch archive/prune-marker-b1: a branch of the archive/ kind, named in the run's branch read
+GH_PR_OUT = json.dumps([{"number": 4471, "title": "Prune the feed, %s." % GH_PR_MARKER, "state": "OPEN",
+                         "headRefName": "prune-feed"}])
+# Each source of the run, with the marker its fixture line holds. A hit of that source prints its marker.
+SOURCE_MARKERS = (
+    ("pull request (gh)", GH_PR_MARKER),
+    ("branch (archive/*)", BRANCH_MARKER),
+    ("commit message", "commit-marker-m1"),
+    ("decision", "decision-marker-d1"),
+    ("debt", "debt-marker-t1"),
+    ("note", "note-marker-n1"),
+    ("concept page", "concept-marker-k1"),
+    ("glossary", "glossary-marker-g1"),
+    ("roadmap ref", "roadmap-marker-r1"),
+)
+PRIOR_FILES = {
+    "docs/decisions/feed-decision.md": "# Feed\n\nPrune the feed, decision-marker-d1.\n",
+    "docs/debts/feed-debt.md": "# Feed debt\n\nWhat: prune it by hand, debt-marker-t1.\n",
+    "docs/notes/feed-note.md": "- feed-note: prune the queue, note-marker-n1.\n",
+    "docs/concepts/feed-concept.md": "# Feed concept\n\nPrune the feed, concept-marker-k1.\n",
+    "GLOSSARY.md": "# Glossary\n\n**Prune**: glossary-marker-g1.\n",
+}
+ROADMAP_FILE = "roadmap/data/steps/feed-step.json"
+ROADMAP_TEXT = '{"why": "Prune the feed, roadmap-marker-r1."}\n'
+# The gh stand-in: logs its argv, fails when PRIOR_STUB_GH_FAIL is set, and prints the rows of PRIOR_STUB_GH_OUT whose title
+# holds each word of the --search value, as gh's search does.
+GH_SHIM = '''#!/usr/bin/env python3
+# A stand-in gh for a test: logs its argv, then prints the pull-request rows that match its --search words.
+import json
+import os
+import sys
+argv = sys.argv[1:]
+with open(os.environ["PRIOR_STUB_LOG"], "a", encoding="utf-8") as log:
+    log.write("gh " + json.dumps(argv) + "\\n")
+if os.environ.get("PRIOR_STUB_GH_FAIL"):
+    sys.stderr.write("gh: not logged in\\n")
+    sys.exit(1)
+words = []
+for i, arg in enumerate(argv[:-1]):
+    if arg == "--search":
+        words = argv[i + 1].lower().split()
+rows = json.loads(os.environ.get("PRIOR_STUB_GH_OUT", "[]"))
+rows = [row for row in rows if all(word in row["title"].lower() for word in words)]
+sys.stdout.write(json.dumps(rows) + "\\n")
+'''
+# The git stand-in: logs its argv, refuses the network verbs, and runs every other verb with the real git (REAL_GIT).
+GIT_SHIM = '''#!/usr/bin/env python3
+# A stand-in git for a test: logs its argv, refuses a network verb, and runs any other with the real git.
+import json
+import os
+import subprocess
+import sys
+args = sys.argv[1:]
+with open(os.environ["PRIOR_STUB_LOG"], "a", encoding="utf-8") as log:
+    log.write("git " + json.dumps(args) + "\\n")
+rest, skip = [], False
+for arg in args:
+    if skip:
+        skip = False
+    elif arg in ("-C", "-c", "--git-dir", "--work-tree"):
+        skip = True
+    else:
+        rest.append(arg)
+if rest and rest[0] in ("fetch", "ls-remote", "pull", "push", "clone"):
+    sys.stderr.write("stub git: refused the network verb %s\\n" % rest[0])
+    sys.exit(1)
+sys.exit(subprocess.call([REAL_GIT] + args))
+'''
+REAL_GIT = shutil.which("git")  # read before a stand-in is put first on PATH
+
+
+def stub_env(gh_out="[]", gh_fail=False):
+    """(env, log, folder): the environment with a gh and a git stand-in first on PATH, the calls they log to `log`, and the
+    folder they are written in (a folder of the run folder, removed by the caller's cleanup)."""
+    folder = tempfile.mkdtemp(dir=RUN)
+    stubs = os.path.join(folder, "stubs")
+    _test_standin.write_standin(stubs, "gh", GH_SHIM)
+    _test_standin.write_standin(stubs, "git", GIT_SHIM.replace("REAL_GIT", json.dumps(REAL_GIT)))
+    log = os.path.join(folder, "calls.log")
+    env = dict(ENV, PATH=stubs + os.pathsep + os.environ.get("PATH", ""), PRIOR_STUB_LOG=log, PRIOR_STUB_GH_OUT=gh_out)
+    if gh_fail:
+        env["PRIOR_STUB_GH_FAIL"] = "1"
+    return env, log, folder
+
+
+def git_run(repo, *args, stdin=None, index=None):
+    """The stdout of one real git call in `repo`, with a fixture identity. `index` names the index file the call reads."""
+    env = dict(ENV, GIT_INDEX_FILE=index) if index else ENV
+    done = subprocess.run(["git", "-C", repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", *args],
+                          input=stdin, check=True, capture_output=True, text=True, env=env)
+    return done.stdout
+
+
+def prior_repo():
+    """A fixture repo with a hit of each source of PRIOR_WORD: a decision, debt, note, concept page, glossary line, an archive/
+    branch, a commit message on a side branch, and a roadmap ref (refs/remotes/origin/roadmap, built without a checkout)."""
+    repo = fixture_repo(dict(FILES, **PRIOR_FILES))
+    git_run(repo, "branch", "archive/prune-marker-b1")
+    side = git_run(repo, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Prune the lane, commit-marker-m1").strip()
+    git_run(repo, "update-ref", "refs/heads/side-commit", side)
+    index = os.path.join(repo, ".git", "roadmap-index")  # a temporary index, so the checkout is left as it is
+    blob = git_run(repo, "hash-object", "-w", "--stdin", stdin=ROADMAP_TEXT).strip()
+    git_run(repo, "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (blob, ROADMAP_FILE), index=index)
+    tree = git_run(repo, "write-tree", index=index).strip()
+    roadmap = git_run(repo, "commit-tree", tree, "-m", "roadmap fixture").strip()
+    git_run(repo, "update-ref", "refs/remotes/origin/roadmap", roadmap)
+    return repo
+
+
+def run_with(repo, env, *args):
+    """(exit code, output lines, stderr) of the tool run in `repo` with `args` and the stand-ins of `env`."""
+    done = subprocess.run([sys.executable, TOOL, *args], cwd=repo, capture_output=True, text=True, env=env, timeout=120)
+    return done.returncode, [line for line in done.stdout.splitlines() if line.strip()], done.stderr
+
+
+def logged(log, tool):
+    """The argv lists of each `tool` call (`gh` or `git`) the stand-ins logged, in order. No log file is no call."""
+    calls = []
+    if os.path.isfile(log):
+        with open(log, encoding="utf-8") as handle:
+            for line in handle:
+                name, _, argv = line.rstrip("\n").partition(" ")
+                if name == tool:
+                    calls.append(json.loads(argv))
+    return calls
+
+
+def git_verb(argv):
+    """The verb of a git argv: the first word that is not a `-C`, `-c` or `--git-dir` option or its value."""
+    skip = False
+    for arg in argv:
+        if skip:
+            skip = False
+        elif arg in ("-C", "-c", "--git-dir", "--work-tree"):
+            skip = True
+        else:
+            return arg
+    return ""
+
+
+class PriorWorkTests(unittest.TestCase):
+    def setUp(self):
+        self.repo = prior_repo()
+        self.addCleanup(shutil.rmtree, self.repo, True)
+        self.env, self.log, folder = stub_env(gh_out=GH_PR_OUT)
+        self.addCleanup(shutil.rmtree, folder, True)
+
+    def assert_tool(self):
+        self.assertTrue(os.path.isfile(TOOL), MISSING)
+
+    def sources_line(self, lines):
+        """The (searched, total) of the `sources searched: N/N` line, which must be the line before the last. Fails the case
+        when the run printed no such line there."""
+        match = SOURCES.match(lines[-2]) if len(lines) >= 2 else None
+        self.assertIsNotNone(match, "the line before the last is not `sources searched: N/N`: %r" % (lines[-2:] or [None]))
+        return int(match.group(1)), int(match.group(2))
+
+    def test_prior_work_prints_a_hit_from_each_source(self):
+        # Catches: a --prior-work run that searches the stores only, and misses a source: the pull requests (gh), the branches
+        # (archive/* too), the commit messages, the concept pages, the glossary or the roadmap ref. One subtest per source.
+        self.assert_tool()
+        code, lines, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        for source, marker in SOURCE_MARKERS:
+            with self.subTest(source=source):
+                self.assertTrue(any(marker in line for line in lines),
+                                "the --prior-work run printed no %s hit (marker %s): %s" % (source, marker, lines))
+
+    def test_prior_work_prints_the_sources_line_then_the_last_line(self):
+        # Catches: a run with no `sources searched: N/N` line just before its last line, a line that reads a gap for a run
+        # whose every source ran, or a total below the nine sources the decision names.
+        self.assert_tool()
+        code, lines, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        searched, total = self.sources_line(lines)
+        self.assertEqual(searched, total, "every source ran, so the sources line should read N/N, got %r" % lines[-2])
+        self.assertGreaterEqual(total, len(SOURCE_MARKERS), "the sources line counts fewer sources than the run names: %r" % lines[-2])
+        self.assertRegex(lines[-1], r"^\d+ hits in .+ for prune$", "the last line is not the unchanged `N hits in ... for prune`")
+
+    def test_prior_work_lists_pull_requests_in_every_state(self):
+        # Catches: a pull-request listing of open pull requests only: the spawn check needs every state, so the run reads all.
+        self.assert_tool()
+        run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        listings = [argv for argv in logged(self.log, "gh") if {"pr", "prs"} & set(argv) and {"list", "search"} & set(argv)]
+        self.assertTrue(listings, "the run listed no pull requests through gh: gh calls %r" % logged(self.log, "gh"))
+        states = set()
+        for argv in listings:
+            for i, arg in enumerate(argv):
+                if arg in ("--state", "-s") and i + 1 < len(argv):
+                    states.add(argv[i + 1])
+                elif arg.startswith("--state="):
+                    states.add(arg.split("=", 1)[1])
+        self.assertTrue("all" in states or {"open", "closed"} <= states,
+                        "no pull-request listing reads every state: states read %s" % sorted(states))
+        self.assertTrue(any(PRIOR_WORD in " ".join(argv) for argv in listings),
+                        "no pull-request listing searches %s: %r" % (PRIOR_WORD, listings))
+
+    def test_prior_work_reads_git_branches_and_commits_and_no_network_verb(self):
+        # Catches: a run that reads no branch, or no commit message, from git; and a run that fetches or lists a remote.
+        self.assert_tool()
+        run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        verbs = [git_verb(argv) for argv in logged(self.log, "git")]
+        self.assertTrue({"branch", "for-each-ref"} & set(verbs), "the run listed no branch through git: git verbs %s" % verbs)
+        self.assertIn("log", verbs, "the run read no commit message through git: git verbs %s" % verbs)
+        network = [verb for verb in verbs if verb in NETWORK_VERBS]
+        self.assertFalse(network, "the run made a network git call: %s" % network)
+
+    def test_prior_work_prints_unknown_for_a_source_that_cannot_run(self):
+        # Catches: a source that cannot run (gh is not logged in) printed as covered, so the sources line reads N/N; or a run
+        # that stops at the unreadable source and prints no hit of the sources after it (the branch hit still prints).
+        self.assert_tool()
+        env, _, folder = stub_env(gh_out=GH_PR_OUT, gh_fail=True)
+        self.addCleanup(shutil.rmtree, folder, True)
+        code, lines, _ = run_with(self.repo, env, "--prior-work", PRIOR_WORD)
+        unknown = [line for line in lines if re.search("unknown", line, re.I) and re.search(r"pull request|\bPRs?\b|\bgh\b", line, re.I)]
+        self.assertTrue(unknown, "no `unknown` line names the pull-request source that could not run: %s" % lines)
+        searched, total = self.sources_line(lines)
+        self.assertLess(searched, total, "the sources line reads %d/%d for a run whose pull-request source did not run" % (searched, total))
+        self.assertTrue(any(BRANCH_MARKER in line for line in lines), "the branch hit did not print after the pull-request source failed: %s" % lines)
+
+    def test_prior_work_with_no_hit_prints_the_sources_line_and_a_zero_hits_last_line(self):
+        # Catches: a none with no sources line (the spawn check cannot read its full sources), or a none whose last line is not
+        # `0 hits in <stores> for <words>`, which is the proof a none rests on.
+        self.assert_tool()
+        code, lines, _ = run_with(self.repo, self.env, "--prior-work", "widget")
+        self.assertEqual(code, 0, "a run with no hit exited %d, which reads as a failed call" % code)
+        searched, total = self.sources_line(lines)
+        self.assertEqual(searched, total, "every source ran, so the sources line should read N/N, got %r" % lines[-2])
+        self.assertRegex(lines[-1], r"^0 hits in .+ for widget$", "the none's last line is not `0 hits in <stores> for widget`")
+
+    def test_a_plain_run_prints_no_sources_line_and_calls_no_gh(self):
+        # Control, green on the old tool too: a plain store search keeps its shape, and reads no pull request.
+        self.assert_tool()
+        code, lines, _ = run_with(self.repo, self.env, PRIOR_WORD)
+        self.assertFalse(any(SOURCES.match(line) for line in lines), "a plain run printed a sources line: %s" % lines)
+        self.assertRegex(lines[-1], r"^\d+ hits in .+ for prune$", "a plain run's last line changed: %r" % lines[-1])
+        self.assertEqual(logged(self.log, "gh"), [], "a plain run called gh")
 
 
 if __name__ == "__main__":

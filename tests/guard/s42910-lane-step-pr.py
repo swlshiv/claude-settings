@@ -161,18 +161,18 @@ STEPPR_SEARCHED_SEND = role_path("stepdup-send-searched")      # the empty step-
 
 
 def write_steppr_searched():
-    """Write the two lane fixtures: each step-dup read the lane rules judge, with the searches a none needs appended."""
+    """Write the two lane fixtures: each step-dup read the lane rules judge, with the searches a none needs and a --prior-work run appended."""
     os.makedirs(ROLE_DIR, exist_ok=True)
     for path, base in ((STEPPR_SEARCHED_CREATE, "stepdup-create-empty"), (STEPPR_SEARCHED_SEND, "stepdup-send-empty")):
         with open(path, "w", encoding="utf-8") as handle:
-            handle.write("\n".join(STEPDUP_LINES[base] + PW_SEARCH_LINES) + "\n")
+            handle.write("\n".join(STEPDUP_LINES[base] + PW_SEARCH_LINES + PW_RUN_PRIOR) + "\n")
 
 
 lazy_fixture([STEPPR_SEARCHED_CREATE, STEPPR_SEARCHED_SEND], write_steppr_searched)
-steppr_create("a lane start whose Prior work line says none found for its words is allowed while the slug's pull request is closed and both searches ran",
+steppr_create("a lane start whose Prior work line says none found for its words is allowed while the slug's pull request is closed, both searches ran and a --prior-work run ran",
               "allow", fake_gh_path(ARCHCLOSED), prompt=LANE_PROMPT + "\n" + PW_NONE_FOR, prefix="prior-work: ",
               transcript=STEPPR_SEARCHED_CREATE)
-steppr_send("a lane brief whose body says none found for its words is allowed while the slug's pull request is closed and both searches ran",
+steppr_send("a lane brief whose body says none found for its words is allowed while the slug's pull request is closed, both searches ran and a --prior-work run ran",
             "allow", fake_gh_path(ARCHCLOSED), STEPPR_BRIEF + "\n" + PW_NONE_FOR, prefix="prior-work: ",
             transcript=STEPPR_SEARCHED_SEND)
 
