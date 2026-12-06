@@ -1160,10 +1160,10 @@ COMMAND_SHAPE = re.compile(r"\*[A-Za-z][A-Za-z0-9_.-]*\*")
 SUFFIX_SHAPE = re.compile(r"\*[A-Za-z0-9_.-]+")
 RULE = re.compile(r"([A-Za-z]+)\((.*)\)", re.S)
 
-# How many handler runs one call starts, read from settings.json before the filters land: Edit 3 (guard,
-# prose_judge, config_watch), Read 1 (reread_check), Bash 6 (guard, stall_watch, sim_boot_record x2, config_watch,
-# ci_wake). The second number is the target once the three filters land. A handler run is one hook start; each
-# start costs about three OS process starts, which is unmeasured.
+# The most handler runs one call may start, read from settings.json as it stands: Edit 2 (guard, prose_judge), Read 0,
+# Bash 5 (guard, stall_watch, sim_boot_record x2, config_watch). ci_wake starts none of these: its Bash and PowerShell rows
+# run only when the command names a gh pr ready or a merge --confirm (their if filters). A handler run is one hook start;
+# each start costs about three OS process starts, which is unmeasured.
 COUNT_CALLS = (
     ("Edit", "C:\\work\\proj\\src\\app.py", 2),
     ("Read", "C:\\work\\proj\\src\\app.py", 0),
