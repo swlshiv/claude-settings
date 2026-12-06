@@ -7,5 +7,9 @@
  "source": "Owner, Sim Manager's chat 12:31 CST Dec 6; relayed by the Sim Manager to triage at 12:33 CST.",
  "status": "open",
  "supersedes_none": true,
+ "lands_in": {
+  "path": "docs/decisions/one-layout-every-repo.md",
+  "contains": "there'll be a list of addresses that need to be tried"
+ },
  "step": "extras-page-urls-not-found"
 }
