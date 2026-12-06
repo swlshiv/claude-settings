@@ -6,14 +6,16 @@ Owner, 18:04 CST Dec 5, 2026, relayed by the Sim Manager session. He approved th
 
 He then added: "approved / windows will then just have the few items it needs to feed its lanes at any given moment and/or can reference the results in git to know what needs to go next, killing both its open work and closed work markdowns."
 
+Owner, 18:16 CST Dec 5, 2026, relayed by the Sim Manager session. This is a paraphrase, not his typed words: the gripes sheet ports with the open-work sheet into roadmap steps. PR 4347 (branch `ledger-push-timely`) closes unmerged after its branch is archived. Not built: there is no port yet, and PR 4347 is still open.
+
 ## Scope
 
-The two sheets only: `ledger/claude-settings-open-work.md` and `ledger/claude-settings-done-work.md`. Not covered: the owner-decisions sheet, `ledger/group-plans/`, `ledger/handoff/`, and every other ledger sheet.
+Three sheets. The open sheet and the done sheet: `ledger/claude-settings-open-work.md` and `ledger/claude-settings-done-work.md` (18:04 CST). The gripes sheet (18:16 CST paraphrase). The paraphrase names no file. It is read as `ledger/claude-settings-gripes-owner-decisions.md`, the only ledger file with gripes in its name. Not covered: `ledger/group-plans/`, `ledger/handoff/`, and every other ledger file.
 
 ## What changes
 
-- Mac triage ports the open sheet's items into roadmap steps, once, by a script. The script prints a dry-run count first.
-- The done sheet is archived, not ported. The open sheet is archived after the port.
+- Mac triage ports the open sheet's items, and the gripes sheet's items, into roadmap steps, once, by a script. The script prints a dry-run count first.
+- The done sheet is archived, not ported. The open sheet is archived after the port. The ruling does not say what happens to the gripes sheet after the port.
 - New work is filed as roadmap steps through triage, using the Mac lane's mailbox.
 - Windows keeps only the few items its lanes need at a given time. It reads results from git to see what goes next.
 
