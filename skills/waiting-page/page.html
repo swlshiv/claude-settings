@@ -3418,9 +3418,11 @@ const landedMarks = (id) => { const w = B && B.landed && B.landed[id]; return Ar
 const ui = { open: new Set(), page: 0, find: "", landedAll: false, stallAll: false, seeded: false };
 const read = { rows: null, open: null, err: "", said: "", at: null, subscribed: false, timer: null };
 const stepNew = (s) => VISIT !== null && Date.parse(s.updatedAt) > VISIT;
+const ownPause = (s) => !!s.paused && typeof s.paused === "object" && typeof s.paused.why === "string" && s.paused.why !== "";
 const stateOf = (s) => {
   const st = s.status;
-  if (st === "doing" || st === "active") return stalledIds.has(s.id) ? "stalled" : pausedIds.has(s.id) ? "paused" : "active";
+  // With no stalled read the build's paused list is empty, so the step's own paused record says it is paused. A doing step stays in progress: stalled needs the live file.
+  if (st === "doing" || st === "active") return stalledIds.has(s.id) ? "stalled" : pausedIds.has(s.id) || (!stall.steps && ownPause(s)) ? "paused" : "active";
   if (st === "todo" || st === "ready") return "todo";
   return st === "blocked" || st === "folded" ? st : "unknown";
 };
