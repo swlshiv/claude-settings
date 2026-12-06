@@ -30,12 +30,42 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   A prompt that is only a bash-input echo (`<bash-input>`, `<bash-stdout>` and `<bash-stderr>` records,
   the trace a `!` command leaves) is not saved: it holds no word of the owner's own (owner, pick 983 a,
   saved 19:16 CST Nov 18). The pick covers bash-input turns only. A paste-only prompt is saved. A tag
-  quoted in owner words, or owner words beside a record, keep the whole prompt.
+  quoted in owner words, or owner words beside a record, keep the whole prompt. A session's own
+  cron-fired check-in is not saved either (see Notices).
 - **Notices.** A message that starts with a tag in `shared_names.MACHINE_TAGS` is agent or system
   text. It is never captured, and it does not count toward a burst. Hand-backs and the
   `<cross-session-message` frame are skipped. That skip is a bandaid (owner ruling 2026-11-01
   04:29 CST, covering this skip only; debt `inbox-saves-other-notices`, which tracks other notices
-  the inbox saves). Other peer messages are skipped only where a tag marks them.
+  the inbox saves). Other peer messages are skipped by a tag, or by their own transcript record
+  (next sentence).
+  A prompt is also not saved when its own transcript record is not the owner's typed turn: a session's
+  own cron-fired check-in, a peer message, a task notice, or any record that `override._owner_text`
+  refuses. The own record is the last record in the transcript's last MiB, at the payload's
+  `transcript_path`, whose words equal the prompt. `is_harness_prompt` in `hooks/local_time.py` judges
+  it, after the tag skip and the bash-input echo skip. Unknown saves the prompt: no path, an unreadable
+  or cut-short transcript, no matching record, or any error. Of two identical records, the later one
+  decides. Tests pin three marks (isMeta, promptSource `system`, turnOrigin `scheduled`), an unknown
+  save, a check-in record that is not last, and the two-record order. No case pins a peer or
+  task-notice record, though `_owner_text` refuses both by their turnOrigin (`peer`, `task_notification`).
+  Measured 2026-12-06 in one session's transcript of 74.5 MB. Source: a one-off script and a timing
+  run, neither in the repo. A cron-fired check-in's user record: isMeta true, promptSource `system`,
+  turnOrigin `scheduled`, wakeupSource `schedule_wakeup`, and a wakeupText (15 records). A peer
+  message's: isMeta true, promptSource `system`, turnOrigin `peer` (38 records). A task notice's:
+  turnOrigin `task_notification` (179 records). A hook feedback block's: isMeta true, rowSource `hook`
+  (30 records). Without this rule, 44 of 68 saved inbox blocks of that session were its own check-in
+  prompts. Each made the Stop check demand a filing item: a chore, not a false grant.
+  Cost (measured 2026-12-06): one transcript tail read per ordinary prompt. A prompt that starts with a
+  MACHINE_TAGS entry, or is a bash-input echo, reads none. `override._tail_prompts` took 79 ms median
+  (73 to 195 ms over 7 runs) on that transcript. The read is not shared with the grant reader, which
+  reads only after a word gate. No new file, process or timer.
+  Unmeasured: whether the own record is in the transcript when the UserPromptSubmit hook runs. If it is
+  not, the check matches an older identical record instead, so a typed prompt whose words equal an
+  earlier check-in is skipped. With no older match, the prompt is saved. Also unmeasured: whether the
+  hook payload carries an origin field.
+  Open, not ruled: the tag test is a text prefix. A prompt that starts with an app block is dropped
+  whatever its record says, so owner words after the block are not saved. The test author shows this
+  in a fixture; whether the real payload carries the block is unmeasured. Step
+  `inbox-capture-app-block-drop` holds it, routed to triage.
 - **Burst.** A turn's messages are the ones captured since the last Stop. They are a burst when there
   are two or more, or when one message has three or more non-blank lines or two or more bullet lines.
   Only a burst's messages need items. A lone message of one or two plain lines never triggers the guard.
