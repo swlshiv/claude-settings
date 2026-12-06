@@ -68,7 +68,7 @@ WORDING_PROMPT = (
 # A wording refusal ends with where to send instead: it names the routes the rule allows.
 GO_INSTEAD = ("Instead, reply to the session id in the `from` of the message you received, send to a standing session "
               "(its id is in the roster), or send to your parent.")
-TRANSCRIPT_SCAN_MAX = 16 << 20  # bytes read from the end of the sender's transcript to find a peer message (a full miss reads in about 20 ms)
+TRANSCRIPT_SCAN_MAX = 16 << 20  # bytes read from the end of the sender's transcript to find a peer message (a full miss reads in 20 to 85 ms)
 PAST_RULE = "past-ruling"
 PAST_RULE_CITE = "(decision question-form, a settled answer must not rest on a decision a later ruling replaced)"
 RULINGS_PATH = "roadmap/rulings"
@@ -89,14 +89,31 @@ SLUG = re.compile(r"\w+(?:-\w+)+")
 REF_PATH = re.compile(r"\s*(?:docs/)?decisions/([\w-]+)(?:\.md)?\s*(?::\s*(.*))?$", re.S)
 REF_SLUG = re.compile(r"\s*([\w-]+)\s*(?::\s*(.*))?$", re.S)
 KEY_MIN_LETTERS, KEY_NEEDED = 5, 2  # a sentence is "shared" when the reply holds this many of its key words
-MESSAGE_MAX = 4000  # the prompt rides stdin (decision_watch.invoke_model), so no argv cap; the clip bounds cost and latency only (a full miss reads in about 20 ms)
+MESSAGE_MAX = 4000  # the prompt rides stdin (decision_watch.invoke_model), so no argv cap; the clip bounds cost and latency only (a full miss reads in 20 to 85 ms)
+
+
+READ_MARKS = (b"peer", b"user", b"SendMessage", b"send_message")  # a line with none of these is no record the scan reads
+
+
+def peer_from(_transcript, rec):
+    """(is a peer record, its sender) for one transcript record. A peer record is a top-level `origin` of kind peer, or a
+    mid-turn attachment record whose `attachment.origin` is of kind peer and names the sender in `from`."""
+    if _transcript._is_peer(rec.get("origin")):
+        return True, _transcript.peer_sender(rec)
+    attached = rec.get("attachment")
+    origin = attached.get("origin") if isinstance(attached, dict) else None
+    if rec.get("type") == "attachment" and _transcript._is_peer(origin):
+        sender = origin.get("from")
+        return True, sender if isinstance(sender, str) and sender else None
+    return False, None
 
 
 def reply_target(payload, to):
-    """True when `to` is the sender of the most recent peer message record in the payload's own transcript: the send
-    answers the message the session last received, and an older peer message licenses nothing. Read in process from the
-    end of the file, no process start (lint/_transcript, the one home of what a peer record is). A missing or unreadable
-    transcript, no transcript_path, or no peer record is False."""
+    """True when `to` is the sender of the most recent peer message record in the payload's own transcript and nothing
+    since has answered or overtaken it: the send answers the message the session last received. An older peer message
+    licenses nothing. A send of the session's own to `to`, or a newer human record, after that peer record means a
+    further send is no reply. Read in process from the end of the file, no process start (lint/_transcript, the one
+    home of what a peer record is). A missing or unreadable transcript, no transcript_path, or no peer record is False."""
     path = payload.get("transcript_path")
     if not isinstance(path, str) or not path:
         return False
@@ -107,14 +124,21 @@ def reply_target(payload, to):
             sys.path.insert(0, lint)
         import _transcript
         for line in _transcript._lines_backwards(path, limit=TRANSCRIPT_SCAN_MAX):
-            if b"peer" not in line:  # a peer record names its origin kind; skip the parse of every other line
+            if not any(mark in line for mark in READ_MARKS):
                 continue
             try:
                 rec = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(rec, dict) and _transcript._is_peer(rec.get("origin")):
-                return _transcript.peer_sender(rec) == to  # the latest peer record decides
+            if not isinstance(rec, dict):
+                continue
+            is_peer, sender = peer_from(_transcript, rec)
+            if is_peer:
+                return sender == to  # the latest peer record decides
+            if _transcript.is_last_human(rec):
+                return False  # a newer human record overtook the peer message
+            if not rec.get("isSidechain") and any(to in _transcript.send_targets(use) for use in _transcript.tool_uses(rec)):
+                return False  # the session already answered the peer message
     except Exception:
         pass
     return False
