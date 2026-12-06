@@ -33,7 +33,7 @@ What is not ruled yet. These are plan picks of the Roles lane, not owner words. 
 - Whether an owner-typed in service lift counts as a safety hole. The 2026-10-18 15:34 CDT ruling in decision `owner-override` says an act that a typed override lets through is not a safety hole. Whether that covers an in service lift is open.
 - How long the state lasts: the plan leans to an end word only, with no timer; not ruled.
 
-Not built. The build is a later PR. The follow-up `step:in-service-in-view` shows each in service state. It is a plan pick of the Roles lane, not an owner ruling. The owner asked, in pick 84b (inbox entry fb-2157-4), to always see the state; the note is how.
+Not built. The build is a later PR. The visible note of each in service state is the follow-up `step:in-service-in-view`, a plan pick of the Roles lane, not an owner ruling.
 
 Kind: build
 Plan: docs/decisions/in-service.md#the-ruling (all)
