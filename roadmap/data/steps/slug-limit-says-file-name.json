@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "low",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T18:53:30-06:00",
+  "id": "slug-limit-says-file-name",
+  "title": "The slug rule says what the lint measures: the whole file name without .md",
+  "why": "Rule git-slug-then-claim-number says a slug of 32 characters or fewer, but the lint measures the file name, so a numbered record with a 30-character slug fails.",
+  "source": "Sim Manager relay 18:53 CST Dec 5, from banchi PR 1193 (Banchi Coordinator consult).",
+  "note": "Read on origin/main: lint/check_record_slugs.py `too_long` measures the basename minus `.md`, number prefix included, for added files only (MAX 32; the UI crops long names). The banchi case (a D<n>- file with a 30-character slug) is relayed, not rechecked. Proposed fix: reword the rule to say file name. Rule text, so it needs a reviewer. Not started."
+}

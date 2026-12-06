@@ -3,10 +3,10 @@
   "phase": "low",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-05T18:35:37-06:00",
+  "updatedAt": "2026-12-05T18:53:30-06:00",
   "id": "stale-cites-banchi-gaps",
   "title": "The shared stale-cite check covers the gaps banchi's docs audit catches",
   "why": "Sim Manager's judgment of banchi page item 175 (docs-audit-lift-to-shared), 18:35 CST Dec 5, asked for by the owner: lift these three gaps and keep the rest in banchi.",
   "source": "Sim Manager relay 18:35 CST Dec 5; banchi decision D245.",
-  "note": "Remold lint/stale_cites.py and fresh-prose rung 5. Gaps: cites inside code comments (already step code-comments-stale-cites, ready: do it there), a read of a gitignored path, and a cite by symbol rather than line. stale_cites already has --tree and Python-name cites; related: stale-cites-read-symbol (the judge only), cite-symbol-anchor-excerpt. Not started."
+  "note": "Remold lint/stale_cites.py and fresh-prose rung 5. Gaps: cites inside code comments (already step code-comments-stale-cites, ready: do it there), a read of a gitignored path, and a cite by symbol rather than line. stale_cites already has --tree and Python-name cites; related: stale-cites-read-symbol (the judge only), cite-symbol-anchor-excerpt. banchi measured (relayed 18:53 CST Dec 5, banchi PR 1193, not rechecked): `--tree` gave 25 STALE003 findings on cites of four gitignored local files, stopgapped with 24 ste-disable-line marks (banchi docs/notes/tree-cites-gitignored-cites.md). Sim Manager's lean: a gitignored target gets its own finding code, not a silent skip. Not started."
 }
