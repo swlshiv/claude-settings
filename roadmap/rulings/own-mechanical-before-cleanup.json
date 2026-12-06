@@ -6,5 +6,6 @@
  "quote": "it doesnt get its one time bandaids it needs the mechanical fixes first so that way the one time cleanup doesnt result in things immediately going stale again",
  "source": "Owner's words, 11:07 CST Nov 15, relayed verbatim by the consultant (speaks for the owner, ruling own-consultant-speaks-for-owner); the plain-words line is triage's paraphrase.",
  "status": "open",
- "supersedes_none": "No related ruling asks this question (grep of roadmap/rulings for stale prose, fresh-prose, cleanup, one-time found none on the same question); it is new."
+ "supersedes_none": "No related ruling asks this question (grep of roadmap/rulings for stale prose, fresh-prose, cleanup, one-time found none on the same question); it is new.",
+ "step": "lift-mechanical-before-cleanup"
 }

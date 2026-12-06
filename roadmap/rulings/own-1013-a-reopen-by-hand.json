@@ -6,5 +6,6 @@
  "quote": "1013 a",
  "source": "Owner, waiting page item 1013 (reopen-answered-items-by-hand), saved 01:30 CST Dec 6 (artifact comment 5edb24a7e548f3ce).",
  "status": "open",
- "supersedes_none": true
+ "supersedes_none": true,
+ "step": "answered-returns-waiting-question"
 }

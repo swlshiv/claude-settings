@@ -1,10 +1,10 @@
 {
  "id": "ow-08-stale-drafts",
  "at": "2026-11-12T09:49:00-06:00",
- "ruling": "09:49 CST, in the coordinator's session, option a: \"close the 436 PRs listed in plans/stale-drafts-2026-11-12.md,",
+ "ruling": "09:49 CST, in the coordinator's session, option a: \"close the 436 PRs listed in plans/stale-drafts-2026-11-12.md, CLOSED by the Dec 6 back-date sweep (own-ruled-entries-close-when-record-lands-a part 3): a one-off close of the listed drafts; the audit reads them all closed.",
  "quote": "",
  "source": "plans/owner-rulings-2026-11-12.md@roadmap, bullet 8",
- "status": "open",
+ "status": "closed",
  "supersedes": [],
  "supersedes_none": "One-off act (close listed PRs, no comments, no branch deletes); replaces no sentence on main.",
  "at_estimated": true,

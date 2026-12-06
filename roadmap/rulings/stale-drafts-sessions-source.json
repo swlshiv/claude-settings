@@ -6,5 +6,6 @@
  "quote": "why cant it just use the live file with git commits too? just needs a table right",
  "source": "Owner page save 19:48 CST Nov 15, relayed by the coordinator; triage did not read the save or the item's option text",
  "status": "open",
- "supersedes_none": "A pick on a new question; it supersedes no ruling."
+ "supersedes_none": "A pick on a new question; it supersedes no ruling.",
+ "step": "stale-row-reads-rest"
 }

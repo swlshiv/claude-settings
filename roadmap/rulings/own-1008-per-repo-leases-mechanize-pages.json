@@ -6,5 +6,6 @@
  "quote": "mechanizing the ability of creating the correct page/aritfact in all r",
  "source": "Owner, waiting page item 1008 (roadmap-blocks-child-repos), saved 23:38 CST Dec 5 (artifact comment dc4a0794ef69ef30).",
  "status": "open",
- "supersedes_none": true
+ "supersedes_none": true,
+ "step": "repo-page-made-by-command"
 }

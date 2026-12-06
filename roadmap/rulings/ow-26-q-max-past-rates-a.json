@@ -1,10 +1,10 @@
 {
  "id": "ow-26-q-max-past-rates-a",
  "at": "2026-11-12T14:05:00-06:00",
- "ruling": "14:05 CST (via retrospective, plan fbc11be): CI wall-time fixes join R55 express beside the merge-flow steps. Home: decision no-merge-during-batch-ci.",
+ "ruling": "14:05 CST (via retrospective, plan fbc11be): CI wall-time fixes join R55 express beside the merge-flow steps. Home: decision no-merge-during-batch-ci. CLOSED by the Dec 6 back-date sweep (own-ruled-entries-close-when-record-lands-a part 3): a duplicate of the 14:05 clause in r55.",
  "quote": "",
  "source": "plans/owner-rulings-2026-11-12.md@roadmap, bullet 26",
- "status": "open",
+ "status": "closed",
  "supersedes": [],
  "supersedes_none": "Adds steps to the express order; replaces no main sentence.",
  "at_estimated": true,

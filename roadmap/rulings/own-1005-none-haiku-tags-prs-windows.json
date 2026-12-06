@@ -6,5 +6,6 @@
  "quote": "using a haiku agent we can start slowly working backwards in sets of 100 prs for claude-settings to start tagging them (windows session would do it not us btw)",
  "source": "Owner, waiting page item 1005 (ledger-unknown-rows-rerun), saved 23:56 CST Dec 5 (artifact comment d252fc9121890d57).",
  "status": "open",
- "supersedes_none": true
+ "supersedes_none": true,
+ "step": "ledger-tag-prs-haiku-sets-of-100"
 }

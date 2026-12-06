@@ -6,5 +6,6 @@
  "quote": "go  land it now here with subagents of ur session thinking big and well include a planner, design reviewer etc",
  "source": "Owner, typed in the Sim Manager's chat at 01:23 CST Dec 6; relayed by the Sim Manager (cross-session message to triage, 01:26 CST).",
  "status": "open",
- "supersedes_none": true
+ "supersedes_none": true,
+ "step": "answered-returns-waiting-question"
 }

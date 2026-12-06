@@ -11,5 +11,6 @@
    "kind": "decision",
    "ref": "ci-job-caps, the 3600 s stopgap line for LINT_SECONDS in merge/merge.py"
   }
- ]
+ ],
+ "step": "lint-seconds-3600-in-merge-merge"
 }

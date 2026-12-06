@@ -6,5 +6,6 @@
  "quote": "approved i guess but we'd also need a one time back date cleanup? in general there's gotta be some sorta call to action on open items right else they'll just keep growing?",
  "source": "Owner, typed in the Sim Manager's chat at 00:07 CST Dec 6; relayed by the Sim Manager (cross-session message to triage, 00:08 CST).",
  "status": "open",
- "supersedes_none": true
+ "supersedes_none": true,
+ "step": "ruling-entries-close-when-record-lands"
 }

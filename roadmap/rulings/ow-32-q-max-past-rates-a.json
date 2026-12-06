@@ -1,10 +1,10 @@
 {
  "id": "ow-32-q-max-past-rates-a",
  "at": "2026-11-12T14:20:00-06:00",
- "ruling": "14:20 CST: typed yes in the coordinator for the 632/633 records lane (item 638).",
+ "ruling": "14:20 CST: typed yes in the coordinator for the 632/633 records lane (item 638). CLOSED by the Dec 6 back-date sweep (own-ruled-entries-close-when-record-lands-a part 3): a one-off grant to start one lane.",
  "quote": "",
  "source": "plans/owner-rulings-2026-11-12.md@roadmap, bullet 32",
- "status": "open",
+ "status": "closed",
  "supersedes": [],
  "supersedes_none": "One-off act (start one lane); replaces no sentence.",
  "at_estimated": true,
