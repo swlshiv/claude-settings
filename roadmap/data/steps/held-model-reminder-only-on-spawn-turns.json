@@ -3,10 +3,10 @@
   "phase": "next",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-05T22:37:00-06:00",
+  "updatedAt": "2026-12-05T23:11:00-06:00",
   "id": "held-model-reminder-only-on-spawn-turns",
   "title": "The held-model reminder line shows only on turns that spawn an agent, and a model named for one flow holds for that flow only",
   "why": "Owner gripe, 22:18 to 22:30 CST Dec 5, relayed by the Sim Manager from the Banchi Coordinator: he asked Banchi to \"send a haiku flow\" for one task; the held-model hook made it a 2-hour hold, and a turn-end check then put \"Model haiku is on for...; say 'no haiku' to end it\" on every reply. His words: \"what is this and why am i getting alerts about this when the request has already ended?\"",
   "source": "Sim Manager relay 22:35 CST Dec 5 (the owner's words as the Banchi Coordinator and the Sim Manager give them, not seen here).",
-  "note": "Two parts. (1) A model named for one flow holds for that flow's spawns only and ends when the flow ends, not by a time window. That narrows the owner's held-model ruling (decision owner-override, section The held model: a hold with no length stated ends at the next report; decision agent-model-cap), so it needs his word: asked on the page as item 1000. (2) The reminder line shows only on turns that spawn an agent: a plain fix, no ruling needed. Prior-work check 22:36 CST: no step names the held-model hold or its reminder; near: haiku-round1-noise-share, haiku-spend-source, round1-haiku-xhigh (different subjects). Code to read: override.grant_model_ask and guard.py held_model (Sim Manager's pointers, not rechecked). Not started."
+  "note": "Two parts. (1) A model named for one flow holds for that flow's spawns only and ends when the flow ends, not by a time window. That narrows the owner's held-model default (decision owner-override, section The held model: a hold with no length stated ends at the next report; decision agent-model-cap). RULED 23:10 CST Dec 5: option a, \"1000 a\" (ruling own-1000-a-held-model-ends-with-flow, page item 1000 closed); open: how the hook knows the flow ended. (2) The reminder line shows only on turns that spawn an agent: a plain fix, no ruling needed. Prior-work check 22:36 CST: no step names the held-model hold or its reminder; near: haiku-round1-noise-share, haiku-spend-source, round1-haiku-xhigh (different subjects). Code to read: override.grant_model_ask and guard.py held_model (Sim Manager's pointers, not rechecked). Not started."
 }
