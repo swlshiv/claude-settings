@@ -1,0 +1,1 @@
+- ready-rule-audit-os-proof: The ready pass runs `lint/test_rule_audit.py` on the marking machine. CI runs that suite on ubuntu only (decision `test-strategy-reset`). Windows has two local runs: 31.9 s direct and 39.1 s through ci-job, one sample each. macOS is unproven. Found in PR 4390 round 1. Seen: 2026-12-05 x1

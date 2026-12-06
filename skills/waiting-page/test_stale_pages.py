@@ -1316,6 +1316,19 @@ class Stale(unittest.TestCase):
         self.assert_not_named_in_both_shapes([decision_item(357, "open-answer", status="open")],
                                              [("open-answer", answer_for("open-answer", 357))],
                                              "open-answer", "an open item (status open) with a kept answer")
+        # Control: a reply older than the kept answer is no reply to it, so the answer is awaiting filing and is not named.
+        self.assert_not_named_in_both_shapes([decision_item(366, "reply-older", status="open", reply="Red, not grey.", replied=REPLY_BEFORE_ANSWER)],
+                                             [("reply-older", answer_for("reply-older", 366))],
+                                             "reply-older", "an open item whose reply is older than its kept answer")
+        # Control: a plain pick asks nothing back, so its newer reply does not name the item. Layer 1 names only an answer that asks back.
+        # The page keeps the card in Answered.
+        self.assert_not_named_in_both_shapes([decision_item(372, "plain-reply", status="open", reply="Red, not grey.", replied=REPLY_AFTER_ANSWER)],
+                                             [("plain-reply", answer_for("plain-reply", 372, note=""))],
+                                             "plain-reply", "an open item whose plain pick has a newer reply")
+        # Control: a task note marked done asks nothing back, so its newer reply does not name the item either.
+        self.assert_not_named_in_both_shapes([task_item(373, "done-task", status="open", reply="Use the other cable.", replied=REPLY_AFTER_ANSWER)],
+                                             [("done-task", {"item": "done-task", "n": 373, "at": ANSWER_AT, "done": True, "note": "Plugged it in."})],
+                                             "done-task", "an open task whose note is marked done, with a newer reply")
 
     def test_an_item_with_no_status_key_and_a_kept_answer_is_not_named(self):
         self.assert_not_named_in_both_shapes([decision_item(358, "no-status-answer", status=None)],
@@ -1326,6 +1339,69 @@ class Stale(unittest.TestCase):
         item = decision_item(359, "lane-answer", status="open", lane=LANE, lastAnswer={"choice": "a", "note": "x", "at": ANSWER_AT})
         self.assert_not_named_in_both_shapes([item], [("lane-answer", answer_for("lane-answer", 359))],
                                              "lane-answer", "an open busy-lane item with a last answer and a kept answer")
+        # Control: a routed item whose reply is newer than its kept answer is held by its lane, so the reply rule does not name it.
+        routed = decision_item(367, "lane-reply", status="open", lane=LANE, lastAnswer={"choice": "a", "note": "x", "at": ANSWER_AT},
+                               reply="Red, not grey.", replied=REPLY_AFTER_ANSWER)
+        self.assert_not_named_in_both_shapes([routed], [("lane-reply", answer_for("lane-reply", 367))],
+                                             "lane-reply", "an open busy-lane item whose reply is newer than its kept answer")
+
+    # The writer's reply is newer than the kept answer, and no lane or wait holds the item. The kept answer asks back ("None of these" with a
+    # note), so the owner's question is open again. The writer must delete the answer in the same batch as the reply (SKILL.md, step 4). Until
+    # it does, the page reads the answer as the owner's and sinks the item to Answered, so this line names it. The line starts "is open", as the
+    # stale-open line does, and says its reply is newer.
+    def test_an_open_item_whose_reply_is_newer_than_its_kept_answer_is_named(self):
+        self.assert_open_stale_named_in_both_shapes(
+            [decision_item(368, "reply-newer", status="open", reply="Red, not grey.", replied=REPLY_AFTER_ANSWER)],
+            [("reply-newer", answer_for("reply-newer", 368, choice="none", note="Which shade?"))], "reply-newer", 368,
+            "an open item whose reply is newer than its kept answer", contains="its reply is newer")
+
+    # A reply with text and no `replied` time is a reply the writer wrote with no time, so it counts as newer than the kept answer.
+    # The kept answer asks back ("None of these" with a note), as above.
+    def test_an_open_item_with_reply_text_and_no_replied_time_is_named(self):
+        self.assert_open_stale_named_in_both_shapes(
+            [decision_item(369, "reply-untimed", status="open", reply="Red, not grey.")],
+            [("reply-untimed", answer_for("reply-untimed", 369, choice="none", note="Which shade?"))], "reply-untimed", 369,
+            "an open item with reply text and no replied time", contains="its reply is newer")
+
+    def test_an_open_item_waiting_on_a_pr_with_a_newer_reply_is_not_named(self):
+        # Control: a wait holds the item, so the reply rule does not name it; the wait is its own line.
+        self.assert_not_named_in_both_shapes([decision_item(370, "waits-reply", status="open", waits=WAITS, reply="Red, not grey.", replied=REPLY_AFTER_ANSWER)],
+                                             [("waits-reply", answer_for("waits-reply", 370))],
+                                             "waits-reply", "an open item that waits on a PR, with a newer reply and a kept answer")
+
+    # A task note that is not done asks back, as a decision's "None of these" does, so its newer reply names the item. The live record writes done: false.
+    def test_an_open_task_whose_note_is_not_done_with_a_newer_reply_is_named(self):
+        self.assert_open_stale_named_in_both_shapes(
+            [task_item(374, "undone-task", status="open", reply="Use the other cable.", replied=REPLY_AFTER_ANSWER)],
+            [("undone-task", {"item": "undone-task", "n": 374, "at": ANSWER_AT, "done": False, "note": "Plugged it in."})], "undone-task", 374,
+            "an open task whose note is not done, with a newer reply", contains="its reply is newer")
+
+    # A lane item is routed only when its lastAnswer.at is the answer's own `at` (routed_answer). Another time routes nothing, so the reply names it.
+    def test_an_open_lane_item_whose_last_answer_is_another_time_with_a_newer_reply_is_named(self):
+        item = decision_item(375, "lane-other-at", status="open", lane=LANE, lastAnswer={"choice": "a", "note": "x", "at": LANE_OTHER_AT},
+                             reply="Red, not grey.", replied=REPLY_AFTER_ANSWER)
+        self.assert_open_stale_named_in_both_shapes([item], [("lane-other-at", answer_for("lane-other-at", 375, choice="none", note="Which shade?"))],
+                                                    "lane-other-at", 375, "an open lane item whose lastAnswer is another time, with a newer reply",
+                                                    contains="its reply is newer")
+
+    # Malformed waits: stale_pages.py reads any `waits` key as a wait, so neither shape reaches the reply line.
+    def test_an_open_item_with_malformed_waits_and_a_newer_reply_is_not_named(self):
+        self.assert_not_named_in_both_shapes([decision_item(376, "waits-string", status="open", waits="soon", reply="Red, not grey.", replied=REPLY_AFTER_ANSWER)],
+                                             [("waits-string", answer_for("waits-string", 376, choice="none", note="Which shade?"))],
+                                             "waits-string", "an open item whose waits is a string, with a newer reply")
+        self.assert_not_named_in_both_shapes([decision_item(377, "waits-no-run", status="open", waits={"repo": REPO}, reply="Red, not grey.", replied=REPLY_AFTER_ANSWER)],
+                                             [("waits-no-run", answer_for("waits-no-run", 377, choice="none", note="Which shade?"))],
+                                             "waits-no-run", "an open item whose waits names a repo and no run or PR, with a newer reply")
+
+    # Status closed: the reply rule skips the item. Its one kept-answer line is the closed-item line, which names no reply.
+    def test_a_closed_item_with_a_newer_reply_is_named_only_by_its_closed_line(self):
+        for as_folder in (False, True):
+            with self.subTest("folder of <id>.json files" if as_folder else "list file"):
+                r = self.paired_run([decision_item(378, "closed-reply", reply="Red, not grey.", replied=REPLY_AFTER_ANSWER)],
+                                    [("closed-reply", answer_for("closed-reply", 378, choice="none", note="Which shade?"))], as_folder)
+                self.assert_kept_line(r, INCIDENT_N, INCIDENT_ID)
+                self.assert_kept_line(r, 378, "closed-reply")
+                self.assertNotIn("its reply is newer", r.stdout, "a closed item is named by the reply rule:\n" + r.stdout + r.stderr)
 
     # A reopened item (status open, `added` moved past the owner's earlier answer) can keep answers/<id> in place. That record is stale:
     # an open item whose kept answer is older than its `added` is named, with the remedy to delete it. A record at or after `added`
@@ -1399,6 +1475,11 @@ class Stale(unittest.TestCase):
         self.assert_not_named_in_both_shapes([decision_item(360, "ruling-answer", arbiter=True, pick="a")],
                                              [("ruling-answer", answer_for("ruling-answer", 360, choice="overturn", note="reopen"))],
                                              "ruling-answer", "a closed arbiter ruling with an overturn answer")
+        # Control: a ruling is never named by the reply rule, even with a reply newer than its kept answer.
+        self.assert_not_named_in_both_shapes([decision_item(371, "ruling-reply", status="closed", arbiter=True, pick="a",
+                                                            reply="Red, not grey.", replied=REPLY_AFTER_ANSWER)],
+                                             [("ruling-reply", answer_for("ruling-reply", 371, choice="none", note="Which shade?"))],
+                                             "ruling-reply", "a closed arbiter ruling whose reply is newer than its kept answer")
 
     def test_a_park_line_answer_under_park_dot_id_on_a_closed_item_is_not_named(self):
         # The list shape holds no key, so the park line's `id` equals the closed item's id: only its `parked` field keeps it unnamed.
@@ -1950,11 +2031,24 @@ def lane_line_unknown(n):
 # Fixtures for the --answers cases. An answer doc names its item in `item` (the list shape has no doc id), and a park line
 # names its entry in `id`. A line is the one the flag prints for a kept answer on a closed item.
 ANSWER_AT, ITEM_ADDED = "2026-11-07T19:41:50.035Z", "2026-11-07T19:33:00Z"
+# A reply time before or after ANSWER_AT (both after ITEM_ADDED): the reply is older than the kept answer, or newer than it.
+REPLY_BEFORE_ANSWER, REPLY_AFTER_ANSWER = "2026-11-07T19:40:00Z", "2026-11-07T20:00:00Z"
+# A lane item's lastAnswer.at that is not the answer's `at` (ANSWER_AT): the lane's routing does not hold it.
+LANE_OTHER_AT = "2026-11-07T19:30:00Z"
 
 
 def decision_item(n, item_id, status="closed", **extra):
     """A decision item as the page holds it: `status` (None: no status key), and the `extra` fields added."""
     item = {"id": item_id, "n": n, "kind": "decision", "added": ITEM_ADDED, "options": [{"key": "a"}, {"key": "b"}]}
+    if status is not None:
+        item["status"] = status
+    item.update(extra)
+    return item
+
+
+def task_item(n, item_id, status="closed", **extra):
+    """A task item as the page holds it: a task has no options. `status` (None: no status key), and the `extra` fields added."""
+    item = {"id": item_id, "n": n, "kind": "task", "added": ITEM_ADDED}
     if status is not None:
         item["status"] = status
     item.update(extra)
