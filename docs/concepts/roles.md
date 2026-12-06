@@ -72,16 +72,16 @@ Roles covers the session roles: coordinator, triage, batch runner, consultant, l
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 3a5e010e4bb1f4b61e61112400938cb86ecb5897
+Built from store commit ba65c707ab34858c2c14fd1ccef30048b192d5ec
 
-Built from records commit 38f08b1c2254c3e8d15efdb06fe86977f80e0a09
+Built from records commit 59e3598ffbe0b0963432485367341a3d976479d0
 
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
 - owner, 2026-11-16T12:58:00-06:00: `"No now everyone merges message consultant, ensure it gives you the shpeal, and then spread the message to your lanes"` — store own-everyone-merges, step rewrite-merge-decisions-for-lane-merge
 - owner, 2026-11-16T01:44:04-06:00: `"triage is absolutely allowed to start subagents"` — store own-subagents-allowed-triage
 - owner, 2026-11-15T23:22:00-06:00: `"runner 12’s repos it has standing merge authority in just like any session anything can merge rn isnt that not a surprise"` — store own-r12-standing-merge-authority
 - owner, 2026-11-15T18:24:00-06:00: `"this is correct. kind of. remember its either or depending on whats faster which is the isntruction u messaged batch runber a while ago, it applies conceptually here too"` — store own-merge-or-hand-off-by-speed, step lane-merges-own-pr-code
-- owner, 2026-11-15T18:18:00-06:00: `"im 10000% sure a pr already exists that rors that. u need to (abd all standing sessions frankly)) eed to first see if what they dpawn hasnt already been built somewhere before just starting it again | this guidance itself needs to be mechanized via a hook thats prob alrdy been built and if not u build it w subagents and see it thru main"` — store own-search-before-spawn, step spawn-searches-existing-builds
+- owner, 2026-11-15T18:18:00-06:00: `"im 10000% sure a pr already exists that rors that. u need to (abd all standing sessions frankly)) eed to first see if what they dpawn hasnt already been built somewhere before just starting it again | this guidance itself needs to be mechanized via a hook thats prob alrdy been built and if not u build it w subagents and see it thru main"` — store own-search-before-spawn, step spawn-searches-existing-builds — newer ruling: own-921-search-makers-only
 - owner, 2026-11-15T14:10:00-06:00: `"“The consultant role is written as “builds, merges and decides nothing”. Yet your 12:09 instruction has me land the GitHub plan myself with subagents. The records don’t show that the consultant can wear a builder hat when you say so.” we talked abt this and had agreed on a plan it exists and if u cant find it its in ur transcript, this is “critical” stuff and with the amount of decay we’ve had bt spawning sessions i want u to ensure u land this fix as subagents that u merge in urself"` — store own-consultant-builder-hat, step tiny-fixes-b
 - owner, 2026-11-15T14:10:00-06:00: `"for now probably in general stop spawning sessions/lanes for this stuff we are immediately currently identifying just do it via subagents here so u can ensure it sees it to main easier"` — store own-no-new-sessions-now, step tiny-fixes-b
 - owner, 2026-11-15T13:30:00-06:00: `"yeah i lean towards wanting both as both is kinda vlaid"` — store own-ids-by-harness-roster, step session-roster-at-start
