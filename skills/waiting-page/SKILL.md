@@ -83,6 +83,8 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     never seen. The page works this out once at load and keeps it; a reload works it out again. A seen card keeps every answer part open (options, or steps, command and links; the ready
     line; Mark done; None of these; the note box), under a divider that reads "Asked before". An item the owner
     still owes never folds. It folds only once answered (see "Answered" below).
+  - `rankWhy` (one plain sentence) is the reason for the item's `rank`. An open item is placed when it has its own `rank` and a `rankWhy` that is not blank; the reason may say the item shares its group's priority. The page draws `rankWhy` as a muted line under the title ("Why here"). An open item with no rank, or a rank with no reason, shows a dashed "Not placed" box on its card that names what is missing. The box blocks nothing, and Send still works. A closed item and an arbiter ruling are never asked to be placed. The one rule is `placementProblem` in `page.html`; its cases are in `tests/placement_cases.json`.
+  - `alone` (boolean `true`) marks an item that goes with no group, so a reader can tell "judged, and it stands alone" from "never judged". `group` and `alone` are optional: placement needs `rank` with `rankWhy` only. The page marks the card "Stands alone".
     An item that arrives after load is new, and so is any group that gains a member after load. It sorts first in its
     tier, ahead of the other new items. A group is an arrival while any member is. The page keeps the set of ids
     present at load. An open card sits above an answered one: a Send moves the sent card out of its tier (see "Answered"),
