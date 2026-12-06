@@ -4208,7 +4208,9 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_pointer.py": ["pointer"],
     "hooks/guard_rm_var.py": ["rm-var"],
     "hooks/guard_shared_tree.py": ["shared-tree"],
-    "hooks/guard_stream.py": ["stream"],
+    # hooks/guard_stream.py holds the agent-full-lint rule: its hit, its reason and the HEAVY suite list. guard.py keeps only the
+    # refuse call, so its row leaves the family out.
+    "hooks/guard_stream.py": ["stream", "agent-full-lint"],
     "hooks/guard_push_delete.py": ["push-delete"],
     "hooks/guard_branch_worktree.py": ["branch-worktree"],
     "hooks/guard_merge.py": ["merge", "dispatch-pr-head"],
