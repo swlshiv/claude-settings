@@ -35,7 +35,7 @@ Make the red run with `~/.claude/bin/red-run <old sha> --add <test path> -- <tes
 Code that scans source text gets cases for comment openers inside strings, a multi-line template literal, and a lone quote in text, per building-scanner-respects-strings.
 
 A shared fixture or test step has one home (`building-one-home-per-capability`). A new case
-remolds it: add an option to the fixture, or call the shared step and add the new assertion
+reuses it: add an option to the fixture, or call the shared step and add the new assertion
 after it. Never copy a fixture or a test file from this repo or from claude-settings. A copy
 needs a stated reason in the commit message. The copy that `bin/red-run` makes is exempt: it is removed when the run ends and is never committed. For example, `make_parent()` in
 `lint/test_find_copies.py` builds one parent tree, and each case adds only its own child files.

@@ -16,7 +16,7 @@ Before you name a new file, function, record or term, check `GLOSSARY.md` beside
 
 One home per shared piece (`building-one-home-per-capability`). Before you build a component,
 style, helper, test step or skill that more than one place uses, search for its home in this
-repo and in claude-settings. Remold the home with a variant: a parameter, a modifier class, a
+repo and in claude-settings. Add a variant to the home: a parameter, a modifier class, a
 custom property, a style or a fixture option. A copy needs a stated reason in your commit
 message. The design record `ux-house-rules` (section `ux-variant-extends-home` of docs/design/layout.md) and `agents/test-author.md` show each form.
 
