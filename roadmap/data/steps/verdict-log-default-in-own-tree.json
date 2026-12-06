@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T19:07:00-06:00",
+  "id": "verdict-log-default-in-own-tree",
+  "title": "An agent's verdict run cannot write its log into another checkout",
+  "why": "A test-author's verdict run on the PC left a 78 KB log in the main checkout, and no guard stopped it. One incident.",
+  "source": "PC Sim Manager mail a997bf7be278, 19:06 CST Dec 5, relayed by the Mac lane; the incident is not checked here.",
+  "note": "Incident (relayed): scratch-stream-base.log, a hooks/test_guard.py run, written 18:49-19:02 CST Dec 5. The mail names a VERDICT_LOG default as the cause. Read on origin/main: bin/verdict writes $VERDICT_LOG, else a new file in $TMPDIR, so the default is already the temp folder; the likely cause is a VERDICT_LOG or redirect set to a path in that checkout (assumed). Find what set it first. Ask: the log stays in the agent's own worktree or the temp folder, or a guard refuses the write into another checkout."
+}
