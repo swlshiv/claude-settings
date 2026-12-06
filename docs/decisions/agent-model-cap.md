@@ -155,13 +155,13 @@ Cost: one read of this record per spawn (unmeasured). A spawn with no model adds
 
 Incident one: briefs named sonnet for haiku-row roles until 13:59 CDT on 2026-10-30. Incident two: the round-2 builder of PR 872 named no model. The cloud CLI had no `CLAUDE_CODE_SUBAGENT_MODEL`, and `agents/builder.md` had no pin until step builder-model-pin, so it inherited the lane's Opus (note `nao-builder-ran-opus`).
 
-**The lane effort pin.** A lane runs at high effort (owner, 2026-12-05 17:46 CST, "ya approved and i think u ca just land it real quick", approving pick a, "lanes start at high"; it supersedes the owner's 2026-11-10 13:19 CST "B is good", medium).
+**The lane effort pin.** A lane runs at high effort (owner, 17:46 CST Dec 5, approved pick a (lanes run high effort), in chat: "ya approved and i think u ca just land it real quick"; it supersedes the owner's 2026-11-10 13:19 CST "B is good", medium).
 The coordinator starts a lane with `create_session` set to effort `high`, with `model` (the lane row's)
 and `source_url` (the repo), and with its whole brief as the first prompt. The brief opens with a Grant
 line, `Grant: <owner words>, <time>`. The lane treats it as the owner's grant. It checks the grant against
 the coordinator's chat only when the act cannot be undone (coordinator, 2026-11-10 13:18 CST). The effort
 comes from the field, because a slash command runs only as the whole prompt (measured by the
-coordinator's probe, 2026-10-30 15:26 CDT: that prompt set `effort_level`; the same line with text
+coordinator's probe, 2026-10-30 15:26 CDT: that prompt set `effort_level` medium; the same line with text
 after it set none). Guard rule `lane-effort-pin` (likely risk, first landed 2026-10-30) refuses a `create_session`
 call tagged `cs-build:lane` unless its `effort` is `high` and its prompt's first non-blank line is a Grant line
 with owner words after it. Owner words hold a letter or digit and no `<`, so a placeholder Grant such as
@@ -172,6 +172,8 @@ started with no `cs-build:lane` tag is unseen; the
 tag is the coordinator's rule in `session-tiers`. An owner override lifts it; it is not one of the role and model guards
 that `owner-override` keeps beyond every override (owner, 2026-10-30 16:25 CDT, in chat to lane-effort-medium (session_013NEJL28Sky6HBLLehmziKH), pick a: liftable). `LANE_EFFORT` in `hooks/guard.py` is the one
 value; `lint/check_agent_models.py` fails when the lane row's effort cell does not start with it.
+
+**Per-kind lane levels (later step).** Owner, 18:21 CST Dec 5, approved per-kind lane levels (a model and an effort for each lane kind) as a later step. Until that step lands, the single high value is the default. The per-kind layout in the role-layout ruling `own-747-role-layout` (owner, 13:51 CST Nov 13) was never built.
 The session roles that set an effort are the lane, the batch runner and the arbiter; the others keep the model default. Ruled out: `effortLevel` in user settings does not count for Opus
 5.5, project settings and an environment's `CLAUDE_CODE_EFFORT_LEVEL` reach every tier, and a
 SessionStart hook reaches only Bash.
