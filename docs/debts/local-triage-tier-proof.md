@@ -6,9 +6,9 @@
 
 **Decision.** `session-tiers` (session roles).
 
-**State.** The code is built (lane local-tier-file): the launcher writes a role file, and the guard reads it for the roadmap push and for a local confirm. A local confirm is judged by the session's own file only. (a) An own file must name batch-runner, and the guard also checks the repo. (b) With no own file and no CS_SESSION_ROLE, today's behaviour stands. (c) CS_SESSION_ROLE set with no matching own file refuses (decision `session-tiers`, Local sessions). The lease is also proof (lane hats-triage-lease-proof): a local session that runs `lease take triage` passes the roadmap push and the triage hold with no role file. The page-writer proof for a local holder is not built. The debt stays open until the measurement below, with the lease's payload id measured on Windows and in the cloud.
+**State.** The role file, its launcher and `self-role-claim` are gone. The lease is the proof (lane hats-triage-lease-proof and the removal of the role file): a local session that runs `lease take triage` passes the roadmap push and the triage hold. A local session with no tags pushes its own handoff from `lane/<slug>`. The page-writer proof for a local holder is not built. The debt stays open until the measurement below, with the lease's payload id measured on Windows and in the cloud.
 
-**Retire.** A local triage session on a Mac and on a Windows PC proves its tier, and its roadmap push passes. A guard test shows the push refused before the fix and passed after it, on both platforms. Any other session's roadmap push stays refused. The retire check is a real push: a triage session started with `claude-role triage` pushes to the roadmap branch on a Mac and on a Windows PC. It passes there, which also measures that the hook's session id equals the Bash call's `CLAUDE_CODE_SESSION_ID` on Windows.
+**Retire.** A local triage session on a Mac and on a Windows PC proves its tier, and its roadmap push passes. A guard test shows the push refused before the fix and passed after it, on both platforms. Any other session's roadmap push stays refused. The retire check is a real push: a session that ran `lease take triage` pushes to the roadmap branch on a Mac and on a Windows PC. It passes there, which also measures that the hook's session id equals the Bash call's `CLAUDE_CODE_SESSION_ID` on Windows.
 
 ## Ruling
 

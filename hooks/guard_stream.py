@@ -8,11 +8,12 @@ import importlib
 import os
 import re
 import shlex
+import sys
 
 from guard_core import (
     ASSIGNMENT, DURATION, PATH_PREFIX, PLAYWRIGHT_PS_SHELLS, PosixScript, PowerShellScript, _absolute,
     _checkout_root_by_stat, _pwsh_script, _run_dir, _segment_cd_target, _skip_assignments_and_keywords,
-    _wrapper_flags, backgrounding_amp, basename, bare_words, command_indexes, inline_script, inner_commands,
+    _wrapper_flags, backgrounding_amp, backgrounding_amp_spots, basename, bare_words, command_indexes, inline_script, inner_commands,
     is_powershell, redirect_width, refuse, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
 )
 from guard_env import _substitutions
@@ -771,12 +772,158 @@ def _full_lint_stage(segment: str) -> str:
     return ""
 
 
-def agent_full_lint_hit(stripped: str) -> str:
-    """The command word when any segment of `stripped` runs a full local check (`_full_lint_stage`), else ''. The caller judges an agent's call only."""
-    for segment in split_segments(stripped):
-        hit = _full_lint_stage(segment)
+# A WHOLE-FILE RUN OF A HEAVY SUITE (rule agent-full-lint, decision lanes-run-no-full-ci-job). The suites the batch's CI shards run are named by HEAVY in
+# .github/scripts/touched-tests.py, read from there and never copied (rule building-allow-list-is-the-constant). A run is narrowed by what its
+# own segment names: the suite behind GUARD_SUITE by an env word, or by an `export` or PowerShell `$env:` assignment in an earlier segment of
+# the same command; any other suite by a test name or `--list` after the file. A script named bare is the file in the folder its segment runs
+# in. A glob member (the section files under tests/guard) names files that cannot run alone, so it is judged by no one.
+HEAVY_SELECTOR_TAIL = (".github", "scripts", "touched-tests.py")
+GUARD_NARROWING = re.compile(r"(?:GUARD_FAMILY|MUTATE_ONLY)=.")   # GUARD_SHARD is a slice of the whole run, no narrowing
+SHELL_INTERPRETER = re.compile(r"(?:ba|da|z)?sh$")
+NO_EXEC_FLAG = re.compile(r"-[A-Za-z]*n[A-Za-z]*")
+FULL_LINT_WORDS = ("cheap-lints", "ci-job", "merge")
+_HEAVY_SUITES = []   # one entry once read: (HEAVY, GUARD_SUITE), or None when the list cannot be read
+
+
+def _heavy_suites():
+    """(HEAVY, GUARD_SUITE) read from touched-tests.py in the clone beside this file, else the clone the global rules file
+    points at. None when neither loads: an unread list refuses nothing, as check-timeout does for its bound. Loaded on first
+    use, so a call that runs no test pays nothing. The load leaves no bytecode file in the clone."""
+    if _HEAVY_SUITES:
+        return _HEAVY_SUITES[0]
+    import guard_merge
+    import importlib.util
+    found = None
+    for root in guard_merge.settings_roots():
+        path = os.path.join(root, *HEAVY_SELECTOR_TAIL)
+        if not os.path.isfile(path):
+            continue
+        kept = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec = importlib.util.spec_from_file_location("heavy_suites_selector", path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            found = (dict(module.HEAVY), module.GUARD_SUITE)
+            break
+        except (Exception, SystemExit):   # a selector that exits at import is unloadable too
+            continue
+        finally:
+            sys.dont_write_bytecode = kept
+    _HEAVY_SUITES.append(found)
+    return found
+
+
+def _suite_narrowed(tokens, at: int, guard: bool, exported: bool = False) -> bool:
+    """True when the segment names a narrowing for the suite whose script sits at `at`: for the guard suite an env word
+    before the script, or `exported` (an earlier segment exported one), else a word after it that is no flag and no
+    redirect, or `--list`."""
+    if guard:
+        return exported or any(GUARD_NARROWING.match(token) for token in tokens[:at])
+    cursor = at + 1
+    while cursor < len(tokens):
+        width = redirect_width(tokens, cursor)
+        if width:
+            cursor += width
+            continue
+        if tokens[cursor] == "--list" or not tokens[cursor].startswith("-"):
+            return True
+        cursor += 1
+    return False
+
+
+def _exports_narrowing(segment: str, end: str) -> bool:
+    """Whether `segment` puts GUARD_FAMILY or MUTATE_ONLY into the environment of the segments after it: `export NAME=value`,
+    or in PowerShell `$env:NAME='value'`. A bare `NAME=value` sets a shell variable the next process does not inherit. A
+    segment piped onward runs in a subshell, so its export reaches nothing."""
+    tokens = segment_tokens(segment) if end != "|" else None
+    if not tokens:
+        return False
+    if is_powershell(segment):
+        head = tokens[0]
+        if not head.lower().startswith("$env:"):
+            return False
+        word = head[len("$env:"):]
+        if "=" not in word and len(tokens) > 2 and tokens[1] == "=":   # `$env:NAME = 'value'`
+            word += "=" + tokens[2]
+        return bool(GUARD_NARROWING.match(word))
+    index = resolve_command(tokens)
+    if index is None or basename(tokens[index]) != "export":
+        return False
+    return any(GUARD_NARROWING.match(token) for token in tokens[index + 1:])
+
+
+def _segment_folders(segments, cwd: str, ends):
+    """The folder each of `segments` runs in, read by `segment_dirs`, from the call's own `cwd`. A segment whose folder
+    is unknown there (no cwd, or a `cd` to a folder that is not there) takes the folder a walk from the guard's own
+    repo root gives it, the clone `_heavy_suites` reads HEAVY from."""
+    import guard_merge
+    folders = list(segment_dirs(segments, cwd, ends))[:len(segments)]
+    if None in folders:
+        fallback = list(segment_dirs(segments, guard_merge.settings_roots()[0], ends))
+        folders = [folder or (fallback[at] if at < len(fallback) else None) for at, folder in enumerate(folders)]
+    return folders
+
+
+def _suite_stage(segment: str, folder_of=lambda: None, exported: bool = False) -> str:
+    """The HEAVY member (its path in HEAVY) when one segment runs that suite as a whole file, else ''. `folder_of` reads
+    the folder the segment runs in, only when the script names a test: a bare name is judged as that folder's file.
+    `exported` is True when an earlier segment exported a narrowing."""
+    tokens = segment_tokens(segment)
+    index = resolve_command(tokens) if tokens else None
+    if index is None:
+        return ""
+    index = _skip_uv_run(tokens, index)
+    if index >= len(tokens):
+        return ""
+    spots = backgrounding_amp_spots(segment, tokens, index)
+    if spots:   # the words after a job's `&` (`& echo $!`) belong to another command, never to this run's narrowing
+        tokens = spots[0][2]
+    word = basename(tokens[index]).removesuffix(".exe")
+    script = _script_run(tokens, index)
+    if not script and SHELL_INTERPRETER.match(word):
+        if any(NO_EXEC_FLAG.fullmatch(token) for token in tokens[index + 1:]):   # `sh -n file` reads the script and runs no case
+            return ""
+        script = _script_operand(tokens, index)
+    if not script and word.endswith(".sh"):
+        script = tokens[index]
+    path = script.replace("\\", "/")
+    if "test" not in path.lower():   # every HEAVY member is a test file; a call that runs no test never loads the list
+        return ""
+    loaded = _heavy_suites()
+    if loaded is None:
+        return ""
+    heavy, guard_suite = loaded
+    folder = folder_of()
+    named = [path]
+    if folder and not os.path.isabs(path):
+        named.append(os.path.normpath(os.path.join(folder, path)).replace("\\", "/"))
+    for member in heavy:
+        if "*" in member or not any(name == member or name.endswith("/" + member) for name in named):
+            continue
+        at = tokens.index(script, index) if script in tokens[index:] else index
+        return "" if _suite_narrowed(tokens, at, member == guard_suite, exported) else member
+    return ""
+
+
+def agent_full_lint_hit(stripped: str, cwd: str = "") -> str:
+    """The command word when any segment of `stripped` runs a full local check (`_full_lint_stage`), or the HEAVY member it
+    runs whole (`_suite_stage`), else ''. `cwd` is the call's own folder. The caller judges an agent's call only."""
+    ends = []
+    segments = split_segments(stripped, ends)
+    folders = []
+
+    def folder_at(at: int):
+        if not folders:   # a call that runs no test never walks its folders
+            folders.extend(_segment_folders(segments, cwd, ends))
+        return folders[at] if at < len(folders) else None
+
+    exported = False
+    for at, segment in enumerate(segments):
+        hit = _full_lint_stage(segment) or _suite_stage(segment, lambda at=at: folder_at(at), exported)
         if hit:
             return hit
+        exported = exported or _exports_narrowing(segment, ends[at] if at < len(ends) else "")
     return ""
 
 
@@ -787,6 +934,29 @@ AGENT_FULL_LINT_REASON = (
     "Remedy: run `bin/cheap-lints --diff <the PR's base>`, with the base the PR targets (a stacked PR's base is not main). "
     "It runs the checks that go red from your own lines. Run the test files your change touches, each on its own."
 )
+
+
+SUITE_LINT_REASON = (
+    "a whole-file run of a heavy suite takes minutes while the lanes wait on it, and the batch's CI shard jobs run it in full "
+    "(decision lanes-run-no-full-ci-job). Remedy: %s Run it in the background through `verdict`."
+)
+SUITE_NARROWINGS = (
+    "set an env word in the same command that names one family or one case, as `GUARD_FAMILY=<family>` or `MUTATE_ONLY=<case text>`. "
+    "`GUARD_SHARD` alone is a slice of the whole run, not a narrowing. An `export` of one of them in an earlier segment of the same command counts. "
+    "In PowerShell, assign it first, as `$env:GUARD_FAMILY='<family>'; <the run>`.",
+    "name one test class, or one test of it, after the file, as `<Class>` or `<Class>.<test>`.",
+    "name one case after the file, or pass `--list` to run none.",
+)
+
+
+def agent_full_lint_reason(matched: str) -> str:
+    """The refusal text for `matched`, a word from FULL_LINT_WORDS or a HEAVY member: the narrowing the suite takes."""
+    if matched in FULL_LINT_WORDS:
+        return AGENT_FULL_LINT_REASON
+    loaded = _heavy_suites()
+    if loaded is not None and matched == loaded[1]:
+        return SUITE_LINT_REASON % SUITE_NARROWINGS[0]
+    return SUITE_LINT_REASON % SUITE_NARROWINGS[2 if matched.endswith(".sh") else 1]
 
 
 # A PIPE OUT OF `verdict`. A pipeline's exit is its last stage's, so `verdict CMD | tail` returns
