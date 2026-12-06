@@ -1,0 +1,10 @@
+{
+ "id": "own-1008-per-repo-leases-mechanize-pages",
+ "at": "2026-12-05T23:38:42-06:00",
+ "title": "Each repo has its own leases, so no one lease writes another repo's page; the work is to mechanize making the correct page in every repo, not to rebuild one page by hand",
+ "ruling": "Owner, 23:38 CST Dec 5, saved on the waiting page as \"none of these\" on item 1008 (skip the q_max and joyous roadmap blocks until they have steps), read from the artifact comment thread, his words: \"each repo has its own leases like you currently cliam claude-settings' page writer it's not one lease lets banchi write in say joyous' repo, now, claude-settings is probs different tho -- banchi triage specifically is a session that already exists here, you can message it if you think the artifact is outdated and it needs to be rebuilt with the skill, but frankly that one time build doesn't rly matter what' smore important is mechanizing the ability of creating the correct page/aritfact in all r\" (his text ends at \"all r\" as saved). Triage's reading, not his words: (1) a lease belongs to one repo, so the claude-settings triage lease does not let a session write banchi's or joyous's page, and each repo's own triage session writes its page; claude-settings may differ; (2) a stale banchi page is a message to the existing Banchi Triage session, not a claude-settings task; (3) building one repo's page once is not the point; the point is a mechanical way to create the correct page in every repo. Read from the page, not typed to triage. This corrects item 1008's premise that one lease holder rebuilds the child-repo blocks; it leaves own-997-a-one-lease-page-writer in force for this repo.",
+ "quote": "mechanizing the ability of creating the correct page/aritfact in all r",
+ "source": "Owner, waiting page item 1008 (roadmap-blocks-child-repos), saved 23:38 CST Dec 5 (artifact comment dc4a0794ef69ef30).",
+ "status": "open",
+ "supersedes_none": true
+}
