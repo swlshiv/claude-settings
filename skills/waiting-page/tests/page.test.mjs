@@ -10978,10 +10978,13 @@ test("page-tier-key: a tier holding a ranked item names triage's order, and a ti
   }
 });
 
+// The lucidity cases build seven-item pages: their claim items, then FILLER (added before any placing time, so never an arrival) to seven.
+const sevenWith = (claims) => [...claims, ...FILLER.slice(0, 7 - claims.length)];
+
 // One line above the tiers counts the open items added after the page writer placed the list (design point 4).
 test("page-tier-key: the page says how many open items arrived since it placed the list, and says nothing when none did", async (t) => {
   const OLD = mk("arr-old", 95, { added: "2026-10-26T00:00:00Z" }), NEW = mk("arr-new", 96, { added: "2026-10-28T00:00:00Z" }), NEW2 = mk("arr-new2", 98, { added: "2026-10-28T00:00:00Z" });
-  const page = await open(t, { items: [OLD, NEW, NEW2], meta: { placed: "2026-10-27T00:00:00Z" } }); if (!page) return;
+  const page = await open(t, { items: sevenWith([OLD, NEW, NEW2]), meta: { placed: "2026-10-27T00:00:00Z" } }); if (!page) return;
   await need(page.locator("#tier-calm"), "no tier is drawn");
   assert.match(flat(await page.locator("#qView").innerText()), /\b2 (?:items? )?arrived\b/, "the page does not count the two open items added after it placed the list");
   // One link per arrived item, each to its own item. The line's text is prose: no raw URL and no stray comma.
@@ -10989,7 +10992,7 @@ test("page-tier-key: the page says how many open items arrived since it placed t
   const line = flat(await page.locator("#placed-line").innerText());
   assert.doesNotMatch(line, /http/, "the arrival line prints a raw URL where its links should be");
   assert.doesNotMatch(line, /:\s*,|,\s*,|,\s*\./, "the arrival line has a stray comma");
-  const quiet = await open(t, { items: [OLD], meta: { placed: "2026-10-27T00:00:00Z" } }); if (!quiet) return;
+  const quiet = await open(t, { items: sevenWith([OLD]), meta: { placed: "2026-10-27T00:00:00Z" } }); if (!quiet) return;
   await need(quiet.locator("#tier-calm"), "no tier is drawn on the quiet page");
   assert.doesNotMatch(flat(await quiet.locator("#qView").innerText()), /arrived/i, "the page names an arrival though no open item was added after it placed the list");
 });
@@ -10997,7 +11000,7 @@ test("page-tier-key: the page says how many open items arrived since it placed t
 // Under an Asked by filter the arrival line counts and links only the arrived items that filter shows. Scope first: unfiltered, it counts both.
 test("page-tier-key: under an Asked by filter the arrival line counts and links only the arrived items that filter shows", async (t) => {
   const OLD = mk("arrf-old", 118, { owner: "sess-a", added: "2026-10-26T00:00:00Z" }), MINE = mk("arrf-mine", 119, { owner: "sess-a", added: "2026-10-28T00:00:00Z" }), OTHER = mk("arrf-other", 120, { owner: "sess-b", added: "2026-10-28T00:00:00Z" });
-  const page = await open(t, { items: [OLD, MINE, OTHER], meta: { placed: "2026-10-27T00:00:00Z" } }); if (!page) return;
+  const page = await open(t, { items: sevenWith([OLD, MINE, OTHER]), meta: { placed: "2026-10-27T00:00:00Z" } }); if (!page) return;
   await need(filterOf(page, "Asked by"), "the page with two sessions has no Asked by select");
   assert.match(flat(await page.locator("#placed-line").innerText()), /\b2 items arrived\b/, "scope: the unfiltered arrival line does not count both arrived items");
   await pickFilter(filterOf(page, "Asked by"), "sess-a");
@@ -11010,7 +11013,7 @@ test("page-tier-key: under an Asked by filter the arrival line counts and links 
 // Two rows: a meta/page record with no placing time, and no meta/page record at all. Neither may leave the line silent.
 test("page-tier-key: with no placing time the page says it cannot tell what arrived, and never says 0 arrived", async (t) => {
   for (const [why, meta] of [["a meta/page record with no placing time", SAMPLE], ["no meta/page record at all", null]]) {
-    const page = await open(t, { items: [mk("arr-untimed", 97)], meta }); if (!page) return;
+    const page = await open(t, { items: sevenWith([mk("arr-untimed", 97)]), meta }); if (!page) return;
     await need(page.locator("#tier-calm"), `no tier is drawn with ${why}`);
     const text = flat(await page.locator("#qView").innerText());
     assert.match(text, /cannot tell/i, `the page does not say it cannot tell what arrived, with ${why}`);
@@ -11086,7 +11089,7 @@ test("page-filter-bar: a filter that would change nothing is absent, and one ses
 test("page-filter-bar: under a Lane filter a group mate is marked Outside your filter by its lane, never asked by", async (t) => {
   const L1 = mk("flt-l1", 113, { owner: "sess-a", group: "g-lane", lane: "lane-x" });
   const L2 = mk("flt-l2", 114, { owner: "sess-b", group: "g-lane", lane: "lane-y" });
-  const page = await open(t, { items: [L1, L2] }); if (!page) return;
+  const page = await open(t, { items: sevenWith([L1, L2]) }); if (!page) return;
   await need(filterOf(page, "Lane"), "the page with two lanes has no Lane select");
   await pickFilter(filterOf(page, "Lane"), "lane-x");
   await need(card(page, L1), `No. ${L1.n}, which matches the Lane filter, is not drawn`);
@@ -11102,7 +11105,7 @@ test("page-filter-bar: under By lane a group member keeps its lane mark when its
   const HEAD = mk("lmk-head", 115, { owner: "sess-a", group: "g-lane-mark" });
   const MATE = mk("lmk-mate", 116, { owner: "sess-a", group: "g-lane-mark", lane: "theme-pass" });
   const OTHER = mk("lmk-other", 117, { owner: "sess-b", lane: "lane-z" });
-  const page = await open(t, { items: [HEAD, MATE, OTHER] }); if (!page) return;
+  const page = await open(t, { items: sevenWith([HEAD, MATE, OTHER]) }); if (!page) return;
   await need(filterOf(page, "Order"), "the page with two lanes has no Order select");
   await pickFilter(filterOf(page, "Order"), "By lane");
   await need(card(page, MATE), `No. ${MATE.n} is not drawn under By lane`);
