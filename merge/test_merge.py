@@ -2024,6 +2024,32 @@ class ConfirmIdleLanes(Env):
         self.assertEqual(created, [], "the pass after the merge created files: %r" % created)
         self.assertEqual(timers, [], "the run started a timer: %r" % timers)
 
+    def test_the_check_this_lane_line_holds_a_lane_the_confirm_just_merged(self):
+        # The live file is read a minute before the merge, so the fallback names the merged step's lane from its record. The
+        # merge and the step's commit are seconds old, so the lane is held, not given a check-this-lane line.
+        now = _datetime.now(_timezone.utc).replace(microsecond=0)
+        self.step_commit("c1", when=now)
+        rc, out, err = self.confirm(files=roadmap_files(lane="session_a"),
+                                    live_at=lambda at: live_json((at - _timedelta(seconds=60)).isoformat(), IDLE_LANE), merged_at=now)
+        self.assert_owed_path(rc, out, err)  # scope: the merge landed and the fallback ran
+        self.assertEqual(self.check_lines(out, err), [], "a lane the confirm just merged got a check-this-lane line: %r" % (out + err))
+        holds = [line for line in out + err if line.startswith("hold (") and "session_a" in line]
+        self.assertEqual(len(holds), 1, "the lane the confirm just merged has no hold line: %r" % (out + err))
+        self.assertRegex(holds[0], r"\bwindow\b", "the hold does not say the merge is inside the watch window: %r" % holds[0])
+
+    def test_a_fresh_live_report_after_a_fresh_merge_holds_the_lane_it_merged(self):
+        # The live file is read a second after a merge that is seconds old. The report holds the merged lane, not to archive.
+        now = _datetime.now(_timezone.utc).replace(microsecond=0)
+        self.step_commit("c1", when=now)
+        rc, out, err = self.confirm(live_at=lambda at: live_json((at + _timedelta(seconds=1)).isoformat(), IDLE_LANE, NO_STEP_LANE),
+                                    merged_at=now)
+        self.assert_report_after_merge(rc, out, err)  # scope: the fresh read ran the pass and printed its report
+        self.assertFalse([line for line in out if line.startswith("session_a (")],
+                         "the fresh report lists the lane the merge just landed to archive: %r" % out)
+        holds = [line for line in out if line.startswith("hold (") and "session_a" in line]
+        self.assertEqual(len(holds), 1, "the fresh report has no hold line for the lane the merge just landed: %r" % out)
+
+
 class ShallowMain(unittest.TestCase):
     """ff_main in a shallow clone of origin. The commit it moves to is on origin/main, but the clone cuts the history
     between that commit and main. The folders come from this run's run folder (test-temp-standard), not the system temp dir."""
