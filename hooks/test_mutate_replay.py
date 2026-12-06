@@ -2010,7 +2010,7 @@ class CostTests(unittest.TestCase):
         self.assertEqual(descendants() - procs, set())
 
     def test_descendants_sees_a_child_until_it_ends(self):
-        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        child = _nowindow.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
         self.addCleanup(child.wait, 10)  # runs last
         self.addCleanup(child.kill)  # runs first: a child that a failed assert leaves running is ended
         self.assertIn(child.pid, descendants(), "a child this test started is not among its descendants")
@@ -2230,10 +2230,12 @@ class InstallTimeoutTests(unittest.TestCase):
         real = shutil.which("sleep")
         self.assertIsNotNone(real, "no sleep on PATH")
         bin_dir, log = fresh(), os.path.join(fresh(), "sleeps.log")
-        # A shim on PATH logs the pid of each sleep, then execs the real one, so the pid is the sleep's own.
+        # A shim on PATH logs its pid, then execs the real sleep. Under Git Bash the shim's Windows pid is logged: the
+        # exec gives the sleep a new Windows pid, a child of the shim's, so a live child of a logged pid counts as alive.
         shim = os.path.join(bin_dir, "sleep")
         with open(shim, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write('#!/bin/sh\necho $$ >> "$SLEEP_LOG"\nexec "%s" "$@"\n' % real)
+            handle.write('#!/bin/sh\np=$$\nif [ -r /proc/$$/winpid ]; then read -r p < /proc/$$/winpid; fi\n'
+                         'echo "$p" >> "$SLEEP_LOG"\nexec "%s" "$@"\n' % real)
         os.chmod(shim, 0o755)
         profile = dict(JS_PROFILE, install=["sh", "-c", "sleep 30 & sleep 30"], lockfile="package-lock.json")
         env = {"PATH": bin_dir + os.pathsep + os.environ.get("PATH", ""), "SLEEP_LOG": log}
@@ -2244,12 +2246,14 @@ class InstallTimeoutTests(unittest.TestCase):
             pids = pids_in(log)
             self.assertTrue(pids, "no install sleep ran, so the check proves nothing")
             alive = live_pids()
-            self.assertEqual([pid for pid in pids if pid in alive], [], "an install process is alive")
+            held = [pid for pid in pids if pid in alive or (os.name == "nt" and pid in alive.values())]
+            self.assertEqual(held, [], "an install process is alive")
         finally:
-            for pid in pids_in(log):
-                if pid in live_pids():
+            alive = live_pids()
+            for pid in pids_in(log):  # only the pids this case logged, and the live processes each one parents
+                for victim in [p for p in alive if p == pid or alive[p] == pid]:
                     try:
-                        os.kill(pid, signal.SIGKILL)  # only the pids this case logged
+                        os.kill(victim, getattr(signal, "SIGKILL", signal.SIGTERM))
                     except OSError:
                         pass
 
