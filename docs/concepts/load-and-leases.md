@@ -24,9 +24,9 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 3a5e010e4bb1f4b61e61112400938cb86ecb5897
+Built from store commit 44585b7bd241d9ade818a6c2b08532ab305f7ea8
 
-Built from records commit ca53347148f5ad024c01a16c09926a199ee04bce
+Built from records commit 8d5b59c90887135aab3463c3dd1d3312a17a2413
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -59,11 +59,12 @@ Built from records commit ca53347148f5ad024c01a16c09926a199ee04bce
 - record, 2026-11-26: Usage at 90% is cautious, 93% starts wind-down, 97% is a hard stop, ruling text: `Owner, 2026-11-26 13:57 CST, the newest words on the thresholds.` — usage-brake, no step
 - record, no date: "One lease family" — lease, no step
 - record, no date: "Triage is a lease" — lease, no step
+- record, no date: "The page writer holds the triage lease" — lease, no step
 - record, no date: "The triage lease has no expiry" — lease, no step
 - record, no date: "Act leases release" — lease, no step
 - record, no date: "The roster lists local sessions too" — lease, no step
 - record, no date: "The owner lifts any lease" — lease, no step
-- record, no date: "The lease replaces the tier file" — lease, no step
+- record, 2026-11-15: "The lease replaces the tier file" — lease, no step
 - record, no date: "Unknown reads refuse, except for the compile kind" — lease, no step
 - record, no date: "The lost-work list skips lease branches" — lease, no step
 - record, no date: "Cost." — lease, no step

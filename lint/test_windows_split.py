@@ -249,7 +249,6 @@ LINUX_SUITES = {
     "python3 skills/project-ops/tests/test_scaffold.py": (SCOPE_DOC_SKILLS, None),
     "python3 skills/ios-apps/tests/test_new_app.py": (SCOPE_DOC_SKILLS, None),
     "python3 lint/test_check_ruling_kind.py": (None, None),
-    "python3 lint/test_check_silent_undo.py": (SCOPE_DOC_ANY, None),
     "python3 lint/test_check_comment_narration.py": (None, None),
     "python3 lint/test_check_unknown_reads_contract.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/check_unknown_reads_contract.py": (LINUX_CODE, None),
@@ -1463,25 +1462,53 @@ def job_env_problems(text, jobs):
 
 INSTALL_CMD = "sh hooks/test_install_src.sh"
 INSTALL_SHARD_VAR = "INSTALL_SRC_SHARD"
+# A suite whose shards are steps of one job, not jobs: (command, shard variable, shard count, job). Each shard is one step of that job,
+# with the suite's own `if:` and env: its variable's i/n value and nothing else.
+SILENT_UNDO_CMD = "python3 lint/test_check_silent_undo.py"
+SILENT_UNDO_SHARD_VAR = "SILENT_UNDO_SHARD"
+IN_JOB_SHARDS = ((SILENT_UNDO_CMD, SILENT_UNDO_SHARD_VAR, 4, "checks"),)
+
+
+def in_job_shard_problems(text, cmd, var, n, job):
+    """`cmd` runs as n steps of `job`, one per shard i/n of `var`, each with the scope `if:` and no env but `var`. Named failures: a step
+    outside `job`, a shard count other than n, and a value set other than i/n for i in 1..n (a shard missing or repeated)."""
+    homes = split_homes(text, list(all_jobs(text)), cmd)
+    elsewhere = sorted({name for name, _ in homes if name != job})
+    if elsewhere:
+        return [f"{cmd!r} runs in {elsewhere}, want its shards only in {job!r}"]
+    if len(homes) != n:
+        return [f"{cmd!r} runs {len(homes)} steps in {job!r}, want {n} shards"]
+    values = [step_env(st).get(var) for _, st in homes]
+    want = [f"{i}/{n}" for i in range(1, n + 1)]
+    if sorted(values, key=str) != sorted(want, key=str):
+        return [f"{cmd!r} {var} values are {values}, want each of {want} once"]
+    problems = []
+    for name, st in homes:
+        problems += pin_problems(name, st, cmd, SCOPE_DOC_ANY, None, {var: step_env(st)[var]}, keep_running=True)
+    return problems
 
 
 def install_shard_problems(text):
     """The install.sh checkout-detection suite runs once in each INSTALL_JOBS shard, each step with its INSTALL_SRC_SHARD=i/n value and
-    the Linux code `if:`. Named failure: a case that runs in two shards, or in none, because a shard value is missing or repeated."""
+    the Linux code `if:`. Named failure: a case that runs in two shards, or in none, because a shard value is missing or repeated.
+    Each IN_JOB_SHARDS suite runs its shards as steps of one job (in_job_shard_problems)."""
+    problems = []
     homes = split_homes(text, INSTALL_JOBS, INSTALL_CMD)
     names = sorted(job for job, _ in homes)
     if names != sorted(INSTALL_JOBS):
-        return [f"{INSTALL_CMD!r} runs in {names}, want one shard in each of {sorted(INSTALL_JOBS)}"]
-    problems = []
-    for job, st in homes:
-        value = f"{INSTALL_JOBS.index(job) + 1}/{len(INSTALL_JOBS)}"
-        problems += pin_problems(job, st, INSTALL_CMD, LINUX_CODE, None, {INSTALL_SHARD_VAR: value}, keep_running=True)
+        problems.append(f"{INSTALL_CMD!r} runs in {names}, want one shard in each of {sorted(INSTALL_JOBS)}")
+    else:
+        for job, st in homes:
+            value = f"{INSTALL_JOBS.index(job) + 1}/{len(INSTALL_JOBS)}"
+            problems += pin_problems(job, st, INSTALL_CMD, LINUX_CODE, None, {INSTALL_SHARD_VAR: value}, keep_running=True)
+    for cmd, var, n, job in IN_JOB_SHARDS:
+        problems += in_job_shard_problems(text, cmd, var, n, job)
     return problems
 
 
 def linux_split_problems(text):
     """Each LINUX_SUITES command runs in exactly one LINUX_SPLIT job, with the `if:` and `shell:` pinned for it. The install suite
-    is no LINUX_SUITES row: its shard family is install_shard_problems'."""
+    and the silent-undo suite are no LINUX_SUITES rows: their shards are install_shard_problems' (IN_JOB_SHARDS for the second)."""
     problems = job_env_problems(text, LINUX_SPLIT)
     for cmd, (want_if, want_shell) in LINUX_SUITES.items():
         homes = split_homes(text, LINUX_SPLIT, cmd)
@@ -2361,6 +2388,23 @@ class SplitJobs(unittest.TestCase):
         for label, text in bad.items():
             with self.subTest(defect=label):
                 self.assertTrue(linux_split_problems(text), label)
+
+        # The silent-undo suite's four shards are steps of `checks` (IN_JOB_SHARDS): the good set passes, each defect is named.
+        scope = f"!cancelled() && ({SCOPE_DOC_ANY}) && {RECORDS_ONLY_CONDITION}"  # the `if:` as checks.yml writes it, parens and all
+        shard_steps = [(SILENT_UNDO_CMD, scope, None, {SILENT_UNDO_SHARD_VAR: f"{i}/4"}) for i in range(1, 5)]
+
+        def shard_check(text):
+            return in_job_shard_problems(text, SILENT_UNDO_CMD, SILENT_UNDO_SHARD_VAR, 4, "checks")
+
+        self.assertEqual(shard_check(split_doc({"checks": ("ubuntu-latest", shard_steps)})), [], "the four shards, one step each")
+        shard_bad = {
+            "a shard missing": split_doc({"checks": ("ubuntu-latest", shard_steps[:3])}),
+            "a shard value repeated": split_doc({"checks": ("ubuntu-latest", shard_steps[:3] + shard_steps[1:2])}),
+            "a shard in another job": split_doc({"checks": ("ubuntu-latest", shard_steps[:3]), "checks-2": ("ubuntu-latest", shard_steps[3:])}),
+        }
+        for label, text in shard_bad.items():
+            with self.subTest(defect=label):
+                self.assertTrue(shard_check(text), label)
 
     def test_checker_sees_the_macos_split_defects(self):
         rows = [(c, i, s, {}) for c, (i, s) in MACOS_SUITES.items()]

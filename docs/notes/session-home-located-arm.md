@@ -1,0 +1,1 @@
+- session-home-located-arm: tests/guard/s43887-common-dir-by-file.py `cdf_git_dir_env_case` has rows for GIT_DIR, GIT_CEILING_DIRECTORIES and GIT_OBJECT_DIRECTORY only. The file's header says the common-directory reader also falls back to git on GIT_WORK_TREE and GIT_COMMON_DIR, and no row in that file sets either. Seen: 2026-12-05 x1

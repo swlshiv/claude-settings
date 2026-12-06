@@ -137,9 +137,8 @@ sh("local-tier: the folder's path in text with a lone quote passes",
    "echo \"it's state/session-roles\"", "allow", cwd=PUSHSSH, session=LT_SID, config=LT_TRIAGE, silent=True)
 LT_HEAD = "1234567890abcdef1234567890abcdef12345678"  # a lowercase full sha, as the merge tool's parser takes it
 
-# The old guard denies a detached start by detached-launch, with or without the variable, so the unset form of
-# `Start-Process claude` is pinned as that deny, not as an allow. The variable changes nothing for it while unset.
-add("local-role: a session with CS_SESSION_ROLE unset is denied a detached Start-Process claude by detached-launch", "deny",
+# The guard denies a detached start by detached-launch, so `Start-Process claude` is pinned as that deny, not as an allow.
+add("local-role: a session is denied a detached Start-Process claude by detached-launch", "deny",
     rule="detached-launch", tool="PowerShell", command="Start-Process claude", cwd=PUSHSSH, session=LT_SID, windows=True)
 
 # =========================================================================== the push folder (rule roadmap-one-writer)
@@ -580,9 +579,9 @@ def lt_cost_rows(scenarios):
 
 
 def lt_cost_check():
-    """The lease read's git starts on a holder's push. A holder with no tag and no role file starts at most LT_COST_BOUND,
-    and the lease is read at all, so a zero count is not a push proved some other way. A push that a role file already proves
-    starts no lease git process. A tag proves nothing (ruling 992a), so the triage push reads its lease, at most LT_COST_BOUND.
+    """The lease read's git starts on a holder's push. A holder with no tag starts at most LT_COST_BOUND,
+    and the lease is read at all, so a zero count is not a push proved some other way. A push that the tag
+    already proves starts no lease git process. A tag proves nothing (ruling 992a), so the triage push reads its lease, at most LT_COST_BOUND.
     Each push is allowed, so each count comes from an allowed push."""
     if _lt_git_version() < (2, 41):
         return SKIP, "git older than 2.41: the lease read's bound is stated for 2.41 or newer"

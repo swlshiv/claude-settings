@@ -1582,9 +1582,10 @@ WINDOWS_CHECKERS.update({ov_parallel_check, ov_take_race_check, ov_late_reader_c
 # A build spawn names the prior work it searched, on a line of its own: `Prior work: #N (state) | branch <name>`, or
 # `Prior work: none found for <words>`. A none passes only when a search of the session backs it: a builder or a lane needs
 # an every-state pull-request listing and one branch or main search of the words; a test-author needs an item-search of the
-# suite that holds 0 hits. A search an agent of the session ran counts too. A builder or test-author Agent spawn carries the
-# line here, and a lane start or a lane brief carries it in section 42910. A reviewer and an Explore spawn are exempt, since
-# they build nothing new. Each spawn below runs its role's model from the role table, so only the Prior work line can refuse
+# suite that holds 0 hits. A search an agent of the session ran counts too. A maker's Agent spawn carries the line here: a
+# builder, a test-author, a record-writer or a designer. A lane start or a lane
+# brief carries it in section 42910. A reader is exempt, since it makes nothing: a reviewer, an Explore, a refuter and a design
+# reviewer. Each spawn below runs its role's model from the role table, so only the Prior work line can refuse
 # it. The constants below are read by section 42910 too.
 PW_RULE = "spawn-searches-existing-builds"
 PW_LINE = "Prior work:"
@@ -1610,6 +1611,11 @@ PW_LOG = 'git log --all --grep="prior work"'                   # one branch or m
 PW_ITEM = 'bin/item-search --in tests/guard "prior work"'       # the item-search of the suite
 PW_ZERO = "0 hits in tests/guard for prior work"
 PW_HITS = "tests/guard/s40805-role-model.py:1600: prior work\n2 hits in tests/guard for prior work"
+# The item-search a redirect or a pipe wraps (the incident: `item-search --in <suite> <words> 2>&1 | tail -2`). The words are
+# `foo` and the store is `tests`, so the printed last line is the one the tool prints for no hit.
+PW_FOO_NONE = "Prior work: none found for foo"
+PW_FOO_ITEM = "bin/item-search --in tests foo"
+PW_FOO_ZERO = "0 hits in tests for foo"
 # A parenthesised qualifier after n/a or a bare none names nothing; one after a pull-request number names that pull request.
 PW_NA_QUALIFIED = "Prior work: n/a (new area)"
 PW_BARE_QUALIFIED = "Prior work: none (checked open PRs)"
@@ -1689,6 +1695,22 @@ PW_LINES = {
                                           pw_bash("pw34", PW_BRANCH_LIST, "  main")),
     "prune-mq-all-branch": pw_session(pw_bash("pw35", PW_PRUNE_ALL, "[]"), pw_bash("pw36", PW_OTHER_ALL, "[]"),
                                       pw_bash("pw37", PW_BRANCH_LIST, "  main")),
+    "test-foo-stderr": pw_session(pw_bash("pw40", PW_FOO_ITEM + " 2>&1", PW_FOO_ZERO)),
+    "test-foo-tail": pw_session(pw_bash("pw41", PW_FOO_ITEM + " | tail -2", PW_FOO_ZERO)),
+    "test-foo-stderr-tail": pw_session(pw_bash("pw42", PW_FOO_ITEM + " 2>&1 | tail -3", PW_FOO_ZERO)),
+    "test-foo-grep": pw_session(pw_bash("pw43", PW_FOO_ITEM + " | grep -v x", PW_FOO_ZERO)),
+    "test-foo-head": pw_session(pw_bash("pw44", PW_FOO_ITEM + " | head -1", PW_FOO_ZERO)),
+    # A quoted redirect-looking token is a search word: `'>'` and `">=3"` and `'2>&1'` each back the none for their words.
+    "test-quoted-gt": pw_session(pw_bash("pw45", "bin/item-search --in tests '>' foo", "0 hits in tests for > foo")),
+    "test-quoted-gte": pw_session(pw_bash("pw46", 'bin/item-search --in tests ">=3"', "0 hits in tests for >=3")),
+    "test-quoted-stderr": pw_session(pw_bash("pw47", "bin/item-search --in tests '2>&1'", "0 hits in tests for 2>&1")),
+    # A quoted `'>'` is the only word and --in names tests: tests is the path, not a search word, so a none for tests is not backed.
+    "test-widen-gt": pw_session(pw_bash("pw48", "bin/item-search '>' --in tests", "0 hits in tests for >")),
+    # A tail whose count keeps no last line: the printed line is there, and the tail rule alone refuses it.
+    "test-tail-0": pw_session(pw_bash("pw49", PW_FOO_ITEM + " | tail -0", PW_FOO_ZERO)),
+    "test-tail-c5": pw_session(pw_bash("pw50", PW_FOO_ITEM + " | tail -c5", PW_FOO_ZERO)),
+    "test-tail-plus2": pw_session(pw_bash("pw51", PW_FOO_ITEM + " | tail +2", PW_FOO_ZERO)),
+    "test-tail-f": pw_session(pw_bash("pw52", PW_FOO_ITEM + " | tail -f", PW_FOO_ZERO)),
 }
 
 
@@ -1711,10 +1733,56 @@ lazy_fixture([pw_path(name) for name in PW_LINES] + [pw_path("unreadable")], wri
 add("prior-work: a builder spawn whose Prior work line says none found is refused with no search in its transcript", "deny", PW_RULE,
     carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE))
+def pw_raw_spawn(role, model, prompt):
+    """A spawn's payload as the harness sends it. decide() adds the default Prior work line to a build spawn with none, so a
+    reader's row sends its payload raw: the guard reads it with no line, and a reader added to the build roles is refused."""
+    return json.dumps({"tool_name": "Agent", "tool_input": role_input(role, model, prompt)})
+
+
 add("prior-work: a reviewer spawn with no Prior work line is allowed", "allow",
-    config=ROLE_REAL_CFG, tool="Agent", **role_input("reviewer", "sonnet", "Round 2 of 3. Review the diff."))
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("reviewer", "sonnet", "Round 2 of 3. Review the diff."))
 add("prior-work: an Explore spawn with no Prior work line is allowed", "allow",
-    config=ROLE_REAL_CFG, tool="Agent", **role_input("Explore", "haiku", "Find where X is defined."))
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("Explore", "haiku", "Find where X is defined."))
+# The makers beyond builder and test-author: a record-writer and a designer make something, so their spawn names its prior
+# work as a builder's does. The readers below make nothing and pass with no line.
+add("prior-work: a record-writer spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+    config=ROLE_REAL_CFG, tool="Agent", **role_input("record-writer", "haiku", "Record the decision."))
+add("prior-work: a designer spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+    config=ROLE_REAL_CFG, tool="Agent", **role_input("designer", "opus", "Draw the mockup."))
+add("prior-work: a record-writer spawn whose none found for its words is allowed when the pull-request listing and a branch search ran",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both"),
+    **role_input("record-writer", "haiku", "Record the decision.\n" + PW_NONE_FOR))
+add("prior-work: a designer spawn whose none found for its words is allowed when the pull-request listing and a branch search ran",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both"),
+    **role_input("designer", "opus", "Draw the mockup.\n" + PW_NONE_FOR))
+add("prior-work: a refuter spawn with no Prior work line is allowed", "allow",
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn(REFUTER, "opus", "Refute the plan."))
+add("prior-work: a design-reviewer spawn with no Prior work line is allowed", "allow",
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("design-reviewer", "opus", "Review the mockup."))
+# Only a reader's spawn is exempt (rule spawn-searches-existing-builds). A Plan spawn and a spawn with no subagent_type are
+# judged, since neither is a reader. A `plugin:` prefix does not hide a reader's role, and a `plugin:` builder is still judged.
+add("prior-work: a Plan spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("Plan", "opus", "Plan the change."))
+add("prior-work: an Agent spawn with no subagent_type and no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn(None, "sonnet", "Do the task."))
+add("prior-work: a plugin-prefixed reviewer spawn with no Prior work line is allowed", "allow",
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("plugin:reviewer", "sonnet", "Round 2 of 3. Review the diff."))
+add("prior-work: a plugin-prefixed builder spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("plugin:builder", "sonnet", PW_BUILD))
+# A Workflow agent() call that builds is judged as an Agent spawn is. The prompt's Prior work line sits on its own line inside a
+# template literal, so the line is read at a line start. A reviewer call is a reader's and passes with no line.
+PW_WF_BUILDER = 'await agent({agentType: "builder", model: "sonnet", prompt: "Build the widget."})'
+PW_WF_BUILDER_LINE = 'await agent({agentType: "builder", model: "sonnet", prompt: `Build the widget.\n' + PW_PR + '`})'
+PW_WF_REVIEWER = 'await agent({agentType: "reviewer", model: "sonnet", prompt: "Round 2 of 3. Review the widget."})'
+workflow_refuse("prior-work: a Workflow builder agent() call with no Prior work line is refused", PW_WF_BUILDER,
+                rule=PW_RULE, carries=PW_LINE)
+workflow_allow("prior-work: a Workflow builder agent() call whose prompt names a pull request is allowed", PW_WF_BUILDER_LINE)
+workflow_allow("prior-work: a Workflow reviewer agent() call with no Prior work line is allowed", PW_WF_REVIEWER)
+# A reader's spawn that comes first does not end the check: a builder after it, with no line, is still judged.
+workflow_refuse("prior-work: a Workflow script whose reviewer spawn comes first, then a builder with no Prior work line, is refused",
+                'await agent({agentType: "reviewer", model: "sonnet", prompt: "Round 2 of 3. Review the widget."}); '
+                'await agent({agentType: "builder", model: "sonnet", prompt: "Build the widget."})',
+                rule=PW_RULE, carries=PW_LINE)
 # A line inside a ``` fence is a quoted example and names no prior work. A fenced example beside a real line outside the
 # fence is allowed, since the real line counts.
 PW_FENCED = "```\n" + PW_PR + "\n```"
@@ -1873,6 +1941,50 @@ add("prior-work: a test-author spawn whose none found for its words is refused w
 add("prior-work: a test-author spawn whose none found for its words is refused when the item-search reads the default stores, not the suite",
     "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-stores"),
     **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_NONE_FOR))
+# A redirect (`2>&1`) and a pipe into `tail` keep the tool's last line, so each backs a none as the plain call does. A pipe into a
+# filter that may drop that line, or into `head`, does not: the printed text is then not the tool's last line.
+add("prior-work: a test-author spawn whose none found for foo is allowed when the item-search 2>&1 holds 0 hits",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-foo-stderr"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+add("prior-work: a test-author spawn whose none found for foo is allowed when the item-search pipes into tail -2",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-foo-tail"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+add("prior-work: a test-author spawn whose none found for foo is allowed when the item-search 2>&1 pipes into tail -3",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-foo-stderr-tail"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into grep -v",
+    "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-foo-grep"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into head -1",
+    "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-foo-head"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+# A quoted `'>'` is a search word, so the none for foo that it and foo search is backed. Its unquoted form is covered in
+# lint/test_item_search.py: its target is no word, and a redirected stdout leaves no printed line here to pair with.
+add("prior-work: a test-author spawn whose none found for foo is allowed when the item-search quotes > and searches foo",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-quoted-gt"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+add("prior-work: a test-author spawn whose none found for 3 is allowed when the item-search quotes >=3 as one word",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-quoted-gte"),
+    **role_input("test-author", "haiku", "Write the failing cases.\nPrior work: none found for 3"))
+add("prior-work: a test-author spawn whose none found for 2>&1 is allowed when the item-search quotes 2>&1 as one word",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-quoted-stderr"),
+    **role_input("test-author", "haiku", "Write the failing cases.\nPrior work: none found for 2>&1"))
+add("prior-work: a test-author spawn whose none found for tests is refused when the item-search's only word is a quoted > and tests is its path",
+    "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-widen-gt"),
+    **role_input("test-author", "haiku", "Write the failing cases.\nPrior work: none found for tests"))
+# Pins of the tail rule: each count or form is refused, the printed line notwithstanding. Green on the old code too.
+add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into tail -0",
+    "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-tail-0"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into tail -c5",
+    "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-tail-c5"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into tail +2",
+    "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-tail-plus2"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into tail -f",
+    "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-tail-f"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
 
 
 # ---- cost (rule outcomes-mechanize-rules): a line that names no none starts no process and reads no transcript. The probe

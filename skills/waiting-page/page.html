@@ -1263,7 +1263,7 @@ const foldOpen = (it) => (it.id in state.unfold ? !!state.unfold[it.id] : newRep
 // and a Send on the open page re-sorts no tier. A reload works it out again.
 // A group is seen only while every member is in the frozen set, so a member that arrives after load makes the whole group new.
 const isSeen = (it) => !!state.seen && mates(it).every((x) => state.seen.has(x.id));
-// feed.receipts only records that the receipts arrived (a test waits on it); no freeze reads it. feed.meta and feed.metaFailed (the meta read failed) tell the
+// feed.receipts records that the receipts arrived (a test waits on it); freezeSunk reads it only for an item whose reply is newer than its answer. feed.meta and feed.metaFailed (the meta read failed) tell the
 // repo split that "this repo" is settled: until one is true the list and the rail draw their loading state (holdingForMeta), so no card moves when the meta lands.
 const feed = { items: false, answers: false, receipts: false, meta: false, metaFailed: false, all: [] };
 const metaSettled = () => feed.meta || feed.metaFailed;
@@ -1291,14 +1291,24 @@ function freezeSeen() {
   state.known = new Set(state.items.map((it) => it.id));
 }
 const isArrival = (it) => !!state.known && !mates(it).every((x) => state.known.has(x.id));
-// Sunk, worked out once and kept like seen: an item with a saved answer when the items and answers loaded (isSaved reads no receipts).
-// A receipt that arrives later moves no card. A Send moves the sent card into this set under SENT_MOVE "sink" (sinkSent; Undo takes it out) and moves nothing under "stay". A reload works it out again.
+// Sunk, worked out once and kept like seen: an item with a saved answer when the items and answers loaded. An item whose reply is newer than an answer that asked back waits for the receipts (sunkWait): it joins the set once, when they arrive, only if a filing receipt keeps its answer saved. No other receipt moves a card. A Send moves the sent card into this set under SENT_MOVE "sink" (sinkSent; Undo takes it out) and moves nothing under "stay". A reload works it out again.
 // A Change keeps the card in the section (isSaved turns false under it), so membership never reads isSaved after this.
 // A group sinks only when every member is in the set, so it never splits.
 const isSunk = (it) => !!state.sunk && mates(it).every((x) => state.sunk.has(x.id));
 function freezeSunk() {
   if (!feed.items || !feed.answers) return;
-  if (!state.sunk) { state.sunk = new Set(state.items.filter((it) => !isRuling(it) && (isSaved(it) || answeredByWait(it))).map((it) => it.id)); return; }
+  if (!state.sunk) {
+    // Only an item that could be superseded (its reply is newer than an answer that asked back) waits for the receipts, per item: a filing receipt keeps
+    // it in Answered. Every other saved answer sorts at once, as before. Without a receipt the item stays in its tier.
+    const could = (it) => !!state.answers[it.id] && superseded(it, state.answers[it.id], true);
+    state.sunkWait = feed.receipts ? new Set() : new Set(state.items.filter(could).map((it) => it.id));
+    state.sunk = new Set(state.items.filter((it) => !state.sunkWait.has(it.id) && !isRuling(it) && (isSaved(it) || answeredByWait(it))).map((it) => it.id));
+    return;
+  }
+  if (state.sunkWait && state.sunkWait.size && feed.receipts) {
+    state.items.forEach((it) => { if (state.sunkWait.has(it.id) && !isRuling(it) && isSaved(it)) state.sunk.add(it.id); });
+    state.sunkWait = null;
+  }
   releaseReopened();
 }
 // An item a snapshot makes open again (savedOf and answeredByWait read none; a Change keeps savedOf, so it stays) leaves the sunk set and the Undo panel at once, with no reload.
@@ -1429,7 +1439,22 @@ const answerable = () => [...state.items, ...state.rulings];
 // The owner's saved answer. A ruling was an open item once, so a record under its id that is no overturn is stale and counts as none.
 // A record older than the item's `added` is no answer: the writer reopened or reworded the item by moving `added` past it, and the card is open again.
 const staleAnswer = (it, a) => { const at = ts(a.at), added = ts(it.added); return Number.isFinite(at) && Number.isFinite(added) && at < added; };
-const savedOf = (it) => { const a = state.answers[it.id]; return a && (!isRuling(it) || a.choice === OVERTURN) && !staleAnswer(it, a) ? a : undefined; };
+// A record the writer's newer reply supersedes: the answer itself asked something back (a decision's "None of these" with a note, or a task's note with `done` not true)
+// and the reply came after it, so the question is the owner's again. A plain pick asks nothing and never comes back. An item that waits, sits on a
+// lane, is filed, or is a ruling or closed keeps its place in Answered. A malformed `waits` counts as a wait, and a lane counts only when its
+// `lastAnswer.at` is this answer's `at` (stale_pages.py reads both the same way). A reply or answer with no readable time supersedes nothing.
+const asksBack = (it, a) => a.act !== "park" && typeof a.note === "string" && a.note.trim() !== "" && a.note !== LEGACY_NOTE && (it.kind === "task" ? a.done !== true : a.choice === NONE);
+// A filing receipt at or after the answer: the answer is routed, so its line stays in Answered (rcOf reads savedOf, which reads this, so it is read raw here).
+const filedFor = (it, a) => { const f = (state.receipts[it.id] || {}).filed; return !!f && !(Date.parse(f) < Date.parse(a.at)); };
+const routedTo = (it, a) => !!laneOf(it) && !!lastOf(it) && Number.isFinite(ts(a.at)) && ts(lastOf(it).at) === ts(a.at);
+const superseded = (it, a, ignoreFiled) => {
+  if (isRuling(it) || it.status === "closed" || "waits" in it || routedTo(it, a) || (!ignoreFiled && filedFor(it, a)) || !replyOf(it) || !asksBack(it, a)) return false;
+  const at = ts(a.at), replied = ts(it.replied);
+  return Number.isFinite(at) && Number.isFinite(replied) && replied > at;
+};
+const savedOf = (it) => { const a = state.answers[it.id]; return a && (!isRuling(it) || a.choice === OVERTURN) && !staleAnswer(it, a) && !superseded(it, a) ? a : undefined; };
+// The superseded record: "Your last answer" shows it when the item has no lastAnswer of its own.
+const supersededOf = (it) => { const a = state.answers[it.id]; return a && !isRuling(it) && !staleAnswer(it, a) && superseded(it, a) ? a : null; };
 const isSaved = (it) => !!savedOf(it) && !state.changing[it.id];
 // An item the owner answered that now waits on a CI run or a PR: `waits` and `lastAnswer` are both set. The page keeps no answers record for it.
 // savedOf and isSaved stay out of this on purpose (Withdraw and the receipts read them), so each place that counts it asks here too.
@@ -1786,8 +1811,8 @@ const lastOf = (it) => (it.lastAnswer && typeof it.lastAnswer === "object" && !A
 const replyOf = (it) => (typeof it.reply === "string" ? it.reply.trim() : "");
 const laneOf = (it) => (typeof it.lane === "string" ? it.lane.trim() : "");
 // receipt()'s words for what was chosen. A key that is no longer in options never shows raw.
-function lastAnswerEl(it) {
-  const la = lastOf(it), c = la.choice, t = fmt(la.at);
+function lastAnswerEl(it, rec) {
+  const la = rec || lastOf(it), c = la.choice, t = fmt(la.at);
   let what = null, picks = null;
   if (la.act === "park") what = ACT_DONE.park + ".";
   else if (it.kind === "task") what = la.done === true ? "Marked done." : "Not marked done.";
@@ -1808,11 +1833,11 @@ function lastAnswerEl(it) {
 }
 // noLast: the card already draws the last answer as its answer line (answered by its wait), so the thread holds the reply only.
 function threadEl(it, noLast) {
-  const la = noLast ? null : lastOf(it), rp = replyOf(it);
+  const rec = noLast || lastOf(it) ? null : supersededOf(it), la = noLast ? null : lastOf(it) || rec, rp = replyOf(it);
   if (!la && !rp) return null;
   const long = rp.length > 220, open = !!state.moreReply[it.id];
   return h("section", { class: "thread", id: "thread-" + it.id, "aria-label": la && rp ? "Your last answer and the reply" : la ? "Your last answer" : "The reply" },
-    la ? lastAnswerEl(it) : null,
+    la ? lastAnswerEl(it, rec) : null,
     rp ? h("p", { class: "ctx reply" + (long && !open ? " clamp" : ""), id: "rp-" + it.id }, "Reply: " + rp) : null,
     long ? h("button", { class: "morebtn", id: "b-morerp-" + it.id, type: "button", "aria-expanded": String(open), "aria-controls": "rp-" + it.id, onclick: () => { state.moreReply[it.id] = !open; repaint(it); } }, open ? "Less" : "More of the reply") : null);
 }
@@ -2347,8 +2372,9 @@ function renderList() {
   const by = sorted(), want = [];
   // As renderAskList does: a focused element that a rebuild or a move drops gets its focus back by id (a Mark read press, and the Marked read line after it). Read first: the section builders move nodes while `want` is built.
   const a0 = document.activeElement, focusId = a0 && a0.id && list.contains(a0) ? a0.id : "";
-  if (!state.items.length) {
-    want.push(h("div", { class: "empty" }, !state.loaded ? "Loading the items waiting on you…" : state.db === false ? "This view cannot reach the page's store. Paste your answers in chat instead." : "Nothing on this page waits on you. Sessions add an item here when they need your word."));
+  // The sentence shows whenever no tier holds an item: a page whose only items are answered waits on nobody.
+  if (!state.items.length || !TIERS.some((T) => by[T.k].length)) {
+    want.push(h("div", { class: "empty", id: "empty-top" }, !state.loaded ? "Loading the items waiting on you…" : state.db === false ? "This view cannot reach the page's store. Paste your answers in chat instead." : "Nothing on this page waits on you. Sessions add an item here when they need your word."));
   }
   const live = new Set();
   let wordsShown = false;
@@ -3459,7 +3485,7 @@ render(); renderAsks();
   }, () => {});
   db.collection("answers").onSnapshot((s) => { state.answers = map(s); feed.answers = true; freezeSeen(); freezeSunk(); render(); }, () => {});
   db.collection("groups").onSnapshot((s) => { state.groups = map(s); render(); }, () => {});
-  db.collection("receipts").onSnapshot((s) => { state.receipts = map(s); feed.receipts = true; render(); }, () => {});
+  db.collection("receipts").onSnapshot((s) => { state.receipts = map(s); feed.receipts = true; freezeSunk(); render(); }, () => {});
   db.collection("meta").doc("page").onSnapshot((s) => { const was = state.meta; state.meta = s.exists ? s.data() : null; feed.meta = true; settleMeta(); keepRouted(was, state.meta); applyIdentity(); render(); renderAsks(); }, () => { feed.metaFailed = true; settleMeta(); render(); });
   db.collection("asks").onSnapshot((s) => { askState.map = map(s); askState.bad = false; renderAsks(); }, () => { askState.bad = true; renderAsks(); });
 })();

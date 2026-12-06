@@ -21,7 +21,8 @@ the guard, as settings.json does (test_guard.py guard_start). GuardLoaderCount c
 each of its modules in those starts: one from a cold cache, none from a warm one, also under PYTHONDONTWRITEBYTECODE=1.
 GuardLoaderCache pins that a stale, corrupt, truncated, empty or other-version cache is rebuilt with the uncached
 verdicts. GuardLoaderLocation pins where the cache lives and that a read-only or missing cache folder changes no
-verdict. GuardLauncher pins that the settings.json guard command names the launcher, and that without the launcher
+verdict. GuardLoaderCachePath pins that the longest guard cache path keeps its margin under Windows's path limit.
+GuardLauncher pins that the settings.json guard command names the launcher, and that without the launcher
 the same command falls back to the guard with the same verdict. Each runs test_guard.py as a child on one existing
 family of the real suite (LOADER_FAMILY), so a case costs one child run and no clock is read.
 
@@ -67,7 +68,7 @@ FAMILY = "branch-worktree"
 TINY = "0.001"  # a quiet stretch of a millisecond: every checkpoint that finds one beats
 OFF = "100000"  # a quiet stretch no run reaches: the beat never fires
 WATCH_QUIET = "8"  # the watcher's limit in seconds: above the ~2 s import and registration, far below 300 s
-TIMEOUT = 900  # a bound against a hang, never an assert
+TIMEOUT = 2400 if os.name == "nt" else 900  # a bound against a hang, never an assert. On this PC alone one child run of hooks/test_guard.py on the branch-worktree family took 731 s, so Windows gets 2400 s; POSIX keeps 900 s
 CLEAN_WAIT = 10.0  # seconds for a run's holders to end once the run is down: a hang cap, never a pause
 REAL_SECTIONS = os.path.normpath(os.path.join(HERE, "..", "tests", "guard"))  # the section files the runner loads
 PY_SLEEP = [sys.executable, "-c", "import time; time.sleep(300)"]  # a holder: it ends when the test ends it
@@ -1254,6 +1255,24 @@ def cache_file(prefix, source=GUARD):
         sys.pycache_prefix = saved
 
 
+WINDOWS_PATH_LIMIT = 260  # MAX_PATH: a path holds 259 characters here, since LongPathsEnabled is 0 on this PC
+LOADER_CACHE_MARGIN = 24  # the longest guard cache path keeps this many characters under that limit (GuardLoaderCachePath)
+
+
+# Short folder names directly under the run folder. A cache path is the cache root, then the mirrored absolute path of the
+# source, then the file name, so a longer root name lengthens every cache path past WINDOWS_PATH_LIMIT. Keep them short:
+# GuardLoaderCachePath pins the margin.
+LOADER_CACHE_DIR = "c"  # the plain runs' cache root
+LOADER_HOST_DIR = "h"  # the host setting's cache root
+PROBE_STAND_DIR = "s"  # the probe's standin folder
+PROBE_CACHE_DIR = "p"  # the probe's cache root
+
+
+def loader_cache_roots():
+    """The two cache roots the loader cases write under: the plain runs' and the host setting's. -> (cache, host_cache)."""
+    return os.path.join(RUN_FOLDER, LOADER_CACHE_DIR), os.path.join(RUN_FOLDER, LOADER_HOST_DIR)
+
+
 def read_bytes_or_none(path):
     if not os.path.isfile(path):
         return None
@@ -1357,8 +1376,7 @@ class GuardLoaderCount(unittest.TestCase):
         # Cold then warm on one cache root, and cold then warm again under the host's setting on another. Each run writes
         # its own probe log, so the counts do not mix.
         cls.root = tempfile.mkdtemp(dir=RUN_FOLDER)
-        cls.cache = os.path.join(cls.root, "pyc")
-        host_cache = os.path.join(cls.root, "host-pyc")
+        cls.cache, host_cache = loader_cache_roots()
         probe = probe_folder(cls.root)
         names = ("cold", "warm", "host-cold", "host-warm")
         cls.logs = {name: os.path.join(cls.root, name + ".log") for name in names}
@@ -1403,8 +1421,8 @@ class GuardLoaderCount(unittest.TestCase):
     def test_probe_counts_one_compile_per_script_start_and_one_per_module_cache_fill(self):
         # The instrument's own control: a script compiles on every start, a cached import compiles once. Green on
         # main, because the probe, not the guard, is what it checks.
-        root = tempfile.mkdtemp(dir=RUN_FOLDER)
-        stand = os.path.join(root, "stand")
+        root = tempfile.mkdtemp(dir=RUN_FOLDER)  # the log and the probe folder
+        stand = os.path.join(RUN_FOLDER, PROBE_STAND_DIR)
         os.makedirs(stand)
         module = os.path.join(stand, "standin_mod.py")
         script = os.path.join(stand, "standin_script.py")
@@ -1413,7 +1431,7 @@ class GuardLoaderCount(unittest.TestCase):
                 handle.write("VALUE = 1\n")
         log = os.path.join(root, "control.log")
         env = base_env()
-        env["PYTHONPYCACHEPREFIX"] = os.path.join(root, "pyc")
+        env["PYTHONPYCACHEPREFIX"] = os.path.join(RUN_FOLDER, PROBE_CACHE_DIR)
         env["PYTHONPATH"] = probe_folder(root)
         env["LOADER_PROBE_LOG"] = log
         importer = [sys.executable, "-c", "import sys; sys.path.insert(0, %r); import standin_mod" % stand]
@@ -1424,6 +1442,29 @@ class GuardLoaderCount(unittest.TestCase):
                          "a cached import of standin_mod.py should compile it once in two starts")
         self.assertEqual(compiles_of(log, script), 2,
                          "a script should compile on each of its two starts")
+
+
+class GuardLoaderCachePath(unittest.TestCase):
+    """The longest guard cache path, under each loader cache root, keeps LOADER_CACHE_MARGIN characters under Windows's
+    path limit. Past the limit the atomic write of a cache fails, and every guard start compiles the module. Path
+    arithmetic only: it starts no child run."""
+
+    def test_longest_guard_cache_path_keeps_the_margin_under_the_limit(self):
+        modules = guard_modules()
+        self.assertTrue(modules, "guard_modules() lists no module, so the margin check reads nothing")
+        self.assertIn(os.path.realpath(GUARD), modules, "guard.py is not among the modules the loader caches")
+        worst = None
+        for root in loader_cache_roots():
+            for module in sorted(modules):
+                path = cache_file(root, module)
+                self.assertTrue(path.startswith(root + os.sep), "the cache path %r is not under its root %r" % (path, root))
+                if worst is None or len(path) > len(worst[0]):
+                    worst = (path, root)
+        longest = len(worst[0])
+        self.assertLess(longest + LOADER_CACHE_MARGIN, WINDOWS_PATH_LIMIT,
+                        "the longest guard cache path is %d characters (%s, under the root %s): with the margin of %d it must "
+                        "be under %d. Past the limit the atomic write of the cache fails, and every guard start compiles "
+                        "the module" % (longest, os.path.basename(worst[0]), worst[1], LOADER_CACHE_MARGIN, WINDOWS_PATH_LIMIT))
 
 
 class GuardLoaderCache(unittest.TestCase):

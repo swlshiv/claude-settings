@@ -64,7 +64,6 @@ def audit_text(stdin_text, state, wrapper=None):
     env = dict(os.environ)
     env.pop("CLAUDE_CODE_REMOTE", None)
     env.pop("CLAUDE_CODE_SESSION_ID", None)
-    env.pop("CS_SESSION_ROLE", None)   # a runner under bin/claude-role must not leak its role into the audit
     env["CLAUDE_CONFIG_DIR"] = state
     command = [sys.executable, path] if wrapper is None else [sys.executable, "-c", wrapper, path]
     result = subprocess.run(command, input=stdin_text, capture_output=True, text=True, env=env, timeout=60)

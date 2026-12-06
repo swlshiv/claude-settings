@@ -1,4 +1,5 @@
 # section 33527
+import subprocess  # the trace sensor's known git start runs under its own GIT_TRACE file
 FAMILY = "session-home"
 SH_AGENT = "shomeagent0f1e2d3c"  # an agent id in the shape AGENT_ID accepts
 
@@ -335,6 +336,34 @@ def session_home_owner_override_lifts_case():
     return ok, why or "refused before the override, lifted under it"
 
 
+def sh_guard_starts(trace, tool, cwd, session, location, **tool_input):
+    """(decision, reason, git starts) for one guard call with no agent. Its git starts are counted from the GIT_TRACE
+    file `trace` (_rolemark_git_calls), which works on every platform; `location` names the git location variables the
+    call runs under, or {} for none."""
+    if os.path.exists(trace):
+        os.remove(trace)
+    env = {name: None for name in GIT_ENV_NAMES}  # the runner's own git variables never reach the run
+    env.update(location)
+    env["GIT_TRACE"] = trace
+    got, reason = decide({
+        "raw": None, "tool": tool, "cwd": cwd, "session": session, "env_path": None,
+        "config": None, "agent_id": None, "tool_input": tool_input,
+        "env": env,
+    })
+    return got, reason, len(_rolemark_git_calls(trace))
+
+
+def sh_trace_sensor(trace):
+    """The sensor of a zero count: one known git start, `git version`, under the same GIT_TRACE file and the same
+    cleared git environment as the guard call. Returns the starts the file records; a zero means the trace is blind."""
+    if os.path.exists(trace):
+        os.remove(trace)
+    env = {name: value for name, value in os.environ.items() if name not in GIT_ENV_NAMES}
+    env["GIT_TRACE"] = trace
+    subprocess.run([VCS, "version"], env=env, capture_output=True, text=True)
+    return len(_rolemark_git_calls(trace))
+
+
 def sh_spawn_cost(located):
     """The record and the refusal add no git read to the same call made with no session. Each check compares
     the two, so the other rules' reads cancel out: the record write adds none, a refused primary write adds no
@@ -350,14 +379,7 @@ def sh_spawn_cost(located):
 
     def counted(tool, cwd, session, **tool_input):
         """(decision, reason, git spawns) for one guard call."""
-        if os.path.exists(trace):
-            os.remove(trace)
-        got, reason = decide({
-            "raw": None, "tool": tool, "cwd": cwd, "session": session, "env_path": None,
-            "config": None, "agent_id": None, "tool_input": tool_input,
-            "env": dict(location, GIT_TRACE=trace),
-        })
-        return got, reason, len(_rolemark_git_calls(trace))
+        return sh_guard_starts(trace, tool, cwd, session, location, **tool_input)
 
     session = sh_session()
     src = os.path.join(primary, "src", "app.py")
@@ -369,11 +391,27 @@ def sh_spawn_cost(located):
         problems.append("the lane write: want allow, got %s (%s)" % (got, reason[:120]))
     if not sh_holds(primary, session, lane):
         problems.append("the lane write wrote no session record naming the lane")
-    if with_record < 1:  # other-checkout reads the worktree list on any write: no spawn means the trace is blind
+    # With GIT_COMMON_DIR set, the reader must ask git for the common directory (a fallback that stays after route D2),
+    # so a located write that spawns nothing means the trace is blind. The plain arm can spawn none (route D2 reads the
+    # worktree list from files), so its zero counts carry sh_trace_sensor instead.
+    if located and with_record < 1:
         problems.append("the GIT_TRACE file saw no git spawn, so the counts below prove nothing")
     if with_record != without:
         problems.append("the record write spent %d git spawn(s), the same call with no session %d"
                         % (with_record, without))
+    if not located:
+        # Route D2: an Edit from the lane and an Edit from the primary read the worktree list from files, so each spends
+        # no git start. Session-less, so each is judged by the other rules alone. The shell control is its own check.
+        # The zero counts below are sensed by sh_trace_sensor: one known git start under this arm's own trace file.
+        for label, cwd, file_path in (("an Edit from the lane", lane, os.path.join(lane, "src", "app.py")),
+                                      ("an Edit from the primary", primary, src)):
+            got, reason, n = counted("Edit", cwd, None, file_path=file_path, old_string="print(1)", new_string="print(2)")
+            if got != "allow":
+                problems.append("%s: want allow, got %s (%s)" % (label, got, reason[:120]))
+            if n != 0:
+                problems.append("%s spent %d git start(s), want 0" % (label, n))
+        if sh_trace_sensor(trace) < 1:
+            problems.append("the plain arm's trace file sees no git start for a known git call, so its zero counts prove nothing")
     sh_lose_lane(primary, lane, branch)
     lost_got, lost_reason, lost_n = counted("Write", primary, session, file_path=src, content="x")
     _, _, free_n = counted("Write", primary, None, file_path=src, content="x")
@@ -402,6 +440,32 @@ def session_home_spawn_cost_located_case():
     """The located arm: GIT_COMMON_DIR names the same directory the files give, so the guard's common-directory
     read must ask git. A clone read in the record or refusal path then shows as a git spawn."""
     return sh_spawn_cost(True)
+
+
+SHELL_CONTROL_LABEL = ("session-home: a shell ls in a linked worktree, which writes no file, spends no git start "
+                       "(the route D2 control)")
+
+
+def session_home_shell_control_case():
+    """The shell control: a shell `ls` in a linked worktree writes no file, and with no git location
+    variable set it spends no git start. A read that reaches the worktree list on every call, not only a write or a
+    cd, spends one here and turns the row red. The write rows of sh_spawn_cost carry the cost of the list read.
+    Its sensor is sh_trace_sensor: one known git start under the same trace file must be counted before the zero is trusted."""
+    primary = sh_new_primary("control")
+    lane, _branch = sh_add_lane(primary, "lane-control")
+    trace = os.path.join(ROOT, "shome_control.trace")
+    got, reason, n = sh_guard_starts(trace, "Bash", lane, None, {}, command="ls")
+    if got != "allow":
+        return False, "a shell ls in the lane: want allow, got %s (%s)" % (got, reason[:120])
+    if n:
+        return False, "a shell ls in the lane spent %d git start(s), want 0" % n
+    if sh_trace_sensor(trace) < 1:
+        return False, "the control's trace file sees no git start for a known git call, so its zero count proves nothing"
+    return True, "a shell ls in a linked worktree is allowed and spends no git start"
+
+
+LOG_CHECKS_EXTRA.append((SHELL_CONTROL_LABEL, session_home_shell_control_case))
+FIXTURELESS_CHECKS.add(session_home_shell_control_case)
 
 
 def session_home_non_isolated_agent_case():
@@ -842,6 +906,9 @@ LOG_CHECKS_EXTRA.append(("session-home: the record and the refusal add no git sp
 LOG_CHECKS_EXTRA.append(("session-home: the record and the refusal add no git spawn to the same call "
                          "with no session, with GIT_COMMON_DIR set so a clone read must ask git",
                          session_home_spawn_cost_located_case))
+# Both spawn-cost checks build their own primary and lane under this run's folder, and read no lazy fixture, so a
+# targeted run of them builds none.
+FIXTURELESS_CHECKS.update((session_home_spawn_cost_case, session_home_spawn_cost_located_case))
 
 
 # =========================================================================== scratchpad-owner

@@ -216,6 +216,12 @@ record_refuse("roadmap-one-writer handoff: a local session's push of another lan
               HANDOFF_PUSH, None, cwd=HANDOFF_REPO["add-other"], env=LOCAL_HANDOFF_ENV, session=LT_SID, config=LT_EMPTY)
 record_refuse("roadmap-one-writer handoff: a local session's push of its handoff with a second file is refused",
               HANDOFF_PUSH, None, cwd=HANDOFF_REPO["two-files"], env=LOCAL_HANDOFF_ENV, session=LT_SID, config=LT_EMPTY)
+# A cloud session is never local, even with no tags and no remote session id. The same push as the local allow above, with
+# CLAUDE_CODE_REMOTE="true", is refused. Red on the code that drops `not is_cloud()` from the local gate.
+record_refuse("roadmap-one-writer handoff: a cloud session with no remote session id and no tags is refused its own "
+              "handoff push",
+              HANDOFF_PUSH, None, cwd=HANDOFF_REPO["modify-own"], env=dict(LOCAL_HANDOFF_ENV, CLAUDE_CODE_REMOTE="true"),
+              session=LT_SID, config=LT_EMPTY)
 
 # Everything else stays denied. Each refusal sits beside the allow above that it must not reach.
 # A lane-tagged session is not the triage session, so its refusal names no hat to take: `lease take` is the remedy for a

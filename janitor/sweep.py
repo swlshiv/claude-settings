@@ -3237,6 +3237,44 @@ def unlock_for_removal(root: str, path: str, decision: dict):
     return True
 
 
+def clear_tree_leftover(path: str):
+    """Clear the folder `git worktree remove` left behind after it exited 0. None when the folder is gone, else
+    the reason it stays; nothing escapes as an exception. A folder that is itself a link is refused, and so is a
+    folder holding a real file anywhere: only links and empty folders are a leftover, a file may be the owner's.
+    The one delete is `shutil.rmtree`, which unlinks a junction or symlink inside and never follows it, as
+    `reap_husk` relies on, so no second link-safe deleter is built here."""
+    try:
+        if is_link(path):
+            return "the leftover folder is a link, not cleared: %s" % path
+        held = _first_real_file(path)
+        if held is not None:
+            return "the leftover folder holds a real file, not cleared: %s" % held
+        shutil.rmtree(path)
+    except OSError as exc:
+        return "the leftover folder was not cleared: %s" % exc
+    return None
+
+
+def _first_real_file(folder: str):
+    """The first entry under FOLDER that is neither a folder nor a link `shutil.rmtree` skips, else None. Only a
+    symlink or a junction is skipped: `shutil.rmtree` enters every other folder, a cloud placeholder or other reparse
+    folder included, so this walk enters it too. An entry that cannot be read counts as a real file."""
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            try:
+                st = os.lstat(entry.path)
+            except OSError:
+                return entry.path
+            if _is_symlink_or_junction(st):
+                continue
+            if not stat.S_ISDIR(st.st_mode):
+                return entry.path
+            found = _first_real_file(entry.path)
+            if found is not None:
+                return found
+    return None
+
+
 def relock_worktree(root: str, path: str, decision: dict):
     """Put back the lock `unlock_for_removal` took off, so the tree is no less guarded than before.
     True when git took it. `remove_worktree` keeps its own inline copy of this command: the relock
@@ -3279,6 +3317,13 @@ def remove_worktree(root: str, path: str, decision: dict):
                                 decision.get("lock_reason") or "locked", path)
             decision["error"] += "; lock %s" % (
                 "restored" if relock is not None and relock.returncode == 0 else "NOT restored")
+        return
+    # git exits 0 yet leaves a folder that holds only a junction (it neither follows nor removes one). The tree is
+    # gone as far as git is concerned, so a failed clear is a `leftover`, never an `error`: an error keeps the branch.
+    if os.path.lexists(path):
+        leftover = clear_tree_leftover(path)
+        if leftover:
+            decision["leftover"] = leftover
 
 
 # ------------------------------------------------------------------ archiving a dirty tree
@@ -3930,18 +3975,28 @@ def build_dir_names(optout):
 IGNORED_SHOWN = 3  # ignored entries a keep reason names before it counts the rest
 
 
+# The `stat` module defines this tag on Windows builds only; the literal is the Windows mount-point tag, so POSIX
+# can import this file. A POSIX `lstat` result has no `st_reparse_tag`, so the tag test is False there.
+MOUNT_POINT_TAG = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
+
+
+def _is_symlink_or_junction(st) -> bool:
+    """True when the `os.lstat` result ST is a symlink or a Windows junction (a mount-point reparse point).
+    `os.path.islink` and `S_ISLNK` miss a junction on newer Python, and `is_link` also reads other reparse points."""
+    return stat.S_ISLNK(st.st_mode) or (getattr(st, "st_reparse_tag", 0) == MOUNT_POINT_TAG)
+
+
 def _links_outside_tree(tree: str, parts) -> bool:
-    """True when the entry at TREE/PARTS is a true symlink whose target resolves outside TREE, a dangling
-    target included. A link is a pointer, so its target is not the tree's to keep. `os.path.islink` is
-    used and `is_link` is not: `is_link` also reads a Windows junction, and a junction stays judged by
-    name until the sweep can unlink one (step sweep-unlinks-junction-husk). The target is inside when it
-    or one of its parents is the tree's own folder by file identity (`os.path.samefile`), not by spelling:
-    on a case-blind file system a target spelled in another letter case is still inside, and `realpath`
-    does not fold that case. A parent that does not exist, as in a dangling target, cannot be the tree.
-    A target that cannot be resolved is not outside: the name decides."""
+    """True when the entry at TREE/PARTS is a symlink or a Windows junction whose target resolves outside TREE, a
+    dangling target included. A link is a pointer, so its target is not the tree's to keep. `is_link` is not used:
+    it reads an unreadable path as a link, and here an unreadable path is judged by name. The target is inside
+    when it or one of its parents is the tree's own folder by file identity (`os.path.samefile`), not by
+    spelling: on a case-blind file system a target spelled in another letter case is still inside, and
+    `realpath` does not fold that case. A parent that does not exist, as in a dangling target, cannot be the
+    tree. A target that cannot be resolved is not outside: the name decides."""
     link = os.path.join(tree, *parts)
     try:
-        if not os.path.islink(link):
+        if not _is_symlink_or_junction(os.lstat(link)):
             return False
         probe = os.path.realpath(link)
         while True:
@@ -3958,7 +4013,8 @@ def _links_outside_tree(tree: str, parts) -> bool:
 def _is_throwaway_ignored(entry: str, names, tree=None) -> bool:
     """True when the git-ignored ENTRY (a status path, a folder with a trailing `/`) is build output,
     a package or cache folder, a reap trash folder, or an env file. With TREE given, an entry that is a
-    symlink to a target outside TREE is throwaway whatever its name (owner, 17:02 CST Dec 4 2026, Q106a).
+    symlink or Windows junction to a target outside TREE is throwaway whatever its name (owner, 17:02 CST Dec 4 2026,
+    Q106a).
     A name with `/` matches the path from
     the tree root. A bare name matches any one folder in the path. NAMES is the set `build_dir_names`
     gives, plus the package, cache and named-path sets. An env file is throwaway by `ENV_THROWAWAY_RE`, tested
