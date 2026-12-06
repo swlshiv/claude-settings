@@ -2512,8 +2512,9 @@ DESIGNER_ROLE = "designer"
 REFUTER_ROLE = "refuter"
 # The spawn roles that make nothing, so a spawn of one names no prior work (rule spawn-searches-existing-builds, owner
 # 22:29 CST Dec 5 2026: every spawn gets the check unless it is named here; first ruled 21:54 CST, page item 921 pick a).
+# A docs reader (claude-code-guide) and a web reader (web-fetch) make nothing either.
 # Lowercase, since the guard matches the role without case. A fix check is a reviewer spawn. The one home of the list.
-PRIOR_WORK_EXEMPT_ROLES = ("reviewer", "explore", REFUTER_ROLE, "design-reviewer")
+PRIOR_WORK_EXEMPT_ROLES = ("reviewer", "explore", REFUTER_ROLE, "design-reviewer", "claude-code-guide", "web-fetch")
 
 
 def agent_role(payload) -> str:

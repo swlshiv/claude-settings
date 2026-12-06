@@ -402,13 +402,13 @@ Other tools, in `judge` order:
                        (scratchpad-owner)
   agent-tree-scratch  deny. Text: hooks/guard_agent_tree_scratch.py
   spawn-searches-existing-builds
-                       deny. An Agent or Task spawn of any role but a reviewer, Explore, refuter or design-reviewer, a `create_session` tagged cs-build:lane and a
+                       deny. An Agent or Task spawn of any role but a reviewer, Explore, refuter, design-reviewer, claude-code-guide or web-fetch, a `create_session` tagged cs-build:lane and a
                        lane brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text
                        has no `Prior work:` line that names something, outside a fence. An empty or placeholder line
                        (nothing, `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and
                        only when the session transcript shows a pull-request listing in every state and a branch or main
                        search for those words; a test-author none needs a 0-hit item-search of the test suite instead. A
-                       named line passes with no read. A reviewer (a fix check too), an Explore, a refuter and a design-reviewer pass. An override lifts it.
+                       named line passes with no read. A reviewer (a fix check too), an Explore, a refuter, a design-reviewer, a claude-code-guide and a web-fetch pass. An override lifts it.
                        (spawn-searches-existing-builds)
   agent-role-model     deny. A spawn whose model ranks above its role's row in the decision record
                        (haiku < sonnet < opus), or that names no model where the role has no `model:`

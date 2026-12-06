@@ -4061,7 +4061,7 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
     return None
 
 
-# ---- a build spawn names the prior work it searched (rule spawn-searches-existing-builds)
+# ---- a spawn not on the exempt list names the prior work it searched (rule spawn-searches-existing-builds)
 # The line is `Prior work: #N (state) | <branch>` or `Prior work: none found for <words>`, on a line of its own, with some
 # text after the colon. A line that names something passes with no read: it is not checked against GitHub. A line that is
 # only `n/a`, a dash, `tbd` or a placeholder names nothing and is refused. A none passes only as `none found for <words>`
@@ -4072,14 +4072,14 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
 # matches without case, after optional markdown lead characters.
 PRIOR_WORK_LINE = "Prior work:"
 PRIOR_WORK_REASON = (
-    "this build spawn has no `Prior work:` line that names anything. Search the open and closed pull requests, the "
+    "this is a spawn not on the exempt list, and it has no `Prior work:` line that names anything. Search the open and closed pull requests, the "
     "branches and main for an existing build first, then add one line to the brief: `Prior work: #N (state) | <branch>`, "
     "or `Prior work: none found for <words>`. A bare `Prior work:` line, a placeholder, `n/a`, a dash and `tbd` name "
     "nothing. "
     "(decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
 )
 PRIOR_WORK_NONE_REASON = (
-    "this build spawn says `none found` for its prior work, and this session shows no search that backs it. Run an "
+    "this is a spawn not on the exempt list, and it says `none found` for its prior work, and this session shows no search that backs it. Run an "
     "every-state pull-request listing of the words (`gh pr list --state all --search \"<words>\"`) and one search of the "
     "branches or main (`git branch -a`, `git log --all --grep \"<words>\"` or `git grep <words> origin/main`) in this "
     "session, then write the line as `Prior work: none found for <words>`. A bare `none found` does not count. "
@@ -4186,7 +4186,7 @@ def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript=""):
     role = str(tool_input.get("subagent_type") or "").strip().lower()
     if role in exempt_roles:
         return None
-    return _prior_work_verdict(tool_input.get("prompt"), "build spawn", transcript,
+    return _prior_work_verdict(tool_input.get("prompt"), "spawn not on the exempt list", transcript,
                                role == TEST_AUTHOR_ROLE)
 
 
