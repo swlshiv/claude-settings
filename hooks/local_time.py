@@ -173,10 +173,10 @@ def override_line(result):
     if kind in ("opus", "model"):
         roles = " and ".join(result[2]) if isinstance(result[2], list) else result[2]  # one role, or a list of 2 or more
         held = result[4]
-        ends = ("the next report or %s, whichever comes first" if result[3] else "%s") % central_hhmm(until)
+        ends = ("the next report or your next prompt, at %s at the latest" if result[3] else "%s") % central_hhmm(until)
         who = "%s agents" % roles if roles else "every agent"
-        return ("Model override: %s run on %s until %s. Each reply until then carries the line `Model %s is on for "
-                "<why>; say \"no %s\" to end it.` (the turn-end check)." % (who, held, ends, held, held))
+        return ("Model override: %s run on %s until %s. Each reply that starts agents until then carries the line `Model %s "
+                "is on for <why>; say \"no %s\" to end it.` (the turn-end check)." % (who, held, ends, held, held))
     rule = result[2] if len(result) > 2 else None  # a scoped grant names its rule
     if kind == "once":
         if rule:

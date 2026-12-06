@@ -1984,7 +1984,7 @@ def _brief_spawns(tool: str, tool_input):
     """Yield each spawn whose brief this rule reads, as (`subagent_type`, `prompt`). Unlike spawn_inputs, a Workflow
     agent() call counts whatever its model (none, or held in a variable). An agentType the scan cannot read is the
     default role, which writes, so its brief is judged. A prompt the scan cannot read yields nothing."""
-    if tool == "Workflow" and isinstance(tool_input.get("script"), str):
+    if tool == WORKFLOW_TOOL and isinstance(tool_input.get("script"), str):
         for prompt, bodies in script_agent_calls(tool_input["script"]):
             keys, unseen = {}, set()
             for k, u, _ in bodies:
@@ -2073,7 +2073,7 @@ def step_up_hit(tool: str, tool_input) -> str:
     passes here and is refused by the Opus ceiling (opus_spawn_hit), so the remedy names Sonnet only (decision agent-model-cap)."""
     if tool in SPAWN_TOOLS and isinstance(tool_input.get("prompt"), str):
         return step_up_reason(tool_input["prompt"], tool_input.get("subagent_type"), tool_input.get("model"))
-    if tool == "Workflow" and isinstance(tool_input.get("script"), str):
+    if tool == WORKFLOW_TOOL and isinstance(tool_input.get("script"), str):
         for prompt, bodies in script_agent_calls(tool_input["script"]):
             keys, unseen = {}, set()
             for k, u, _ in bodies:
@@ -2552,7 +2552,7 @@ def spawn_inputs(tool: str, tool_input, roleless=False):
     model such a call is served; every other caller leaves it out."""
     if tool in SPAWN_TOOLS:
         yield tool_input
-    elif tool == "Workflow" and isinstance(tool_input.get("script"), str):
+    elif tool == WORKFLOW_TOOL and isinstance(tool_input.get("script"), str):
         for prompt, bodies in script_agent_calls(tool_input["script"]):
             keys, unseen = {}, set()
             for k, u, _ in bodies:
@@ -2776,6 +2776,8 @@ def model_spawn_reason(model: str) -> str:
     return MODEL_SPAWN_HEAD % model + standing + MODEL_SPAWN_TAIL
 
 
+WORKFLOW_TOOL = "Workflow"  # the script tool that starts agents; with SPAWN_TOOLS, the call names that spawn one (lint/report_guard.py reads it too)
+
 LIFT_PASSED_REASON = (
     "Rule (configuration): a project settings file (%s) sets the agent model above Sonnet and its _agentCapUntil "
     "deadline has passed, so this spawn would run on an expired lift. Remedy: take the lift out of that file, or "
@@ -2786,7 +2788,7 @@ LIFT_PASSED_REASON = (
 def lift_passed_hit(tool: str, cwd: str) -> str:
     """The settings file whose cap lift is past its deadline, for an Agent, Task or Workflow spawn, else "". The reader is
     guard_model_cap's lift_past_deadline; a file it cannot read gives "" and leaves the call to config_watch's own sweep."""
-    return lift_past_deadline(cwd) if tool in SPAWN_TOOLS or tool == "Workflow" else ""
+    return lift_past_deadline(cwd) if tool in SPAWN_TOOLS or tool == WORKFLOW_TOOL else ""
 
 
 def opus_spawn_hit(tool: str, tool_input) -> tuple:
@@ -3969,7 +3971,7 @@ def judge(payload) -> None:
     # An unread table or agent folder passes and logs one line. Opus is judged at 9d.
     # The owner's model hold (his judged word for a model, held_model) is read for a spawn call only, and replaces the row
     # of the roles it covers with his model as the ceiling (role_hold_verdict).
-    hold = held_model(payload) if tool in SPAWN_TOOLS or tool == "Workflow" else None
+    hold = held_model(payload) if tool in SPAWN_TOOLS or tool == WORKFLOW_TOOL else None
     role_reason, role_matched, role_unread = role_model_check(tool, tool_input, hold)
     if role_unread:
         record(tool, "noted", "agent-role-model-unread", role_matched)
