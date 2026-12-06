@@ -394,9 +394,9 @@ sys.exit(prose_judge.main())
 OV_FUTURE, OV_PAST = "2099-01-01T00:00:00+00:00", "2000-01-01T00:00:00+00:00"
 
 
-def ov_run(payload, override=None, session="ses00001"):
-    """Run the hook once with a model that always blocks. override is (session id, file body) or None.
-    Return (exit_code, stdout, guard.log text)."""
+def ov_run(payload, override=None, session="ses00001", service=None):
+    """Run the hook once with a model that always blocks. override is (session id, file body) or None; service is
+    (hook or rule name, file body) for an in service grant, or None. Return (exit_code, stdout, guard.log text)."""
     import shutil
     import tempfile
     cfg = tempfile.mkdtemp(prefix="prose_judge_cfg_")
@@ -407,6 +407,11 @@ def ov_run(payload, override=None, session="ses00001"):
             body = override[1]
             with open(os.path.join(folder, override[0] + ".json"), "w", encoding="utf-8") as f:
                 f.write(body if isinstance(body, str) else json.dumps(body))
+        if service is not None:  # the in service grant's folder (hooks/override.py), a name's own file
+            folder = os.path.join(cfg, "state", "override", "service")
+            os.makedirs(folder, exist_ok=True)
+            with open(os.path.join(folder, service[0] + ".json"), "w", encoding="utf-8") as f:
+                f.write(json.dumps(service[1]))
         env = dict(os.environ, CLAUDE_CONFIG_DIR=cfg, OV_REASON=REASON,
                    OV_PAYLOAD=json.dumps(dict(payload, session_id=session)))
         env.pop("CLAUDE_CODE_SESSION_ID", None)
@@ -454,6 +459,26 @@ def case_f_an_override_lifts_the_refusal():
           and reason.rstrip().endswith(offer("prose-judge").strip()), reason[-160:])
     code, out, log, err = ov_run(edit("src/app.ts"), ("ses00001", {"kind": "once", "until": OV_FUTURE, "id": "1" * 32}))
     check("f: a path that is not judged spends no override", out == "" and "override" not in log, (out, log))
+
+
+# (h) an in service grant for this hook's file name lifts this hook's refusal (decision in-service). The grant is a file of
+# its own under state/override/service/, named by the name the owner typed. A grant for another name lifts nothing here.
+def case_h_in_service_names_the_hook():
+    if not need_module():
+        return
+    edit_payload = edit("decisions/a.md")
+    code, out, log, err = ov_run(edit_payload,
+                                 service=("prose_judge.py", {"kind": "service", "name": "prose_judge.py"}))
+    check("h: in service prose_judge.py lifts the prose-judge refusal: one stdout line that reads in service: "
+          "prose_judge.py, and one in-service log line",
+          code == 0 and lift_line.names_service(out.strip(), "prose_judge.py")
+          and log.count("\tin-service\tprose-judge\t") == 1 and "\tdeny\t" not in log,
+          (code, out[:120], log, err[-120:]))
+    code, out, log, err = ov_run(edit_payload, service=("guard.py", {"kind": "service", "name": "guard.py"}))
+    hso = (json_or_none(out) or {}).get("hookSpecificOutput") or {}
+    check("h: a grant for guard.py leaves the prose-judge refusal standing, with one deny log line",
+          code == 0 and hso.get("permissionDecision") == "deny" and log.count("\tdeny\tprose-judge\t") == 1,
+          (code, out[:120], log, err[-120:]))
 
 
 # (g) rulings-declare-kind: the judge refuses an edit that adds a second ruling section to a record, and
@@ -607,7 +632,7 @@ def main():
                  case_e_a_replaced_invoke_model_is_the_one_called,
                  case_e_the_unreplaced_call_reaches_decision_watch,
                  case_e_a_failed_decision_watch_import_does_not_block,
-                 case_f_an_override_lifts_the_refusal,
+                 case_f_an_override_lifts_the_refusal, case_h_in_service_names_the_hook,
                  case_g_one_kind_line_record_is_not_refused_for_a_kind_count):
         try:
             case()
