@@ -1,0 +1,1 @@
+- windows-archive-plan: Not owner rulings. The Sim Manager's plan and Windows' answer, 18:08 CST Dec 5, 2026 (Windows mailbox message 9ba824449e74). After the port, Windows pushes both sheets to `archive/ledger-sim-manager`, with no plain delete; `ledger/sim-manager` stays until that push succeeds. Until the port, Windows files new work to triage by mailbox. Seen: 2026-12-05 x1
