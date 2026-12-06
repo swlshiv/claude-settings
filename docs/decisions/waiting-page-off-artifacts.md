@@ -70,6 +70,22 @@ Also found: every Pages site under one account's `github.io` shares one origin, 
 - Needs a GET route for items and Status in slice 2. mailaudit's Worker holds no token and writes no git, so this pattern has not run before.
 - Unknown: whether the saved wrangler login works, deploys from cloud or Windows, free-tier limits.
 
+- Owner, 2026-12-06 14:17 CST, typed in the lane's chat: on the Cloudflare Worker, "sure conceptually this is fine i'd say plenty of plannign is still needed and if we pick github/render/cloudflare/home-assistant it wont really matter in terms of the conceptual". Read as: the design is host-independent and the host stays open; no deploy is granted.
+- Code and data come from different refs. The page code (`skills/waiting-page/page.html`) is read from `stable`, which moves only on green, so a broken merge never reaches the owner's phone. Items, answers, receipts and the Status JSON are read from the record branch (`roadmap`). The Worker reads each ref; nothing is copied between them.
+
+### The whole loop (round 4 plan, 14:15 CST; refuter verdict revise, 14:20 CST)
+
+Scope widened by the Coordinator at 14:06 CST: this lane owns the page as one loop. The lucidity lane keeps item placement, parked lines and filters; the interface is the store fields `rank`, `group`/`groups`, `holds`, `stops`, `by`, `meta.parked`, `answers/park.*` and the render functions in `page.html`. The data layer is the only boundary.
+
+- One store: the record branch's `waiting/` folder (it already holds the data and the Stop checks read it). Session-written records are written by the page writer. Owner-written records (answers, asks, park, mark read) go to the private mailbox, committed by the GitHub App bot. The Worker merges them by id on read. Departs from the host record's pages ref for items. A write is a commit, so the copy lag (up to 8 h, owner-visible today) and `export_check` go away.
+- KEPT: page screen (`page.html`); item guard rules (`question_form.*_hit`), moved to run inside the writer; `page_link_check`; receipts; `--items`, `--parked`, kept-answer logic (`stale_pages.py`); `page_grant` routing.
+- REPLACED: data layer (`window.claude.use("db")`, `page.html:3473-3490`) by the same calls over Worker GET and POST, polling about every 30 s (ruling `own-565-a-poll-30s`); the export (`export_page.py`) by a store writer that commits, with a ref-tip check in place of `if_version`; the Send wake by `mail wait`; Undo by a Worker delete of the open mail; the inbox page proof and `page_note` capture by `mail take`; `page_grant` by a mail-and-record-branch reader that counts an answer only when the App bot committed it; the roadmap block by a Status JSON file.
+- RETIRED: `export_check` (`hooks/feedback_guard.py`), the page-built stamp and stale-publish guard, the `ArtifactData`/`ArtifactComments` watch, comments and the "Awaiting reply: N" report (Departs from: comments and that report go; the owner's free text uses the Ask box). The per-account links registry stays for other artifacts.
+- Slice 0, the loop fix, needs no new host. `feedback_guard.page_problem` (`:974-984`) blocks because `filed_numbers` (`:757-803`) greps the current tree, and the export deletes closed items (`export_page.py` `closed_sightings`, `:715`). Fix: filed means the tree holds n, or a commit since the owner's message touched item n (`git log --name-status`, with `commit^:path` for a delete). A closed item then clears its feedback line with no hand-made `[closed]` mark. Known limit: a closed item the copy never held gets no commit and still loops, unless the export copies it once. Check: remold the existing `page_problem` case, red on a replay of item 398.
+- The guard that refuses a session write to `waiting/answers/**` is ruled (`own-565-a-poll-30s`) and not built. The new guard that refuses a hand-made commit to `waiting/` is its one home, with its grounds: commit 2c1a483799 was made by hand.
+- `DELETE:` commits are ruled and not followed: `origin/roadmap` has none. The writer applies the rule from slice 4.
+- Cost line for the store writer: one commit and one push per page write; the record branch takes about 50 to 60 commits a day; on a push collision it re-reads the tip and retries. Retry count and cost per write: unmeasured, set in slice 2.
+
 Kind: build
 Plan: docs/decisions/waiting-page-off-artifacts.md#the-ruling (all)
 Home: skills/waiting-page/page.html
