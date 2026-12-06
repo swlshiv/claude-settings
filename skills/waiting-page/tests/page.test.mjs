@@ -3327,6 +3327,37 @@ test("reopen: a reply to an option pick that asks nothing leaves the card in the
   }
 });
 
+// A task's note with no `done` asks back, so a reply newer than the note takes its card out of the Answered section into its tier.
+// A task answer has no choice: each record here is written by hand, and the note, `done` or `act` is all a case varies.
+test("reopen: a task's note with no done leaves the Answered section for its tier when the writer's reply is newer", async (t) => {
+  const it = { ...TASK, id: "reopen-task", n: 28, added: at(5), reply: "Use the other cable.", replied: REPLIED_AT }, other = mk("reopen-task-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], answers: { [it.id]: { item: it.id, n: it.n, at: ANSWERED_AT, note: "Plugged it in." } }, clock: LOAD_AT }); if (!page) return;
+  const section = await sectionOf(page, it);
+  assert.notEqual(section, "tier-answered", `No. ${it.n} is in the Answered section, though its note asks back and the writer's reply is newer`);
+  assert.ok(["tier-holds", "tier-due", "tier-calm"].includes(section), `No. ${it.n} is in no tier (${section}) after it leaves the Answered section`);
+  assert.equal(await card(page, it).locator(".ans").count(), 0, `No. ${it.n} shows an answered pill`);
+});
+
+// Controls, green on the old code: a task answer that asks nothing back keeps its card in the Answered section, whatever the reply.
+// Each control names one clause of the rule: `done`, the park act, and the old accepted pick note.
+test("reopen: a task answer marked done stays in the Answered section when the writer's reply is newer", async (t) => {
+  const it = { ...TASK, id: "reopen-task-done", n: 28, added: at(5), reply: "Use the other cable.", replied: REPLIED_AT }, other = mk("reopen-task-done-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], answers: { [it.id]: { item: it.id, n: it.n, at: ANSWERED_AT, done: true, note: "Plugged it in." } }, clock: LOAD_AT }); if (!page) return;
+  assert.equal(await sectionOf(page, it), "tier-answered", `No. ${it.n} left the Answered section, though its answer is marked done`);
+});
+
+test("reopen: a task's park answer stays in the Answered section when the writer's reply is newer", async (t) => {
+  const it = { ...TASK, id: "reopen-task-park", n: 28, added: at(5), reply: "Use the other cable.", replied: REPLIED_AT }, other = mk("reopen-task-park-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], answers: { [it.id]: { item: it.id, n: it.n, at: ANSWERED_AT, act: "park", note: "Wait for the cable." } }, clock: LOAD_AT }); if (!page) return;
+  assert.equal(await sectionOf(page, it), "tier-answered", `No. ${it.n} left the Answered section, though its answer is a park`);
+});
+
+test("reopen: a task's accepted-pick note stays in the Answered section when the writer's reply is newer", async (t) => {
+  const it = { ...TASK, id: "reopen-task-legacy", n: 28, added: at(5), reply: "Use the other cable.", replied: REPLIED_AT }, other = mk("reopen-task-legacy-o", 2, { added: NEW_ADDED });
+  const page = await open(t, { items: [it, other], answers: { [it.id]: { item: it.id, n: it.n, at: ANSWERED_AT, note: "accepted pick" } }, clock: LOAD_AT }); if (!page) return;
+  assert.equal(await sectionOf(page, it), "tier-answered", `No. ${it.n} left the Answered section, though its note is the old accepted pick`);
+});
+
 // The page says nothing waits on the owner whenever no tier holds an item, not only when the page holds no item at all. A page whose one
 // item is answered (it sits in the Answered section, no tier card) has no waiting item, so it shows the line.
 test("empty state: a page whose only item is answered shows 'Nothing on this page waits on you'", async (t) => {
