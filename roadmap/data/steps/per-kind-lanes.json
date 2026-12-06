@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T18:24:57-06:00",
+  "id": "per-kind-lanes",
+  "title": "Spawned lanes get the model, effort and label their kind calls for, and are archived on time",
+  "why": "Owner 18:21 CST Dec 5, approving pick b: \"approved this is really what i wanted, is like when doing a large session setup ie coordinator + lanes etc that the coordinator is properly spawning lanes at the right models/efforts and labeling it right and archiving them on time and if it's a trickling feed of work the lanes relabel themselves occassionally too as they go so they dont read super stale\"",
+  "source": "Sim Manager relay 18:22 CST Dec 5; the owner's words also read in its transcript. Ruled item own-747-role-layout.",
+  "note": "Pick b: the start guard reads the lane's kind (code, design, records) and pins model and effort per kind. Today one LANE_EFFORT pins every lane (hooks/shared_names.py, hooks/guard_rule9.py). PR 4375 (lanes high) stays the default until this lands. Related steps: lane-session-model-check, lane-title-slug, model-layout-to-table; ledger item merger-archives-lane. Not started."
+}

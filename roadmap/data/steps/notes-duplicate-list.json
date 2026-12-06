@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T18:24:57-06:00",
+  "id": "notes-duplicate-list",
+  "title": "At each merge a script lists likely duplicate notes for triage to merge or move",
+  "why": "Owner 18:17 CST Dec 5: notes stay fast, with no write-time gate.",
+  "source": "Sim Manager relay 18:22 CST Dec 5 (the owner's words, paraphrased by the relay).",
+  "note": "The script runs beside the merge tool's page step and only lists; triage merges or moves the notes. Prior work checked Dec 5: nothing compares text across note files. Related: notes-slug-unique (ready), notes-dedup (PR 2743, a one-time clean). Not started."
+}
