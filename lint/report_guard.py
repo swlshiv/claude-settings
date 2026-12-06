@@ -1841,8 +1841,9 @@ def _is_page_writer(path):
     """True when this session's own newest get_session record carries cs-build:triage: the triage session is the
     repo's page writer, whatever parent id its record names (guard_merge's one triage reader)."""
     _hooks_on_path()
-    from guard_merge import _own_role_proved as session_role_proved
-    return session_role_proved(path, PAGE_WRITER_ROLE)
+    from guard_merge import ROLE_TAG_PREFIX, _own_proved_tags
+    tags = _own_proved_tags(path)  # the page right still reads the tag: ruling 992a moves the merge and triage proofs to the lease, and the page right is a later step
+    return tags is not None and ROLE_TAG_PREFIX + PAGE_WRITER_ROLE in tags
 
 
 def _turn_acts(records, turn, acks):
