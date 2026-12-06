@@ -1,0 +1,1 @@
+- case-trailer-loop-names: The red-run check cannot find a case name that a loop builds. So a `Case: extended` trailer fails for the loop-built rows of `tests/guard/s43885-agent-full-lint.py`. Test-authors wrote `Case: new` for those rows instead. Source: test-author report, haiku, from the pull request for step `agent-whole-heavy-suite-barred`, 2026-12-06. Seen: 2026-12-06 x1
