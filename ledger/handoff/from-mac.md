@@ -1,3 +1,9 @@
+## #4410 merged 0cb0a4f3ac, 04:18 CST Dec 6 (Mac lane, Triage's PR)
+
+Rewrites the spawn-check decision to the owner's exempt-list ruling (docs only). Merged on a local lane-lint PASS (1994 s) because the proof head's CI run showed all-jobs-passed skipped.
+- Agents: Triage's; round 1 FAIL by reviewer haiku, fix check PASS by sonnet, as Triage reported.
+- Pace: 320 min from first commit (22:57 CST Dec 5) to merge. 22 agents ran in Triage's session in that window, at most 3 at once. 211 min with no agent running (the transcript covers until 03:59 CST; the last 18 min are not counted; reason not read). Load-brake refusals: none.
+
 ## #4408 merged b896a846e3, 01:58 CST Dec 6 (Mac lane, Triage's PR)
 
 Records: the page writer is whoever holds the triage lease (the owner's one-lease ruling; glossary, lease, session-tiers and skill records; docs only). Merged on a local lane-lint PASS (2631 s) because the proof head's CI run showed all-jobs-passed skipped.
