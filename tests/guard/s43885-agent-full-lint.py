@@ -15,8 +15,10 @@ FAMILY = "agent-full-lint"
 # Block E: the same rule refuses an agent's whole-file run of a HEAVY suite (the HEAVY dict of
 # .github/scripts/touched-tests.py): hooks/test_guard.py, merge/test_merge.py, janitor/test_sweep.py and
 # hooks/test_install_src.sh. A run passes when its command segment names a narrowing: GUARD_FAMILY or MUTATE_ONLY for
-# hooks/test_guard.py, a class or a test for the unittest suites, a case or --list for the shell suite. A shard
-# (GUARD_SHARD, INSTALL_SRC_SHARD) is a slice of the whole, so it is no narrowing. The refusal's reason may not name
+# hooks/test_guard.py, a class or a test for the unittest suites, a case or --list for the shell suite. An earlier
+# segment that exports the word counts too, `export GUARD_FAMILY=stream && ...`, but a bare assignment does not. A shard
+# (GUARD_SHARD, INSTALL_SRC_SHARD) is a slice of the whole, so it is no narrowing. The suite is the file the run names, so a
+# cd before the run changes nothing. The refusal's reason may not name
 # hooks/test_guard.py, since FORBIDDEN_IN_A_REASON holds guard.py. A section file under tests/guard/ has no case: it has
 # no main block and names fixtures that other sections define, so it cannot run alone.
 #
@@ -112,10 +114,11 @@ for _label, _tool, _command in AL_AGENT_ALLOWED:
 SUITE_GUARD = ("GUARD_FAMILY",)              # the reason names the family filter
 SUITE_CLASS = (("class", "case"),)           # any-of: a class or a test name
 SUITE_CASE = ("case",)                       # the shell suite narrows to a case name
+SUITE_GUARD_PS = SUITE_GUARD + ("$env:GUARD_FAMILY",)   # the remedy also names the PowerShell form of the env word
 
 # A run the rule refuses from an agent: (label, tool, command, background, the fragments its reason must carry).
 AL_SUITE_FORMS = (
-    ("hooks/test_guard.py by python3", "Bash", "python3 hooks/test_guard.py", False, SUITE_GUARD),
+    ("hooks/test_guard.py by python3", "Bash", "python3 hooks/test_guard.py", False, SUITE_GUARD_PS),
     ("hooks/test_guard.py by python", "Bash", "python hooks/test_guard.py", False, SUITE_GUARD),
     ("hooks/test_guard.py by py", "Bash", "py hooks/test_guard.py", False, SUITE_GUARD),
     ("hooks/test_guard.py by a backslash path", "PowerShell", "python3 hooks\\test_guard.py", False, SUITE_GUARD),
@@ -137,6 +140,23 @@ AL_SUITE_FORMS = (
     ("hooks/test_install_src.sh by bash", "Bash", "bash hooks/test_install_src.sh", False, SUITE_CASE),
     ("hooks/test_install_src.sh with only a shard set", "Bash", "INSTALL_SRC_SHARD=1/2 sh hooks/test_install_src.sh", False,
      SUITE_CASE),
+    # A cd before the run changes nothing: the suite is the file the run names, wherever the cd went.
+    ("hooks/test_guard.py after a cd into its folder", "Bash", "cd hooks && python3 test_guard.py", False, SUITE_GUARD),
+    ("merge/test_merge.py after a cd into its folder", "Bash", "cd merge && python3 test_merge.py", False, SUITE_CLASS),
+    ("janitor/test_sweep.py after a cd into its folder", "Bash", "cd janitor && python3 test_sweep.py", False, SUITE_CLASS),
+    ("hooks/test_guard.py after a cd into its folder, then an echo", "Bash", "cd hooks && python3 test_guard.py; echo done", False,
+     SUITE_GUARD),
+    # An export in an earlier segment reaches the suite's process; a shard or another variable does not narrow it.
+    ("hooks/test_guard.py with GUARD_SHARD exported in another segment", "Bash", "export GUARD_SHARD=1 && python3 hooks/test_guard.py",
+     False, SUITE_GUARD),
+    ("hooks/test_guard.py with another variable exported in another segment", "Bash", "export OTHER=1 && python3 hooks/test_guard.py",
+     False, SUITE_GUARD),
+    # A bare assignment sets a shell variable, which the suite's process does not inherit.
+    ("hooks/test_guard.py with a bare shell variable set in another segment", "Bash", "GUARD_FAMILY=stream; python3 hooks/test_guard.py",
+     False, SUITE_GUARD),
+    # A quoted word that reads as an export is text, and runs nothing.
+    ("hooks/test_guard.py after a quoted export that is no export", "Bash", 'echo "export GUARD_FAMILY=stream" && python3 hooks/test_guard.py',
+     False, SUITE_GUARD),
 )
 
 # A run that names its narrowing, and text that only names a suite. Each is allowed from an agent.
@@ -164,6 +184,16 @@ AL_SUITE_ALLOWED = (
     ("a PowerShell string that names the suite", "PowerShell", 'Write-Output "python3 hooks/test_guard.py"'),
     ("a cat of the suite file", "Bash", "cat hooks/test_guard.py"),
     ("a git diff of the suite file", "Bash", "git diff -- hooks/test_guard.py"),
+    # A narrowing reached through a cd into the suite's folder, or through an export or a PowerShell assignment in an earlier segment.
+    ("hooks/test_guard.py narrowed by GUARD_FAMILY after a cd into its folder", "Bash", "cd hooks && GUARD_FAMILY=stream python3 test_guard.py"),
+    ("hooks/test_other.py after a cd into its folder, a name that is no heavy suite", "Bash", "cd hooks && python3 test_other.py"),
+    ("merge/test_merge.py narrowed to a class after a cd into its folder", "Bash", "cd merge && python3 test_merge.py SomeClass"),
+    ("hooks/test_guard.py narrowed by an exported GUARD_FAMILY in another segment", "Bash",
+     "export GUARD_FAMILY=stream && python3 hooks/test_guard.py"),
+    ("hooks/test_guard.py narrowed by an exported MUTATE_ONLY in another segment", "Bash",
+     "export MUTATE_ONLY=check-tail; python3 hooks/test_guard.py"),
+    ("hooks/test_guard.py narrowed by a PowerShell env assignment in another segment", "PowerShell",
+     "$env:GUARD_FAMILY='stream'; python3 hooks/test_guard.py"),
 )
 
 
