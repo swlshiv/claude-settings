@@ -74,7 +74,7 @@ Roles covers the session roles: coordinator, triage, batch runner, consultant, l
 <!-- concept-rulings:begin -->
 Built from store commit 7238898306cec8ff273162807d326b759d0cb617
 
-Built from records commit f2f0dd397a7ba5a1a8e50233a8a3d07e08fbe750
+Built from records commit 6883cac70770a236f5aaf2b2f94d3e50322cdbc0
 
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
 - owner, 2026-11-16T12:58:00-06:00: `"No now everyone merges message consultant, ensure it gives you the shpeal, and then spread the message to your lanes"` — store own-everyone-merges, step rewrite-merge-decisions-for-lane-merge
