@@ -112,7 +112,7 @@ GitHub, so the publisher reads them just before the build and passes one file:
   requests closed in the last 14 days whose base is the default branch, each with its head ref (`branch`), head sha
   (`head`), GitHub's `merged` flag and, for a pull closed as replaced, `replacedBy` (the replacing pull's number). A merged pull also
   carries `title`, `mergedAt` (GitHub's `merged_at`, an ISO time with a zone) and optionally `url` (https): the Recently landed list
-  draws them. A merged row with none of them still lists, as "title not read" or under "Merge time not read". Triage's live-file brief must fill it; see "A merge marks a step".
+  draws them. A merged row missing `title` or `mergedAt` still lists, with that part "unknown" ("title not read", or under "Merge time not read"), and sorts last, never skipped. Triage's live-file brief must fill it; see "A merge marks a step".
 - `sessions`: `list_sessions`, every page, each row copied as it comes with only these fields.
   `status_bucket` is the bucket list_sessions returns (`SESSION_STATUS_BUCKET_WORKING`, `_BLOCKED`, `_REVIEW_READY`, `_COMPLETED`, `_FAILED`);
   it is optional, and a row without it reads as not completed. The upkeep list reads the rows for steps
@@ -149,7 +149,7 @@ the log of `origin/main` (`--main-branch` names another). It marks each named op
 closes it, from the upkeep list. A trailer that names no step is listed there too.
 
 A step has also landed when the live file's `landedPulls` holds a row for it. The row is
-`{"number": int, "branch": str, "head"?: sha, "merged"?: bool}`. It counts when its branch is the step id or
+`{"number": int, "branch": str, "head"?: sha, "merged"?: bool, "title"?: str, "mergedAt"?: iso}`. It counts when its branch is the step id or
 `lane/<id>`, the step is open, and one more test holds. Either `merged` is JSON true, or `head` (7-64 hex) is an
 ancestor of main (`git merge-base --is-ancestor`). The row has no base field, so `merged: true` means merged into
 main. The build marks that step "Landed in #N" with the row's number. With no main ref in the checkout, nothing
@@ -159,7 +159,7 @@ in `skipped` when it is not an object, its `number` is not an int, or its `branc
 `merged` is present and not a JSON bool is skipped too. Each skipped row, and a `landedPulls` that is not a list, makes the stale-step and
 pull readings `unknown (<n> landedPulls rows skipped)`. The publisher (triage) must fill `landedPulls` from
 GitHub. It lists the closed pull requests of the last 14 days whose base is the default branch, each with its head
-ref, head sha and merged flag. That filter makes `merged: true` mean merged into main. A merge
+ref, head sha and merged flag, and on a merged pull its `title` and `mergedAt` (the Recently landed list reads them; a row missing either lists "unknown" and sorts last). That filter makes `merged: true` mean merged into main. A merge
 that drops the `Step:` trailer, or a lane that closes its pull unmerged, then still reads right.
 
 A row may also carry `replacedBy`, the number of the pull that replaced it. Triage writes it on a closed row whose `merged`
