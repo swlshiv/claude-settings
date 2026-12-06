@@ -36,7 +36,7 @@ Homes are remolded, not added: Read A in `lint/search_claims.py` behind `bin/ite
 | S5 `grant-asks-read-claude-md` | Record the ruling `own-fact-fix-needs-no-grant`; `past_rulings` reads CLAUDE.md rule sentences and Standing grants bullets (ruling 5) | the 13:13 and 13:47 CST over-asks | one file read inside a call that already runs; measure rank among about 1,700 candidates |
 | S7 `question-reaches-writer` | A box from a non-writer session is refused unless the same turn sends the question to the page writer or the parent; calls `page_writer_id` (`lint/_transcript.py`), adds no resolver | two lanes missed it at 13:55 and 13:57 CST | no process; reads the transcript at the box |
 
-Left to existing steps, not slices here: tool pins wired into CI (steps `tool-pins-wiring`, `pr-3968-tool-pins-run-the`); `bin/ci-job` has one writer at a time, in the order draft PR 3551, then the tool-pins step, then `ci-job-runs-remote-cites`. Whether the question vetting checks that Goal, Gain and Lose are true is step `option-cost-read-from-code`.
+Left to existing steps, not slices here: tool pins wired into CI (steps `tool-pins-wiring`, `pr-3968-tool-pins-run-the`); `bin/ci-job` has one writer at a time, in the order the tool-pins step, then `ci-job-runs-remote-cites` (draft PR 3551 was closed on the owner's page pick, item 1007). Whether the question vetting checks that Goal, Gain and Lose are true is step `option-cost-read-from-code`.
 
 ## Open (the owner's word needed)
 
