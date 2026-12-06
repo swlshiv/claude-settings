@@ -259,6 +259,16 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
             self.assertIn(str(LIMIT + 1), extra[0], "the notice does not state the count: %r" % extra[0])
             self.assertRegex(extra[0], NOTICE, "the notice does not name agent worktrees: %r" % extra[0])
 
+    def outside_a_git_tree(self):
+        """A folder under the run root that is no git tree. The probe proves it, or the case tests nothing."""
+        outside = os.path.join(self.root, "outside")
+        os.makedirs(outside)
+        probe = subprocess.run([VCS, "-C", outside, "rev-parse", "--show-toplevel"], capture_output=True,
+                               text=True, timeout=60)
+        self.assertNotEqual(probe.returncode, 0, "the folder is inside a git tree, so the case tests nothing: %r"
+                            % outside)
+        return outside
+
     def kill_group(self, proc):
         """Kills the process group a case started with start_new_session, so no shim sleep outlives the case."""
         try:
@@ -321,16 +331,6 @@ class SessionStartTierLineTests(SessionStartAgentWorktreeNoticeTests):
 
     def role_lines(self, lines):
         return [line for line in lines if line.startswith("session tier:")]
-
-    def outside_a_git_tree(self):
-        """A folder under the run root that is no git tree. The probe proves it, or the case tests nothing."""
-        outside = os.path.join(self.root, "outside")
-        os.makedirs(outside)
-        probe = subprocess.run([VCS, "-C", outside, "rev-parse", "--show-toplevel"], capture_output=True,
-                               text=True, timeout=60)
-        self.assertNotEqual(probe.returncode, 0, "the folder is inside a git tree, so the case tests nothing: %r"
-                            % outside)
-        return outside
 
     def test_cloud_prints_the_tier_line_once_right_after_the_checkout_line(self):
         expected = hook_role_line()
@@ -3830,8 +3830,8 @@ class SessionStartMainRefTests(SessionStartAgentWorktreeNoticeTests):
                          % [(pid, process_command(pid)) for pid in left])
 
     def test_a_session_start_leaves_no_file_in_the_temp_dir(self):
-        """The temp folder stays empty after session start, files and folders both: a clean run, and a run whose main-ref check
-        the watchdog kills. Each run has its own TMPDIR. The main-ref step makes a stderr file, removes it, and keeps its path
+        """The temp folder stays empty after session start, files and folders both: a clean run, a run whose main-ref check
+        the watchdog kills, and a run outside any git tree, which makes no temp call at all. Each run has its own TMPDIR. The main-ref step makes a stderr file, removes it, and keeps its path
         in a variable set by a prefix assignment. In sh's POSIX mode that assignment outlives the function call, so each later
         git call in the hook recreates the file. macOS mktemp ignores TMPDIR, so the shim sets the folder in its template."""
         for label, hung in (("clean", False), ("watchdog-kills-check", True)):
@@ -3857,6 +3857,18 @@ class SessionStartMainRefTests(SessionStartAgentWorktreeNoticeTests):
                 self.assertTrue(log_lines(log), "scope: the hook made no temp file, so the folder check proves nothing")
                 left = temp_leftovers(tmpdir)
                 self.assertEqual(left, [], "session start left %d path(s) in the temp folder: %r" % (len(left), left))
+        with self.subTest(run="outside-git"):
+            # Outside any git tree the hook must stop before it makes a temp file: no mktemp call, so no folder either.
+            outside = self.outside_a_git_tree()
+            tmpdir = tempfile.mkdtemp(prefix="tmpdir-", dir=self.root)
+            folder, log = self.mktemp_shim("temp-outside-git", tmpdir)
+            code, text, err = self.run_as(outside, path_dir=folder, tmpdir=tmpdir)
+            self.assertEqual(code, 0, "the hook exited %d outside git" % code)
+            calls = log_lines(log)
+            self.assertEqual(calls, [], "a session start outside a git tree made %d mktemp call(s): %r" % (len(calls), calls))
+            left = temp_leftovers(tmpdir)
+            self.assertEqual(left, [], "a session start outside a git tree left %d path(s) in the temp folder: %r"
+                             % (len(left), left))
 
     @unittest.skipIf(os.name == "nt", "the hung installer is a POSIX sh script in its own process group")
     def test_a_hung_check_does_not_hold_session_start(self):
