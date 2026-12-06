@@ -8,7 +8,7 @@ He then added: "approved / windows will then just have the few items it needs to
 
 Owner, 18:16 CST Dec 5, 2026: he typed "yes correct approved" to this option. The Sim Manager session relayed it at 18:28 CST. The option, word for word: "a (recommended): the gripes sheet ports to triage as well. Gripes become steps, or notes and debts, and the sheet is archived. Then PR 4347 closes unmerged, with its branch archived. Gain: no sheet left behind, and one store. Lose: Windows loses its gripes log, so gripes reach triage by mail."
 
-Sim Manager's reading of 18:16, file not named by owner: every gripes file on the ledger. The open gripes port as open-work rows. `ledger/claude-settings-gripes-owner-decisions.md` ports too: each settled entry gets its ruling home, and each unsure one becomes a waiting-page item. Then that file is archived with the ledger. Not built.
+Sim Manager's reading of 18:16, file not named by owner: every gripes file on the ledger. The open gripes port as open-work rows. `ledger/claude-settings-gripes-owner-decisions.md` ports too: each settled entry gets its ruling home, and each unsure one becomes a waiting-page item. Then that file is archived with the ledger. Not built. Clash, not settled: decision `gripe-solved-by-noncompliance` says: "The finding stays in the owner-decisions file." The clash goes to the owner on the waiting page.
 
 ## Scope
 
@@ -25,7 +25,7 @@ The open sheet and the done sheet: `ledger/claude-settings-open-work.md` and `le
 
 ## Status
 
-Not built. There is no port yet. PR 4347 (branch `ledger-push-timely`) closed unmerged at 18:25 CST Dec 5, 2026, after its branch was archived as `archive/ledger-push-timely` (e0fcf7169f). Until the port lands, the sheets and the rules that read them stay as their records say: decision `gripe-loop`, decision `check-before-add` and decision `search-claim-matches-search`. The Sim Manager's and Windows' archive plan is not an owner ruling. It is in note `windows-archive-plan`.
+Not built. There is no port yet. PR 4347 (branch `ledger-push-timely`) closed unmerged at 18:25 CST Dec 5, 2026, after its branch was archived as `archive/ledger-push-timely` (e0fcf7169f). Until the port lands, the sheets and the rules that read them stay as their records say: decision `gripe-loop`, decision `check-before-add` and decision `search-claim-matches-search`. The Sim Manager's and Windows' archive plan is not an owner ruling. It is in note `windows-archive-plan`. Hold, proposed by this session and not an owner ruling: the owner-decisions sheet is not archived until the owner answers the clash above.
 
 ## Open point
 
