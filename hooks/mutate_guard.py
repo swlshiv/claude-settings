@@ -3494,8 +3494,8 @@ MUTATIONS = [
      '    walk = _git(root, "rev-list", "--parents", destination + ".." + source, "--")', "guard",
      "roadmap-one-writer handoff: a lane cut from an unpushed local roadmap is refused"),
     ("roadmap-one-writer handoff: the lane tag is not checked, so a coordinator's push may hand off a lane's slug",
-     '            if (tags is not None and LANE_TAG in tags and len(destinations) == 1 and root',
-     '            if (tags is not None and len(destinations) == 1 and root', "guard",
+     '            lane = tags is not None and LANE_TAG in tags',
+     '            lane = tags is not None', "guard",
      "roadmap-one-writer handoff: a coordinator's push of a handoff is refused"),
     # RULE simulator-boot-bypass (decision sim-test-is-the-one-boot-path, ruling 4). Each mutant breaks one arm.
     ("simulator-boot-bypass: a raw simctl boot is never read",
