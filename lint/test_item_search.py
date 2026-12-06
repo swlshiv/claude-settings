@@ -37,6 +37,8 @@ sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  the commit-signing opt-out, imported before any fixture that commits (one home)
 import _test_temp  # noqa: E402  the run folder of this run, swept of old siblings (lint/_test_temp.py)
 import search_claims  # noqa: E402  the guard's reader of an item-search call's words (`_item_words`)
+sys.path.insert(0, search_claims.HOOKS_DIR)
+import guard_core  # noqa: E402  the one quote-aware segment cutter; the reader's tokens come from it (`_tokens`)
 
 TOOL = os.path.join(HERE, "..", "bin", "item-search")
 RUN = _test_temp.run_folder()
@@ -390,12 +392,47 @@ class ItemSearchTests(unittest.TestCase):
         self.assertEqual(len(hits), len(set(hits)), "a hit line is printed twice: %s" % hits)
 
 
+def item_words(command):
+    """The words the guard reads from one shell command, read as its caller reads it: the tokens, then `_item_words`."""
+    return search_claims._item_words(search_claims._tokens(command, guard_core))
+
+
 class InWordsTests(unittest.TestCase):
     def test_the_guard_reads_an_in_call_as_its_words_without_the_path(self):
         # Catches: the guard's reader of an item-search call (`_item_words`) that keeps the --in path as a word, so the
         # Search it makes carries the path's parts. The old reader keeps them, so this fails there on the words.
         words = search_claims._item_words(["bin/item-search", "--in", "ledger/x-open-work.md", "resume"])
         self.assertEqual(words, ["resume"], "the guard reads the --in path as a search word: %r" % (words,))
+        # Catches: a shell redirect (`2>&1`, `>`, `2>`, `>/dev/null`) read as a search word, with the file it points at, so
+        # a none is judged on words the call never searched. The spaced rows pin the target too: /dev/null is no word.
+        for tokens in (
+                ["bin/item-search", "--in", "tests", "foo", "2>&1"],
+                ["bin/item-search", "--in", "tests", "foo", ">", "/dev/null"],
+                ["bin/item-search", "--in", "tests", "foo", "2>", "/dev/null"],
+                ["bin/item-search", "--in", "tests", "foo", ">/dev/null"],
+                ["bin/item-search", "--in", "tests", "foo", "2>/dev/null"]):
+            with self.subTest(tokens=tokens):
+                words = search_claims._item_words(tokens)
+                self.assertEqual(words, ["foo"], "a redirect read as a search word of %r: %r" % (tokens, words))
+        # Catches: a quoted `">"`, `">=3"` or `'2>&1'` argv token read as a shell redirect. The reader then drops the token,
+        # and for `>` the next real word too, so a none is judged on fewer words than the call searched. The shell takes off
+        # the quotes, so the token is a word the call searches. The commands are strings, since the quotes are the point.
+        for command, words in (
+                ("bin/item-search --in tests '>' foo", [">", "foo"]),
+                ('bin/item-search --in tests ">=3" foo', [">=3", "foo"]),
+                ("bin/item-search --in tests '2>&1'", ["2>&1"])):
+            with self.subTest(command=command):
+                got = item_words(command)
+                self.assertEqual(got, words, "a quoted token read as a redirect, so the search words lose it: %r" % (got,))
+        # The control beside those rows: unquoted, `>`, `>=3` and `2>&1` stay redirects. A bare `>` takes foo as its target.
+        for command, words in (
+                ("bin/item-search --in tests > foo", []),
+                ("bin/item-search --in tests foo >=3", ["foo"]),
+                ("bin/item-search --in tests >=3 foo", ["foo"]),
+                ("bin/item-search --in tests foo 2>&1", ["foo"])):
+            with self.subTest(command=command):
+                got = item_words(command)
+                self.assertEqual(got, words, "an unquoted redirect read as a search word, or its target read as one: %r" % (got,))
 
 
 if __name__ == "__main__":
