@@ -1,12 +1,12 @@
 {
   "repo": "swlshiv/claude-settings",
-  "phase": "low",
+  "phase": "next",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-05T18:53:30-06:00",
+  "updatedAt": "2026-12-05T19:31:30-06:00",
   "id": "slug-limit-says-file-name",
-  "title": "The slug rule says what the lint measures: the whole file name without .md",
-  "why": "Rule git-slug-then-claim-number says a slug of 32 characters or fewer, but the lint measures the file name, so a numbered record with a 30-character slug fails.",
-  "source": "Sim Manager relay 18:53 CST Dec 5, from banchi PR 1193 (Banchi Coordinator consult).",
-  "note": "Read on origin/main: lint/check_record_slugs.py `too_long` measures the basename minus `.md`, number prefix included, for added files only (MAX 32; the UI crops long names). The banchi case (a D<n>- file with a 30-character slug) is relayed, not rechecked. Proposed fix: reword the rule to say file name. Rule text, so it needs a reviewer. Not started."
+  "title": "A record name that passes at authoring still passes after the merge tool claims its number",
+  "why": "The name limit counts the whole file name, and the claim can lengthen it: in banchi a claimed head failed the name check.",
+  "source": "Sim Manager relays 18:53 and 19:31 CST Dec 5, from banchi PR 1193 (Banchi Coordinator).",
+  "note": "Incident (relayed, not rechecked): banchi run 47592446647, the claim renamed `_compliance-rewrite-drops-marks.md` (31 characters) to `129-compliance-rewrite-drops-marks.md` (37) and check_record_slugs failed. Read on origin/main: lint/check_record_slugs.py `too_long` measures the basename minus `.md`, number prefix included, added files only (MAX 32), while rule git-slug-then-claim-number says 'slug'. Sim Manager's lean, for every repo alike: (1) the claim checks each final name against the limit and refuses before it pushes; (2) check_record_slugs, at authoring, counts the slug plus the longest prefix the claim could add. Also reword the rule to say file name (rule text, needs a reviewer). Merge tool and check changes: review rounds apply. Not started."
 }
