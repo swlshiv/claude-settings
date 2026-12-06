@@ -3163,6 +3163,10 @@ MUTATIONS = [
     # in take(). A mutant that never returns it leaves every granted refusal standing, so the lift cases must go red.
     ("in service take: a granted lift is never returned, so a granted refusal stands",
      'return SERVICE', 'pass', "override", "in service: a grant lifts its rule's refusal"),
+    # THE VETO AT TAKE (hooks/override.py in_service). A rule in SERVICE_NEVER is covered by no grant, so a guard.py grant
+    # never lifts the handoff and pre-compact family. A mutant that never reads the veto lets the grant lift those refusals.
+    ("in service take: the SERVICE_NEVER veto is never read, so a guard.py grant lifts a handoff-family refusal",
+     'rule.lower() in SERVICE_NEVER', 'False', "override", "in service: a guard.py grant lifts no handoff"),
     # THE VETO AND THE TAKE (decision owner-override). never_lifted names the acts an override may not lift, and
     # override.take reads the one-act override. A mutant that lifts a never-lifted act, or reads no override, must go red.
     ("never-lifted: a shell kill of pid 1 is liftable, so an override reaches it",
