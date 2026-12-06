@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T18:28:30-06:00",
+  "id": "roadmap-push-owed",
+  "title": "A roadmap edit that is not pushed and published is named as owed",
+  "why": "PR 4347 closed on the owner's word; it watched only the old ledger sheets. Its failure moves with the list: a list edited and not pushed, so the owner sees stale work. The page updates only when someone rebuilds and publishes it.",
+  "source": "Mac lane 18:28 CST Dec 5. The owner asked about it at 18:27 CST (relayed).",
+  "note": "A narrow search of hooks, lint, bin and decisions found no check on main for an unpushed roadmap edit (the relay's search, not rechecked). Reusable branch: archive/ledger-push-timely at e0fcf7169f. The owner's 3-hour limit of 18:06 was for the old sheets; whether it carries over is not ruled. Related: status-tab-three-lists. Not started."
+}
