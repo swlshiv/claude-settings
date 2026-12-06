@@ -233,8 +233,10 @@ def suites_for(files):
     import subprocess
     suites, unknown = set(), []
     for path in files:
+        # No timeout here: each caller bounds the run (the printer's test runs the CLI with timeout=60; an agent's
+        # shell tool has its own cut-off), and a pinned number would only guess at the machine's speed.
         done = subprocess.run([sys.executable, os.path.join(ROOT, "hooks", "mutate_guard.py"), "--tests-for", path],
-                              capture_output=True, text=True, cwd=ROOT, timeout=120)
+                              capture_output=True, text=True, cwd=ROOT)
         lines = [l.strip() for l in done.stdout.splitlines() if l.strip()]
         if done.returncode != 0 or any(l.startswith("ERROR") for l in lines):
             unknown.append("unknown (suites for %s)" % path)
