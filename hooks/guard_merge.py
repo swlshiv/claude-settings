@@ -1333,7 +1333,7 @@ OCTOPUS_PUSH_STALE = (" The remote's tracking refs could not be refreshed, so a 
 # names no path, so no trailer excuses it and an empty commit cannot clear it: only rewording its own message can.
 DROPS_LINES_PUSH_REASON = (
     "Rule (Git, drops-lines-trailer; decision silent-undo-check-design): this push would send a commit with a Drops-lines line git does not read. "
-    "{hint} The silent-undo check reads only a trailer, so that line excuses nothing, and the check fails in CI. Remedy: {remedy} Retry the push."
+    "{hint} The silent-undo check reads only a trailer, so that line excuses nothing, and the silent-undo check may fail in CI. Remedy: {remedy} Retry the push."
 )
 DROPS_LINES_EMPTY_COMMIT_FIX = (
     "add one empty commit (`git commit --allow-empty`) whose message is a subject, then one last paragraph holding the Drops-lines line "
@@ -1733,12 +1733,21 @@ def _unjudged_slot(virtual, args):
         virtual["tip"] = (False, [])
 
 
+def _is_here_string(text):
+    """True for a PowerShell here-string message: `guard_core.segment_tokens` reads `@'`...`'@` as one token that starts and
+    ends with `@` and holds a newline, so the delimiters are still in the text and the last paragraph is not the message's."""
+    return text[:1] == text[-1:] == "@" and "\n" in text
+
+
 def _note_drops_commit(virtual, args, bodies):
     """Records a `git commit` of this call in `virtual` through `_note_commit`, the red-run tracker. A message the guard
-    cannot read (`_commit_message`, or an `-m` with a `$` or a backtick but no heredoc body, which is a substitution) leaves
-    that commit unjudged, and no other commit of the call."""
+    cannot read (`_commit_message`, an `-m` with a `$` or a backtick but no heredoc body, which is a substitution, or a
+    PowerShell here-string) leaves that commit unjudged, and no other commit of the call. Only this path reads a here-string
+    as unreadable: red-run's `_commit_red_run` keeps its own read of the message."""
     readable, message = _commit_message(args, bodies)
     if readable and message is not None and not bodies and set(message) & set("$`"):
+        readable = False
+    if readable and any(_is_here_string(paragraph) for paragraph in _commit_paragraphs(args, bodies) or ()):
         readable = False
     if readable:
         _note_commit(virtual, args, [], bodies)

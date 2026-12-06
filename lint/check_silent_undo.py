@@ -197,7 +197,7 @@ def allowed(cwd, rng, pr_body=""):
 def excuses(trailer_lines, pr_body=""):
     """The {path: reason} that allowed() returns, from the trailer values of the range's commits (newest commit first,
     so the oldest reason for a path is the one kept) and the PR body."""
-    body = re.findall(r"^" + TRAILER + r":(.*)$", last_paragraph(pr_body), re.I | re.M | re.ASCII)
+    body = KEY_LINE.findall(last_paragraph(pr_body))
     res = {}
     for line in list(trailer_lines) + body:
         m = PATH_REASON.match(line)
