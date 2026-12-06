@@ -69,6 +69,41 @@ ol("a multi item keyed a, b and c with a list pick is allowed", "allow", ol_item
 ol("a multi item keyed e2, a and c with a list pick is denied", "deny",
    ol_item(multi=True, options=ol_keyed("e2", "a", "c"), pick=["a", "c"]))
 
+# The claude-artifacts db tools write the same items as ArtifactData, under their own names. Each row below is the twin of an
+# ArtifactData row above: the same item, sent as a db_write (or db_str_replace) call with the captured shape, `slug` and `ops`,
+# each op's `path` `items/<doc id>` and its `data`. DB_PAGE is the slug the fixture's page registers. DB_UUID is the slug a real
+# Mac call carries, which no registry link holds: in a repo with a page it is that page (ruling mac-db-unknown-artifact-id).
+DB_PAGE = "pqpage"
+DB_UUID = "72d0bdb1-284a-4557-a80f-e8952f39d3b6"
+# A repo with a git folder and no waiting page: its items are judged by the none key alone (page_item_hit).
+OL_NOPAGE_REPO = os.path.join(ROOT, "ol-nopage")
+os.makedirs(os.path.join(OL_NOPAGE_REPO, ".git"), exist_ok=True)
+
+
+def ol_op(path, data, op="set", **extra):
+    """One op of a db call: its path, its data as the ArtifactData twin carries it (with_shown), and any extra field."""
+    return dict({"op": op, "path": path, "data": with_shown(data)}, **extra)
+
+
+def dbw(name, expected, slug, ops, cwd=PQ_REPO):
+    """One claude-artifacts db_write call, as the page writer sends it. The rule is named on a deny only."""
+    add("option letter keys: " + name, expected, "option-letter-keys" if expected == "deny" else None,
+        tool="mcp__claude-artifacts__db_write", cwd=cwd, slug=slug, ops=ops)
+
+
+dbw("a db_write set of items/letter-keys keyed e2, a and c is denied, on the page's slug", "deny", DB_PAGE,
+    [ol_op("items/" + OL_DOC, ol_item(options=ol_keyed("e2", "a", "c")))])
+dbw("the same set on the captured UUID slug, which no registry link holds, is denied as this repo's page", "deny", DB_UUID,
+    [ol_op("items/" + OL_DOC, ol_item(options=ol_keyed("e2", "a", "c")))])
+dbw("a db_write set keyed a, b and c on the captured UUID slug is allowed", "allow", DB_UUID,
+    [ol_op("items/" + OL_DOC, ol_item())])
+dbw("a rebuild batch of current open items, receipts beside an update with ifVersion, is allowed", "allow", DB_UUID,
+    [ol_op("receipts/" + OL_DOC, {"read": "2026-12-06T16:50:00Z"}),
+     ol_op("items/" + OL_DOC, ol_item(), op="update", ifVersion=7)])
+dbw("the same item keyed e2, a and c, on the UUID slug of a repo with no page, is allowed: no page judges it", "allow",
+    DB_UUID, [ol_op("items/" + OL_DOC, ol_item(options=ol_keyed("e2", "a", "c")))], cwd=OL_NOPAGE_REPO)
+dbw("an empty ops list is allowed", "allow", DB_UUID, [])
+
 # Item text: an option named by a letter-and-digit key, after option, options, pick or key.
 ol("a context that says option e2 is safer, keys a, b and c, is denied", "deny", ol_item(context="option e2 is safer"))
 ol("a context that says Option e2 with a capital is denied", "deny",
