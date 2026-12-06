@@ -9275,7 +9275,7 @@ for (const scheme of ["light", "dark"]) test(`a long lane slug and an unbroken r
 
 // The list of fields an item may carry is the page's own, in one JSON block, so a writer and a guard read it and the page warns by it.
 // The block is read from the loaded page, as a browser parses it.
-test("page.html carries one itemFields JSON block whose list holds reply, lastAnswer and lane and every field a fixture item has", async (t) => {
+test("page.html carries one itemFields JSON block whose list holds reply, lastAnswer, lane, rankWhy and alone and every field a fixture item has", async (t) => {
   const page = await open(t, { items: [DECISION] }); if (!page) return;
   const blocks = await page.evaluate(() => [...document.querySelectorAll("script#itemFields")].map((e) => ({ type: e.getAttribute("type"), text: e.textContent })));
   assert.equal(blocks.length, 1, 'page.html has no single <script type="application/json" id="itemFields">');
@@ -9283,7 +9283,7 @@ test("page.html carries one itemFields JSON block whose list holds reply, lastAn
   const list = JSON.parse(blocks[0].text);
   assert.ok(Array.isArray(list) && list.every((f) => typeof f === "string"), "itemFields is not a list of strings");
   assert.equal(new Set(list).size, list.length, "itemFields repeats a field");
-  for (const f of ["reply", "lastAnswer", "lane"]) assert.ok(list.includes(f), `itemFields lacks ${f}`);
+  for (const f of ["reply", "lastAnswer", "lane", "rankWhy", "alone"]) assert.ok(list.includes(f), `itemFields lacks ${f}`);
   for (const f of [...Object.keys(DECISION), ...Object.keys(TASK)]) assert.ok(list.includes(f), `itemFields lacks ${f}, a field the page reads today`);
 });
 
