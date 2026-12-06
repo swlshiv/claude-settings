@@ -46,6 +46,7 @@ import ruled_store  # noqa: E402  the one reader of the ruled store
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.append(os.path.join(ROOT, "hooks"))
 import _nowindow  # noqa: E402  the one home for starting a child process with no console window
+from guard_core import PRIOR_WORK_EXEMPT_ROLES  # noqa: E402  the one list of roles that name no prior work
 from shared_names import BRIEF_FIELDS, FIX_CHECK_MARKER, REVIEW_GUARD_MARKER  # noqa: E402  glossary-ok: the name is the code's own; the rename to fix verifier is not built
 
 TEMPLATE = os.path.join(HERE, "..", "templates", "brief.md")  # the one template
@@ -185,7 +186,6 @@ def build(slug, repo=".", ref=ruled_store.STORE_REF, topic=None, cap=None):
 # where the rest is the lane's own process.
 ROLE_AGENT = {"builder": "builder", "test-author": "test-author", "reviewer": "reviewer", "fix-verifier": "reviewer",
               "plan": "Plan", "explore": "Explore"}
-BUILD_ROLES = ("builder", "test-author")  # their brief needs a Prior work line
 ROUND_ROLES = ("builder", "reviewer")  # a brief for these may open with `Round N of 3`
 EXPLORE_FIELDS = ("Task", "Files", "Rulings", "Report cap")  # a read-only search has no failure classes or done check
 EXPLORE_DROPS = ("Fences:", "For test or merge changes")  # Task lines of a role that changes nothing
@@ -266,7 +266,7 @@ def role_markers(role, rnd, files):
 
 def role_task(body, role, prior_work):
     """The Task body for a role: the Prior work line filled from `prior_work`, else kept as the template's placeholder for
-    a build role (the guard refuses it, so the printer names the missing search), else left out; and the role's own line."""
+    a role the guard judges (every role but PRIOR_WORK_EXEMPT_ROLES; the guard refuses it, so the printer names the missing search), else left out; and the role's own line."""
     out = []
     for line in body.split("\n"):
         if role == "explore" and line.startswith(EXPLORE_DROPS):
@@ -275,7 +275,7 @@ def role_task(body, role, prior_work):
             out.append(line)
         elif prior_work:
             out.append("%s %s" % (PRIOR_WORK_PREFIX, prior_work))
-        elif role in BUILD_ROLES:
+        elif ROLE_AGENT[role].lower() not in PRIOR_WORK_EXEMPT_ROLES:
             out.append(line)
     if role in ROLE_TASK_LINE:
         out.append(ROLE_TASK_LINE[role])
