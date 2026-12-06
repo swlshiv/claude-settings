@@ -203,13 +203,13 @@ LOCAL_HANDOFF_ENV = {"CLAUDE_CODE_SESSION_ID": LT_SID}
 record_allow("roadmap-one-writer handoff: a local session with no tags pushes its own handoff from lane/<slug>, and is allowed",
              HANDOFF_PUSH, None, cwd=HANDOFF_REPO["modify-own"], env=LOCAL_HANDOFF_ENV, session=LT_SID, config=LT_EMPTY)
 
-# Triage keeps its full allow: none of these is read as a lane's handoff.
-record_allow("roadmap-one-writer handoff: triage's push of two files is allowed",
-             HANDOFF_PUSH, TRIAGE, cwd=HANDOFF_REPO["two-files"])
-record_allow("roadmap-one-writer handoff: triage's push of a delete is allowed",
-             HANDOFF_PUSH, TRIAGE, cwd=HANDOFF_REPO["delete-own"])
-record_allow("roadmap-one-writer handoff: triage's push of a file outside roadmap/ is allowed",
-             HANDOFF_PUSH, TRIAGE, cwd=HANDOFF_REPO["outside-roadmap"])
+# Triage's pushes are not a lane's handoff, and a triage tag is no proof: with no lease held, each push to roadmap is refused (ruling 992a).
+record_refuse("roadmap-one-writer handoff: triage's push of two files is refused without a lease (ruling 992a)",
+              HANDOFF_PUSH, TRIAGE, cwd=HANDOFF_REPO["two-files"])
+record_refuse("roadmap-one-writer handoff: triage's push of a delete is refused without a lease (ruling 992a)",
+              HANDOFF_PUSH, TRIAGE, cwd=HANDOFF_REPO["delete-own"])
+record_refuse("roadmap-one-writer handoff: triage's push of a file outside roadmap/ is refused without a lease (ruling 992a)",
+              HANDOFF_PUSH, TRIAGE, cwd=HANDOFF_REPO["outside-roadmap"])
 
 # A local session's push that is not its own handoff stays refused, as a cloud session's is.
 record_refuse("roadmap-one-writer handoff: a local session's push of another lane's handoff is refused",
