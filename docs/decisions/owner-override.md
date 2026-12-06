@@ -30,6 +30,8 @@ Incident, 2026-11-25 12:47 and 12:57 CST: the owner's typed `override` failed tw
 Owner, 2026-11-25 11:08 CST, question Q11 (grant design; the filed ruling is in the owner-decisions file, line 381):
 "if the agent knows what was denied, it should be able to say, grant me override for <guard/rule/etc here> and it keeps narorw in that sense?"
 
+The in service rulings, including the second half of question Q11, live in decision `in-service`.
+
 Owner, 2026-12-03 20:28 CST, relayed by Mac mail 53c55a17f87f:
 "override should moreso be scoped to the exact element its blocked and the override is offered for the targeted bypass of the specific blocker im encountering"
 
@@ -41,7 +43,7 @@ Owner, 2026-12-03 22:15 CST, typed on the Mac and relayed by Mac mail de3cb06585
 
 Orchestrator's call, not an owner grant:
 
-- An override covers only the session where the owner typed it.
+- An override covers only the session where the owner typed it. The in service state is the one exception (decision `in-service`).
 - A one-act override (blanket or for one rule) that nothing uses ends after 10 minutes (`ONCE_WINDOW`).
 - A bare number is minutes: `override 15` is 15 minutes. The units are `m` and `h`.
 - `override off` ends any override at once.

@@ -42,7 +42,7 @@ TOPIC = "thermostat"
 LANE_BRIEF = "Lane brief: %s. Topic: %s." % (SLUG, TOPIC)
 FULL_SLUG = "abcdefghijklmnopqrstuvwxyz012345"  # 32 characters, the longest slug the Git rule allows
 # The literal copies a helper or a check must not hold: the values of shared_names' constants, read by prefix or whole.
-LANE_EFFORT_VALUE = "medium"
+LANE_EFFORT_VALUE = "high"
 LANE_MODEL_VALUE = "sonnet"
 TAG_PREFIXES = ("cs-build:", "cs-repo:", "cs-topic:", "cs-step:")
 LANE_BRIEF_VALUE = "Lane brief:"
@@ -194,7 +194,7 @@ class RecipeDetector(unittest.TestCase):
     """The detector is a check of its own: it must flag a recipe and pass a pointer, or the template cases prove nothing."""
 
     def test_the_detector_flags_the_title_form_and_passes_a_pointer(self):
-        recipe = "It starts each lane with `model` and `source_url` (the repo), effort `medium` and `title` `Lane <branch slug>: <task>`."
+        recipe = "It starts each lane with `model` and `source_url` (the repo), effort `high` and `title` `Lane <branch slug>: <task>`."
         pointer = "It starts each lane with `bin/lane-start`, which prints the start's fields."
         self.assertTrue(recipe_markers(recipe), "the detector passes a lane start that names its title form and effort")
         self.assertEqual(recipe_markers(pointer), [], "the detector flags a pointer to the helper as a recipe")
@@ -398,9 +398,9 @@ class SharedConstants(unittest.TestCase):
                 return str_value(value)
         return None
 
-    def test_shared_names_defines_lane_effort_as_medium(self):
+    def test_shared_names_defines_lane_effort_as_high(self):
         self.assertEqual(self.shared_value("LANE_EFFORT"), LANE_EFFORT_VALUE,
-                         "hooks/shared_names.py defines no LANE_EFFORT of medium, so the helper and the guard share none")
+                         "hooks/shared_names.py defines no LANE_EFFORT of high, so the helper and the guard share none")
 
     def test_shared_names_defines_lane_model_as_sonnet(self):
         self.assertEqual(self.shared_value("LANE_MODEL"), LANE_MODEL_VALUE,
