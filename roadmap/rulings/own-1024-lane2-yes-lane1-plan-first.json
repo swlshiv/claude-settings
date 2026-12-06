@@ -1,0 +1,11 @@
+{
+ "id": "own-1024-lane2-yes-lane1-plan-first",
+ "at": "2026-12-06T14:36:07-06:00",
+ "title": "Send checks: lane 2 (one shared remedy line) may be built now; lane 1 (a queued send counts as a clear) needs a plan first",
+ "ruling": "Owner, 14:29 CST Dec 6, saved on the waiting page as none of these on item 1024, with his note: \"Lane 2 feels like a no brainer to get started on building as it's just beneficial, correct? that has my approval then if so, lane 1 i need a plan on\". Reading (triage's): approval of lane 2 on his condition that it is just beneficial, which the message-guards lane confirms by showing it changes remedy text only and no verdict; lane 1 waits for a plan he approves. Home: step repo-item-counts-queued-send (lane 1); lane 2 has no step yet, the lane files one.",
+ "quote": "Lane 2 feels like a no brainer to get started on building as it's just beneficial, correct? that has my approval then if so, lane 1 i need a plan on",
+ "source": "Owner, waiting page save 14:29 CST Dec 6 (comment 2a081a01f2d46899, thread 33fd8f97-e436-49dd-b60c-fee28305a451).",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "repo-item-counts-queued-send"
+}
