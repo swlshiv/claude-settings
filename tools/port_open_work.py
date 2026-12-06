@@ -3,10 +3,12 @@
 
     port_open_work.py [--repo DIR] [--sheets-ref REF] [--steps-ref REF] [--list BUCKET] [--write CHECKOUT]
 
-Without --write it is a dry run: it reads the two sheets and the existing steps from git refs (fetch them first), prints
+Without --write it is a dry run: it reads the three sheets and the existing steps from git refs (fetch them first), prints
 the count of each bucket and writes nothing. Each line of each sheet lands in exactly one bucket. --list prints the rows
 of one bucket or note. --write puts each new step in CHECKOUT/roadmap/data/steps/, never over an existing file, and never
-commits or pushes. The done sheet makes no step: each of its rows is cited against a done step, or dropped.
+commits or pushes. The done sheet makes no step: each of its rows is cited against a done step, or dropped. The
+owner-decisions sheet makes no step either: it logs the owner's words, and its gripe entries are only counted. Open
+gripes are rows of the open sheet (decision gripe-loop).
 """
 import argparse
 import collections
@@ -33,13 +35,15 @@ TITLE_CAP = 120  # time-pinned-ok: our own title width, not a limit
 PHASE = "next"  # the sheet names no phase; `now` would put every ported step in the ready list
 
 FINISHED = re.compile(r"(?:done|closed|dropped|landed|folded|superseded|merged)\b", re.I)
+# A gripe entry of the owner-decisions sheet: `## <gripe> (T<n>, <kind>) - <status>`.
+GRIPE_ENTRY = re.compile(r"## .*\(T\d[^()]*\) - (.+)")
 STILL_OWED = re.compile(r"\bleft:|\bdrop once\b", re.I)  # a "merged ..." state that still names work
 NEXT = {"queued": "todo", "no item on the sheet": "todo", "held": "blocked", "in build": "doing"}
 # Read in order; the first match wins. A state that matches none is skipped, never guessed.
 STATE_RULES = (
-    ("blocked", r"waiting on|^waits\b|^held\b|^needs you|^needs owner|^his own edit|\bdrop once\b|his words still land"),
-    ("doing", r"\bin build\b|^auditing|^measuring|^planning|^ready, CI running|^draft; round\b"),
-    ("todo", r"^(?:queued|open\b|unfed|fed\b|gripe|proof missing|needs plan|needs brainstorm|part merged|measured|ruled|plan first)"),
+    ("blocked", r"waiting on|^waits\b|^held\b|^needs you|^needs owner|^his own edit|\bdrop once\b|his words still land|\bwaits on owner"),
+    ("doing", r"\bin build\b|^auditing|^measuring|^planning|^ready, CI running|^draft; round\b|^plan re-check running"),
+    ("todo", r"^(?:queued|open\b|unfed|fed\b|gripe|proof missing|needs plan|needs brainstorm|part merged|measured|ruled|plan first|(?:slice|first PR|Route)\b.*\bmerged\b)"),
 )
 # A lower-case, hyphenated id this long is a slug already. A shorter id (K27, R-brake) takes words from its row.
 SLUG_ID = re.compile(r"(?=.{12})(?:(?:gripe|note):)?[a-z0-9]+(?:-[a-z0-9]+)+")
@@ -200,11 +204,44 @@ def port_done(lines, steps):
     return rows
 
 
+def port_gripes(lines):
+    """-> [Row], one per line of the owner-decisions sheet. An entry whose heading says SETTLED or ANSWERED, with no
+    `nothing built`, is settled. Any other entry is unsure. No row makes a step."""
+    rows, entry = [], None
+    for number, line in enumerate(lines, 1):
+        head = GRIPE_ENTRY.match(line)
+        if head:
+            status = head.group(1)
+            entry = "settled" if re.match(r"SETTLED|ANSWERED", status) and "nothing built" not in status else "unsure"
+        elif re.match(r"#{1,2} ", line):
+            entry = None
+        if not line.strip():
+            bucket = "gripes-blank"
+        elif entry:
+            bucket = "gripes-%s%s" % (entry, "" if head else "-body")
+        else:
+            bucket = "gripes-log"
+        rows.append(Row(number, bucket, None, None, line, None))
+    return rows
+
+
+def unplanned_gripes(rows):
+    """The new steps whose row sits under an `Unplanned gripes:` heading of the open sheet."""
+    found, inside = [], False
+    for row in rows:
+        if row.bucket == "heading":
+            inside = "Unplanned gripes" in row.text
+        elif inside and row.step:
+            found.append(row)
+    return found
+
+
 def notes(rows, steps):
     """Overlapping lists a reader should check; they are not buckets."""
     new = [row for row in rows if row.step]
     pulls = {pull_number(step.get("pr")) for step in steps.values()}
     return {
+        "unplanned-gripe": unplanned_gripes(rows),
         "long-slug": [row for row in new if len(row.slug) > SLUG_CAP],
         "suffixed": [row for row in new if row.suffixed],
         "why-cut": [row for row in new if row.step["why"].endswith(" [cut]")],
@@ -223,12 +260,12 @@ def git_text(repo, *args):
 
 
 def read_inputs(repo, sheets_ref, steps_ref):
-    """-> (sheets commit, steps commit, open lines, done lines, {slug: step}) from one `git cat-file --batch`."""
+    """-> (sheets commit, steps commit, [open, done, owner-decisions lines], {slug: step}) from one `git cat-file --batch`."""
     commits = [git_text(repo, "rev-parse", "--verify", ref + "^{commit}") for ref in (sheets_ref, steps_ref)]
     batch = check_ledger.Batch(repo)
     try:
         sheets = []
-        for path in (check_ledger.OPEN, check_ledger.DONE):
+        for path in (check_ledger.OPEN, check_ledger.DONE, check_ledger.GRIPES):
             got = batch.get("%s:%s" % (commits[0], path))
             if got is None:
                 raise SystemExit("no %s at %s" % (path, sheets_ref))
@@ -239,7 +276,7 @@ def read_inputs(repo, sheets_ref, steps_ref):
                 steps[name[:-len(".json")]] = json.loads(batch.get(sha)[1].decode("utf-8-sig"))
     finally:
         batch.close()
-    return commits[0], commits[1], sheets[0], sheets[1], steps
+    return commits[0], commits[1], sheets, steps
 
 
 def tally(counts, prefix):
@@ -248,8 +285,9 @@ def tally(counts, prefix):
     return "%d (%s)" % (sum(found.values()), detail) if found else "0"
 
 
-def report(sheets_ref, steps_ref, commit, steps_commit, rows, done_rows, steps):
+def report(sheets_ref, steps_ref, commit, steps_commit, rows, done_rows, gripe_rows, steps):
     counts, done = (collections.Counter(row.bucket for row in group) for group in (rows, done_rows))
+    gripes = collections.Counter(row.bucket for row in gripe_rows)
     not_rows = counts["blank"] + counts["heading"] + counts["other-text"]
     done_not_rows = done["done-blank"] + done["done-heading"] + done["done-other-text"]
     out = [
@@ -275,18 +313,24 @@ def report(sheets_ref, steps_ref, commit, steps_commit, rows, done_rows, steps):
         "  done-dropped-step-not-done (names a step that is not done): %d" % done["done-dropped-step-not-done"],
         "  done-dropped (no step): %d" % done["done-dropped"],
         "",
+        "owner-decisions sheet %s: %d lines, new steps: 0 (a log of the owner's words, not a sheet of open gripes)"
+        % (check_ledger.GRIPES, len(gripe_rows)),
+        "  gripe entries settled: %d (%d more lines)" % (gripes["gripes-settled"], gripes["gripes-settled-body"]),
+        "  gripe entries unsure, counted only: %d (%d more lines)" % (gripes["gripes-unsure"], gripes["gripes-unsure-body"]),
+        "  log lines outside a gripe entry: %d, blank %d" % (gripes["gripes-log"], gripes["gripes-blank"]),
+        "",
         "to check (these overlap the buckets above): %s"
         % ", ".join("%s %d" % (name, len(found)) for name, found in notes(rows, steps).items()),
     ]
     return "\n".join(out)
 
 
-def listing(wanted, rows, done_rows, steps):
+def listing(wanted, rows, done_rows, gripe_rows, steps):
     """The lines of --list: a bucket, a group (`new`, `match`) or a note name."""
     found = notes(rows, steps).get(wanted)
     if found is None:
-        found = [row for row in rows + done_rows if row.bucket == wanted or row.bucket.startswith(wanted + ":")]
-    prefix = "done" if wanted.startswith("done-") else "open"
+        found = [row for row in rows + done_rows + gripe_rows if row.bucket == wanted or row.bucket.startswith(wanted + ":")]
+    prefix = next((name for name in ("done", "gripes") if wanted.startswith(name + "-")), "open")
     return ["%s:%d %s %s | %s" % (prefix, row.line, row.bucket, row.slug or "-", row.text[:160]) for row in found]
 
 
@@ -317,17 +361,18 @@ def main(argv):
     ap.add_argument("--list", metavar="BUCKET", help="print the rows of one bucket or note instead of the counts")
     ap.add_argument("--write", metavar="CHECKOUT", help="write the new step files into this record-branch checkout")
     args = ap.parse_args(argv)
-    commit, steps_commit, open_lines, done_lines, steps = read_inputs(args.repo, args.sheets_ref, args.steps_ref)
+    commit, steps_commit, (open_lines, done_lines, gripe_lines), steps = read_inputs(args.repo, args.sheets_ref, args.steps_ref)
     stamp = local_time.central_iso(local_time.clock())
     rows = port_open(open_lines, steps, commit, stamp)
     done_rows = port_done(done_lines, steps)
+    gripe_rows = port_gripes(gripe_lines)
     unknown = {row.step["status"] for row in rows if row.step} - set(build.KNOWN_STATUS)
     if unknown:
         raise SystemExit("a status the roadmap build does not know: %s" % ", ".join(sorted(unknown)))
     if args.list:
-        print("\n".join(listing(args.list, rows, done_rows, steps)))
+        print("\n".join(listing(args.list, rows, done_rows, gripe_rows, steps)))
     else:
-        print(report(args.sheets_ref, args.steps_ref, commit, steps_commit, rows, done_rows, steps))
+        print(report(args.sheets_ref, args.steps_ref, commit, steps_commit, rows, done_rows, gripe_rows, steps))
     if args.write:
         written, kept = write(args.write, rows)
         print("written: %d step files; left alone, file already there: %d %s" % (written, len(kept), " ".join(kept)))
