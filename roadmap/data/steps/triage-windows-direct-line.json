@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "doing",
+  "updatedAt": "2026-12-05T22:02:00-06:00",
+  "id": "triage-windows-direct-line",
+  "title": "Triage and the Windows session talk directly, not through the Mac lane's mail relay",
+  "why": "Owner, 21:58 CST Dec 5, typed in the Mac lane's chat, relayed word for word: \"i am 99% sure that's why triage should develop a direct messaging line with the windows session ?\". Windows cannot read the page.",
+  "source": "Mac lane relay 22:00 CST Dec 5.",
+  "note": "Measured 22:01 CST Dec 5: the Mac triage sent mail ce6d6b26be19 to Windows' address with bin/mail send (kind inform), and the tool accepted it. Whether Windows reads and answers it is unmeasured; the mail asks for a reply. Until a reply lands, answers also go through the Mac lane. Open: an address a triage session can find without the Mac lane's relay (the standing sessions list holds none for Windows); a rule line that a page answer for Windows goes to its address in the same turn."
+}

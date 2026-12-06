@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T22:02:00-06:00",
+  "id": "relayed-question-reaches-page",
+  "title": "A question relayed from another session also goes to the page writer in the same turn",
+  "why": "Owner, 21:58 CST Dec 5, typed in the Mac lane's chat, relayed word for word: \"are these questions reaching the triage page?\". The owner questions the Mac lane relayed from Windows (111 to 114) went to his chat only; they reached the page 22:01 CST, after he asked.",
+  "source": "Mac lane relay 22:00 CST Dec 5; page items 992 to 995.",
+  "note": "Rule questions-go-to-owner already says each question goes to the page writer in the same turn; a relayed question slipped through. Ask: a rule line or check that a session which relays another session's owner question sends it to the page writer in the same turn, and says so in its report. Fix first filed: triage wrote items 992 (hats part 3 tag proofs), 993 (coordinator lease expiry), 994 (lane takes a free hat), 995 (review record into a filter, PR 4394), each from the word-for-word mails. Not started."
+}
