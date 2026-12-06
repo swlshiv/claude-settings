@@ -38,15 +38,33 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   04:29 CST, covering this skip only; debt `inbox-saves-other-notices`, which tracks other notices
   the inbox saves). Other peer messages are skipped by a tag, or by their own transcript record
   (next sentence).
-  A prompt is also not saved when its own transcript record is not the owner's typed turn: a session's
-  own cron-fired check-in, a peer message, a task notice, or any record that `override._owner_text`
-  refuses. The own record is the last record in the transcript's last MiB, at the payload's
-  `transcript_path`, whose words equal the prompt. `is_harness_prompt` in `hooks/local_time.py` judges
-  it, after the tag skip and the bash-input echo skip. Unknown saves the prompt: no path, an unreadable
-  or cut-short transcript, no matching record, or any error. Of two identical records, the later one
-  decides. Tests pin three marks (isMeta, promptSource `system`, turnOrigin `scheduled`), an unknown
-  save, a check-in record that is not last, and the two-record order. No case pins a peer or
-  task-notice record, though `_owner_text` refuses both by their turnOrigin (`peer`, `task_notification`).
+  A prompt is also not saved when its own transcript record is a harness turn, not the owner's typed turn.
+  Such a record is a session's own cron-fired check-in, a peer message, a task notice, or any record that
+  `override._owner_text` refuses. `is_harness_prompt` in `hooks/local_time.py` judges it, after the tag
+  skip and the bash-input echo skip. The own record is the last prompt record in the transcript's last MiB
+  whose words equal the prompt's typed words (`override._own_record` over `override._typed(prompt)`). A
+  prompt record is a turn-starting user record, or a queued owner message (a `queued_command` attachment).
+  The prompt is skipped only when both hold:
+  (1) the own record is the last `user` or `assistant` record in that tail (`override._tail_scan`).
+  Attachment, queue-operation and hook_success records do not count as later records.
+  (2) `override._owner_text` returns None for the own record: isMeta, a compaction summary, promptSource
+  `system`, a turnOrigin other than absent or `human`, an origin kind other than `human`, a command record,
+  or a fired task.
+  Unknown saves the prompt: no path, an unreadable or cut-short transcript, no matching record, or any error.
+  An older identical record does not skip a prompt by itself. A conversation record after it, such as its
+  reply, makes it an old record. So a typed prompt whose words equal an older check-in is saved when a
+  conversation record follows that check-in, even if the prompt's own record is not yet on disk. The one unsafe case left: a typed prompt whose words equal the newest
+  check-in, with no user or assistant record since, and its own record lands after the hook. A reviewer's
+  approximate count (2026-12-06): 0 of 960 owner-typed records in 62 local transcripts repeat an earlier
+  harness record's text.
+  Tests in `hooks/test_feedback_inbox.py` pin: each harness mark alone (isMeta, promptSource `system`,
+  turnOrigin `scheduled`), each with a control; a check-in followed only by attachment, queue-operation and
+  hook_success records, which is skipped; a check-in followed by an assistant record, which is saved; two
+  identical records in each order (typed then check-in: skipped; check-in then typed: saved; check-in then
+  assistant: saved); a fired task, a compaction summary and a command record, each with a control; an unknown
+  save; a non-string `transcript_path`; and a task notice or a bash-input echo, which opens no transcript.
+  No case pins a peer or task-notice record, though `_owner_text` refuses both by their turnOrigin (`peer`,
+  `task_notification`).
   Measured 2026-12-06 in one session's transcript of 74.5 MB. Source: a one-off script and a timing
   run, neither in the repo. A cron-fired check-in's user record: isMeta true, promptSource `system`,
   turnOrigin `scheduled`, wakeupSource `schedule_wakeup`, and a wakeupText (15 records). A peer
@@ -55,13 +73,19 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   (30 records). Without this rule, 44 of 68 saved inbox blocks of that session were its own check-in
   prompts. Each made the Stop check demand a filing item: a chore, not a false grant.
   Cost (measured 2026-12-06): one transcript tail read per ordinary prompt. A prompt that starts with a
-  MACHINE_TAGS entry, or is a bash-input echo, reads none. `override._tail_prompts` took 79 ms median
-  (73 to 195 ms over 7 runs) on that transcript. The read is not shared with the grant reader, which
-  reads only after a word gate. No new file, process or timer.
-  Unmeasured: whether the own record is in the transcript when the UserPromptSubmit hook runs. If it is
-  not, the check matches an older identical record instead, so a typed prompt whose words equal an
-  earlier check-in is skipped. With no older match, the prompt is saved. Also unmeasured: whether the
-  hook payload carries an origin field.
+  MACHINE_TAGS entry, or is a bash-input echo, reads none. The read is `override._tail_scan`: one open and
+  one read of the last 1 MiB. It gives the prompt records and the offset of the last `user` or `assistant`
+  record. `override._tail_prompts` returns the first of those, so it is the same read. Its timing: 79 ms
+  median (73 to 195 ms over 7 runs) on a 74.5 MB transcript. The read is not shared with the grant reader,
+  which reads only after a word gate. No new file, process or timer.
+  Pre-existing, not new: on main, `override._typed` already loads guard_core, through `_transcript_module`,
+  on every prompt, because `grant()` calls it in the same hook process. So the comment on the MACHINE_TAGS
+  import in `capture` (`hooks/local_time.py`), which says the hook loads no guard module, is stale. The new
+  check adds a second caller of that load, not a new load.
+  Measured 2026-12-06 in one session transcript, over 69 scheduled-prompt records: in 68 of 69, the records
+  right after the user record are attachment (output_style) then attachment (hook_success) records, before any
+  later user or assistant record. So the own record is on disk when the hook ends. Not measured: whether it is
+  on disk when the hook starts. Also unmeasured: whether the hook payload carries an origin field.
   Open, not ruled: the tag test is a text prefix. A prompt that starts with an app block is dropped
   whatever its record says, so owner words after the block are not saved. The test author shows this
   in a fixture; whether the real payload carries the block is unmeasured. Step
