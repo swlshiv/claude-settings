@@ -4209,6 +4209,10 @@ MUTATIONS = [
      '        messages.append(tip)',
      '        pass',
      "guard", "drops-lines-trailer: a same-call amend whose new message has a misplaced line, then a push, is refused"),
+    ("drops-lines-trailer: a PowerShell here-string message is read as text, so its stray @ joins the last paragraph and a clean commit is refused",
+     '    if readable and any(_is_here_string(paragraph) for paragraph in _commit_paragraphs(args, bodies) or ()):',
+     '    if False:',
+     "guard", "drops-lines-trailer: a PowerShell here-string commit with a clean trailer block"),
 ]
 
 
