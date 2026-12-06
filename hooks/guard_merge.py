@@ -4175,16 +4175,16 @@ def _prior_work_verdict(text, what, transcript, test_author):
             PRIOR_WORK_NONE_TEST_REASON if test_author else PRIOR_WORK_NONE_REASON)
 
 
-def prior_work_agent_hit(tool: str, tool_input, build_roles, transcript=""):
-    """Return (matched, reason) when an Agent or Task brief to a builder or a test-author names no prior work or rests a
-    none on no search (rule spawn-searches-existing-builds), else None. `build_roles` is guard.BRIEF_CLAIM_ROLES, the one
-    home of the roles judged, passed in because guard.py holds it. Another role passes. The lane forms are
-    prior_work_lane_hit."""
+def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript=""):
+    """Return (matched, reason) when an Agent or Task brief to any role but an exempt one names no prior work or rests a
+    none on no search (rule spawn-searches-existing-builds), else None. `exempt_roles` is guard_core.PRIOR_WORK_EXEMPT_ROLES,
+    the one home of the readers, passed in by guard.py. An empty role is the default role and is judged. The lane forms
+    are prior_work_lane_hit."""
     from guard_rule9 import SPAWN_TOOLS  # lazy: a later family
     if tool not in SPAWN_TOOLS or not isinstance(tool_input, dict):
         return None
     role = str(tool_input.get("subagent_type") or "").strip().lower()
-    if role not in build_roles:
+    if role in exempt_roles:
         return None
     return _prior_work_verdict(tool_input.get("prompt"), "build spawn", transcript,
                                role == TEST_AUTHOR_ROLE)
