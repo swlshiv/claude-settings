@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T14:59:20-06:00",
+  "id": "prior-work-search-depth",
+  "title": "bin/item-search searches every source in one run and saves a per-repo index; the spawn check passes a Prior work line only after that run",
+  "why": "Even-mechanization lane (S2): the prior-work check today can pass a line with a thin search.",
+  "source": "Even-mechanization lane message to triage, 14:5x CST Dec 6 (the Coordinator told it to send these); decision shared-savings-every-surface (draft PR 4445, docs/decisions/shared-savings-every-surface.md).",
+  "note": "S2. Builds in the even-mechanization lane. Remolds step cite-resolver-one-home (one shared resolver for 'a named thing is real'). Neighbours, not duplicates: step item-search-reads-code (item-search reads the .py cases), step item-search-no-size-skip (reads files of any size), step prior-work-maker-spawns (done by #4409 and #4410). Home: decision shared-savings-every-surface (draft PR 4445). Not started by triage; the lane's own words, not re-read by me."
+}

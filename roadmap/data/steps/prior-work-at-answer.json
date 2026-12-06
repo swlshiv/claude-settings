@@ -1,0 +1,14 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [
+    "prior-work-search-depth"
+  ],
+  "status": "todo",
+  "updatedAt": "2026-12-06T14:59:20-06:00",
+  "id": "prior-work-at-answer",
+  "title": "The question box reads the same prior-work search before a question reaches the owner, and past_rulings folds into it",
+  "why": "Even-mechanization lane (S4): a question can reach the owner that a past ruling already settles.",
+  "source": "Even-mechanization lane message to triage, 14:5x CST Dec 6 (the Coordinator told it to send these); decision shared-savings-every-surface (draft PR 4445, docs/decisions/shared-savings-every-surface.md).",
+  "note": "S4. Runs after step prior-work-search-depth (S2), which builds the search it reads. Folds the past_rulings reader into that one search. Home: decision shared-savings-every-surface (draft PR 4445). Not started by triage; the lane's own words, not re-read by me."
+}

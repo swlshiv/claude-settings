@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T14:59:20-06:00",
+  "id": "grant-asks-read-claude-md",
+  "title": "past_rulings also reads CLAUDE.md rule sentences and Standing grants bullets, so an over-ask about a grant is caught",
+  "why": "Even-mechanization lane (S5): the owner's rule that a fact fix needs no grant lives only in a ruling that leaves the ruled store when its step lands.",
+  "source": "Even-mechanization lane message to triage, 14:5x CST Dec 6 (the Coordinator told it to send these); decision shared-savings-every-surface (draft PR 4445, docs/decisions/shared-savings-every-surface.md).",
+  "note": "S5. File ruling own-fact-fix-needs-no-grant in a decision record, then widen past_rulings to CLAUDE.md rule sentences and Standing grants bullets. Remolds step fact-fix-not-a-grant (the CLAUDE.md sentence); the ruling leaves the ruled store when that step lands, so the decision-record home is needed first. The lane also asks the owner whether past_rulings should read CLAUDE.md sentences (draft PR 4445). Home: decision shared-savings-every-surface (draft PR 4445). Not started by triage; the lane's own words, not re-read by me."
+}

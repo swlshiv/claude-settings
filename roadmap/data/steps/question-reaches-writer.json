@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T14:59:20-06:00",
+  "id": "question-reaches-writer",
+  "title": "A question box from a session that is not the page writer is refused unless the same turn sends the question to the page writer or the parent",
+  "why": "Even-mechanization lane (S7): a lane's question can stop in a box with no copy on the page.",
+  "source": "Even-mechanization lane message to triage, 14:5x CST Dec 6 (the Coordinator told it to send these); decision shared-savings-every-surface (draft PR 4445, docs/decisions/shared-savings-every-surface.md).",
+  "note": "S7. Calls page_writer_id in lint/_transcript.py; no new resolver. A guard change, so up to three review rounds. Home: decision shared-savings-every-surface (draft PR 4445). Not started by triage; the lane's own words, not re-read by me."
+}

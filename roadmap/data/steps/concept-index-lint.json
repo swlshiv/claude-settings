@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T14:59:20-06:00",
+  "id": "concept-index-lint",
+  "title": "Every decision sits on a concept page, and a lint in hook_catalog.py --check refuses one that does not",
+  "why": "Even-mechanization lane (S1): one shared-savings concept needs every decision placed on a concept page.",
+  "source": "Even-mechanization lane message to triage, 14:5x CST Dec 6 (the Coordinator told it to send these); decision shared-savings-every-surface (draft PR 4445, docs/decisions/shared-savings-every-surface.md).",
+  "note": "S1. The lint goes in hook_catalog.py --check, plus the 25 placements of decisions that sit on no concept page today. Builds in the even-mechanization lane. Remolds step concept-pages (todo, pick 14a), which stays the home of the concept pages themselves. Home: decision shared-savings-every-surface (draft PR 4445). Not started by triage; the lane's own words, not re-read by me."
+}

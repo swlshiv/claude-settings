@@ -5,8 +5,8 @@
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-06T14:59:20-06:00",
   "why": "concept pages (pick 14a, owner 21:29 Nov 28 \"approved\"): pages first for every concept, then the cull, then splits per concept Plan: group-plans/decisions-by-concept-plan.md Plans: group-plans/concept-census.md",
-  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none. 14:58 CST Dec 6: step concept-index-lint (S1 of decision shared-savings-every-surface) remolds this one: every decision sits on a concept page, lint in hook_catalog.py --check, plus 25 placements; built in the even-mechanization lane.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 251, row id step:concept-pages"
 }
