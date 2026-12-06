@@ -1124,17 +1124,17 @@ class LaneLint(LaneFixture):
         self.use_ci_job(PASSING, 0)
         real_sh, seen = merge.sh, []
 
-        def time_out_the_lint(args, *rest, **kwargs):
+        def fail_to_start_the_lint(args, *rest, **kwargs):  # the ci-job's interpreter cannot be started: an OSError, the exception sh raises for it
             if any(isinstance(a, str) and os.path.basename(a) == os.path.basename(self.stub) for a in args):
                 cwd = kwargs.get("cwd")
                 seen.append((cwd, bool(cwd) and os.path.isdir(cwd)))
-                raise subprocess.TimeoutExpired(args, 1)
+                raise OSError("the interpreter could not be started")
             return real_sh(args, *rest, **kwargs)
 
-        with unittest.mock.patch.object(merge, "sh", time_out_the_lint):
+        with unittest.mock.patch.object(merge, "sh", fail_to_start_the_lint):
             try:
                 rc, out = self.run_lane("--lane-lint", "7")
-            except subprocess.TimeoutExpired:
+            except OSError:
                 rc, out = None, ""  # the exception may leave the tool: the worktree check below still applies
         self.assertTrue(seen, "the lint run never started, so the case proves nothing")
         cwd, existed = seen[0]
@@ -3788,22 +3788,22 @@ class TouchedTests(LaneFixture):
         self.assertEqual(len(runs), 1, "the lint ran %d times, want once: %s" % (len(runs), text))
         self.assert_lint_tree_merges(runs[0]["head"], old, "main", text=text)
 
-    def test_a_touched_test_unknown_and_lifted_behind_main_pushes_nothing(self):
+    def test_a_touched_test_that_cannot_start_is_unknown_and_lifted_behind_main_pushes_nothing(self):
         old = self.push_lane({"lint/test_budget.py": logged_test(self.touched_log, "lint/test_budget.py", BUDGET)})
         tip = self.head("main")
         self.assertFalse(self.contains(old, tip), "precondition: the head holds origin/main's tip, so the case probes nothing")
         self.use_ci_job(PASSING, 0)
         real_sh = merge.sh
 
-        def time_out_the_touched_test(args, *rest, **kwargs):  # the touched test never ends: its run times out, which reads as unknown
+        def fail_to_start_the_touched_test(args, *rest, **kwargs):  # the touched test's interpreter cannot be started: an OSError, which reads as unknown and a reason lifts
             if any(isinstance(a, str) and a.endswith("lint/test_budget.py") for a in args):
-                raise subprocess.TimeoutExpired(args, 1)
+                raise OSError("the interpreter could not be started")
             return real_sh(args, *rest, **kwargs)
 
-        with unittest.mock.patch.object(merge, "sh", time_out_the_touched_test):
+        with unittest.mock.patch.object(merge, "sh", fail_to_start_the_touched_test):
             rc, text = self.flagged("--lane-lint", "7", "--touched-tests")
-            self.assertEqual(rc, 1, "a touched test that times out did not refuse without a reason (rc %r): %s" % (rc, text))
-            self.assertRegex(text, r"(?i)unknown", "a touched test that times out does not read as unknown: " + text)
+            self.assertEqual(rc, 1, "a touched test that cannot start did not refuse without a reason (rc %r): %s" % (rc, text))
+            self.assertRegex(text, r"(?i)unknown", "a touched test that cannot start does not read as unknown: " + text)
             self.assertEqual(self.head("feat"), old, "an unknown touched test without a reason moved origin's branch: " + text)
             self.forget_saved_passes()
             rc, text = self.flagged("--lane-lint", "7", "--touched-tests", "--lint-unknown-ok", "the test runner is being fixed")
