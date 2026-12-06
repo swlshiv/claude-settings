@@ -1769,6 +1769,27 @@ add("prior-work: a plugin-prefixed reviewer spawn with no Prior work line is all
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("plugin:reviewer", "sonnet", "Round 2 of 3. Review the diff."))
 add("prior-work: a plugin-prefixed builder spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("plugin:builder", "sonnet", PW_BUILD))
+# A blind spawn skips the prior-work check (rule spawn-searches-existing-builds, the blind tag): a designer whose first non-blank
+# line is `Designer kind: blind`, and any other agent whose first non-blank line is `Blind: <reason>`. The designer brief is
+# built from the design-explore template, so it is the brief that skill sends, with its Job and Device filled in.
+BLIND_TEMPLATE = os.path.join(REPO, "skills", "design-explore", "blind-brief.md")
+BLIND_JOB = "A courier hands a parcel to a customer at a door. The customer signs on the phone, and the parcel is checked off."
+BLIND_DEVICE = "One phone, held in one hand, touch only."
+
+
+def blind_template_brief():
+    """A designer brief that follows skills/design-explore/blind-brief.md: its Designer line named, its Job and Device filled in,
+    and its House rules and Deliver sections kept word for word from the template."""
+    with open(BLIND_TEMPLATE, encoding="utf-8") as handle:
+        template = handle.read()
+    fixed = dict(re.findall(r"(?ms)^## (House rules|Deliver)\n(.*?)(?=^## |\Z)", template))
+    return "\n".join(["Designer kind: blind", "Designer: packages-blind-1", "", "## Job", BLIND_JOB, "", "## Device",
+                      BLIND_DEVICE, "", "## House rules", fixed["House rules"].strip(), "", "## Deliver",
+                      fixed["Deliver"].strip(), ""])
+
+
+add("prior-work: a designer spawn whose brief follows the blind-brief template is allowed with no Prior work line", "allow",
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("designer", "opus", blind_template_brief()))
 # A Workflow agent() call that builds is judged as an Agent spawn is. The prompt's Prior work line sits on its own line inside a
 # template literal, so the line is read at a line start. A reviewer call is a reader's and passes with no line.
 PW_WF_BUILDER = 'await agent({agentType: "builder", model: "sonnet", prompt: "Build the widget."})'
