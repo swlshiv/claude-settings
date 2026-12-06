@@ -3073,6 +3073,16 @@ class RulingsWithNoStep(UpkeepFixture):
         _, out = self.build_from_main()
         self.assertEqual(self.row(out, self.ROW), (0, ""), "the row lists a ruling that names a step:\n%s" % out)
 
+    UNKNOWN = r"unknown \((?:[^()]|\([^()]*\))*\)"  # one entry, with at most one level of parentheses inside
+
+    def test_a_store_that_cannot_be_read_says_unknown_not_empty(self):
+        # No commit_rulings: the fixture has no origin/roadmap ref, so the store cannot be read. The row reads one
+        # unknown entry and never an empty row (decision report-unknown-reads).
+        _, out = self.build_from_main()
+        count, detail = self.row(out, self.ROW)
+        self.assertEqual(count, 1, "the row reads empty, not unknown, when the store cannot be read:\n%s" % out)
+        self.assertIsNotNone(re.fullmatch(self.UNKNOWN, detail), "the row's one entry is not an unknown entry: %r" % detail)
+
 
 class DatedClaims(UpkeepFixture):
     """The upkeep row for each doing or active step whose note's newest dated claim is STALE_DAYS or more

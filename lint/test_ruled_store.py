@@ -880,6 +880,18 @@ class CheckStoreTests(RepoCase):
         self.assertTrue(any("step step-one is done but entry solo is still open" in line for line in got),
                         "control: a single done step was not flagged: %r" % got)
 
+    def test_an_entry_landed_on_main_whose_step_is_done_is_quiet(self):
+        # The entry's text is on origin/main, so open_entries takes it as closed by lands_in. check reads it as main
+        # does: no problem. A "step is done but entry is still open" line here would tell triage to close a ruling
+        # that main has already closed.
+        repo = self.make_repo("landed-done", store={
+            **fixture.ruling_files({"landed": fixture.entry(
+                "landed", step="step-one", lands_in={"path": "docs/rules.md", "contains": RULING_LAND})}),
+            **step_file("step-one", "done"),
+        }, main={"docs/rules.md": RULING_LAND + "\n"})
+        got = ruled_store.check_store(repo)
+        self.assertEqual(got, [], "check flagged an entry already on main, whose step is done: %r" % got)
+
     def test_an_unparseable_store_file_is_flagged_and_skipped(self):
         repo = self.store_with("broken-file", {"ok": fixture.entry("ok"), "broken": "{not json"})
         self.assertEqual([e["id"] for e in ruled_store.ruled_entries(repo)], ["ok"],
