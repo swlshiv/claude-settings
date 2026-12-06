@@ -1,0 +1,20 @@
+{
+ "id": "own-921-search-makers-only",
+ "at": "2026-12-05T21:54:00-06:00",
+ "title": "The search-before-spawn check covers every spawn that makes something, and no reader spawn",
+ "ruling": "Owner words, 21:54 CST Dec 5, typed in the Sim Manager's chat and relayed word for word by the Sim Manager (RELAYED, not typed to triage; waiting-page item 921, pick a, answered \"approved\"): \"Check every spawn that makes something: builder, test-author, record-writer, designer and lane. Readers make nothing, so they are exempt: reviewer, fix check, Explore, refuter, design reviewer.\" This narrows the Nov 15 ruling own-search-before-spawn, whose \"every standing session\" and \"every spawn\" were the consultant's reading, not the owner's typed words. Open for the owner: the Plan agent and the advisor are on neither list, so they pass; the record-writer asked him to confirm they are readers. Step: prior-work-maker-spawns (the guard gains record-writer and designer). Records: draft PR 4403 rewrites decision spawn-searches-existing-builds.",
+ "quote": "Check every spawn that makes something: builder, test-author, record-writer, designer and lane. Readers make nothing, so they are exempt: reviewer, fix check, Explore, refuter, design reviewer.",
+ "source": "Owner, typed in the Sim Manager's chat 21:54 CST Dec 5, relayed by the Sim Manager to triage 21:55 CST; waiting-page item 921.",
+ "status": "open",
+ "step": "prior-work-maker-spawns",
+ "supersedes": [
+  {
+   "kind": "ruling",
+   "ref": "own-search-before-spawn narrowed from every spawn to makers only"
+  }
+ ],
+ "lands_in": {
+  "path": "docs/decisions/spawn-searches-existing-builds.md",
+  "contains": "Scope (owner's ruling, 21:54 CST Dec 5, 2026"
+ }
+}
