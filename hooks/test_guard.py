@@ -219,7 +219,7 @@ FAMILIES = {
     "item-field-rendered": "the page writer: a write names only item fields the page renders (the itemFields block of page.html)",
     "page-item-design": "the page writer: a design picture that misses its focus, its state or its height is refused at write, and an allowed publish of the waiting page records the published file",
     "rule9": "rule 9, the agent model floor",
-    "role-model": "agent-role-model: a spawn's model against its role's row in the decision table, the missing-model default, and the fail-open read; a builder or test-author spawn with no `Prior work:` line is refused (rule spawn-searches-existing-builds), and a reviewer or Explore spawn passes",
+    "role-model": "agent-role-model: a spawn's model against its role's row in the decision table, the missing-model default, and the fail-open read; a builder, test-author, record-writer or designer spawn with no `Prior work:` line is refused (rule spawn-searches-existing-builds), and a reviewer, Explore, refuter or design-reviewer spawn passes",
     "mask-script": "mask_script lexemes",
     "simulator": "the simulator boot and hold rules",
     "rm-var": "every case named rm-var, wherever it sits",
@@ -240,7 +240,7 @@ FAMILIES = {
     "agent-remote-tools": "an agent's call to an outward claude-code-remote tool is refused; the session's own call, an agent_type with no agent_id, and the read tools keep their verdict",
     "agent-browser-file-open": "an agent's call (a non-empty agent_id) that opens a file: URL through mcp__Claude_Browser__ or mcp__remote-devices__Claude_Browser__ navigate, preview_start, or a browser_batch item of navigate or preview_start is refused, naming `shoot --file <path>`; the main session's call, an empty agent_id, a localhost, https or back URL, and a batch of https items keep their verdict",
     "agent-no-mcp-tools": "an agent's call to an MCP tool that the settings.json allow list does not cover is refused by agent-no-mcp-tools, with the reason that an agent cannot answer a permission prompt; the session's own call, a covered tool, and an outward claude-code-remote tool keep their verdict",
-    "agent-full-lint": "an agent's call that runs a full local check is refused by agent-full-lint: bin/cheap-lints with no --diff in any spelling (plain, relative, python, .cmd, chained, in the background, inside verdict), merge <N> --fast-checks, and a foreground bin/ci-job --lint; its remedy names --diff and never a refused flag. The diff-scoped cheap-lints run, a test file run directly, one bin/ci-job checks --step check with --scoped and --base, and text that only names a command pass, and the session itself passes every form",
+    "agent-full-lint": "an agent's call that runs a full local check is refused by agent-full-lint: bin/cheap-lints with no --diff in any spelling (plain, relative, python, .cmd, chained, in the background, inside verdict), merge <N> --fast-checks, and a foreground bin/ci-job --lint; its remedy names --diff and never a refused flag. An agent's whole-file run of a HEAVY suite (hooks/test_guard.py, merge/test_merge.py, janitor/test_sweep.py, hooks/test_install_src.sh) is refused unless its command segment names the narrowing (GUARD_FAMILY or MUTATE_ONLY, a class or test, a case or --list); a shard alone is no narrowing. The diff-scoped cheap-lints run, a test file run directly, one bin/ci-job checks --step check with --scoped and --base, and text that only names a command pass, and the session itself passes every form",
     "start-session-audit": "the one PostToolUse command for start_session: a start with an unread handoff prints the stop line (interrupt_session or archive_session), a start that names no model is a reason to flag, and a model name is not (a Haiku start included), and any other start prints nothing",
     "ci-wait-cap": "the CI-wait cap: a send_later whose message says it waits on CI (the word CI or checks, PR run or PR runs, workflow run or workflow runs, check run, pipeline, or GitHub Actions) is refused past the cap in cap_minutes(), by delay_minutes (a number or a digit string) or an at time (with or without an offset); a call that is not about CI, a CI call at the cap, and a copy whose data file moves the limit are judged against that cap",
     "workflow-args": "a Workflow call whose args is, or holds as an array or object value, a placeholder (an all-caps word with an underscore, or __X__) is refused, naming it and the fix; an absent, empty or real args passes, and so does a short all-caps word or a sentence with an env var name",
@@ -490,6 +490,12 @@ MACOS_REACH = {
     # lint/test_verdict.py and hooks/test_stall_watch.py prove them. The row names the kill family, the nearest
     # reach in the same module (descendants above), so the arm check passes.
     ("hooks/_nowindow.py", "proc_table"): lambda family, session: family == "kill",
+    # No guard case calls these three ps readers. stall_watch is in the suite only through ci_wake's merge recogniser
+    # (ci_events, reached from guard_merge, the merge family), so the arm check reads them there. The rows name the merge
+    # family, the nearest reach, so the arm check passes; no guard case proves the arms.
+    ("hooks/stall_watch.py", "busy_outputs"): lambda family, session: family == "merge",
+    ("hooks/stall_watch.py", "job_tree"): lambda family, session: family == "merge",
+    ("hooks/stall_watch.py", "report"): lambda family, session: family == "merge",
 }
 
 

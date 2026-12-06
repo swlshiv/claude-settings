@@ -18,6 +18,7 @@ Source: {{source}}
 Prior work: <#N (state)|branch|none found for words>
 Fences: <coordinator names what not to change, by intent, with each exception>
 For test or merge changes, read decisions `test-practices` and `merge-practices`.
+[plan] Write each premise as one line: `- P<n> [<kind>] <statement>. Source: <where>. Checked <date or never>.` (decision `premise-format`).
 
 ## Files
 
@@ -30,13 +31,13 @@ For test or merge changes, read decisions `test-practices` and `merge-practices`
 ## Failure classes
 
 Sort each failing test into class a-d (rule `outcomes-tests-are-statements`). Class d covers only a ruling quoted above.
-Extend before add, red first (test-practices P12).
+Remold before add, red first (test-practices P12).
 Round 1 follows the store's round-1 review ruling. Round 3 is not automatic; that ruling says when.
 
 ## Done-check
 
 {{check}}
-The lane can run it.
+[lane] The lane can run it.
 [ci_only] A check marked `proved at batch CI` is proved only there; the lane does not fail on it.
 
 First re-run on main the check behind each dated Finding or Checked claim in the step note. Stop and report a failed claim. Report each: "Checked <Mon D> on main <commit>: <result>".
@@ -45,7 +46,8 @@ A coordinator-started lane hands in a draft PR to the batch runner. Only in clau
 
 ## Report cap
 
-Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next, "Port to other repos: yes or no, and why". Send questions to triage, and the green head and branch to the coordinator.
+[lane] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next, "Port to other repos: yes or no, and why". Send questions to triage, and the green head and branch to the coordinator.
+[agent] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next.
 
 End archive-ready (operating model, Lane bullet).
 

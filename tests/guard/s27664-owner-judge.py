@@ -5,14 +5,15 @@ FAMILY = "owner-judge"   # the family the cases after this section have always r
 # --------------------------------------------------------------------------- the runner
 
 
-# ---- The Prior work line a build spawn carries (rule spawn-searches-existing-builds). A build spawn that names no
-# prior work is refused, and most cases here probe another rule, so decide() adds the default line to each build spawn
+# ---- The Prior work line a spawn carries (rule spawn-searches-existing-builds). A spawn not on the exempt list that names
+# no prior work is refused, and most cases here probe another rule, so decide() adds the default line to each such spawn
 # that names none. A case that names this rule keeps its spawn as written: its absent or empty line is what it tests.
 # A spawn whose text mentions prior work at all is also kept as written, so a near-miss line (`**Prior work**: ...`)
 # reaches the guard unchanged, and the guard's reader decides it.
 # The lane reading is the guard's own (shared_names.is_lane_create_session), so the default follows the guard exactly.
 from shared_names import LANE_GRANT_MARKER, is_lane_create_session  # noqa: E402  the one reading of the lane tag and the Grant line
-from guard import BRIEF_CLAIM_ROLES, SPAWN_TOOLS, role_key  # noqa: E402  the guard's own spawn tools, build roles and role reader
+from guard import SPAWN_TOOLS, role_key  # noqa: E402  the guard's own spawn tools and role reader
+from guard_core import PRIOR_WORK_EXEMPT_ROLES  # noqa: E402  the one home of the roles that make nothing and name no prior work
 from guard_merge import BRIEF_TOOL, PRIOR_WORK_LINE, _BRIEF_MARKER_LINE  # noqa: E402  the guard's own lane brief tool, lane brief line and marker word
 from probe import crash_reason  # noqa: E402  the one reader of a guard-crash row, whichever writer logged it (hooks/probe.py)
 import shutil  # noqa: E402
@@ -26,11 +27,11 @@ PRIOR_WORK_WORDS = re.compile(re.escape(PRIOR_WORK_LINE.rstrip(":")), re.IGNOREC
 
 
 def _is_build_spawn(tool, tool_input):
-    """True for a builder or test-author Agent or Task spawn, a lane start, and a lane brief (its first line after
-    any Grant line). Each reading is the guard's: its spawn tools, its role reader, its build roles, its lane tag and
-    its lane brief line."""
+    """True for an Agent or Task spawn of any role but a reader's (PRIOR_WORK_EXEMPT_ROLES), a lane start, and a lane
+    brief (its first line after any Grant line). Each reading is the guard's: its spawn tools, its role reader, its
+    exempt roles, its lane tag and its lane brief line."""
     if tool in SPAWN_TOOLS:
-        return role_key(tool_input.get("subagent_type")) in BRIEF_CLAIM_ROLES
+        return role_key(tool_input.get("subagent_type")) not in PRIOR_WORK_EXEMPT_ROLES
     if is_lane_create_session(tool, tool_input):
         return True
     if tool == BRIEF_TOOL:
@@ -53,11 +54,78 @@ def _with_default_line(text):
     return "\n".join(lines)
 
 
+# A Workflow script's agent() calls get the same default line, on the prompt literal of each call the check judges. The guard
+# reads a call as guard_rule9.script_agent_calls does: one literal first argument, or the `prompt` key of an options object.
+# A prompt that is not one literal (a variable, a concatenation) is not read by the guard, so it is left as written.
+_WF_CALL = re.compile(r"\bagent\s*\(\s*")
+_WF_PROMPT_KEY = re.compile(r"\bprompt\s*:\s*")
+_WF_AGENT_TYPE = re.compile(r"\bagentType\s*:\s*(['\"`])([^'\"`]*)\1")
+_WF_AFTER_LITERAL = re.compile(r"\s*[,)}]")
+
+
+def _literal_end(script, start):
+    """The index of the quote that closes the string literal opened at `start`, or -1 when none closes. A `${...}` in a
+    template is skipped, and a plain quote may not span a line."""
+    quote, i = script[start], start + 1
+    while i < len(script):
+        ch = script[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == quote:
+            return i
+        if ch == "\n" and quote != "`":
+            return -1
+        if quote == "`" and script.startswith("${", i):
+            i += 1
+            depth = 0
+            while i < len(script):
+                depth += {"{": 1, "}": -1}.get(script[i], 0)
+                if depth == 0:
+                    break
+                i += 1
+        i += 1
+    return -1
+
+
+def _workflow_with_default_lines(script):
+    """The script with PRIOR_WORK_DEFAULT added at the end of the prompt literal of each agent() call the check judges. A call
+    whose role is a reader's, and a prompt that already names prior work, is left as written."""
+    calls = list(_WF_CALL.finditer(script))
+    ends = []
+    for n, call in enumerate(calls):
+        region = script[call.end():calls[n + 1].start() if n + 1 < len(calls) else len(script)]
+        at = call.end()
+        if script.startswith("{", at):
+            key = _WF_PROMPT_KEY.search(region)
+            if key is None:
+                continue
+            at += key.end()
+        if at >= len(script) or script[at] not in "'\"`":
+            continue
+        end = _literal_end(script, at)
+        if end < 0 or not _WF_AFTER_LITERAL.match(script, end + 1) or PRIOR_WORK_WORDS.search(script[at + 1:end]):
+            continue
+        agent_type = _WF_AGENT_TYPE.search(region)
+        if role_key(agent_type.group(2) if agent_type else "").rsplit(":", 1)[-1] in PRIOR_WORK_EXEMPT_ROLES:
+            continue
+        ends.append(end)
+    for end in reversed(ends):
+        script = script[:end] + "\\n" + PRIOR_WORK_DEFAULT + script[end:]
+    return script
+
+
 def with_prior_work(tool, tool_input, rule=None):
-    """The tool input a case judges. A build spawn that never mentions prior work gets the default line (see
-    _with_default_line). A case that names this rule, a spawn that mentions prior work, and every other call keep
-    their input as written. Returns a copy when it changes one."""
-    if (rule or "").startswith(PRIOR_WORK_RULE) or not _is_build_spawn(tool, tool_input):
+    """The tool input a case judges. A spawn the check covers that never mentions prior work gets the default line (see
+    _with_default_line), and so does each agent() prompt the check covers in a Workflow script (see
+    _workflow_with_default_lines). A case that names this rule, a spawn that mentions prior work, and every other call
+    keep their input as written. Returns a copy when it changes one."""
+    if (rule or "").startswith(PRIOR_WORK_RULE):
+        return tool_input
+    if tool == "Workflow" and isinstance(tool_input.get("script"), str):
+        script = _workflow_with_default_lines(tool_input["script"])
+        return dict(tool_input, script=script) if script != tool_input["script"] else tool_input
+    if not _is_build_spawn(tool, tool_input):
         return tool_input
     key = "message" if tool == BRIEF_TOOL else "prompt"
     text = tool_input.get(key)
@@ -106,9 +174,6 @@ def decide(case):
     # environment only when the payload carries none. A real session id in the runner's own
     # environment would leak into every case, so it is dropped here and each case names its own.
     env.pop("CLAUDE_CODE_SESSION_ID", None)
-    # The launcher's role variable (rule (c) of the local confirm reads it): a run from a `claude-role` session would otherwise
-    # hand every case the launcher's role. A case that sets it names it through `env`.
-    env.pop("CS_SESSION_ROLE", None)
     # The runner's own lane id (CLAUDE_CODE_REMOTE_SESSION_ID) would bind every case to a lane, so it is
     # dropped here too. A step-grant case sets its own through `env`.
     env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)

@@ -555,18 +555,27 @@ LOG_CHECKS_EXTRA.append((AGENT_OPENS_LABEL, agent_refusal_opens_with_rule_case))
 LOG_FAMILY[AGENT_OPENS_LABEL] = "push-delete"
 # The two-worktrees-one-branch log checks read the stand-in's call log. Each builds only its own fixture,
 # through decide's materialize_for, so a family run need not build every lazy fixture.
-TWO_OBSERVER_LABEL = "two-worktrees: the stand-in logs a worktree list read the guard makes today"
-TWO_LIST_ONCE_LABEL = "two-worktrees: the refused form reads the worktree list exactly once"
+TWO_OBSERVER_LABEL = "two-worktrees: the trace sees the worktree list read that worktree remove makes, with and without GIT_COMMON_DIR"
+TWO_LIST_ONCE_LABEL = "two-worktrees: the refused form reads the worktree list once under GIT_COMMON_DIR, and never from files"
 TWO_NO_LIST_LABEL = "two-worktrees: an unrelated git command reads no worktree list"
+TWO_PLAIN_LIST_LABEL = ("two-worktrees: checkout -B of a branch no worktree holds is allowed, with no location variable "
+                        "and no worktree list read")
 LOG_CHECKS_EXTRA.append((TWO_OBSERVER_LABEL, two_worktrees_observer_case))
 LOG_CHECKS_EXTRA.append((TWO_LIST_ONCE_LABEL, two_worktrees_reads_list_once_case))
 TWO_OWN_TREE_LABEL = "two-worktrees: the holder's own checkout -B x is no hit in the rule's own logic, from the holder's root"
 LOG_CHECKS_EXTRA.append((TWO_NO_LIST_LABEL, two_worktrees_unrelated_no_list_case))
 LOG_CHECKS_EXTRA.append((TWO_OWN_TREE_LABEL, two_worktrees_own_tree_case))
-for _label in (TWO_OBSERVER_LABEL, TWO_LIST_ONCE_LABEL, TWO_NO_LIST_LABEL, TWO_OWN_TREE_LABEL):
+LOG_CHECKS_EXTRA.append((TWO_PLAIN_LIST_LABEL, two_worktrees_plain_list_case))
+for _label in (TWO_OBSERVER_LABEL, TWO_LIST_ONCE_LABEL, TWO_NO_LIST_LABEL, TWO_OWN_TREE_LABEL, TWO_PLAIN_LIST_LABEL):
     LOG_FAMILY[_label] = TWO_RULE
 FIXTURELESS_CHECKS.update((two_worktrees_observer_case, two_worktrees_reads_list_once_case,
-                           two_worktrees_unrelated_no_list_case, two_worktrees_own_tree_case))
+                           two_worktrees_unrelated_no_list_case, two_worktrees_own_tree_case,
+                           two_worktrees_plain_list_case))
+# The route D2 worktree-list rows (s04342's WTF_LOG_CHECKS). Each builds its own clones, so each is fixtureless.
+for _label, _check in WTF_LOG_CHECKS:
+    LOG_CHECKS_EXTRA.append((_label, _check))
+    LOG_FAMILY[_label] = TWO_RULE
+    FIXTURELESS_CHECKS.add(_check)
 # The two unreadable-lone-operand checks. Their cases and labels sit in the shared-tree block, which runs
 # before LOG_CHECKS_EXTRA exists, so they register here and their family is set by hand, as above.
 LOG_CHECKS_EXTRA.append((UNREAD_NOGIT_LABEL, unread_lone_operand_no_git_case))
@@ -586,14 +595,13 @@ for _constant in REMEDY_CONSTANTS:
     LOG_FAMILY[_remedy_label] = "stream"
 # The check-timeout remedy and its hygiene check (section 6591) are registered here too. The remedy is not in
 # REMEDY_CONSTANTS: that loop labels each entry as a wait-until remedy, and this one names a time limit.
-CHECK_TIMEOUT_REMEDY_LABEL = "check-timeout remedy: every command form the CHECK_TIMEOUT_REASON names is allowed under the limit"
+CHECK_TIMEOUT_REMEDY_LABEL = "check-timeout remedy: every command form the CHECK_TIMEOUT_REASON names is allowed with no time limit"
 LOG_CHECKS_EXTRA.append((CHECK_TIMEOUT_REMEDY_LABEL, remedy_check(
     "CHECK_TIMEOUT_REASON",
     trigger=(CHECK_TIMEOUT_RULE, {"command": CHECK_TIMEOUT_LINT, "run_in_background": True,
-                                  "timeout": CHECK_TIMEOUT_LOW_MS, "description": TAIL_BG_UNTIL}),
-    limit=CHECK_TIMEOUT_MS)))
+                                  "timeout": CHECK_TIMEOUT_LOW_MS, "description": TAIL_BG_UNTIL}))))
 LOG_FAMILY[CHECK_TIMEOUT_REMEDY_LABEL] = "stream"
-CHECK_TIMEOUT_HYGIENE_LABEL = "check-timeout: the refusal's remedy names the limit to use and no part of the refused call"
+CHECK_TIMEOUT_HYGIENE_LABEL = "check-timeout: the refusal's remedy names the background run with no time limit and no part of the refused call"
 LOG_CHECKS_EXTRA.append((CHECK_TIMEOUT_HYGIENE_LABEL, check_timeout_hygiene_case))
 LOG_FAMILY[CHECK_TIMEOUT_HYGIENE_LABEL] = "stream"
 # The octopus-push remedy check is defined in its section above. It builds only the fixture it reads, through

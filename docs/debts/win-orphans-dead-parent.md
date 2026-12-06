@@ -8,3 +8,4 @@
   Related: `taskstop-leaves-tree` (TaskStop, which is the app's tool and not changed here), `windows-merge-dead-pid-trees` (dead merge checkouts, not processes), `nowindow-ctrl-c-orphans`.
 - **Decision.** `a-kill-by-pid-needs-an-owned-pid` (a kill goes by a pid this session started).
 - **Retire.** Closes when a cut run leaves no process on Windows for a tree whose middle process has ended: a case that starts root, middle, grandchild, ends the middle, cuts the run, and finds the grandchild alive goes red; a Job Object (or another route) makes it green. Also closes `_kill_group` when a mutation run cut on Windows leaves none under its child.
+  The Windows red run is `InstallTimeoutTests.test_an_install_that_times_out_leaves_no_process_alive` in `hooks/test_mutate_replay.py`, measured red here: a timed-out install leaves its sleep processes alive. That case is skipped on Windows until this debt closes; drop the skip then.

@@ -18,6 +18,7 @@ import check_silent_undo as C  # noqa: E402
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists files (testing/tracked_tree.py)
 import shallow_clone as SC  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
+from shards import shard_loader  # noqa: E402  the one shard helper: SILENT_UNDO_SHARD=<i>/<n> (testing/shards.py)
 sys.path.append(os.path.join(HERE, "..", "hooks"))
 import answered_claims as AC  # noqa: E402  the owner citation the lost-quote read takes (hooks/answered_claims.py OWNER_CITE), imported, never copied
 import question_form as QF  # noqa: E402  the owner date the lost-quote read takes (hooks/question_form.py _OWNER_DATE), imported, never copied
@@ -2756,6 +2757,101 @@ class DropsLinesHint(unittest.TestCase):
         self.assertIn("app.txt -- the owner wants Card back", read_back(block), "git reads no Drops-lines trailer from the merge refusal's message")
         self.assertIn(PROOF, text, "the merge refusal does not print the proof command: %r" % text)
 
+    # ------------------------------------------------ the remedy names the PR body's rule
+
+    def test_the_remedy_says_a_pr_body_line_counts_only_in_the_last_paragraph_of_the_pr_body(self):
+        """The remedy says where a PR-body line must sit, so a reader who wrote it mid-body sees why it excuses nothing."""
+        self.assertIn("last paragraph of the PR body", C.remedy_text(),
+                      "the remedy does not say a PR-body line counts only in the last paragraph of the PR body")
+
+    def test_a_refusal_prints_the_pr_body_last_paragraph_rule(self):
+        """The CLI refusal prints the same remedy, so the rule reaches the reader at the refusal."""
+        rc, text = self.remedy_run()
+        self.assertEqual(rc, 1, "premise: the refused check exits 1: %r" % text)
+        self.assertIn("last paragraph of the PR body", text,
+                      "the CLI refusal does not say a PR-body line counts only in the last paragraph of the PR body: %r" % text)
+
+    def test_the_merge_refusal_prints_the_pr_body_last_paragraph_rule(self):
+        """merge.undo_check refuses with the same remedy, so the rule reaches the merge tool's reader too."""
+        import merge
+        self.land_pr()
+        self.revert_with("Bring Card back")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(merge.Stop) as cm:
+            merge.undo_check(self.r.dir, "origin/main")
+        text = out.getvalue() + "\n" + str(cm.exception)
+        self.assertIn("app.txt", str(cm.exception))  # the refusal holds
+        self.assertIn("last paragraph of the PR body", text,
+                      "the merge refusal does not say a PR-body line counts only in the last paragraph of the PR body: %r" % text)
+
+    # ------------------------------------------------ a PR-body line outside its last paragraph
+
+    BODY_WHY = "Drops-lines: app.txt -- the owner wants Card back"
+    BODY_PLAN = "Test plan: ran it."
+
+    def body_check(self, body):
+        """check() with the PR body, on the revert of PR 1 (the finding). -> (problem lines, notes)."""
+        return C.check(self.r.dir, "origin/main", "HEAD", pr_body=body)
+
+    def test_a_pr_body_line_outside_its_last_paragraph_gets_one_hint_and_still_refuses(self):
+        """check() reads the PR body as git reads a message. A Drops-lines line above its last paragraph excuses nothing,
+        and check() adds one hint line that names the PR body. The hint never excuses the finding."""
+        self.land_pr()
+        self.revert_with("Bring Card back")
+        rows = ("Summary.\n\n%s\n\n%s\n" % (self.BODY_WHY, self.BODY_PLAN),                       # its own paragraph, above the last
+                "Summary.\n%s\nthe rest of the why\n\n%s\n" % (self.BODY_WHY, self.BODY_PLAN),     # a line inside a body paragraph
+                "Summary.\n\n%s\n\n%s\n\n%s\n" % (self.BODY_WHY, self.BODY_PLAN, PrBodyEscape.ATTR))  # above the closing attribution
+        for body in rows:
+            with self.subTest(body=body):
+                got, notes = self.body_check(body)
+                self.assertTrue(any("app.txt" in p for p in got), "the misplaced line excused the finding: %r" % got)
+                self.assertFalse(any(n.startswith("ALLOWED") for n in notes), notes)
+                marked = [l for l in got + notes if "outside its last paragraph" in l]
+                self.assertEqual(len(marked), 1, "want one hint line outside its last paragraph: %r" % (got + notes,))
+                self.assertIn("PR body", marked[0], "the hint does not name the PR body: %r" % marked[0])
+
+    def test_a_pr_body_line_in_the_last_paragraph_gets_no_hint_while_the_finding_stands(self):  # control
+        """A line in the last paragraph counts. For another path it excuses nothing, so the finding stands, and no hint is said.
+        Rows: the plain last paragraph, then the same with a closing fence, and with the attribution after it.
+        A builder who hints on any Drops-lines line in the body fails here."""
+        self.land_pr()
+        self.revert_with("Bring Card back")
+        other = "Drops-lines: other.txt -- not this file"
+        rows = ("Summary.\n\n%s\n" % other,
+                "Summary.\n\n%s\n\n```\nlog output\n```\n" % other,
+                "Summary.\n\n%s\n\n%s\n" % (other, PrBodyEscape.ATTR))
+        for body in rows:
+            with self.subTest(body=body):
+                got, notes = self.body_check(body)
+                self.assertTrue(any("app.txt" in p for p in got), "premise: the finding stands: %r" % got)
+                self.assertEqual([l for l in got + notes if "outside its last paragraph" in l], [],
+                                 "a hint for a line in the last paragraph: %r" % (got + notes,))
+
+    def test_a_pr_body_line_with_no_finding_prints_no_hint(self):  # control
+        """No finding, no hint, however the body reads."""
+        r = self.r
+        r.sh("checkout", "-q", "-b", "quiet")
+        r.commit("other work", other_txt="other v2\n")
+        got, notes = self.body_check("Summary.\n\n%s\n\n%s\n" % (self.BODY_WHY, self.BODY_PLAN))
+        self.assertEqual(got, [], got)
+        self.assertEqual(notes, [], notes)
+
+    def test_a_pr_body_with_no_misplaced_line_gets_no_hint(self):  # control
+        """A hint shows only for a line that starts `Drops-lines:` outside the last paragraph. The finding stands in each row.
+        Rows: the words mid-line in prose, the line only inside a fenced block, only inside an HTML comment, no such line."""
+        self.land_pr()
+        self.revert_with("Bring Card back")
+        rows = ("Summary.\n\nWe say %s in prose.\n\n%s\n" % (self.BODY_WHY, self.BODY_PLAN),
+                "Summary.\n\n```\n%s\n```\n\n%s\n" % (self.BODY_WHY, self.BODY_PLAN),
+                "Summary.\n\n<!--\n%s\n-->\n\n%s\n" % (self.BODY_WHY, self.BODY_PLAN),
+                "Summary.\n\n%s\n" % self.BODY_PLAN)
+        for body in rows:
+            with self.subTest(body=body):
+                got, notes = self.body_check(body)
+                self.assertTrue(any("app.txt" in p for p in got), "premise: the finding stands: %r" % got)
+                self.assertEqual([l for l in got + notes if "outside its last paragraph" in l], [],
+                                 "a hint with no misplaced line: %r" % (got + notes,))
+
     # ------------------------------------------------ which reason is kept
 
     def two_reasons(self, first, second):
@@ -4764,5 +4860,30 @@ class LostQuote(unittest.TestCase):
         self.clean(self.r.verdict(), "a stray opener before a real quote that a kept record holds")
 
 
+class ShardWiring(unittest.TestCase):
+    """SILENT_UNDO_SHARD=<i>/<n> is read by this file's entry point, as MERGE_SHARD is by merge/test_merge.py. A bad value fails
+    loudly and runs nothing."""
+
+    ONE_TEST = "Scanner.test_none_of_the_twenty_own_lines_is_flagged"  # one fast case, named by -k
+
+    def run_one(self, shard):
+        env = {k: v for k, v in os.environ.items() if k != "SILENT_UNDO_SHARD"}  # the caller's value never reaches the child
+        if shard is not None:
+            env["SILENT_UNDO_SHARD"] = shard
+        return subprocess.run([sys.executable, os.path.abspath(__file__), "-k", self.ONE_TEST],
+                              capture_output=True, text=True, env=env)
+
+    def test_a_bad_shard_value_fails_loudly_and_runs_nothing(self):
+        # Named failure: the entry point ignores SILENT_UNDO_SHARD, so 2/1 runs the test and exits 0 with a "Ran " line.
+        # The unset control first: the -k pattern must match one case, or the subject below is red for the wrong reason.
+        control = self.run_one(None)
+        self.assertEqual(control.returncode, 0, "no shard value: the one case did not pass: " + control.stdout + control.stderr)
+        self.assertIn("Ran 1 test", control.stdout + control.stderr, "the -k pattern matched no single case")
+        r = self.run_one("2/1")
+        self.assertNotEqual(r.returncode, 0, "SILENT_UNDO_SHARD=2/1 exited 0: " + r.stdout + r.stderr)
+        self.assertIn("SILENT_UNDO_SHARD", r.stdout + r.stderr, "the shard error does not name SILENT_UNDO_SHARD")
+        self.assertNotIn("Ran ", r.stdout + r.stderr, "SILENT_UNDO_SHARD=2/1 ran tests")
+
+
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(testLoader=shard_loader("SILENT_UNDO_SHARD"))

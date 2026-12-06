@@ -18,7 +18,7 @@
                           Record-claim head). A FAIL or an unknown stops the step with the step lines and the log: nothing pushed, not
                           marked ready, and no flag lifts it. A repo with no list runs no ready check, and one line says so.
                           Cost per draft-step ready: one ci-job run per job of the list, and one worktree; the run time is unmeasured for a step subset
-                          (the 3600 s lint bound applies), and a head that lacks the default base's tip adds one merge commit, one more local `git merge` start and one push even when its page is current (a head that holds the tip with a current page pushes none; any head pushes at most once). No new file but ci-job's own log.
+                          (each ci-job step has only the hang stop, no time limit from merge), and a head that lacks the default base's tip adds one merge commit, one more local `git merge` start and one push even when its page is current (a head that holds the tip with a current page pushes none; any head pushes at most once). No new file but ci-job's own log.
                           After a landed merge onto the default branch (never a refused one, never a merge onto another base) it fetches origin/roadmap and reads
                           roadmap/live/live.json. A readAt later than the merge commit's time prints the `merge --idle-lanes` report. A report with a lane line
                           (a lane to archive, a joint line, or a lane flagged HOLD) beside an unknown line, and a stale file (read before the merge) whose report holds a lane line, then print one line that
@@ -249,9 +249,12 @@
                           integration PR's number runs it, since no hand-off PASS names that PR.
                           --touched-tests: after the lint passes, also runs each test file the diff against the base touches, once,
                           in that worktree, after the lint steps (any lane-lint target takes it; the batch ready route does not). HEAVY and needs-setup tests and
-                          .ps1 tests print `skip <test>: <reason>`. A failing test refuses, with its last output; a timeout, an
-                          unloadable selector or an unreadable diff is an unknown, lifted by --lint-unknown-ok. The PASS line names
-                          the run and skipped counts. Extra cost: the touched tests' own run time, bounded in all by LINT_SECONDS.
+                          .ps1 tests print `skip <test>: <reason>`. A failing test refuses, with its last output; an
+                          unloadable selector or an unreadable diff is an unknown, lifted by --lint-unknown-ok. Each test runs through
+                          the tool's own bin/verdict with the hang stop (no output and no CPU for 600 s): a hung test is an unknown that
+                          no --lint-unknown-ok reason lifts, and a test whose path names `mutate` runs with no hang stop. merge sets no
+                          time limit. The PASS line names the run and skipped counts. Extra cost: the touched tests' own run time, one
+                          bin/verdict start per test, and one read of bin/ci-job.
                           A PR number also reads the draft's lane-touched-tests run at the head (Windows and macOS jobs; never a ref or commit), after the cross-measure
                           and before the ci-job run. A failed job FAILs and names its link, never lifted. A run unfinished, or no `touched` job on the head, is an
                           unknown that --lint-unknown-ok lifts, logged. Cost: one check-runs read per call.
@@ -295,10 +298,9 @@
   merge --role TIER       cloud only: record this session's merge role (batch-runner, lane with `--step SLUG`, the cs-step slug of the session's own
                           record, or standing: a coordinator, triage or the consultant merges only its own pull request, see standing_refusal). In a cloud session `--confirm`
                           runs only when that role is recorded for the session (read_merge_role). A lane's confirm needs --head and runs only on its own ready pull request: a head ref of that step
-                          (lane_own_pr_refusal). A lane marks its own draft ready after its review, and again after any return to draft, with --role, --step and --ready in one call, on a pull request whose head is that step's lane branch. A local session reads the role the launcher
-                          (bin/claude-role) recorded in its role file instead: a session with its own role file runs `--confirm` only when
-                          that file names batch-runner, and one the launcher started (CS_SESSION_ROLE set) with no matching own file is refused.
-                          A session with neither is as it was, whatever other sessions' files are on disk.
+                          (lane_own_pr_refusal). A lane marks its own draft ready after its review, and again after any return to draft, with --role, --step and --ready in one call, on a pull request whose head is that step's lane branch. A local session is judged by the lease it
+                          holds instead: a session that holds lease/batch-runner (CLAUDE_CODE_SESSION_ID, local_batch_runner_record) is a batch runner and runs
+                          `--confirm` only with --head. A session that holds none is unjudged, whatever another session holds.
 
 Git half: the merge lock, the temporary worktree, the claim, the push, the revert, resume, the
 local base branch, afterMerge and the branch delete. GitHub half (`Host`): required checks, the wait,
@@ -2945,7 +2947,9 @@ def records_proof(wt, base_ref):
         git(wt, "reset", "--hard", "-q", "HEAD")  # also ends a merge in progress
         git(wt, "clean", "-fdq")
 
-CI_JOB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "ci-job")  # the lint steps of a job, read from the workflow; the tool brings it
+TOOL_CI_JOB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "ci-job")  # the tool's own bin/ci-job file, the home of HANG_DEFAULT_SKIP (hang_default_skip reads it, whatever CI_JOB names)
+CI_JOB = TOOL_CI_JOB  # the lint steps of a job, read from the workflow; the tool brings it
+VERDICT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "verdict")  # the tool's own verdict, which stops a silent touched test (hang stop); never the lane's copy, so a lane cannot switch off its own stop
 PR_BODY_ENV = "PR_BODY"  # the aligned probe's body source (lint/compliance_probes.py); a name copied, as the line below
 CI_JOB_HEAD_SHA_ENV = "CI_JOB_HEAD_SHA"  # ci-job's head.sha when set (bin/ci-job HEAD_SHA_ENV); ci-job is a script, not a module, so the name is copied
 EMPTY_COMMIT_ROUTE = ("run CI on a new branch, never on the PR's branch: one empty commit on top of the head, the same tree and a different commit "
@@ -2971,7 +2975,6 @@ def draft_idle(host):
     return idle_prs_module().sweep(host, say, (Stop, OSError), DRAFT_ROUTES)
 
 DRAFT_SKIP_CHECK = REQUIRED_CHECK  # the one required check a draft run skips (actions/all-jobs-passed): its skip means the ready run is still to come, not green
-LINT_SECONDS = 3600  # Interim stopgap (owner 12:11 CST Nov 10, decision ci-job-caps; ends with step time-pinned-tests-go). The bound on the lint run of the merge result, and again on the suites it hits. Both run before the lock is taken, so neither extends it; confirm extends the lock only for a rate wait and before the debt and undo checks (LOCK_TTL_SECONDS)
 
 def merge_read(wt, base_ref, sha):
     """-> (state, files) of the merge of `sha` into the tip of `base_ref` (merge_tree): "clean", "conflict" with its paths, or "unknown" with one
@@ -3969,7 +3972,7 @@ def combine_hint(root, host, trigger=None, exclude=None):
         say(f"merge: {who}. Ready PRs with passing records: {names}. This checkout has no combine command.{clash}")
     elif not verdict.fold:
         say(f"merge: {who}. Ready PRs with passing records ({len(ready)}): {names}. They merge alone and no train is built: {verdict.reason}.{alone}{clash}")
-    elif exclude and read_merge_role() != "batch-runner":
+    elif exclude and read_merge_role(root) != "batch-runner":
         say(f"merge: {who}. {len(ready)} ready PRs with passing records ({names}) could merge as one train: {verdict.reason}. Hand them to the batch runner, which builds it.{clash}")
     else:
         say(f"merge: {who}. Combine the {len(ready)} ready PRs with passing records ({names}) instead of linting one by one ({verdict.reason}): "
@@ -4282,7 +4285,7 @@ def cross_measure(root, head, n, body, host, with_prs, base, fetched, head_clean
 def ci_job_run(wt, *args, notes=None, raw=None, head_sha=None, pr_body=None, script=None):
     """Run `bin/ci-job <args>` in the tree `wt`, the one home of that run: lane_lint and the draft step's ready checks call it.
     ci-job's stderr (a `start: <step>` line per step, verdict's heartbeat) passes live to this process's stderr; only its stdout is read.
-    -> (state, lines, log, liftable). state: "pass" (exit 0), "fail" (exit 1) or "unknown" (exit 2, a timeout, any other exit).
+    -> (state, lines, log, liftable). state: "pass" (exit 0), "fail" (exit 1) or "unknown" (exit 2, any other exit).
     lines: the FAIL or unknown lines ci-job printed, or one line saying what was read instead; on a pass, the names of the CI steps ci-job skipped (from its
     `skipped <step>: <why>` lines), so no pass hides a CI step that did not run. log: ci-job's log line, as a list of
     0 or 1 (the last one: the FAIL lines name it too). liftable: True only for ci-job's own exit 2, which names its unknown steps.
@@ -4298,10 +4301,7 @@ def ci_job_run(wt, *args, notes=None, raw=None, head_sha=None, pr_body=None, scr
         env[CI_JOB_HEAD_SHA_ENV] = head_sha
     if pr_body is not None:
         env[PR_BODY_ENV] = pr_body
-    try:
-        c, out = sh([sys.executable, script or CI_JOB, *args], cwd=wt, env=env, timeout=LINT_SECONDS, live_stderr=True, tree=True)
-    except subprocess.TimeoutExpired:
-        return "unknown", [f"ci-job did not finish in {LINT_SECONDS} s"], [], False
+    c, out = sh([sys.executable, script or CI_JOB, *args], cwd=wt, env=env, live_stderr=True, tree=True)  # no time limit: ci-job's own hang stop (bin/verdict, decision hang-stop) ends a silent step
     lines = out.splitlines()
     if raw is not None:
         raw.extend(lines)
@@ -4708,11 +4708,27 @@ TOUCHED_SELECTOR = ".github/scripts/touched-tests.py"  # the lint worktree's own
 TOUCHED_RUNNERS = {".py": sys.executable, ".sh": "bash", ".mjs": "node", ".js": "node"}  # bash, not sh: the suites use bashisms
 TOUCHED_TAIL_LINES = 15  # last output lines a failing test shows; the whole log would bury the assertion
 
+def hang_default_skip():
+    """-> HANG_DEFAULT_SKIP, the word that keeps a mutation step from the hang stop, read with ast from the tool's own bin/ci-job (its one home; CI's
+    lane-touched-tests.yml reads it the same way). "" when the file or the assignment cannot be read: the caller treats that as unknown, never as a skip that matches every path."""
+    try:
+        with open(TOOL_CI_JOB, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+    except (OSError, SyntaxError, ValueError):
+        return ""
+    for node in tree.body:
+        if (isinstance(node, ast.Assign) and any(isinstance(x, ast.Name) and x.id == "HANG_DEFAULT_SKIP" for x in node.targets)
+                and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)):
+            return node.value.value
+    return ""
+
 def run_touched_tests(wt, base, head):
     """Run the test files the diff base...head touches, inside the lint worktree `wt`, once the lint has passed. A test the selector keeps out (HEAVY, NEEDS_SETUP) or a .ps1 with no pwsh on the PATH is
-    skipped with its reason, never run and never a pass. The whole stage shares one LINT_SECONDS bound.
+    skipped with its reason, never run and never a pass. Each test runs through the tool's own bin/verdict with the hang stop's default (a test with no output and no CPU
+    for that long is stopped: an unknown line holding verdict's HANG line, which no reason lifts); merge sets no time limit of its own, so a long test that keeps working is never cut.
+    A test whose path names HANG_DEFAULT_SKIP (a mutation suite, quiet by design) runs through verdict with no hang stop.
     A path the head's diff touches that the merge with the base dropped (the base deleted or renamed it) gets a skip line, so no pass reads as covering it.
-    -> (run count, skip lines, fail texts, unknown lines). An unreadable diff, an unloadable selector and a timeout are unknowns, not passes."""
+    -> (run count, skip lines, fail texts, unknown lines). An unreadable diff, an unloadable selector, an unreadable skip word and a hang are unknowns, not passes."""
     skips = []
     c, diff = git(wt, "diff", "--name-only", "--no-renames", "-z", f"origin/{base}...{head}")  # -z: git quotes a non-ASCII or spaced name otherwise
     if c:
@@ -4742,8 +4758,10 @@ def run_touched_tests(wt, base, head):
         tests = sorted(set().union(*(candidates(p, tracked, **where) for p in diff.split("\0") if p and p in tracked)))
     except Exception as e:  # the lane's selector code: a bug in it must not read as a pass or a traceback
         return 0, [], [], [f"the selector's candidates() raised {type(e).__name__}: {e}"]
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
-    end = time.monotonic() + LINT_SECONDS
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_") and k != "VERDICT_LOG"}  # no VERDICT_LOG: a test's verdict writes its own log, never into the log of a verdict that runs this merge
+    skip_word = hang_default_skip() if tests else None
+    if tests and not skip_word:  # an empty word would match every path and run every test with no hang stop
+        return 0, skips, [], ["HANG_DEFAULT_SKIP could not be read from the tool's own bin/ci-job, so no touched test runs: it would run with no hang stop"]
     ran, fails, unknowns = 0, [], []
     for t in tests:
         try:
@@ -4761,17 +4779,19 @@ def run_touched_tests(wt, base, head):
         if cmd[0] is None:
             unknowns.append(f"{t}: no interpreter is known for this file type")
             continue
-        left = end - time.monotonic()
-        if left <= 0:
-            unknowns.append(f"{t}: not run, the {LINT_SECONDS} s bound was spent")
-            continue
+        test_env = dict(env)
+        if skip_word in t:  # a mutation suite: no hang stop, as bin/ci-job and lane-touched-tests.yml run it
+            test_env.pop("VERDICT_HANG_SECONDS", None)
+        else:
+            test_env["VERDICT_HANG_SECONDS"] = str(_nowindow.HANG_SECONDS_DEFAULT)
         try:
-            c, out = sh(cmd, cwd=wt, env=env, timeout=left, tree=True)
-        except subprocess.TimeoutExpired:
-            unknowns.append(f"{t}: did not finish in the {LINT_SECONDS} s bound")
-            continue
+            c, out = sh([sys.executable, VERDICT, *cmd], cwd=wt, env=test_env, tree=True)
         except OSError as e:  # the interpreter is gone or not executable: the test never ran, so it says nothing
             unknowns.append(f"{t}: {cmd[0]} could not be started: {e}")
+            continue
+        hang = next((l.strip() for l in out.splitlines() if _nowindow.HANG_LINE.search(l)), None) if c == _nowindow.HANG_EXIT else None
+        if hang:  # verdict's one HANG line: the test went silent and was stopped, which says nothing about its assertions
+            unknowns.append(f"{t}: {hang}")
             continue
         if c:
             fails.append("\n".join([f"FAIL {t} (exit {c}); last output:", *out.splitlines()[-TOUCHED_TAIL_LINES:]]))
@@ -5065,6 +5085,9 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
         if fails:
             raise Stop("\n".join([f"the touched tests of {short} against {base} FAIL:", *fails, LANE_LINT_REMEDY]))
         if unknowns:
+            if any(_nowindow.HANG_LINE.search(l) for l in unknowns):  # decision hang-stop: a hang says nothing about the test, and no flag lifts it
+                raise Stop("\n".join([f"the touched tests of {short} against {base} are unknown, not a pass:", *unknowns,
+                                      "A touched test hung and was stopped, and no --lint-unknown-ok reason lifts a hang. Run `merge --lane-lint` again with --touched-tests. " + LANE_LINT_REMEDY]))
             if unknown_ok.strip():
                 say(f"merge: touched tests of {short} against {base} are unknown, not a pass. --lint-unknown-ok, reason: {unknown_ok.strip()}", *unknowns)
                 return 0
@@ -9179,26 +9202,36 @@ LANE_ROLE = "lane"  # a lane's merge role: its role record also names its step, 
 STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a coordinator, triage or the consultant merges its own pull request (decision session-tiers)
 MERGE_ROLES = {"batch-runner", LANE_ROLE, STANDING_ROLE}  # the tiers that may run `merge <pr> --confirm` in a cloud session; the standing one only past standing_refusal, the lane one only on its own pull request
 LANE_MERGE_REPO = SETTINGS_REPO  # the one repo whose pull requests a lane merges itself; the lane role covers it alone
-LOCAL_MERGE_ROLES = {"batch-runner"}  # the roles a local session's role file may name; the lane role is a cloud role only
+LOCAL_LEASE_REMOTE = "origin"  # the remote a hat lease lives on (hooks/lease.py); a local session's batch-runner lease is read there
 
 
 def role_path():
     return pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")) / "state" / "merge-role.json"
 
-def read_merge_record():
-    """This session's recorded merge record, a dict with "role" (and "step" for a lane), or None: no session id (cloud, else the local CLAUDE_CODE_SESSION_ID with the launcher's file), no file, unreadable or malformed, another session's, a tier outside MERGE_ROLES (LOCAL_MERGE_ROLES for a local session), or a lane with no step.
-    Every failure is None, so the check fails closed. An absent id never equals an absent record."""
+def local_batch_runner_record(repo_dir=None):
+    """A local session's merge record: {"role": "batch-runner"} when lease/batch-runner on the origin of the checkout at `repo_dir` (-C; None: the
+    process directory's) is live and held by CLAUDE_CODE_SESSION_ID (decision lease), else None. A failed read, no id and no checkout are None,
+    which means unjudged. Cost: none with no id; else one rev-parse and one lease read (at most 5 git starts in all: the rev-parse and the lease read's 4; the lease read has the one 10 s budget)."""
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not sid:
+        return None
+    try:
+        import lease  # hooks/lease.py, on sys.path from the top of this file: the one reader of a lease
+        code, root = sh(["git", "rev-parse", "--show-toplevel"], cwd=repo_dir)
+        if code or not lease.holds(root, LOCAL_LEASE_REMOTE, "batch-runner", sid):
+            return None
+    except Exception:
+        return None
+    return {"role": "batch-runner"}
+
+def read_merge_record(repo_dir=None):
+    """This session's recorded merge record, a dict with "role" (and "step" for a lane), or None: no session id (cloud, else the local CLAUDE_CODE_SESSION_ID with its batch-runner lease, local_batch_runner_record), no file, unreadable or malformed, another session's, a tier outside MERGE_ROLES, or a lane with no step.
+    Every failure is None, so the check fails closed. An absent id never equals an absent record. `repo_dir` is the checkout a local session's lease is read in."""
     sid = os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
     if not sid:
         if os.environ.get("CLAUDE_CODE_REMOTE") == "true":  # a cloud session with no id has no role, whatever file is on disk
             return None
-        # no cloud id: a local session reads the role the launcher recorded for its own id (hooks/session_role.py, the one reader)
-        try:
-            import session_role
-            role = session_role.own_role(os.environ.get("CLAUDE_CODE_SESSION_ID"))
-        except Exception:
-            return None
-        return {"role": role} if role in LOCAL_MERGE_ROLES else None
+        return local_batch_runner_record(repo_dir)
     try:
         data = json.loads(role_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):  # UnicodeDecodeError and JSONDecodeError are ValueErrors
@@ -9213,9 +9246,9 @@ def read_merge_record():
         return {"role": role, "step": step} if isinstance(step, str) and step else None
     return {"role": role}
 
-def read_merge_role():
+def read_merge_role(repo_dir=None):
     """This session's recorded merge role (read_merge_record), or None."""
-    record = read_merge_record()
+    record = read_merge_record(repo_dir)
     return record["role"] if record else None
 
 def lane_own_pr_refusal(info, h, marking_ready=False):
@@ -9237,20 +9270,6 @@ def lane_own_pr_refusal(info, h, marking_ready=False):
     if info["draft"] and not marking_ready:
         return "this session may merge only its own ready pull request, and this one is a draft. Mark it ready first, with the ready flag of this tool. Nothing was claimed or pushed."
     return None
-
-LOCAL_ROLE_REFUSAL = "this session may not merge: its own role record does not name the batch runner. Hand the pull request to the batch runner, or ask the owner. Nothing was claimed or pushed. " + ROLE_CITE
-
-def local_role_allows_confirm():
-    """A local session's confirm check, judged by the session's OWN record only (hooks/session_role.py local_judgement, rules a, b, c). The id is
-    CLAUDE_CODE_SESSION_ID. An own file must name a LOCAL_MERGE_ROLES role; with no own file and no CS_SESSION_ROLE nothing is judged and today's
-    local behaviour stands, whatever other sessions' files are on disk; CS_SESSION_ROLE set with no matching own file refuses.
-    Fails closed: a reader that cannot load or run is a refusal, since the caller's crash path would otherwise let the confirm through."""
-    try:
-        import session_role  # hooks/session_role.py, on sys.path from the top of this file
-        judged, record = session_role.local_judgement(os.environ.get("CLAUDE_CODE_SESSION_ID"))
-        return not judged or (record is not None and record["role"] in LOCAL_MERGE_ROLES)
-    except Exception:
-        return False
 
 def write_merge_role(role, step=None):
     """Record `role` as this cloud session's merge role. Refuses outside the cloud, with no session id, for a role outside MERGE_ROLES, for a lane with no step (with the hint-free text of a role outside the set), and for a step with any other role; nothing is written then.
@@ -9797,7 +9816,7 @@ def main(argv, host=None, lock=None, hosts=None):
                 raise Stop("not in a git checkout " + LANE_LINT_CITE)
             with release_on_signals():  # a signal ends the run through lane_lint's `finally`, which removes the worktree
                 with_prs = parse_with(a.with_prs, int(a.pr)) if a.with_prs is not None else ()  # a bad list stops before any read
-                return lane_lint(root, a.pr, host, a.base, a.lint_unknown_ok, with_prs, a.touched_tests, pre_join=read_merge_role() == "batch-runner")  # before the role check and any lock: it merges no pull request, and pushes nothing
+                return lane_lint(root, a.pr, host, a.base, a.lint_unknown_ok, with_prs, a.touched_tests, pre_join=read_merge_role(a.repo_dir) == "batch-runner")  # before the role check and any lock: it merges no pull request, and pushes nothing
         if a.release_check:
             try:
                 c, root = sh(["git", "rev-parse", "--show-toplevel"], cwd=a.repo_dir)  # -C names the checkout; None is the process directory's
@@ -9818,9 +9837,7 @@ def main(argv, host=None, lock=None, hosts=None):
             return 0 if ok else 1
         if a.confirm and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and not read_merge_role():  # before any host read or lock
             raise Stop("this session may not merge. Run `merge --lane-lint <pr>` first. Then post the review record on the pull request; the batch runner finds it. " + ROLE_CITE)
-        if a.confirm and os.environ.get("CLAUDE_CODE_REMOTE") != "true" and not local_role_allows_confirm():  # a local session the launcher started; before any host read or lock
-            raise Stop(LOCAL_ROLE_REFUSAL)
-        if a.confirm and not a.head and read_merge_role() in MERGE_ROLES - {STANDING_ROLE}:  # before the lock, a claim or any write
+        if a.confirm and not a.head and read_merge_role(a.repo_dir) in MERGE_ROLES - {STANDING_ROLE}:  # before the lock, a claim or any write
             raise Stop(BATCH_RUNNER_NEEDS_HEAD)
         if a.confirm and not a.head and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and read_merge_role() == STANDING_ROLE:
             raise Stop("the merge needs the head the CI ran on, so pass it with the --head flag (decision auto-mode-owner-acts). Nothing was claimed or pushed. " + ROLE_CITE)  # names no valid role: BATCH_RUNNER_NEEDS_HEAD names the runner

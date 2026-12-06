@@ -27,6 +27,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
 sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this suite imports
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
+from shards import iter_tests, select_shard as select_named_shard, shard_loader  # noqa: E402  the one shard helper (testing/shards.py)
 from proc_fixture import stop_group, wait_for  # noqa: E402  the one home of the process helpers (testing/proc_fixture.py)
 from batch_history import expected_reason, folding_history, head_of, load_at, served_history  # noqa: E402  the batch-verdict fakes (testing/batch_history.py)
 sys.path.append(os.path.join(os.path.dirname(HERE), "skills", "roadmap"))  # append: no roadmap module shadows one this suite imports
@@ -64,8 +65,8 @@ os.environ.update(LC_ALL="C", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os
                   GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
 # CI sets none of these and a cloud session sets all three. A cloud session's values would make every `--confirm` case below meet the
 # merge-role check and make a role writer write the live session's role file. A case that needs one sets it (CloudSession.cloud).
-for _name in ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CS_SESSION_ROLE"):
-    os.environ.pop(_name, None)  # the local role reads (a launcher run sets the last two) must not leak into a case
+for _name in ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID"):
+    os.environ.pop(_name, None)  # the local session id reads must not leak into a case
 # The config folder is one that does not exist, under this run's folder: no session record is read, as on CI, and the real
 # ~/.claude is never read. A case that needs a record sets its own folder.
 os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(run_folder(), "config")
@@ -75,10 +76,6 @@ def windows_slice(x):
     Put it outermost on a test, so a skip decorator below it keeps the mark. Never mark a base class."""
     x._windows_slice = True
     return x
-
-def iter_tests(suite):
-    for t in suite:
-        yield from iter_tests(t) if isinstance(t, unittest.TestSuite) else [t]
 
 def select_tests(suite, mode):
     """"" keeps every test. "windows-slice" keeps the marked ones. Anything else, or an empty slice, stops the run."""
@@ -93,17 +90,8 @@ def select_tests(suite, mode):
     return unittest.TestSuite(keep)
 
 def select_shard(suite, value):
-    """"" keeps every test. "<i>/<n>" (1 <= i <= n) keeps every n-th test from index i-1. Anything else stops the run."""
-    if value == "":
-        return suite
-    m = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", value)
-    if not m or int(m.group(1)) > int(m.group(2)):
-        raise SystemExit(f"MERGE_SHARD={value!r}: want <i>/<n> with 1 <= i <= n. Nothing ran.")
-    i, n = int(m.group(1)), int(m.group(2))
-    keep = list(iter_tests(suite))[i - 1::n]
-    if not keep:
-        raise SystemExit(f"MERGE_SHARD={value!r}: this shard holds no test. Nothing ran.")
-    return unittest.TestSuite(keep)
+    """MERGE_SHARD's form of testing/shards.py select_shard: the variable's name is the only difference."""
+    return select_named_shard(suite, value, "MERGE_SHARD")
 
 def sh(cwd, *cmd):
     r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
@@ -11672,6 +11660,21 @@ class ShardSelector(unittest.TestCase):
         self.assertIn("MERGE_SHARD", r.stdout + r.stderr)
         self.assertNotIn("Ran ", r.stdout + r.stderr)
 
+    def test_a_shard_that_selects_no_test_refuses_and_runs_nothing(self):
+        class Two(unittest.TestCase):
+            def test_first(self):
+                pass
+
+            def test_second(self):
+                pass
+
+        two = unittest.defaultTestLoader.loadTestsFromTestCase(Two)
+        self.assertEqual(len(list(iter_tests(select_shard(two, "2/2")))), 1, "2/2 over two tests must keep one test")
+        with self.assertRaises(SystemExit) as cm:
+            select_shard(two, "3/3")
+        self.assertIn("MERGE_SHARD", str(cm.exception))
+        self.assertIn("holds no test", str(cm.exception))
+
 def workflow_text(name, *jobs):
     """A workflow file whose top-level name is `name`, with one job per id in `jobs`, one step each."""
     lines = [f"name: {name}", "on: push", "jobs:"]
@@ -21604,9 +21607,8 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
 
 
 class GuardRoleNamesMatch(unittest.TestCase):
-    """The guard cannot import merge/merge.py, so hooks/guard_merge.py names the merge tiers in its own constants, ROLE_TIERS and
-    LOCAL_ROLE_TIERS. These cases read those constants from the guard's source, never by import, and compare them with the merge tool's
-    MERGE_ROLES and LOCAL_MERGE_ROLES, so a drifted copy goes red."""
+    """The guard cannot import merge/merge.py, so hooks/guard_merge.py names the merge tiers in its own constant, ROLE_TIERS. These cases
+    read that constant from the guard's source, never by import, and compare it with the merge tool's MERGE_ROLES, so a drifted copy goes red."""
 
     GUARD = os.path.join(os.path.dirname(HERE), "hooks", "guard_merge.py")
 
@@ -21618,10 +21620,6 @@ class GuardRoleNamesMatch(unittest.TestCase):
 
     def test_the_guard_role_names_are_the_merge_roles(self):
         self.assertEqual(self.guard_role_names("ROLE_TIERS"), set(merge.MERGE_ROLES), "the guard's ROLE_TIERS drifted from merge.py MERGE_ROLES")
-
-    def test_the_guard_local_role_names_are_the_local_merge_roles(self):
-        self.assertEqual(self.guard_role_names("LOCAL_ROLE_TIERS"), set(merge.LOCAL_MERGE_ROLES),
-                         "the guard's LOCAL_ROLE_TIERS drifted from merge.py LOCAL_MERGE_ROLES")
 
     # green controls (P2): the reader takes a literal tuple, and a drifted copy differs from the merge tool's set
     def test_the_source_reader_takes_a_literal_and_a_drifted_copy_differs(self):
@@ -33258,10 +33256,9 @@ LOCAL_OTHER = "local-tier-other-session"
 
 
 class LocalSessionRoleCheck(CloudSession):
-    """A local session's `merge <pr> --confirm` reads the role the launcher wrote for it: <config dir>/state/session-roles/<session id>.json,
-    {"session", "role", "repo"}. The id is the one a local Bash call carries in CLAUDE_CODE_SESSION_ID, and the cloud remote id is unset.
-    The session is judged by its OWN file: one that exists must name batch-runner, and a corrupt one refuses. With no own file the confirm
-    is today's, even when another session's file lingers. CS_SESSION_ROLE, when the launcher set it, must agree with the own file (rule (c)).
+    """A local session's `merge <pr> --confirm` is judged by the batch-runner lease its own session holds: lease/batch-runner, held by
+    CLAUDE_CODE_SESSION_ID (decision lease). A session that holds it confirms only with --head, as a batch runner does. A session that
+    does not hold it merges unjudged, whatever another session holds. The launcher's role file and CS_SESSION_ROLE judge nothing.
     run_main is overridden to run as a local session, so the CloudSession assertions (no host read, no lock, no push on a refusal) apply."""
 
     def run_main(self, *argv, **env):
@@ -33282,89 +33279,56 @@ class LocalSessionRoleCheck(CloudSession):
                 rc = e.code
         return rc, out.getvalue(), err.getvalue()
 
-    def put_local_role(self, role, session=LOCAL_SID, name=LOCAL_SID):
-        """The launcher's role file for this session: `session` is the id inside, `name` the id the file is named for."""
-        put(os.path.join(self.cfg, "state", "session-roles", name + ".json"),
-            json.dumps({"session": session, "role": role, "repo": "o/r"}))
+    def take_local_lease(self, holder=LOCAL_SID):
+        """Take lease/batch-runner on origin for `holder`, from the second clone, with the lease home's own take (hooks/lease.py), so the
+        record on origin is the one a real batch runner leaves."""
+        import lease  # hooks/lease.py, on sys.path from the top of merge.py
+        taken = lease.take(self.other, "origin", "batch-runner", holder)
+        self.assertEqual(taken.status, "taken", "the lease was not taken for %s: %r" % (holder, taken))
 
     # The refusal and reach assertions have one home, MergeRoleCheck. They call run_main, which this class overrides.
     assert_refused = MergeRoleCheck.assert_refused
     assert_reaches_host = MergeRoleCheck.assert_reaches_host
 
-    # RED: the old local confirm reads no role file, so a triage file does not refuse it.
-    def test_a_triage_file_refuses_a_local_confirm(self):
-        self.put_local_role("triage")
-        self.assert_refused()
+    # Refused: the session holds lease/batch-runner and confirms with no --head. The refusal names the head (BATCH_RUNNER_NEEDS_HEAD).
+    def test_a_batch_runner_lease_refuses_a_local_confirm_with_no_head(self):
+        self.take_local_lease()
+        err = self.assert_refused()
+        self.assertIn("--head", err, "the refusal does not name the head: %r" % err)
 
-    # RED: the old local confirm reads no role file, so a coordinator file does not refuse it.
-    def test_a_coordinator_file_refuses_a_local_confirm(self):
-        self.put_local_role("coordinator")
-        self.assert_refused()
+    # Pins that the lease holder who names its head reaches the host.
+    def test_a_batch_runner_lease_with_a_head_passes_the_check(self):
+        self.take_local_lease()
+        self.assert_reaches_host("7", "--confirm", "--head", self.head())
 
-    # Pin, green on the old code: a local session's lane file names no tier a local confirm may run as, so the confirm is refused.
-    # The lane role joins MERGE_ROLES for cloud sessions only, so this pins the local path that must not follow it.
-    def test_a_lane_file_refuses_a_local_confirm(self):
-        self.put_local_role("lane")
-        self.assert_refused()
-
-    # RED: the old local confirm reads no role file, so a file for another session does not refuse it.
-    def test_a_file_that_names_another_session_refuses_a_local_confirm(self):
-        self.put_local_role("batch-runner", session=LOCAL_OTHER)
-        self.assert_refused()
-
-    # Unequal ids leave the session with no own file, so today's confirm applies and the host is read.
-    def test_unequal_ids_leave_the_session_with_no_own_file(self):
-        self.put_local_role("batch-runner")
-        self.assert_reaches_host("7", "--confirm", CLAUDE_CODE_SESSION_ID=LOCAL_OTHER)
-
-    # With no id there is no own file, so a batch-runner file elsewhere does not refuse the confirm.
-    def test_an_absent_id_leaves_the_session_with_no_own_file(self):
-        self.put_local_role("batch-runner")
-        self.assert_reaches_host("7", "--confirm", CLAUDE_CODE_SESSION_ID=None)
-
-    # Another session's lingering file does not refuse a session that has no file of its own.
-    def test_another_sessions_lingering_file_does_not_refuse_a_session_with_no_file(self):
-        self.put_local_role("triage", session=LOCAL_OTHER, name=LOCAL_OTHER)
+    # Pins that with no lease a local confirm with no --head goes unjudged and reaches the host.
+    def test_no_lease_leaves_a_local_confirm_unjudged(self):
         self.assert_reaches_host("7", "--confirm")
 
-    # Rule (c): CS_SESSION_ROLE is set and no own file exists, so the hook failed to bind the session and the confirm refuses.
-    def test_a_launcher_session_with_no_own_file_refuses_the_confirm(self):
-        self.assert_refused(CS_SESSION_ROLE="batch-runner")
-
-    # Rule (c): CS_SESSION_ROLE is set and the session has no id at all, so the hook could not bind it and the confirm refuses.
-    def test_a_launcher_session_with_no_id_at_all_refuses_the_confirm(self):
-        self.assert_refused(CLAUDE_CODE_SESSION_ID=None, CS_SESSION_ROLE="batch-runner")
-
-    # Rule (c): the own file says batch-runner and CS_SESSION_ROLE says coordinator. They differ, so the confirm refuses.
-    def test_a_launcher_session_whose_own_file_differs_refuses_the_confirm(self):
-        self.put_local_role("batch-runner")
-        reads = len(self.host.pr_calls)
-        rc, out, err = self.run_main("7", "--confirm", "--head", self.head(), CS_SESSION_ROLE="coordinator")
-        self.assertEqual(rc, 1, out + err)
-        self.assertEqual(len(self.host.pr_calls), reads, "the run read the host although CS_SESSION_ROLE and the own file differ")
-
-    # CONTROL, green on the builder's head: CS_SESSION_ROLE agrees with the own batch-runner file, so the confirm passes the check.
-    def test_a_launcher_session_whose_own_file_agrees_passes_the_check(self):
-        self.put_local_role("batch-runner")
-        self.assert_reaches_host("7", "--confirm", "--head", self.head(), CS_SESSION_ROLE="batch-runner")
-
-    # RED: the old local confirm reads no role file, so a malformed file does not refuse it.
-    def test_a_malformed_file_refuses_a_local_confirm(self):
-        put(os.path.join(self.cfg, "state", "session-roles", LOCAL_SID + ".json"), '{"session": ')
-        self.assert_refused()
-
-    # CONTROL, green on the old code: a batch-runner file with both ids present and equal passes the gate and reads the host.
-    def test_a_batch_runner_file_with_equal_ids_passes_the_check(self):
-        self.put_local_role("batch-runner")
-        self.assert_reaches_host("7", "--confirm", "--head", self.head())
-
-    # CONTROL, green on the old code: with no file, a local confirm keeps today's behaviour and reads the host.
-    def test_no_file_keeps_the_local_confirm_as_it_is(self):
-        self.assert_reaches_host("7", "--confirm", "--head", self.head())
-
-    # CONTROL, green on the old code: no file and no id keeps today's local confirm as it is.
-    def test_no_file_and_no_id_keeps_the_local_confirm_as_it_is(self):
+    # Pins that no lease and no id keep the local confirm unjudged.
+    def test_no_lease_and_no_id_keeps_the_local_confirm_as_it_is(self):
         self.assert_reaches_host("7", "--confirm", CLAUDE_CODE_SESSION_ID=None)
+
+    # Pins that another session's batch-runner lease does not judge this session, which holds none.
+    def test_another_sessions_lease_leaves_the_local_confirm_unjudged(self):
+        self.take_local_lease(holder=LOCAL_OTHER)
+        self.assert_reaches_host("7", "--confirm")
+
+    # Pins that with no id this session reads no lease, so the lease held under LOCAL_SID does not judge it.
+    def test_an_absent_id_leaves_the_session_unjudged_with_the_lease_held(self):
+        self.take_local_lease()
+        self.assert_reaches_host("7", "--confirm", CLAUDE_CODE_SESSION_ID=None)
+
+    # Rule (c) is gone: CS_SESSION_ROLE set with no role file must not refuse the confirm, with an id and with no id.
+    def test_a_launcher_flag_with_no_role_file_does_not_refuse_the_confirm(self):
+        for sid in (LOCAL_SID, None):
+            with self.subTest(session=sid):
+                self.assert_reaches_host("7", "--confirm", CLAUDE_CODE_SESSION_ID=sid, CS_SESSION_ROLE="batch-runner")
+
+    # A malformed launcher file must not refuse: no role file is read.
+    def test_a_malformed_role_file_does_not_refuse_the_local_confirm(self):
+        put(os.path.join(self.cfg, "state", "session-roles", LOCAL_SID + ".json"), '{"session": ')
+        self.assert_reaches_host("7", "--confirm")
 
 
 # ------------------------------------------------------------------ the take's lock TTL is one fixed bound (decision merge-lock; debt lock-ttl-sized-for-gone-waits)
@@ -35133,11 +35097,4 @@ if __name__ == "__main__":
         mutate_guard.MUTATIONS = []
         mutate_guard.mutate_shared.run_mutants = block
         sys.exit(mutate_guard.main())
-    class Slicer(unittest.TestLoader):
-        def loadTestsFromModule(self, *a, **k):
-            suite = select_shard(select_tests(super().loadTestsFromModule(*a, **k), os.environ.get("MERGE_TESTS", "")),
-                                 os.environ.get("MERGE_SHARD", ""))
-            if os.environ.get("MERGE_SHARD"):  # the count a reader sums across shards to see none dropped
-                print(f"MERGE_SHARD={os.environ['MERGE_SHARD']}: {suite.countTestCases()} tests run in this shard", file=sys.stderr)
-            return suite
-    unittest.main(testLoader=Slicer())
+    unittest.main(testLoader=shard_loader("MERGE_SHARD", lambda s: select_tests(s, os.environ.get("MERGE_TESTS", ""))))

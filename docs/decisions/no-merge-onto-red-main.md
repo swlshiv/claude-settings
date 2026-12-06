@@ -6,7 +6,7 @@ Owner ruling Q5 v (chat, 10:42 CST Nov 20, 2026): "PRs may merge onto a red main
 
 - A PR may merge onto a red main. Its own head still needs a green run, or a lane-lint PASS while its run is pending (rule `git-never-merge-failing-ci`). A red run on the head refuses.
 - A merge onto a known red prints one line, `red_line` in `merge/merge.py`. It names main's red checks, the run ids and the failing tests that the red jobs' logs name (read through `Host.failed_lines`). A new break shows as a new name. A log that cannot be read in full says so, and the tests that were read still print.
-- Rule `git-red-main-reverts`: the red goes to the top lane at once, as a revert or a fix. Neither needs a flag on a known red. A fix merges like any PR.
+- Rule `git-red-main-reverts`: the red stays the top priority, as a revert or a fix. Owner ruling `own-1015-a-rerun-first` (owner, 13:30 CST Dec 6, 2026, page item 1015, option a) puts a rerun of the failed jobs first; the revert-or-fix lane opens if that rerun stays red. Neither needs a flag on a known red. A fix merges like any PR.
 - A reason flag beside a known red lifts nothing. The merge echoes it and writes no `Reason flag` line.
 - A lane-lint PASS lifts a pending head on a red main, as a green rollup does. Owner ruling on option 26a, 12:44 CST Dec 1, 2026, relayed by the coordinator: "26a (my pick): delete line 11 and its check." (the old line 11, which PR 4144 removed) Answer: "apporved". Gain: one rule for both proofs. Lose, in his words: "a red on main outside the lint (Windows, daily jobs) no longer holds a lint-proven merge."
 - `stable` moves only on green (decision `stable-branch`).
@@ -99,7 +99,7 @@ Why: Oct 13 to 14, 14 main runs in a row were red, and batch merges kept landing
 
 ## Main's run verdict for a merge
 
-A session reads the verdict of main's run for its merge with `merge --main-run <sha>`. `<sha>` is the commit its merge put on main. The tool prints one line, `main run <sha9>: <outcome>. <detail>`. It stands alone, takes no lock and writes nothing.
+A session reads the verdict of main's run for its merge with `merge --main-run <sha>`. `<sha>` is the commit its merge put on main. The tool prints one line, `main run <sha9>: <outcome>. <detail>`. It stands alone: it takes no merge lock and writes nothing. The merge watch in the CI wake hook calls the same function in its own process after `merge N --confirm`. That watch takes its own per-commit lock file instead (decision `ci-wait-reads-run-status`, "The merge watch").
 
 - A red is blamed only on a re-run. A first-attempt red is a first red. A red again on its re-run is a new break, and the line names that run's commit and pull request.
 - A red run on an earlier red: only a check name or failing test the earlier red lacked is new. Nothing new reads carried.
@@ -107,13 +107,13 @@ A session reads the verdict of main's run for its merge with `merge --main-run <
 - green: the run ran its suite and passed. Nothing is asked.
 - no verdict: the run ran no suite. The line reads emptiness alone, with no push-skip evidence, and says nothing about main.
 - carried: the red is not this merge's. A carried line marks `not re-run` each red job the run before had and this run skipped.
-- first red: the red becomes the top lane at once, a revert or a fix, the session's pick. Nothing is blamed yet. The line names the command that re-runs the failed jobs.
-- new break: the red becomes the top lane at once, a revert or a fix, the session's pick.
+- first red: the red stays the top priority. Nothing is blamed yet, so the first act is the re-run the line names (`gh run rerun <id> --failed`, which re-runs the failed jobs), by ruling `own-1015-a-rerun-first` (owner, 13:30 CST Dec 6, 2026, page item 1015, option a). The session sets one check-in at the re-run's end (rule `git-ci-wait-checks-in`), then reads the verdict again with `merge --main-run <sha>`. A red again on the re-run is a new break, and the revert-or-fix lane opens then. Open, not settled by that ruling: what counts as a flaky job, whether a cancelled attempt counts, and where a flaky list lives.
+- new break: the red is the top lane. The session finds an open fix with `merge --touches --run <id>`, where `<id>` is the run the line names. With none, it opens a revert PR as a draft through the normal path. The revert-or-fix pick stays the session's.
 - cleared: the revert's run is green and re-ran every job that was red in the run before. The red is lifted. A revert line counts only at a line start (`REVERT_OF_LINE`); `read_lanes` takes it anywhere in a message (`REVERT_OF_ANYWHERE`).
 - did not clear: the revert's run is red, or green with a red job not re-run. The base stays red.
 - Outcome `superseded`: a cancelled push run on main with no job started, with a newer run of its workflow file and event group above it (`superseded_run`). Its commit has no verdict of its own. The newest run of its group (the covering run) decides. If the covering run is green or has no verdict, the line reads `superseded`, exits 0, and names the covering run. Any other covering verdict is the line's outcome, with the covering run's words. A queued run reads unknown until GitHub cancels it. A covering run still going, unread or cancelled reads unknown (exit 1).
 - unknown: a failed read, a run still queued or going, a cancelled run that no newer run replaced, no push run of the commit on the newest page, or a red run with no earlier run to compare (a green run with none reads green). The tool exits 1. Run it again. Unknown never reads green, first red or carried.
-- Cost: one runs read, a jobs read for each run judged, and a log read per failed job of each red run read (unmeasured). No file, process or timer.
+- Cost: one runs read, a jobs read for each run judged, and a log read per failed job of each red run read (unmeasured). No file, process or timer of its own. The merge watch that calls it is costed in decision `ci-wait-reads-run-status`.
 
 Check: `merge/test_merge.py`, class `MainRunVerdict` (the `superseded` line) and class `RedMainBrake` (a replaced run beside the judge).
 

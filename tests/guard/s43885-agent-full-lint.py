@@ -12,6 +12,16 @@ FAMILY = "agent-full-lint"
 # background call is judged the same as a foreground one. Not judged: text that only names a command, since no command
 # word runs it (a quoted string, a heredoc body, a comment, a grep for the name).
 #
+# Block E: the same rule refuses an agent's whole-file run of a HEAVY suite (the HEAVY dict of
+# .github/scripts/touched-tests.py): hooks/test_guard.py, merge/test_merge.py, janitor/test_sweep.py and
+# hooks/test_install_src.sh. A run passes when its command segment names a narrowing: GUARD_FAMILY or MUTATE_ONLY for
+# hooks/test_guard.py, a class or a test for the unittest suites, a case or --list for the shell suite. An earlier
+# segment that exports the word counts too, `export GUARD_FAMILY=stream && ...`, but a bare assignment does not. A shard
+# (GUARD_SHARD, INSTALL_SRC_SHARD) is a slice of the whole, so it is no narrowing. The suite is the file the run names.
+# Block E pins that a cd before the run is read, and that an earlier export or `$env:` assignment is read.
+# The refusal's reason may not name hooks/test_guard.py, since FORBIDDEN_IN_A_REASON holds guard.py. A section file under tests/guard/ has no case: it has
+# no main block and names fixtures that other sections define, so it cannot run alone.
+#
 # Fixtures: AGENTWT (section 00442), the agent's own linked worktree, as agent-tree-scratch uses it. Each refused case
 # and its session control name the same cwd and session id, so the agent_id is the only difference between them.
 # Red: each refused case is an allow on the old code, an assert and not a crash. Each control passes there too.
@@ -99,3 +109,126 @@ for _label, _tool, _command, _background in AL_FORMS:
 for _label, _tool, _command in AL_AGENT_ALLOWED:
     al_add("agent-full-lint: %s from an agent is allowed" % _label, "allow", _tool, _command, False,
            agent_id=AGENT_ID_VALUE, agent_type="general-purpose")
+
+# ---- E. A whole-file run of a HEAVY suite. The reason names the suite's narrowing form, never hooks/test_guard.py.
+SUITE_GUARD = ("GUARD_FAMILY",)              # the reason names the family filter
+SUITE_CLASS = (("class", "case"),)           # any-of: a class or a test name
+SUITE_CASE = ("case",)                       # the shell suite narrows to a case name
+SUITE_GUARD_PS = SUITE_GUARD + ("$env:GUARD_FAMILY",)   # the remedy also names the PowerShell form of the env word
+
+# A run the rule refuses from an agent: (label, tool, command, background, the fragments its reason must carry).
+AL_SUITE_FORMS = (
+    ("hooks/test_guard.py by python3", "Bash", "python3 hooks/test_guard.py", False, SUITE_GUARD_PS),
+    ("hooks/test_guard.py by python", "Bash", "python hooks/test_guard.py", False, SUITE_GUARD),
+    ("hooks/test_guard.py by py", "Bash", "py hooks/test_guard.py", False, SUITE_GUARD),
+    ("hooks/test_guard.py by a backslash path", "PowerShell", "python3 hooks\\test_guard.py", False, SUITE_GUARD),
+    ("hooks/test_guard.py inside verdict", "Bash", "verdict python3 hooks/test_guard.py", False, SUITE_GUARD),
+    ("hooks/test_guard.py chained with ;", "Bash", "python3 hooks/test_limits.py; python3 hooks/test_guard.py", False, SUITE_GUARD),
+    ("hooks/test_guard.py chained with &&", "Bash", "python3 hooks/test_limits.py && python3 hooks/test_guard.py", False, SUITE_GUARD),
+    ("hooks/test_guard.py after a newline", "Bash", "python3 hooks/test_limits.py\npython3 hooks/test_guard.py", False, SUITE_GUARD),
+    ("hooks/test_guard.py in the background", "Bash", "python3 hooks/test_guard.py", True, SUITE_GUARD),
+    ("hooks/test_guard.py after a quoted # that is no comment", "Bash",
+     'echo "step 1 # check" && python3 hooks/test_guard.py', False, SUITE_GUARD),
+    ("hooks/test_guard.py after an apostrophe in unquoted text", "Bash", "echo Don't stop && python3 hooks/test_guard.py",
+     False, SUITE_GUARD),
+    ("hooks/test_guard.py with only a shard set", "Bash", "GUARD_SHARD=1-4 python3 hooks/test_guard.py", False, SUITE_GUARD),
+    ("hooks/test_guard.py with the narrowing in another segment", "Bash",
+     "echo GUARD_FAMILY=stream && python3 hooks/test_guard.py", False, SUITE_GUARD),
+    ("merge/test_merge.py by python3", "Bash", "python3 merge/test_merge.py", False, SUITE_CLASS),
+    ("janitor/test_sweep.py by python3", "Bash", "python3 janitor/test_sweep.py", False, SUITE_CLASS),
+    ("hooks/test_install_src.sh by sh", "Bash", "sh hooks/test_install_src.sh", False, SUITE_CASE),
+    ("hooks/test_install_src.sh by bash", "Bash", "bash hooks/test_install_src.sh", False, SUITE_CASE),
+    ("hooks/test_install_src.sh with only a shard set", "Bash", "INSTALL_SRC_SHARD=1/2 sh hooks/test_install_src.sh", False,
+     SUITE_CASE),
+    # A cd before the run is read: the rows after it refuse a whole-file run from the suite's folder, so the cd hides nothing.
+    ("hooks/test_guard.py after a cd into its folder", "Bash", "cd hooks && python3 test_guard.py", False, SUITE_GUARD),
+    ("merge/test_merge.py after a cd into its folder", "Bash", "cd merge && python3 test_merge.py", False, SUITE_CLASS),
+    ("janitor/test_sweep.py after a cd into its folder", "Bash", "cd janitor && python3 test_sweep.py", False, SUITE_CLASS),
+    ("hooks/test_guard.py after a cd into its folder, then an echo", "Bash", "cd hooks && python3 test_guard.py; echo done", False,
+     SUITE_GUARD),
+    # An export in an earlier segment reaches the suite's process; a shard or another variable does not narrow it.
+    ("hooks/test_guard.py with GUARD_SHARD exported in another segment", "Bash", "export GUARD_SHARD=1 && python3 hooks/test_guard.py",
+     False, SUITE_GUARD),
+    ("hooks/test_guard.py with another variable exported in another segment", "Bash", "export OTHER=1 && python3 hooks/test_guard.py",
+     False, SUITE_GUARD),
+    # A bare assignment sets a shell variable, which the suite's process does not inherit.
+    ("hooks/test_guard.py with a bare shell variable set in another segment", "Bash", "GUARD_FAMILY=stream; python3 hooks/test_guard.py",
+     False, SUITE_GUARD),
+    # A quoted word that reads as an export is text, and runs nothing.
+    ("hooks/test_guard.py after a quoted export that is no export", "Bash", 'echo "export GUARD_FAMILY=stream" && python3 hooks/test_guard.py',
+     False, SUITE_GUARD),
+    # A trailing `&` detaches the run. The word after it is no narrowing: `cmd & echo $!` is the detached-launch remedy, and it still runs the whole file.
+    ("merge/test_merge.py by python3 with a trailing & then echo $!", "Bash", "python3 merge/test_merge.py & echo $!", False, SUITE_CLASS),
+    ("janitor/test_sweep.py by python3 with its output redirected and a trailing & then echo $!", "Bash",
+     "python3 janitor/test_sweep.py > /tmp/x 2>&1 & echo $!", False, SUITE_CLASS),
+    ("hooks/test_install_src.sh by sh with a trailing & then echo $!", "Bash", "sh hooks/test_install_src.sh & echo $!", False, SUITE_CASE),
+)
+
+# A run that names its narrowing, and text that only names a suite. Each is allowed from an agent.
+AL_SUITE_ALLOWED = (
+    ("hooks/test_guard.py narrowed by GUARD_FAMILY", "Bash", "GUARD_FAMILY=stream python3 hooks/test_guard.py"),
+    ("hooks/test_guard.py narrowed by MUTATE_ONLY", "Bash", "MUTATE_ONLY=check-tail python3 hooks/test_guard.py"),
+    ("merge/test_merge.py narrowed to a class", "Bash", "python3 merge/test_merge.py RepoTemplate"),
+    ("merge/test_merge.py narrowed to a test", "Bash",
+     "python3 merge/test_merge.py RepoTemplate.test_a_copy_matches_a_fresh_build_and_is_private_to_its_test"),
+    ("janitor/test_sweep.py narrowed to a class", "Bash", "python3 janitor/test_sweep.py OwnAgentLockTests"),
+    ("janitor/test_sweep.py narrowed to a test", "Bash",
+     "python3 janitor/test_sweep.py OwnAgentLockTests.test_own_lock_on_a_live_ancestor_is_freed_under_attended_fast"),
+    ("hooks/test_install_src.sh with --list", "Bash", "sh hooks/test_install_src.sh --list"),
+    ("hooks/test_install_src.sh narrowed to a case", "Bash", "sh hooks/test_install_src.sh caseF1"),
+    ("a quoted string that names the suite", "Bash", 'echo "python3 hooks/test_guard.py"'),
+    ("a multi-line quoted string that names the suite", "Bash", 'echo "first line\npython3 hooks/test_guard.py\nlast line"'),
+    ("a heredoc body that names the suite", "Bash", "cat <<'EOF'\npython3 hooks/test_guard.py\nEOF"),
+    ("a comment that names the suite", "Bash", "# python3 hooks/test_guard.py is barred for agents\npython3 hooks/test_limits.py"),
+    ("a comment after a narrowed run that names the suite", "Bash",
+     "GUARD_FAMILY=stream python3 hooks/test_guard.py # python3 hooks/test_guard.py"),
+    ("an apostrophe in unquoted text before a narrowed run", "Bash",
+     "echo Don't run test_guard && GUARD_FAMILY=stream python3 hooks/test_guard.py"),
+    ("a grep for the suite name", "Bash", "grep test_guard.py x"),
+    ("a commit message that names the suite", "Bash", 'git commit --allow-empty -m "barred: python3 hooks/test_guard.py"'),
+    ("a PowerShell string that names the suite", "PowerShell", 'Write-Output "python3 hooks/test_guard.py"'),
+    # A named class before a trailing `&` is still a narrowing: the word before the `&` names the run's class.
+    ("merge/test_merge.py narrowed to a class, then a trailing & and echo $!", "Bash", "python3 merge/test_merge.py SomeClass & echo $!"),
+    # A syntax check runs no case, so it names no run of the shell suite: `sh -n` and `bash -n` read the script and stop.
+    ("hooks/test_install_src.sh syntax-checked by sh -n", "Bash", "sh -n hooks/test_install_src.sh"),
+    ("hooks/test_install_src.sh syntax-checked by bash -n", "Bash", "bash -n hooks/test_install_src.sh"),
+    ("a cat of the suite file", "Bash", "cat hooks/test_guard.py"),
+    ("a git diff of the suite file", "Bash", "git diff -- hooks/test_guard.py"),
+    # A narrowing reached through a cd into the suite's folder, or through an export or a PowerShell assignment in an earlier segment.
+    ("hooks/test_guard.py narrowed by GUARD_FAMILY after a cd into its folder", "Bash", "cd hooks && GUARD_FAMILY=stream python3 test_guard.py"),
+    ("hooks/test_other.py after a cd into its folder, a name that is no heavy suite", "Bash", "cd hooks && python3 test_other.py"),
+    ("merge/test_merge.py narrowed to a class after a cd into its folder", "Bash", "cd merge && python3 test_merge.py SomeClass"),
+    ("hooks/test_guard.py narrowed by an exported GUARD_FAMILY in another segment", "Bash",
+     "export GUARD_FAMILY=stream && python3 hooks/test_guard.py"),
+    ("hooks/test_guard.py narrowed by an exported MUTATE_ONLY in another segment", "Bash",
+     "export MUTATE_ONLY=check-tail; python3 hooks/test_guard.py"),
+    ("hooks/test_guard.py narrowed by a PowerShell env assignment in another segment", "PowerShell",
+     "$env:GUARD_FAMILY='stream'; python3 hooks/test_guard.py"),
+)
+
+
+def al_suite_add(name, expected, tool, command, background, carries=(), agent=True):
+    """One case on a shell call that runs or names a HEAVY suite. A refused case carries the rule and the fragments its reason
+    must hold; an allowed case prints nothing. `agent` False is the session itself, which the rule never judges."""
+    fields = {"command": command}
+    if background:
+        fields["run_in_background"] = True
+        fields["description"] = AL_UNTIL
+    if expected == "deny":
+        kind = {"rule": AL_RULE, "carries": carries}
+    else:
+        kind = {"silent": True}
+    who = {"agent_id": AGENT_ID_VALUE, "agent_type": "general-purpose"} if agent else {}
+    add(name, expected, tool=tool, cwd=AL_CWD, session=AL_SESSION, **who, **kind, **fields)
+
+
+for _label, _tool, _command, _background, _carries in AL_SUITE_FORMS:
+    al_suite_add("agent-full-lint: a whole-file run of %s from an agent is refused" % _label, "deny", _tool, _command,
+                 _background, carries=_carries)
+
+for _label, _tool, _command in AL_SUITE_ALLOWED:
+    al_suite_add("agent-full-lint: %s from an agent is allowed" % _label, "allow", _tool, _command, False)
+
+# The session itself runs the whole suite: the rule judges an agent's call only.
+al_suite_add("agent-full-lint: a whole-file run of hooks/test_guard.py from the session itself is allowed", "allow", "Bash",
+             "python3 hooks/test_guard.py", False, agent=False)

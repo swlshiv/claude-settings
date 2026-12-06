@@ -851,6 +851,23 @@ def case_override_context_line():
               "stdout=%r" % (proc.stdout[-200:] if proc else "timed out"))
 
 
+def case_in_service_lines():
+    # The grant and the end of an in service state print their lines from this hook, as the override grant prints its
+    # line (override_line), so the owner sees each one. The grant's line names the state and the rule; the end's line
+    # is a line of its own that names the same rule.
+    cfg = ov_cfg()
+    proc = ov_type(cfg, "in service machine-wide-kill")
+    grant = [l for l in (proc.stdout.splitlines() if proc else []) if "in service" in l.lower()]
+    check("in service: `in service machine-wide-kill` prints one line that names the state and the rule",
+          len(grant) == 1 and "machine-wide-kill" in grant[0],
+          "stdout=%r" % (proc.stdout[-200:] if proc else "timed out"))
+    proc = ov_type(cfg, "in service off machine-wide-kill")
+    ended = [l for l in (proc.stdout.splitlines() if proc else []) if "in service" in l.lower()]
+    check("in service: `in service off machine-wide-kill` prints one line of its own that names the rule",
+          len(ended) == 1 and "machine-wide-kill" in ended[0] and bool(grant) and ended[0] != grant[0],
+          "stdout=%r" % (proc.stdout[-200:] if proc else "timed out"))
+
+
 def case_opus_context_line():
     # A typed Opus word is a judged model ask, so its one line names the held model, its role and its end (override_line).
     # `opus off` ends the held Opus model with its own line, and `override off` leaves a held model in place.
@@ -1881,74 +1898,6 @@ def case_app_block_crlf_and_trailing_space_still_grant():
         got = ov_pass(cfg)
         check("override: control: %s, then `override 15m`: writes a 15-minute override" % name,
               ends_after(got, "timed", timedelta(minutes=15)), "got %r; files %r" % (got, ov_pass_files(cfg)))
-
-
-# THE GUARD'S MERGE-CONFIRM REFUSAL (decision merge-confirm-repo, decision owner-override). A local coordinator's own role file
-# names no batch runner, so the guard denies `merge <pr> --confirm` under merge-confirm-repo. That rule is not never-lifted, so a live
-# override lifts it. The guard keys the override by the payload's session_id, the key the prompt hook writes it under.
-GUARD_PATH = os.path.join(HERE, "guard.py")  # the PreToolUse guard that judges the merge call
-FIXTURE_CHECKOUT_REMOTE = "https://github.com/fixture-owner/fixture-repo.git"  # a fixture origin, never fetched
-
-
-def write_role(cfg, role, session=OV_SESSION):
-    """The launcher's role file for `session`, <config dir>/state/session-roles/<session>.json, as hooks/session_role.py writes it."""
-    folder = os.path.join(cfg, "state", "session-roles")
-    os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, session + ".json"), "w", encoding="utf-8") as handle:
-        json.dump({"session": session, "role": role}, handle)
-
-
-def checkout_folder():
-    """A git checkout under ROOT whose origin is a fixture repo, so the guard has a repo to read for the merge it judges."""
-    folder = tempfile.mkdtemp(prefix="checkout_", dir=ROOT)
-    subprocess.run(["git", "init", "-q", folder], check=True, capture_output=True)
-    subprocess.run(["git", "-C", folder, "remote", "add", "origin", FIXTURE_CHECKOUT_REMOTE], check=True, capture_output=True)
-    return folder
-
-
-def guard_merge_confirm(cfg, checkout, session_env=None):
-    """The guard's stdout for a local `merge 968 --confirm` in `checkout`, run as Claude Code runs hooks/guard.py: a PreToolUse
-    payload on stdin with the session's id. The clock is the fixture's (LOCAL_TIME_NOW), so a timed override is live.
-    `session_env` sets CLAUDE_CODE_SESSION_ID; the variable is unset when it is None."""
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CS_SESSION_ROLE")}
-    env.update(CLAUDE_CONFIG_DIR=cfg, HOME=cfg, USERPROFILE=cfg, LOCAL_TIME_NOW=OV_NOW.isoformat())
-    if session_env is not None:
-        env["CLAUDE_CODE_SESSION_ID"] = session_env
-    payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "merge 968 --confirm"},
-               "session_id": OV_SESSION, "cwd": checkout}
-    proc = subprocess.run([sys.executable, GUARD_PATH], input=json.dumps(payload), capture_output=True, text=True, env=env,
-                          timeout=120)
-    return proc.stdout
-
-
-def case_coordinator_merge_confirm_is_lifted_by_a_live_override():
-    """a live 15-minute override lifts merge-confirm-repo for a local coordinator's `merge --confirm`; without it the call is denied"""
-    checkout = checkout_folder()
-    cfg = ov_cfg()
-    write_role(cfg, "coordinator")
-    ov_type(cfg, "override 15m")
-    check("override: control: `override 15m` writes a live 15-minute override for the coordinator session",
-          ends_after(ov_pass(cfg), "timed", timedelta(minutes=15)), "got %r; files %r" % (ov_pass(cfg), ov_pass_files(cfg)))
-    lifted = guard_merge_confirm(cfg, checkout)
-    check("override: a live 15-minute override lifts merge-confirm-repo for a local coordinator's `merge --confirm`",
-          '"override lifted: merge-confirm-repo"' in lifted and "permissionDecision" not in lifted, "stdout %r" % lifted[:200])
-    bare = ov_cfg()
-    write_role(bare, "coordinator")
-    refused = guard_merge_confirm(bare, checkout)
-    check("override: the same coordinator `merge --confirm` with no override is denied under merge-confirm-repo",
-          '"permissionDecision": "deny"' in refused and "merge-confirm-repo" in refused, "stdout %r" % refused[:200])
-
-
-def case_guard_reads_the_override_under_the_payload_session_id():
-    """the override the prompt hook wrote lifts the guard under the payload's session id, whatever CLAUDE_CODE_SESSION_ID names"""
-    checkout = checkout_folder()
-    cfg = ov_cfg()
-    write_role(cfg, "coordinator")
-    ov_type(cfg, "override 15m")
-    got = guard_merge_confirm(cfg, checkout, session_env="ov-session-other")
-    check("override: the override written under the payload id lifts the guard when CLAUDE_CODE_SESSION_ID names another session",
-          '"override lifted: merge-confirm-repo"' in got, "stdout %r" % got[:200])
 
 
 # A LINE IN A SEED BRIEF (decision owner-override). A cloud session's first owner turn is the seed brief its coordinator
@@ -4838,6 +4787,7 @@ def suite_cases():
         case_cwd_gone_ascii_path_ascii_stdout_prints_override_line,
         case_override_grants,
         case_override_context_line,
+        case_in_service_lines,
         case_override_off,
         case_override_off_with_a_full_stop_is_a_reason,
         case_opus_context_line,
@@ -5008,8 +4958,6 @@ def suite_cases():
         case_override_line_in_side_frame_grants_nothing,
         case_ci_monitor_frame_grants_nothing_and_never_asks_the_judge,
         case_app_block_crlf_and_trailing_space_still_grant,
-        case_coordinator_merge_confirm_is_lifted_by_a_live_override,
-        case_guard_reads_the_override_under_the_payload_session_id,
         case_raising_case_does_not_stop_the_run,
         case_system_exit_in_a_case_is_a_failed_case,
         case_mail_list_is_cut_to_the_stdout_cap,

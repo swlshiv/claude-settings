@@ -114,8 +114,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   check-tail           deny. A named check piped into any filter after the run, or a lint piped into
                        any later command with a commit or push later in the call.
                        (background-check-through-verdict)
-  check-timeout        deny. A `merge --lane-lint` run in the foreground with a time limit set, or in the
-                       background under a time limit below its bound. A run with no limit passes.
+  check-timeout        deny. A `merge --lane-lint` run that sets a time limit, in the foreground or in the
+                       background. A run with no limit passes.
                        (background-check-through-verdict)
   agent-full-lint      deny. A call from an agent that runs a full local check: `cheap-lints` with no `--diff`
                        (also `.cmd`, `python bin/cheap-lints`, chained, in the background or inside `verdict`),
@@ -196,17 +196,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        the working directory) has a repo (`git_reads.github_repo`) that no cs-repo tag of the
                        session's own newest get_session record names (`repo_tag_names`), or when a
                        set_session_tags follows that record. No record, an unreadable checkout or unparseable
-                       flags is a refusal. --lane-lint is not judged. A local session is judged on --confirm
-                       by its own role file (hooks/session_role.py local_judgement): the file must name
-                       batch-runner and the repo, and CS_SESSION_ROLE with no matching file refuses. A local
-                       session with neither is not judged. (merge-confirm-repo)
-  self-role-claim      deny. A Bash or PowerShell call that sets CS_SESSION_ROLE or runs bin/claude-role,
-                       also inside `bash -c`, `sh -c` or `eval`: a session does not claim a role. Also a call
-                       that starts claude while the guard's own CS_SESSION_ROLE is non-empty, since the child
-                       inherits the role, or that resumes (--resume, -r, -c, --continue) a session whose role
-                       file is valid, since a resume keeps that file. Reads through Test-Path, Get-Item or Remove-Item on Env: pass;
-                       `$role = $env:CS_SESSION_ROLE`, `command -v claude-role` and a bare
-                       `CS_SESSION_ROLE=x` are refused (debt self-role-claim-false-alarms). (self-role-claim)
+                       flags is a refusal. --lane-lint is not judged. A local session is not judged here: the
+                       merge tool judges its confirm by the batch-runner lease the session holds. (merge-confirm-repo)
   roadmap-one-writer   deny. A `git push`, also one inside `bash -c`, `sh -c` or `eval`, whose destination is
                        the checkout's record branch (lint/layout.py record_branch) or `roadmap`, except a
                        dry run, unless the session's own get_session record (read
@@ -402,13 +393,13 @@ Other tools, in `judge` order:
                        (scratchpad-owner)
   agent-tree-scratch  deny. Text: hooks/guard_agent_tree_scratch.py
   spawn-searches-existing-builds
-                       deny. A builder or test-author Agent or Task spawn, a `create_session` tagged cs-build:lane and a
+                       deny. An Agent or Task spawn of any role but a reviewer, Explore, refuter, design-reviewer, claude-code-guide or web-fetch, a `create_session` tagged cs-build:lane and a
                        lane brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text
                        has no `Prior work:` line that names something, outside a fence. An empty or placeholder line
                        (nothing, `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and
                        only when the session transcript shows a pull-request listing in every state and a branch or main
                        search for those words; a test-author none needs a 0-hit item-search of the test suite instead. A
-                       named line passes with no read. A reviewer, an Explore and any other role pass. An override lifts it.
+                       named line passes with no read. A reviewer (a fix check too), an Explore, a refuter, a design-reviewer, a claude-code-guide and a web-fetch pass. An override lifts it.
                        (spawn-searches-existing-builds)
   agent-role-model     deny. A spawn whose model ranks above its role's row in the decision record
                        (haiku < sonnet < opus), or that names no model where the role has no `model:`
@@ -459,7 +450,7 @@ Other tools, in `judge` order:
                        (no `;`, `.` or `,` between) within 4 words before it. Prose with no span is not read. Any
                        role. An override lifts it. (brief-destructive-git)
   lane-effort-pin      deny. A `create_session` call tagged `cs-build:lane` whose `effort` field is not
-                       exactly `medium` (LANE_EFFORT), or whose prompt's first non-blank line does not
+                       exactly `high` (LANE_EFFORT), or whose prompt's first non-blank line does not
                        start `Grant: ` (LANE_GRANT_MARKER) with the owner's words after it: a letter or digit, and no `<`
                        (shared_names.grant_line_holds_words). The prompt is
                        the whole brief, the Grant line first. A lane tag is
@@ -689,7 +680,7 @@ while True:
         _loading = "guard_core"
         import guard_core
         from guard_core import (
-            AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, GIT_WORK_TREE_RE, POWERSHELL_CALL, READ_ONLY_TOOLS, REDIRECTION, REFUTER_ROLE, SHELL_TOOLS,
+            AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, GIT_WORK_TREE_RE, POWERSHELL_CALL, PRIOR_WORK_EXEMPT_ROLES, READ_ONLY_TOOLS, REDIRECTION, REFUTER_ROLE, SHELL_TOOLS,
             WRITER_ROLE, WRITE_TOOLS, _absolute, _force_utf8_streams,
             _expanded,  # noqa: F401  re-export: tests patch and read guard._expanded
             _resolved,  # noqa: F401  re-exported: hooks/config_watch.py calls guard._resolved
@@ -731,9 +722,9 @@ while True:
         from guard_merge import (
             gh_call_of, git_call_of,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             BARE_MERGE_REASON, CONFLICT_MARKERS_CD_REASON, CONFLICT_MARKERS_CHAIN_REASON, CONFLICT_MARKERS_PUSH_REASON, CONFLICT_MARKERS_REASON,
-            DRAFT_PR_REASON, GH_WRITE_CLOUD_REASON, MERGE_TOOLS, OCTOPUS_PUSH_REASON, OCTOPUS_PUSH_STALE, LOCAL_REPO_REASON, RECORDS_PAGE_REASON, REPO_REASON, ROLE_REASON, LANE_READY_REASON, SELF_ROLE_CHILD_REASON, SELF_ROLE_REASON,
+            DRAFT_PR_REASON, GH_WRITE_CLOUD_REASON, MERGE_TOOLS, OCTOPUS_PUSH_REASON, OCTOPUS_PUSH_STALE, RECORDS_PAGE_REASON, REPO_REASON, ROLE_REASON, LANE_READY_REASON,
             HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, _push_calls, gh_write_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
-            records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit, self_role_child_hit, self_role_hit,
+            records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit,
             settings_roots,  # noqa: F401  re-export: tests patch guard.settings_roots
             DEFAULT_RECORD_BRANCH, record_reason, TRUST_REASON, archive_hit, brief_hit, brief_roster_hit, prior_work_agent_hit, prior_work_lane_hit, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
             BRIEF_ID_REASON, BRIEF_TOPIC_REASON, STEP_DUP_REASON,
@@ -765,9 +756,9 @@ while True:
         from guard_argv import PROCESS_ARGS_REASON, process_args_hit
         _loading = "guard_stream"
         from guard_stream import (
-            AGENT_FULL_LINT_REASON, BACKGROUND_END_REASON, CHECK_TAIL_REASON, CHECK_TIMEOUT_TEMPLATE, FG_BACKGROUND_REASON, LIVE_STREAM_REASON, LN_DESCENDS_REASON,
+            BACKGROUND_END_REASON, CHECK_TAIL_REASON, CHECK_TIMEOUT_REASON, FG_BACKGROUND_REASON, LIVE_STREAM_REASON, LN_DESCENDS_REASON,
             NARRATED_TAIL_REASON, PATTERN_POLLER_REASON, PIPE_HIDES_GIT_FAILURE_REASON, VERDICT_PIPE_REASON, WAITER_REASON,
-            agent_full_lint_hit, background_end_hit, background_work_running, check_tail_hit, check_timeout_hit, check_timeout_limit_text, fg_long_hit,
+            agent_full_lint_hit, agent_full_lint_reason, background_end_hit, background_work_running, check_tail_hit, check_timeout_hit, fg_long_hit,
             live_stream_hit, ln_descends_hit,
             loop_condition_polls_a_pattern, narrated_tail_hit, pipe_hides_git_failure_hit, verdict_pipe_hit, waiter_verdict,
         )
@@ -2026,6 +2017,54 @@ def brief_destructive_hit(tool: str, tool_input) -> str:
     return ""
 
 
+def brief_claim_check(tool: str, tool_input):
+    """(reason, matched) when a builder's or test-author's brief claims what main or today does with an input and shows
+    no probe (rule brief-claim-has-probe), else None."""
+    claimed = brief_claim_hit(tool, tool_input)
+    if not claimed:
+        return None
+    named = ", ".join("`" + item[:120].replace("`", "'") + "`" for item in claimed)
+    return BRIEF_CLAIM_REASON % named, named
+
+
+def spawn_search_check(tool: str, tool_input, transcript):
+    """(reason, matched) when a spawn not on PRIOR_WORK_EXEMPT_ROLES names no prior work it searched (rule
+    spawn-searches-existing-builds; the lane-brief check is the fallback), else None."""
+    unsearched = None
+    for spawn in _brief_spawns(tool, tool_input):  # an Agent or Task call is one spawn; a Workflow agent() call is read as one
+        unsearched = prior_work_agent_hit(SPAWN_TOOLS[0], spawn, PRIOR_WORK_EXEMPT_ROLES, transcript)
+        if unsearched:
+            break
+    if not unsearched:  # two plain bindings, so the refusal audit reads both reasons (an `or` it cannot read)
+        unsearched = prior_work_lane_hit(tool, tool_input, transcript)
+    if not unsearched:
+        return None
+    return unsearched[1], unsearched[0]
+
+
+def brief_destructive_check(tool: str, tool_input):
+    """(reason, matched) when a brief of any writing role orders a discard of a working tree (rule
+    brief-destructive-git), else None."""
+    ordered = brief_destructive_hit(tool, tool_input)
+    if not ordered:
+        return None
+    return BRIEF_DESTRUCTIVE_REASON, ordered
+
+
+def spawn_brief_hits(tool_input, transcript, tool: str = "Agent") -> list:
+    """[(rule, reason, matched)] for each brief check an Agent or Task call breaks, in judge order, or []. The three
+    checks above are the one home, read by judge() (which refuses on the first hit, each at its own literal-id site)
+    and by the brief printer, so a printed brief is one the guard lets through. An override lifts each: the owner may
+    mean the brief as it stands."""
+    hits = []
+    for rule, found in (("brief-claim-has-probe", brief_claim_check(tool, tool_input)),
+                        ("spawn-searches-existing-builds", spawn_search_check(tool, tool_input, transcript)),
+                        ("brief-destructive-git", brief_destructive_check(tool, tool_input))):
+        if found:
+            hits.append((rule, found[0], found[1][:120]))
+    return hits
+
+
 # A Workflow agent() call is read statically; one whose prompt or model the scan cannot read passes.
 def step_up_hit(tool: str, tool_input) -> str:
     """The step-up reason for a spawn whose marker and model disagree, or "". Only a line
@@ -3080,12 +3119,6 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     if matched:
         refuse(tool, "deny", "machine-wide-kill", KILL_REASON, matched)
 
-    # 2a1. A session that holds a role and starts claude: the child inherits the role (rule self-role-claim). It runs before the
-    # detached-launch rule so `Start-Process claude` names its own reason. Cost: one environment read per call.
-    matched = self_role_child_hit(stripped, cwd, transcript)
-    if matched:
-        refuse(tool, "deny", "self-role-claim", SELF_ROLE_CHILD_REASON, matched)
-
     # 2b. A detached launch: a subshell background job, a nohup/setsid wrapper, disown right
     # after a background job, or a bare trailing background job with no pid captured anywhere
     # in the command. Same decision as rule 2, deny, for the same reason: no pid survives to
@@ -3128,13 +3161,13 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         matched = fg_long_hit(split_segments(stripped), timeout_ms)
         if matched and background_work_running(transcript):
             refuse(tool, "deny", "fg-bash-while-bg", FG_BACKGROUND_REASON, matched)
-    matched = check_timeout_hit(stripped, background, timeout_ms)
+    matched = check_timeout_hit(stripped, timeout_ms)
     if matched:
-        refuse(tool, "deny", "check-timeout", CHECK_TIMEOUT_TEMPLATE % check_timeout_limit_text(), matched)
-    # 3b'. An agent's full local check: cheap-lints with no --diff, merge --fast-checks, ci-job --lint (decision lanes-run-no-full-ci-job). The session's own call passes.
-    matched = agent_full_lint_hit(stripped) if agent else ""
+        refuse(tool, "deny", "check-timeout", CHECK_TIMEOUT_REASON, matched)
+    # 3b'. An agent's full local check: cheap-lints with no --diff, merge --fast-checks, ci-job --lint, a HEAVY suite run whole (decision lanes-run-no-full-ci-job). The session's own call passes.
+    matched = agent_full_lint_hit(stripped, cwd) if agent else ""
     if matched:
-        refuse(tool, "deny", "agent-full-lint", AGENT_FULL_LINT_REASON, matched)
+        refuse(tool, "deny", "agent-full-lint", agent_full_lint_reason(matched), matched)
     matched = background_end_hit(split_segments(stripped), background, description)
     if matched:
         refuse(tool, "deny", "background-end", BACKGROUND_END_REASON, matched)
@@ -3275,19 +3308,13 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # 6a1. A cloud `merge --confirm` in a checkout whose repo the own get_session record does not name (rule merge-confirm-repo).
     matched = repo_proof_hit(stripped, cwd, transcript, session_id)
     if matched:
-        refuse(tool, "deny", "merge-confirm-repo", REPO_REASON if is_cloud() else LOCAL_REPO_REASON, matched)
+        refuse(tool, "deny", "merge-confirm-repo", REPO_REASON, matched)
 
     # 6a1'. A cloud `merge --ready` from a session whose own record is a lane's (rule merge-role-proof): after the repo proof, which names
     # the repo first. Cost: one substring test per call, and a parse and a transcript read only on a ready flag.
     matched = lane_ready_hit(stripped, transcript)
     if matched:
         refuse(tool, "deny", "merge-role-proof", LANE_READY_REASON, matched)
-
-    # 6a1a. A session that sets the role variable or runs the launcher: it would start a child session that claims a role (rule
-    # self-role-claim). Cost: one substring test per call.
-    matched = self_role_hit(stripped)
-    if matched:
-        refuse(tool, "deny", "self-role-claim", SELF_ROLE_REASON, matched)
 
     # 6a2. A push to the record branch from a session its own record does not prove triage, or a lane
     # pushing its own handoff (rule roadmap-one-writer). Cost: one `git rev-parse` and one small file read
@@ -3978,24 +4005,21 @@ def judge(payload) -> None:
 
     # 9e. A builder's or test-author's brief that claims what main or today does with an input carries the probe that
     # showed it (rule brief-claim-has-probe). An override lifts it: the owner may mean the brief as it stands.
-    claimed = brief_claim_hit(tool, tool_input)
-    if claimed:
-        named = ", ".join("`" + item[:120].replace("`", "'") + "`" for item in claimed)
-        refuse(tool, "deny", "brief-claim-has-probe", BRIEF_CLAIM_REASON % named, named[:120])
+    claim = brief_claim_check(tool, tool_input)
+    if claim:
+        refuse(tool, "deny", "brief-claim-has-probe", claim[0], claim[1][:120])
 
-    # 9e1. A build spawn names the prior work it searched (rule spawn-searches-existing-builds): a builder or test-author
-    # spawn, a lane start, a lane brief. An override lifts it: the owner may mean the spawn as it stands.
-    unsearched = prior_work_agent_hit(tool, tool_input, BRIEF_CLAIM_ROLES, trust_transcript)
-    if not unsearched:  # two plain bindings, so the refusal audit reads both reasons (an `or` it cannot read)
-        unsearched = prior_work_lane_hit(tool, tool_input, trust_transcript)
+    # 9e1. A spawn names the prior work it searched (rule spawn-searches-existing-builds): any Agent, Task or Workflow agent() spawn but a
+    # reader's (PRIOR_WORK_EXEMPT_ROLES), a lane start, a lane brief. An override lifts it: the owner may mean the spawn as it stands.
+    unsearched = spawn_search_check(tool, tool_input, trust_transcript)
     if unsearched:
-        refuse(tool, "deny", "spawn-searches-existing-builds", unsearched[1], unsearched[0])
+        refuse(tool, "deny", "spawn-searches-existing-builds", unsearched[0], unsearched[1])
 
     # 9e2. A brief that orders a discard of a working tree (rule brief-destructive-git). Any role; an override lifts it,
     # because the owner may mean the brief as it stands.
-    ordered = brief_destructive_hit(tool, tool_input)
+    ordered = brief_destructive_check(tool, tool_input)
     if ordered:
-        refuse(tool, "deny", "brief-destructive-git", BRIEF_DESTRUCTIVE_REASON, ordered[:120])
+        refuse(tool, "deny", "brief-destructive-git", ordered[0], ordered[1][:120])
 
     # A merge through the MCP tool is judged by the same merge guard as `gh pr merge`.
     if tool in MERGE_TOOLS and merge_tool_merges(tool, tool_input):
@@ -4301,7 +4325,7 @@ def main() -> None:
         pass  # a guard_core without the setter still judges: its line has no session cell (unknown session)
     try:
         guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"), payload.get("cwd"),
-                                        payload.get("transcript_path"))
+                                        payload.get("transcript_path"), hook="guard.py")
     except Exception:
         pass  # a guard_core without the setter has no override: every refusal stands
     try:

@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -42,6 +43,12 @@ TEST_SUPERSEDES = [{"kind": "test", "ref": "lint/test_ruled_store.py::test_case"
 # A git start must not read the outer repo: a hook or CI step may set these to point at its own checkout.
 STRIPPED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE")
 ENV = {key: value for key, value in os.environ.items() if key not in STRIPPED}
+
+
+def remove_loose_object(path):
+    """Removes the loose object at `path`. git writes loose objects read-only, and Windows will not delete one otherwise."""
+    os.chmod(path, stat.S_IWRITE)
+    os.remove(path)
 
 
 def git(repo, *args, text=None, env=None):
@@ -251,12 +258,44 @@ class RuledEntriesTests(RepoCase):
 
 class OpenEntriesTests(RepoCase):
     def test_closed_status_is_closed_and_an_open_entry_stays_open(self):
-        repo = self.make_repo("status", store=fixture.ruling_files({
-            "open": fixture.entry("open"),
-            "shut": fixture.entry("shut", status="closed"),
-        }))
+        repo = self.make_repo("status", store={
+            **fixture.ruling_files({
+                "open": fixture.entry("open"),
+                "shut": fixture.entry("shut", status="closed"),
+                "shut-done": fixture.entry("shut-done", status="closed", steps=["step-one"]),
+                "shut-todo": fixture.entry("shut-todo", status="closed", steps=["step-open"]),
+            }),
+            **step_file("step-one", "done"),
+            **step_file("step-open", "todo"),
+        })
         got = ids(ruled_store.open_entries(ruled_store.ruled_entries(repo), repo))
         self.assertEqual(got, ["open"], "open_entries returned %r, want only the open entry" % got)
+
+    def test_an_entry_whose_every_step_is_done_is_not_open(self):
+        repo = self.make_repo("all-done", store={
+            **fixture.ruling_files({"stepped": fixture.entry("stepped", steps=["step-one", "step-two"])}),
+            **step_file("step-one", "done"),
+            **step_file("step-two", "done"),
+        })
+        got = ids(ruled_store.open_entries(ruled_store.ruled_entries(repo), repo))
+        self.assertEqual(got, [], "open_entries kept an entry whose every step is done: %r" % got)
+
+    def test_an_entry_with_one_step_done_and_one_todo_stays_open(self):
+        repo = self.make_repo("mixed", store={
+            **fixture.ruling_files({"mixed": fixture.entry("mixed", steps=["step-one", "step-open"])}),
+            **step_file("step-one", "done"),
+            **step_file("step-open", "todo"),
+        })
+        got = ids(ruled_store.open_entries(ruled_store.ruled_entries(repo), repo))
+        self.assertEqual(got, ["mixed"], "open_entries dropped an entry with a step still to do: %r" % got)
+
+    def test_an_entry_with_no_steps_stays_open(self):
+        repo = self.make_repo("no-steps", store=fixture.ruling_files({
+            "bare": fixture.entry("bare"),
+            "empty": fixture.entry("empty", steps=[]),
+        }))
+        got = sorted(ids(ruled_store.open_entries(ruled_store.ruled_entries(repo), repo)))
+        self.assertEqual(got, ["bare", "empty"], "open_entries dropped an entry that names no step: %r" % got)
 
     def test_lands_in_text_on_origin_main_closes_the_entry_with_whitespace_normalised(self):
         repo = self.make_repo(
@@ -848,6 +887,18 @@ class CheckStoreTests(RepoCase):
         self.assertTrue(any("step step-one is done but entry solo is still open" in line for line in got),
                         "control: a single done step was not flagged: %r" % got)
 
+    def test_an_entry_landed_on_main_whose_step_is_done_is_quiet(self):
+        # The entry's text is on origin/main, so open_entries takes it as closed by lands_in. check reads it as main
+        # does: no problem. A "step is done but entry is still open" line here would tell triage to close a ruling
+        # that main has already closed.
+        repo = self.make_repo("landed-done", store={
+            **fixture.ruling_files({"landed": fixture.entry(
+                "landed", step="step-one", lands_in={"path": "docs/rules.md", "contains": RULING_LAND})}),
+            **step_file("step-one", "done"),
+        }, main={"docs/rules.md": RULING_LAND + "\n"})
+        got = ruled_store.check_store(repo)
+        self.assertEqual(got, [], "check flagged an entry already on main, whose step is done: %r" % got)
+
     def test_an_unparseable_store_file_is_flagged_and_skipped(self):
         repo = self.store_with("broken-file", {"ok": fixture.entry("ok"), "broken": "{not json"})
         self.assertEqual([e["id"] for e in ruled_store.ruled_entries(repo)], ["ok"],
@@ -1127,7 +1178,7 @@ class CostAndCliTests(RepoCase):
         self.assertTrue(os.path.isfile(loose), "scope: the ruling blob is not a loose object that can be removed")
         self.assertEqual(ids(ruled_store.ruled_entries(repo)), ["ok"],
                          "control: the store does not read before the loss")
-        os.remove(loose)
+        remove_loose_object(loose)
         self.assertEqual(ruled_store.read_store(repo)[1], "unreadable", "a lost ruling blob did not read as unreadable")
         self.assertUnknown(subprocess.run([sys.executable, MODULE, "check", repo], capture_output=True, text=True,
                                           timeout=60))
@@ -1142,7 +1193,7 @@ class CostAndCliTests(RepoCase):
         parent = fixture.git(repo, "rev-parse", "%s~1" % fixture.STORE_REF)
         loose = os.path.join(repo, ".git", "objects", parent[:2], parent[2:])
         self.assertTrue(os.path.isfile(loose), "scope: the parent commit is not a loose object that can be removed")
-        os.remove(loose)
+        remove_loose_object(loose)
         self.assertEqual(ruled_store.read_store(repo)[1], "ok", "scope: the store listing no longer reads")
         proc = subprocess.run([sys.executable, MODULE, "check", repo], capture_output=True, text=True, timeout=60)
         self.assertUnknown(proc)
@@ -1165,7 +1216,7 @@ class CostAndCliTests(RepoCase):
         tree = fixture.git(repo, "rev-parse", "%s:%s" % (fixture.STORE_REF, RULINGS_DIR))
         loose = os.path.join(repo, ".git", "objects", tree[:2], tree[2:])
         self.assertTrue(os.path.isfile(loose), "scope: the rulings tree is not a loose object that can be removed")
-        os.remove(loose)
+        remove_loose_object(loose)
         listing = _nowindow.run([VCS, "-C", repo, "ls-tree", "-z", "--name-only", fixture.STORE_REF, RULINGS_DIR + "/"],
                                 capture_output=True, env=ENV, timeout=60)
         self.assertNotEqual(listing.returncode, 0, "scope: the listing still reads with the rulings tree gone")
@@ -1247,7 +1298,7 @@ class CostAndCliTests(RepoCase):
         tip = fixture.git(repo, "rev-parse", fixture.STORE_REF)
         loose = os.path.join(repo, ".git", "objects", tip[:2], tip[2:])
         self.assertTrue(os.path.isfile(loose), "scope: the tip commit is not a loose object that can be removed")
-        os.remove(loose)
+        remove_loose_object(loose)
         self.assertEqual(fixture.git(repo, "rev-parse", fixture.STORE_REF), tip, "scope: the ref no longer resolves")
         listing = _nowindow.run([VCS, "-C", repo, "ls-tree", "-z", "--name-only", fixture.STORE_REF,
                                  RULINGS_DIR + "/"], capture_output=True, env=ENV, timeout=60)
@@ -1264,7 +1315,7 @@ class CostAndCliTests(RepoCase):
         blob = fixture.git(repo, "rev-parse", "%s:%s/r3.json" % (fixture.STORE_REF, RULINGS_DIR))
         loose = os.path.join(repo, ".git", "objects", blob[:2], blob[2:])
         self.assertTrue(os.path.isfile(loose), "scope: the r3 blob is not a loose object that can be removed")
-        os.remove(loose)
+        remove_loose_object(loose)
         found = _nowindow.run([VCS, "-C", repo, "cat-file", "-e", blob], capture_output=True, env=ENV, timeout=60)
         self.assertNotEqual(found.returncode, 0, "scope: the r3 blob still reads")
         self.assertUnknown(self.run_check(repo))
@@ -1501,8 +1552,7 @@ class FilesAtCommitStates(RepoCase):
         """Remove the loose object `sha`: git still names it, but cannot read it."""
         loose = os.path.join(repo, ".git", "objects", sha[:2], sha[2:])
         self.assertTrue(os.path.isfile(loose), "scope: %s is not a loose object, so this case cannot remove it" % sha)
-        os.chmod(loose, 0o666)  # git writes loose objects read-only, which Windows will not let os.remove take
-        os.remove(loose)
+        remove_loose_object(loose)
         done = _nowindow.run([VCS, "-C", repo, "cat-file", "-e", sha], capture_output=True, env=ENV, timeout=60)
         self.assertNotEqual(done.returncode, 0, "scope: %s is still readable after the removal" % sha)
 

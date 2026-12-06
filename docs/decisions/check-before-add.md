@@ -1,10 +1,22 @@
-# A new gripe states its check, and rests on a search that ran
+# Prior work: find what exists and remold it
+
+Prior work is what already exists for a job: a test, record, debt, note, step, skill, guard or capability. This record is the concept's one home. The glossary row `prior work` holds the practice: find it with one search, then remold it (reshape, merge or replace it in place). Make a new one only when nothing fits. Say "remold", not "extend", for this idea (owner, 17:57 CST, Dec 5, 2026, below).
+
+The guard covers new gripes only. Notes, debts, decisions and steps are not gated (owner, 15:03 CST, Dec 2, 2026, and 18:16 and 18:17 CST, Dec 5, 2026, below). Notes get a duplicate list at each merge, once built; the rest stay ungated until each has an incident.
 
 ## Ruling
+
+The owner's words, 18:16 and 18:17 CST, Dec 5, 2026, on notes and feedback: "feel like notes/feedback specifically are meant to be super fast, but we certainly need a way to aggregate them at a cadence and have them be read/deduplicated/moved" and "maybe per merge or whenever the same time that one ci job runs that generates/updates the pages it runs the deudps then?"
+
+The rest is our reading, not the owner's words. No write-time gate on notes. A duplicate list is made at each merge, beside the merge tool's page step, and triage merges or moves the notes. Not built: roadmap step `notes-duplicate-list` (todo, on `origin/roadmap`). The kind table in the plan the owner passed at 17:57 CST, Dec 5 (below) is dropped for notes by this ruling. Debts, decisions and roadmap steps stay ungated until each has an incident.
+
+The owner's words, 17:57 CST, Dec 5, 2026, on the concept's name, and "go" on the plan the same minute: "'extend' is a word to be cautious of, I'd say like remold is the right concept; extend feels more like append only".
 
 The owner's words, 15:03 CST, Dec 2, 2026, "go", on the option: "53a (my pick): the revised route. One search tool that takes plain words, matches word forms (root of four letters or more), prints each hit and a "0 hits" line. The guard accepts a "none" only from that line, and also checks a "none" in a message to a lane and in the question box. Check-before-add covers gripes and rulings only: a new gripe line needs the search and one of new, fits, or changes; rulings get it by widening the existing past-rulings search to the ledger gripes, notes and todo list. No on-screen marking. Gain: both of today's misses are closed where you would be hurt by them. Lose: a "none" in a chat reply to you is still caught only at the end of the turn, and notes, debts and roadmap steps are not gated."
 
 The owner's earlier words, 14:14 CST, Dec 2, 2026: "yeah shared savings gap good find agree, and agree on latter too but [...] plan yannoo" (a clause cut here, the owner's words otherwise as typed); and: "before someone decides a ruling, or like here for example before you decide to add a new gripe, did u check the list? does it fit in it? is it rly new? is it not?"
+
+Status: the open sheet this check reads is to be ported to roadmap steps and archived (decision `open-work-to-roadmap`, ruling 18:04 CST Dec 5, 2026; not built). The check stays until the port lands.
 
 ## Picks (lane's, not owner rulings)
 
@@ -30,7 +42,7 @@ The refusal says what to run and what to add (`bin/item-search --in <the sheet b
 
 Incident, Dec 2, 2026: a planning session queued a new gripe to the open sheet ("nothing checks at a resume that every lane has a next item") without searching the sheet first. A related item already stood there (the every-reply judge). Its search of the sheet the same day, for an item the owner remembered, read a part of the file only and missed the nearest match.
 
-The mistake: adding to a list that other lanes work from without checking that the list already holds the item. The harm: the same work is queued twice or the new line splits an item it should extend, and the owner meets the duplicate later.
+The mistake: adding to a list that other lanes work from without checking that the list already holds the item. The harm: the same work is queued twice or the new line splits an item it should remold, and the owner meets the duplicate later.
 
 Risk kind: named incident, Dec 2, 2026.
 
@@ -54,7 +66,7 @@ Known gaps, named so they are not read as covered:
 - A reword that changes the id counts as one gone and one added, so it owes the mark and the search. A bullet with no colon has no id, so a reword of it counts the same.
 - A sheet edit made through a shell command (`sed`, a script, a redirect) is not read. Only the Edit, MultiEdit and Write tools are.
 - The search may be a poor one: the guard checks that the sheet was searched and that the search shares one word root with the gripe's first line, not that it searched well.
-- Notes, debts, decisions and roadmap steps are not guarded (owner, 15:03 CST above).
+- Notes, debts, decisions and roadmap steps are not guarded at write time (owner, 15:03 CST and 18:16 and 18:17 CST, Dec 5, 2026, above). Debts, decisions and steps stay that way until each has an incident. The notes duplicate list is not built (roadmap step `notes-duplicate-list`).
 
 Build: `hooks/guard_search_claim.py` (`gripe_hit`, called first in `hit(call)`), `lint/search_claims.py` (`gripe_bullets`, `added_gripes`, `CHECK_MARK_RE`, `covers_sheet_file`, `user_store_paths`). Red cases: `tests/guard/s43882-check-before-add.py`, family `check-before-add` in `hooks/test_guard.py`.
 

@@ -1,1 +1,0 @@
-- lint-seconds-name-shadowed: After PR 4047 (batch verdict) lands, merge/combine_train.py:78 `LINT_SECONDS` (550.0, a floor for one lane lint) shares its name with merge/merge.py:2631 `LINT_SECONDS` (3600, the run bound). A rename such as `LINT_FLOOR_SECONDS` needs the pinning test in merge/test_combine_train.py (lines 1403-1430) re-pointed first. Seen: 2026-11-29 x1

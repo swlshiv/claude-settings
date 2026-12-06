@@ -8,11 +8,12 @@ import importlib
 import os
 import re
 import shlex
+import sys
 
 from guard_core import (
     ASSIGNMENT, DURATION, PATH_PREFIX, PLAYWRIGHT_PS_SHELLS, PosixScript, PowerShellScript, _absolute,
     _checkout_root_by_stat, _pwsh_script, _run_dir, _segment_cd_target, _skip_assignments_and_keywords,
-    _wrapper_flags, backgrounding_amp, basename, bare_words, command_indexes, inline_script, inner_commands,
+    _wrapper_flags, backgrounding_amp, backgrounding_amp_spots, basename, bare_words, command_indexes, inline_script, inner_commands,
     is_powershell, redirect_width, refuse, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
 )
 from guard_env import _substitutions
@@ -242,7 +243,8 @@ NARRATED_TAIL_REASON = (
 # after the run can cut or hide the verdict line, the one useful line, so it can be lost or never read. `verdict <cmd>` keeps the whole log and prints the
 # verdict itself. Only named checks count, one entry per incident, because refusing every `| tail` is the
 # cry-wolf guard (docs/decisions/guard-that-cries-wolf-is-spent.md). The merge tool's verdict calls
-# (`--lane-lint`, `--review-record`, `--release-check`) are refused in the foreground too. They count as `merge`,
+# (`--lane-lint`, `--review-record`, `--release-check`) follow the same pipe rule in the foreground and in the background:
+# a plain call passes, a lone `tee` passes, a pipe into any other filter is refused. They count as `merge`,
 # `merge.cmd`, or `merge/merge.py` or `merge/launch.py` run by `python`, a `python3.N`, `pythonw` or
 # `py`, behind a wrapper or `uv run`. A call through `verdict` is verdict-pipe's, never read here.
 # `merge --confirm` is narrated_tail_hit's, so it is left out here and never refused twice.
@@ -669,35 +671,22 @@ CHECK_TAIL_REASON = (
     "(decision background-check-through-verdict). "
     "Remedy: run the check through verdict, as `verdict <cmd>` with nothing after it. It keeps the "
     "full log and prints the verdict itself. "
-    "Start a lane lint in the background. Give it a time limit above its bound, "
-    "LINT_SECONDS plus PUSHED_HEAD_WAIT_MINUTES times 60, times 1000 ms (rule check-timeout gives the figure). "
-    "A shorter limit ends it before the verdict."
+    "Start a lane lint in the background with no time limit: the merge tool sets none, and any limit "
+    "you give ends it before the verdict (rule check-timeout)."
 )
 
 
-# A BACKGROUND LANE LINT'S TIME LIMIT (rule check-timeout). `merge --lane-lint` waits for its pushed head. Then it
-# runs one ci-job under the merge tool's lint bound. A call whose `timeout` is shorter ends before the verdict.
-# The bound is read from the merge tool, never copied. The tool caps a foreground limit below the bound,
-# so a foreground lane lint that sets a limit is refused at any limit. A call that sets no `timeout` is not
-# judged: no limit means no bound to compare. An unloadable merge tool gives an unknown bound: nothing is refused.
+# A LANE LINT'S TIME LIMIT (rule check-timeout). `merge --lane-lint` waits for its pushed head and then runs ci-job, and the
+# merge tool sets no time limit of its own (decision hang-stop: bin/verdict ends a step only when it goes silent). A call
+# whose `timeout` is set ends the run at that limit, before the verdict, at any value, so a lane lint that sets one is refused,
+# in the foreground and in the background. A call that sets no `timeout` is not judged. The rule reads no bound and loads no
+# merge tool.
 
 
-def check_timeout_bound_ms():
-    """The least limit in ms a lane lint can finish under, or None."""
-    import guard_merge  # Lazy: only a lane lint pays to load the merge tool.
-    tool = guard_merge.merge_module()
-    if tool is None:
-        return None
-    try:
-        return (tool.LINT_SECONDS + tool.PUSHED_HEAD_WAIT_MINUTES * 60) * 1000
-    except (AttributeError, TypeError):
-        return None
-
-
-def check_timeout_hit(stripped: str, background: bool, timeout_ms=None) -> str:
-    """The matched text when a call runs `merge --lane-lint` with too little time, else ''.
-    A call that sets no limit is not judged. A foreground call that sets one has too little at any limit.
-    A background call has too little under the bound. `timeout_ms` is the `timeout` of the call, None when unset."""
+def check_timeout_hit(stripped: str, timeout_ms=None) -> str:
+    """The matched text when a call runs `merge --lane-lint` with a time limit set, else ''.
+    A call that sets no limit is not judged; one that sets any limit is refused, in the foreground or the background.
+    `timeout_ms` is the `timeout` of the call, None when unset."""
     hit = ""
     for segment in split_segments(stripped):
         word = check_stage(segment, False)  # False: ci-job is no lane lint
@@ -707,40 +696,16 @@ def check_timeout_hit(stripped: str, background: bool, timeout_ms=None) -> str:
             break
     if not hit or isinstance(timeout_ms, bool) or not isinstance(timeout_ms, (int, float)):
         return ""
-    bound = check_timeout_bound_ms()
-    if bound is None:
-        return ""
-    if not background:
-        return hit
-    return hit if timeout_ms < bound else ""
+    return hit
 
 
-CHECK_TIMEOUT_TEMPLATE = (
-    "a lane lint with a time limit shorter than its own bound ends before it prints a verdict "
-    "(decision background-check-through-verdict). "
-    "A run in the foreground is capped below that bound. "
-    "Remedy: start it in the background, as `verdict <cmd>`, with a time limit of %s. "
-    "That is LINT_SECONDS plus PUSHED_HEAD_WAIT_MINUTES times 60, times 1000. "
+CHECK_TIMEOUT_REASON = (
+    "a lane lint that sets a time limit ends at that limit, before it prints a verdict: the merge tool sets none, "
+    "and bin/verdict stops a step only when it goes silent "
+    "(decision hang-stop, decision background-check-through-verdict). "
+    "Remedy: start it in the background, as `verdict <cmd>`, with no time limit. "
     "Read the verdict when the run ends."
 )
-
-
-def check_timeout_limit_text() -> str:
-    """The limit the refusal names, read from the merge tool when it loads."""
-    bound = check_timeout_bound_ms()
-    return "at least %d ms" % bound if bound is not None else "above the bound"
-
-
-def _check_timeout_reason() -> str:
-    """The text of CHECK_TIMEOUT_REASON, with the bound read from the merge tool."""
-    return CHECK_TIMEOUT_TEMPLATE % check_timeout_limit_text()
-
-
-def __getattr__(name):
-    """CHECK_TIMEOUT_REASON, built on first read: it holds the bound, and reading the bound loads the merge tool."""
-    if name == "CHECK_TIMEOUT_REASON":
-        return _check_timeout_reason()
-    raise AttributeError(name)
 
 
 # AN AGENT'S FULL LOCAL CHECK (rule agent-full-lint, decision lanes-run-no-full-ci-job). Three spellings run every ready check, or a whole CI job, in
@@ -770,12 +735,158 @@ def _full_lint_stage(segment: str) -> str:
     return ""
 
 
-def agent_full_lint_hit(stripped: str) -> str:
-    """The command word when any segment of `stripped` runs a full local check (`_full_lint_stage`), else ''. The caller judges an agent's call only."""
-    for segment in split_segments(stripped):
-        hit = _full_lint_stage(segment)
+# A WHOLE-FILE RUN OF A HEAVY SUITE (rule agent-full-lint, decision lanes-run-no-full-ci-job). The suites the batch's CI shards run are named by HEAVY in
+# .github/scripts/touched-tests.py, read from there and never copied (rule building-allow-list-is-the-constant). A run is narrowed by what its
+# own segment names: the suite behind GUARD_SUITE by an env word, or by an `export` or PowerShell `$env:` assignment in an earlier segment of
+# the same command; any other suite by a test name or `--list` after the file. A script named bare is the file in the folder its segment runs
+# in. A glob member (the section files under tests/guard) names files that cannot run alone, so it is judged by no one.
+HEAVY_SELECTOR_TAIL = (".github", "scripts", "touched-tests.py")
+GUARD_NARROWING = re.compile(r"(?:GUARD_FAMILY|MUTATE_ONLY)=.")   # GUARD_SHARD is a slice of the whole run, no narrowing
+SHELL_INTERPRETER = re.compile(r"(?:ba|da|z)?sh$")
+NO_EXEC_FLAG = re.compile(r"-[A-Za-z]*n[A-Za-z]*")
+FULL_LINT_WORDS = ("cheap-lints", "ci-job", "merge")
+_HEAVY_SUITES = []   # one entry once read: (HEAVY, GUARD_SUITE), or None when the list cannot be read
+
+
+def _heavy_suites():
+    """(HEAVY, GUARD_SUITE) read from touched-tests.py in the clone beside this file, else the clone the global rules file
+    points at. None when neither loads: an unread list refuses nothing, as check-timeout does for its bound. Loaded on first
+    use, so a call that runs no test pays nothing. The load leaves no bytecode file in the clone."""
+    if _HEAVY_SUITES:
+        return _HEAVY_SUITES[0]
+    import guard_merge
+    import importlib.util
+    found = None
+    for root in guard_merge.settings_roots():
+        path = os.path.join(root, *HEAVY_SELECTOR_TAIL)
+        if not os.path.isfile(path):
+            continue
+        kept = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec = importlib.util.spec_from_file_location("heavy_suites_selector", path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            found = (dict(module.HEAVY), module.GUARD_SUITE)
+            break
+        except (Exception, SystemExit):   # a selector that exits at import is unloadable too
+            continue
+        finally:
+            sys.dont_write_bytecode = kept
+    _HEAVY_SUITES.append(found)
+    return found
+
+
+def _suite_narrowed(tokens, at: int, guard: bool, exported: bool = False) -> bool:
+    """True when the segment names a narrowing for the suite whose script sits at `at`: for the guard suite an env word
+    before the script, or `exported` (an earlier segment exported one), else a word after it that is no flag and no
+    redirect, or `--list`."""
+    if guard:
+        return exported or any(GUARD_NARROWING.match(token) for token in tokens[:at])
+    cursor = at + 1
+    while cursor < len(tokens):
+        width = redirect_width(tokens, cursor)
+        if width:
+            cursor += width
+            continue
+        if tokens[cursor] == "--list" or not tokens[cursor].startswith("-"):
+            return True
+        cursor += 1
+    return False
+
+
+def _exports_narrowing(segment: str, end: str) -> bool:
+    """Whether `segment` puts GUARD_FAMILY or MUTATE_ONLY into the environment of the segments after it: `export NAME=value`,
+    or in PowerShell `$env:NAME='value'`. A bare `NAME=value` sets a shell variable the next process does not inherit. A
+    segment piped onward runs in a subshell, so its export reaches nothing."""
+    tokens = segment_tokens(segment) if end != "|" else None
+    if not tokens:
+        return False
+    if is_powershell(segment):
+        head = tokens[0]
+        if not head.lower().startswith("$env:"):
+            return False
+        word = head[len("$env:"):]
+        if "=" not in word and len(tokens) > 2 and tokens[1] == "=":   # `$env:NAME = 'value'`
+            word += "=" + tokens[2]
+        return bool(GUARD_NARROWING.match(word))
+    index = resolve_command(tokens)
+    if index is None or basename(tokens[index]) != "export":
+        return False
+    return any(GUARD_NARROWING.match(token) for token in tokens[index + 1:])
+
+
+def _segment_folders(segments, cwd: str, ends):
+    """The folder each of `segments` runs in, read by `segment_dirs`, from the call's own `cwd`. A segment whose folder
+    is unknown there (no cwd, or a `cd` to a folder that is not there) takes the folder a walk from the guard's own
+    repo root gives it, the clone `_heavy_suites` reads HEAVY from."""
+    import guard_merge
+    folders = list(segment_dirs(segments, cwd, ends))[:len(segments)]
+    if None in folders:
+        fallback = list(segment_dirs(segments, guard_merge.settings_roots()[0], ends))
+        folders = [folder or (fallback[at] if at < len(fallback) else None) for at, folder in enumerate(folders)]
+    return folders
+
+
+def _suite_stage(segment: str, folder_of=lambda: None, exported: bool = False) -> str:
+    """The HEAVY member (its path in HEAVY) when one segment runs that suite as a whole file, else ''. `folder_of` reads
+    the folder the segment runs in, only when the script names a test: a bare name is judged as that folder's file.
+    `exported` is True when an earlier segment exported a narrowing."""
+    tokens = segment_tokens(segment)
+    index = resolve_command(tokens) if tokens else None
+    if index is None:
+        return ""
+    index = _skip_uv_run(tokens, index)
+    if index >= len(tokens):
+        return ""
+    spots = backgrounding_amp_spots(segment, tokens, index)
+    if spots:   # the words after a job's `&` (`& echo $!`) belong to another command, never to this run's narrowing
+        tokens = spots[0][2]
+    word = basename(tokens[index]).removesuffix(".exe")
+    script = _script_run(tokens, index)
+    if not script and SHELL_INTERPRETER.match(word):
+        if any(NO_EXEC_FLAG.fullmatch(token) for token in tokens[index + 1:]):   # `sh -n file` reads the script and runs no case
+            return ""
+        script = _script_operand(tokens, index)
+    if not script and word.endswith(".sh"):
+        script = tokens[index]
+    path = script.replace("\\", "/")
+    if "test" not in path.lower():   # every HEAVY member is a test file; a call that runs no test never loads the list
+        return ""
+    loaded = _heavy_suites()
+    if loaded is None:
+        return ""
+    heavy, guard_suite = loaded
+    folder = folder_of()
+    named = [path]
+    if folder and not os.path.isabs(path):
+        named.append(os.path.normpath(os.path.join(folder, path)).replace("\\", "/"))
+    for member in heavy:
+        if "*" in member or not any(name == member or name.endswith("/" + member) for name in named):
+            continue
+        at = tokens.index(script, index) if script in tokens[index:] else index
+        return "" if _suite_narrowed(tokens, at, member == guard_suite, exported) else member
+    return ""
+
+
+def agent_full_lint_hit(stripped: str, cwd: str = "") -> str:
+    """The command word when any segment of `stripped` runs a full local check (`_full_lint_stage`), or the HEAVY member it
+    runs whole (`_suite_stage`), else ''. `cwd` is the call's own folder. The caller judges an agent's call only."""
+    ends = []
+    segments = split_segments(stripped, ends)
+    folders = []
+
+    def folder_at(at: int):
+        if not folders:   # a call that runs no test never walks its folders
+            folders.extend(_segment_folders(segments, cwd, ends))
+        return folders[at] if at < len(folders) else None
+
+    exported = False
+    for at, segment in enumerate(segments):
+        hit = _full_lint_stage(segment) or _suite_stage(segment, lambda at=at: folder_at(at), exported)
         if hit:
             return hit
+        exported = exported or _exports_narrowing(segment, ends[at] if at < len(ends) else "")
     return ""
 
 
@@ -786,6 +897,29 @@ AGENT_FULL_LINT_REASON = (
     "Remedy: run `bin/cheap-lints --diff <the PR's base>`, with the base the PR targets (a stacked PR's base is not main). "
     "It runs the checks that go red from your own lines. Run the test files your change touches, each on its own."
 )
+
+
+SUITE_LINT_REASON = (
+    "a whole-file run of a heavy suite takes minutes while the lanes wait on it, and the batch's CI shard jobs run it in full "
+    "(decision lanes-run-no-full-ci-job). Remedy: %s Run it in the background through `verdict`."
+)
+SUITE_NARROWINGS = (
+    "set an env word in the same command that names one family or one case, as `GUARD_FAMILY=<family>` or `MUTATE_ONLY=<case text>`. "
+    "`GUARD_SHARD` alone is a slice of the whole run, not a narrowing. An `export` of one of them in an earlier segment of the same command counts. "
+    "In PowerShell, assign it first, as `$env:GUARD_FAMILY='<family>'; <the run>`.",
+    "name one test class, or one test of it, after the file, as `<Class>` or `<Class>.<test>`.",
+    "name one case after the file, or pass `--list` to run none.",
+)
+
+
+def agent_full_lint_reason(matched: str) -> str:
+    """The refusal text for `matched`, a word from FULL_LINT_WORDS or a HEAVY member: the narrowing the suite takes."""
+    if matched in FULL_LINT_WORDS:
+        return AGENT_FULL_LINT_REASON
+    loaded = _heavy_suites()
+    if loaded is not None and matched == loaded[1]:
+        return SUITE_LINT_REASON % SUITE_NARROWINGS[0]
+    return SUITE_LINT_REASON % SUITE_NARROWINGS[2 if matched.endswith(".sh") else 1]
 
 
 # A PIPE OUT OF `verdict`. A pipeline's exit is its last stage's, so `verdict CMD | tail` returns

@@ -1,0 +1,1 @@
+- refuter-text-placement: The practice sentence added to decision `plan-refuter` (roadmap step `refuter-runs-guard-on-main`, merged 2026-12-06) sits under "A pick gets a refuter". It covers any refuter or reviewer. A reader who looks for the reviewer's duty will not find it there. Source: round 1 reviewer, haiku. Seen: 2026-12-06 x1

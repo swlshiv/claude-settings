@@ -315,10 +315,13 @@ if out.get("probe_error"):
 LB_DIR = os.path.join(ROOT, "loadbrake")
 LB_TOOLS = (("Agent", "Agent"), ("Task", "Task"), ("Workflow", "Workflow"),
             ("start_session", "mcp__ccd_session__start_session"))
+# These cases test the load brake, so each Agent, Task and Workflow start names a Prior work line and passes that other rule
+# (rule spawn-searches-existing-builds). A named line passes without a search. The text matches the owner-judge default.
+LB_PRIOR_WORK = "Prior work: fixture default, no real build"
 LB_LANE_INPUT = {
-    "Agent": {"description": "d", "prompt": "x", "model": "sonnet"},
-    "Task": {"description": "d", "prompt": "x", "model": "sonnet"},
-    "Workflow": {"script": _flow("sonnet")},
+    "Agent": {"description": "d", "prompt": "x\n" + LB_PRIOR_WORK, "model": "sonnet"},
+    "Task": {"description": "d", "prompt": "x\n" + LB_PRIOR_WORK, "model": "sonnet"},
+    "Workflow": {"script": _flow("sonnet").replace("prompt: 'x'", "prompt: 'x\\n" + LB_PRIOR_WORK + "'")},
     "mcp__ccd_session__start_session": {"initiation": "user_asked", "prompt": "x", "model": "sonnet"},
 }
 LB_NORMAL = {"memory_pct": 40.0, "disk_free_gb": 500.0, "disk_total_gb": 926.0}
@@ -1122,8 +1125,7 @@ lb_add("a Bash call whose agent_id is malformed reads no load under the worst re
 # anywhere, so a background one is refused by the brake at a full disk. The lint start reads disk and memory, never
 # the load average (decision machine-load-brake).
 LB_CI_LINT_BG = {"command": "bin/ci-job --lint", "run_in_background": True}
-LB_LANE_LINT_BG = {"command": "merge --lane-lint brake-reads-load-before-lint", "run_in_background": True,
-                   "timeout": 7200000}   # above the lint bound, so check-timeout passes the call
+LB_LANE_LINT_BG = {"command": "merge --lane-lint brake-reads-load-before-lint", "run_in_background": True}  # no time limit, so check-timeout passes the call
 # The offer line the refusal ends with, read from the constant the guard emits (override.offer), never copied here.
 LB_OVERRIDE_LINE = re.compile(re.escape(_lb_override.offer("load-brake")))
 LB_LOAD_RULE = re.compile(r"^load-brake: ")
@@ -1173,8 +1175,7 @@ lb_add('bash -c "bin/ci-job --lint", background, full disk: refused, names the d
                          tool_input={"command": 'bash -c "bin/ci-job --lint"', "run_in_background": True}))
 lb_add("sh -c 'merge --lane-lint 9', background, full disk: refused, names the disk, the sweep and the override line",
        lb_decision_check("Bash", LB_DISK_FULL, "deny", LB_LINT_FULL_NAMES,
-                         tool_input={"command": "sh -c 'merge --lane-lint 9'", "run_in_background": True,
-                                     "timeout": 7200000}))   # above the lint bound, so check-timeout passes the call
+                         tool_input={"command": "sh -c 'merge --lane-lint 9'", "run_in_background": True}))  # no time limit, so check-timeout passes the call
 lb_add("(cd W && bin/ci-job --lint), background, full disk: refused, names the disk, the sweep and the override line",
        lb_decision_check("Bash", LB_DISK_FULL, "deny", LB_LINT_FULL_NAMES,
                          tool_input={"command": "(cd W && bin/ci-job --lint)", "run_in_background": True}))
@@ -1489,7 +1490,7 @@ lb_add("foreground, merge --lane-lint 9 &, memory 96%: the brake's own call refu
 # foreground call with no `&` starts no lint, so it reads nothing. The launcher is what each case varies.
 # `python3` reaches no other refusal, so its cases judge the whole guard. `setsid` is refused by detached-launch on its
 # own, so its cases judge the brake's own call (load_hit), as the `merge --lane-lint 9 &` cases above do.
-LB_PY_MERGE_BG = {"command": "python3 bin/merge --lane-lint 12 & echo $!", "timeout": 7200000}   # above the lint bound
+LB_PY_MERGE_BG = {"command": "python3 bin/merge --lane-lint 12 & echo $!"}   # no time limit, so check-timeout passes the call
 LB_SETSID_CI_BG = {"command": "setsid bin/ci-job --lint & echo $!"}
 lb_add("python3 bin/merge --lane-lint 12 & echo $!, full disk: refused, names the disk, the sweep and the override line",
        lb_decision_check("Bash", LB_DISK_FULL, "deny", LB_LINT_FULL_NAMES, tool_input=LB_PY_MERGE_BG))

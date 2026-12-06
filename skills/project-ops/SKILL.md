@@ -17,7 +17,7 @@ Without a project, each session holds one or more roles, and the owner acts as t
   `templates/brief*.md`: `brief.md` for a lane, `brief-<role>.md` for each other role. Triage, the batch runner and the arbiter
   compact in routine use and are not replaced. The coordinator rotates a standing session only when it
   goes stale or breaks. The coordinator compacts in place and has no successor (owner, 2026-11-10 14:29 CST, G7, standing sessions compact).
-- **App sessions.** A desktop-app session can get its role from `CS_SESSION_ROLE` in the app's scoped environment. How that env is keyed (to a preset or a folder), whether the app re-applies it on resume, and whether `start_session` gets a file with it are unmeasured. Desktop sessions on 2026-11-15 19:31 CST and 2026-11-18 18:34 CST wrote a role file (decision `session-tiers`, Known limits of the local file). A terminal session gets its role from `bin/claude-role`, which starts only `coordinator`, `triage` or `batch-runner`. Any other name exits 2, and a lane is never started there (`bin/claude-role`, `hooks/session_role.py`).
+- **App sessions.** A desktop-app or terminal session has no role file and no launcher. It takes its role's lease with `lease take <hat>` (decision `lease`), which proves a local triage push and a local batch runner's merge.
 - **The roster.** One list of who holds each standing session now. `templates/roster.md`.
 - **Autopilot.** An act that needs the owner's answer gets a "Deferred" line and waits. All other
   work runs. `templates/operating-model.md`.
@@ -33,8 +33,9 @@ Without a project, each session holds one or more roles, and the owner acts as t
   `waiting-page`, "Make a repo's page".
 - **The outbox.** `roadmap/outbox/`, one file per session, for non-urgent notes to triage. Its
   README gives the format. `templates/operating-model.md` says when to message instead.
-- **Briefs and role handoffs.** `templates/brief*.md` and `templates/role-handoff.md`. `scripts/brief_from_step.py <step>`
-  fills `templates/brief.md` from a step file and the rulings that name it.
+- **Briefs and role handoffs.** `templates/brief*.md` and `templates/role-handoff.md`. `scripts/brief_from_step.py <step> [--role R]`
+  (shim `bin/brief`) fills `templates/brief.md` from a step file and the rulings that name it. `--role` prints a
+  builder, test-author, reviewer or fix-verifier brief judged by the guard's brief checks; it passes them only when `--transcript F` is given, since a `none found` Prior work line is unread without it. `--files` runs `mutate_guard.py --tests-for` once per path.
 
 A role handoff note and a session handoff are two cases of one meaning: notes one holder writes so the next
 reader can continue (GLOSSARY.md, "handoff"). A session handoff is the notes file of one session
@@ -94,7 +95,7 @@ Decision `shared-resource-owner` (a shared machine names one owning repo) govern
 
 ## Rules this skill does not restate
 
-- `git-integration-branch-merge`: how lanes join a batch and how a red batch drops a lane, until the cutover. After it, a PR merges alone or joins a batch by the situation (decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling), and a red main becomes the top lane at once, by revert or fix (ruling Q5 v, decision `no-merge-onto-red-main`).
+- `git-integration-branch-merge`: how lanes join a batch and how a red batch drops a lane, until the cutover. After it, a PR merges alone or joins a batch by the situation (decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling), and a red main becomes the top lane, by revert or fix: its first act is a rerun of the failed jobs, then the revert-or-fix lane if the rerun stays red (ruling `own-1015-a-rerun-first`, owner, 13:30 CST Dec 6, 2026; ruling Q5 v, decision `no-merge-onto-red-main`).
 - `roles-review-cap-three`: review rounds.
 - `speak-cite-id-plus-gloss`: give every id a plain name.
 - `parallelism-no-mid-task-talk`: lanes do not talk mid-task.

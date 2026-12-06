@@ -56,7 +56,7 @@ lane_cost_check("lane-repo-tag: a lane create_session starts one git process, to
                                 "tags": OWN_LANE_TAGS, "model": "sonnet", "source_url": LANE_SOURCE_URL}}, 1, "allow")
 lane_cost_check("lane-repo-tag: a non-lane create_session starts no git process",
                 {"tool_name": LANE_TOOL, "session_id": "lane-cost-triage", "cwd": LANE_REPO,
-                 "tool_input": {"prompt": "/effort medium", "tags": ["cs-build:triage"]}}, 0, "allow")
+                 "tool_input": {"prompt": "/effort high", "tags": ["cs-build:triage"]}}, 0, "allow")
 lane_cost_check("lane-repo-tag: a Read call starts no git process",
                 {"tool_name": "Read", "session_id": "lane-cost-read", "cwd": LANE_REPO,
                  "tool_input": {"file_path": os.path.join(LANE_REPO, "README.md")}}, 0, "allow")
@@ -66,7 +66,7 @@ lane_cost_check("lane-repo-tag: a Read call starts no git process",
 # starts from (`source_url`). A lane call with no model, or no source_url, or either as an empty or blank string or as
 # a value that is not text (null, a number, a list), is denied.
 # A lane call with both passes. A call with no lane tag is never judged by this rule. Each lane case below carries
-# the grant line, effort medium and the origin repo tag, so the other lane rules pass it and only this rule decides it.
+# the grant line, effort high and the origin repo tag, so the other lane rules pass it and only this rule decides it.
 add("lane-start-settings: lane tag with no model is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS, source_url=LANE_SOURCE_URL)
 add("lane-start-settings: lane tag with no source_url is denied", "deny", "lane-start-settings",
@@ -217,7 +217,7 @@ add("floor lane: a lane tag given as one string on haiku gets the lane remedy", 
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags="cs-build:lane",
     model="haiku", source_url=LANE_SOURCE_URL, carries="model sonnet", lacks=LANE_FLOOR_LACKS)
 add("floor lane: a lane start on the remedy's inputs, model sonnet, source_url, the repo tag, the grant line and "
-    "effort medium, is allowed", "allow", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+    "effort high, is allowed", "allow", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
     model="sonnet", source_url=LANE_SOURCE_URL)
 # Controls: the no-model remedy holds wherever no lane is. These pass on the old code and must keep passing.
 for _name, _call in (
@@ -1788,18 +1788,20 @@ def worktree_home_scratchpad_case():
 
 
 def worktree_home_cross_checkout_cost_case():
-    """other-checkout's stated cost: one `git worktree list` per write call and per `cd` into another
-    checkout; none for a Read, a Grep, a shell call that writes no file (a `2>&1` or `/dev/null`
+    """other-checkout's stated cost: one `git worktree list` per write call and per `cd` into another checkout when
+    a git location variable is set (git answers the list then). With none, route D2 reads the list from files, so the
+    plain arm spawns none; each row runs both arms. None for a Read, a Grep, a shell call that writes no file (a `2>&1` or `/dev/null`
     redirect included), a git verb that stays in its own checkout (`commit`, `checkout -b`, `stash list`),
     a `cd` within its own checkout, or a write from a cwd with no `.git` at or above it. A `git -C` into a
     separate clone spends its one list. A python heredoc that prints spends none; one that opens a
-    file in another checkout spends one. A stand-in git on PATH logs each spawn."""
-    if os.name == "nt":
-        return SKIP, "skipped: a stand-in git is not reached through CreateProcess"
+    file in another checkout spends one. Each start is counted from git's own trace (GIT_TRACE), so the case runs on
+    every platform: a stand-in on PATH is not reached through CreateProcess on Windows."""
     primary, lane_a, lane_b, scratch = _cross_checkout_fixture("xcocost")
-    log, path = _stand_in_git("xcocost")
-    if path is None:
-        return False, "no git on PATH"
+    trace = os.path.join(ROOT, "xcocost.trace")
+    # An unrelated folder for GIT_CEILING_DIRECTORIES, the located arm's location variable: it sits above no checkout here,
+    # so git answers as it does with no variable, and only the guard's read changes.
+    ceiling = os.path.join(ROOT, "xcocost-ceiling")
+    os.makedirs(ceiling, exist_ok=True)
     problems = []
     for label, tool, cwd, tool_input, want_all, want_list, *pin in (
         ("Read", "Read", lane_a, {"file_path": os.path.join(lane_b, "src", "app.py")}, 0, 0),
@@ -1843,21 +1845,34 @@ def worktree_home_cross_checkout_cost_case():
         ("shell python heredoc that opens a file in another checkout", "Bash", lane_a,
          {"command": "python3 - <<'PY'\nopen('" + slash(lane_b) + "/x','w')\nPY"}, None, 1),
     ):
-        if os.path.exists(log):
-            os.remove(log)
-        decide({"raw": None, "tool": tool, "cwd": cwd, "session": None, "env_path": path,
-                "config": None, "agent_id": None, "tool_input": tool_input,
-                "temp": os.path.join(ROOT, "tmp"),  # a separate clone must sit outside the temp folder
-                "env": pin[0] if pin else None})
-        spawns = open(log, encoding="utf-8").read().splitlines() if os.path.exists(log) else []
-        listed = sum(1 for line in spawns if "worktree list" in line)
-        if (want_all is not None and len(spawns) != want_all) or listed != want_list:
-            problems.append("%s: %d git spawn(s), %d worktree list, want %s and %d" % (
-                label, len(spawns), listed, "any" if want_all is None else want_all, want_list))
+        for arm, location in (("plain", {}), ("located", {"GIT_CEILING_DIRECTORIES": ceiling})):
+            if os.path.exists(trace):
+                os.remove(trace)
+            env = {name: None for name in GIT_ENV_NAMES}  # the runner's own git variables never reach the run
+            env.update(pin[0] if pin else {})
+            env.update(location)
+            env["GIT_TRACE"] = trace
+            decide({"raw": None, "tool": tool, "cwd": cwd, "session": None, "env_path": None,
+                    "config": None, "agent_id": None, "tool_input": tool_input,
+                    "temp": os.path.join(ROOT, "tmp"),  # a separate clone must sit outside the temp folder
+                    "env": env})
+            spawns = _rolemark_git_calls(trace)
+            listed = sum(1 for call in spawns if call.startswith("worktree list"))
+            if arm == "plain":
+                # Route D2: the files give the list, so a plain call spawns no worktree list, and its total is as before.
+                if (want_all is not None and len(spawns) != want_all) or listed != 0:
+                    problems.append("%s (plain arm): %d git spawn(s), %d worktree list, want %s and 0" % (
+                        label, len(spawns), listed, "any" if want_all is None else want_all))
+            elif listed != want_list:
+                # GIT_CEILING_DIRECTORIES is a git location variable: the files give no answer, so the list is git's,
+                # one read where the old code made one. A mutant that adds or drops the read shows here.
+                problems.append("%s (located arm, GIT_CEILING_DIRECTORIES set): %d worktree list, want %d" % (
+                    label, listed, want_list))
     if problems:
         return False, "; ".join(problems)
-    return True, ("Read, Grep, quiet shell, own-checkout git verbs and no-repo writes spawn no worktree list; "
-                  "a write, a cd or a git -C into a separate clone spawns one list, and a read of one spawns none")
+    return True, ("Read, Grep, quiet shell, own-checkout git verbs and no-repo writes spawn no worktree list, with no location "
+                  "variable; a write, a cd or a git -C into a separate clone reads the list once with one set, and a read of one "
+                  "reads none either way")
 
 
 def worktree_home_cross_checkout_override_case():
