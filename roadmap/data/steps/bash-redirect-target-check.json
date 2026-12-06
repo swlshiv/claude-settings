@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T06:22:00-06:00",
+  "id": "bash-redirect-target-check",
+  "title": "A guard refuses an agent's Bash redirect whose target is outside its own worktree and the session temp folder",
+  "why": "Windows lane mail 4bff0cd8300f, 05:58 CST Dec 6 (relayed, not read first-hand): a test author's stray shell redirect wrote an empty file outside its worktree and hung a shell; the agent removed the file itself.",
+  "source": "Windows mail 4bff0cd8300f, taken by triage 06:21 CST Dec 6. One sighting.",
+  "note": "Guard idea: refuse an agent's Bash redirect (`>`, `>>`) whose target resolves outside the agent's own worktree and outside the session temp folder. The Windows lane names it as a guard for the queue; no builder now (NO NEW LANES). Per rule building-guard-needs-incident, the record names the mistake (a stray redirect target) and the harm (a file outside the worktree; a hung shell). Check against false alarms before building: redirects to /dev/null and to the scratchpad are common and must pass."
+}
