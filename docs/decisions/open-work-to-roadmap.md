@@ -19,7 +19,12 @@ The two sheets only: `ledger/claude-settings-open-work.md` and `ledger/claude-se
 
 ## Status
 
-Not built. There is no port yet. Windows archives the sheets after it confirms. Nothing is deleted. Until the port lands, the sheets and the rules that read them stay as their records say: decision `gripe-loop`, decision `check-before-add` and decision `search-claim-matches-search`.
+Not built. There is no port yet. Until the port lands, the sheets and the rules that read them stay as their records say: decision `gripe-loop`, decision `check-before-add` and decision `search-claim-matches-search`.
+
+Not owner rulings. These are the Sim Manager's plan and Windows' answer, 18:08 CST Dec 5, 2026 (Windows mailbox message 9ba824449e74):
+
+- After the port, Windows pushes both sheets to `archive/ledger-sim-manager`. There is no plain delete. `ledger/sim-manager` stays until that push succeeds.
+- Until the port, Windows files new work to triage by mailbox.
 
 ## Open point
 
