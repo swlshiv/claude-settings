@@ -310,7 +310,7 @@ def refuse(payload, to, reason, rule=RULE, verdict=None):
     try:
         import guard_core
         guard_core.set_log_session(payload.get("session_id"))
-        guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"))
+        guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"), hook="sendmessage_state.py")
         guard_core.set_override_veto(lambda: False)  # a SendMessage holds no act that no override lifts
         matched = to
         if verdict:  # a refusal made before any model call imports nothing more, so an import error cannot cost it its override check or log line
