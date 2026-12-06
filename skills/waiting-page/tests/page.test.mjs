@@ -11102,14 +11102,24 @@ test("page-filter-bar: under a Lane filter a group mate is marked Outside your f
   assert.doesNotMatch(flat(await card(page, L2).innerText()), /waits on lane/, `No. ${L2.n} names its lane twice under a Lane filter: the Outside your filter tag and a waits on lane line`);
 });
 
-// By lane files a group under its first member's lane. A member whose own lane differs keeps its lane mark.
+// By lane files a group under its first member's lane, and that lane head names the first member: so the head drops its own lane mark. A member whose lane differs from its head's keeps its mark.
 test("page-filter-bar: under By lane a group member keeps its lane mark when its group head has no lane", async (t) => {
   const HEAD = mk("lmk-head", 115, { owner: "sess-a", group: "g-lane-mark" });
   const MATE = mk("lmk-mate", 116, { owner: "sess-a", group: "g-lane-mark", lane: "theme-pass" });
   const OTHER = mk("lmk-other", 117, { owner: "sess-b", lane: "lane-z" });
-  const page = await open(t, { items: sevenWith([HEAD, MATE, OTHER]) }); if (!page) return;
+  // A second group whose head has a lane. The head is the newer item, so it is the group's first member in the lane's order.
+  const HEAD2 = mk("lmk-head2", 118, { owner: "sess-a", group: "g-lane-head", lane: "theme-pass", added: "2026-10-28T00:00:00Z" });
+  const MATE2 = mk("lmk-mate2", 119, { owner: "sess-a", group: "g-lane-head", lane: "cache-clean" });
+  const page = await open(t, { items: sevenWith([HEAD, MATE, OTHER, HEAD2, MATE2]) }); if (!page) return;
   await need(filterOf(page, "Order"), "the page with two lanes has no Order select");
   await pickFilter(filterOf(page, "Order"), "By lane");
   await need(card(page, MATE), `No. ${MATE.n} is not drawn under By lane`);
   assert.match(flat(await card(page, MATE).innerText()), /waits on lane theme-pass/, `No. ${MATE.n} shows no lane mark under By lane, though its lane is theme-pass`);
+  await need(card(page, HEAD2), `No. ${HEAD2.n} is not drawn under By lane`);
+  await need(card(page, MATE2), `No. ${MATE2.n} is not drawn under By lane`);
+  // Scope first: No. 118 must come before its mate in the list, so it is the group head that the lane head files the group under.
+  const order = await page.locator("article.card").evaluateAll((els) => els.map((e) => e.id));
+  assert.ok(order.indexOf(`item-${HEAD2.id}`) < order.indexOf(`item-${MATE2.id}`), `No. ${HEAD2.n} does not come before its mate No. ${MATE2.n} under By lane, so it is not the group head`);
+  assert.doesNotMatch(flat(await card(page, HEAD2).innerText()), /waits on lane theme-pass/, `No. ${HEAD2.n}, the group head under the theme-pass lane head, says waits on lane theme-pass again`);
+  assert.match(flat(await card(page, MATE2).innerText()), /waits on lane cache-clean/, `No. ${MATE2.n} shows no lane mark under By lane, though its lane cache-clean differs from its head's`);
 });
