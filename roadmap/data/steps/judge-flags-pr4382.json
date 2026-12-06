@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T21:04:00-06:00",
+  "id": "judge-flags-pr4382",
+  "title": "Back or cut the lines the PR 4382 prose judge flagged in the model table record and session-tiers",
+  "why": "The merge's prose judge marked lines unbacked: no cite backs the claim.",
+  "source": "Mac lane relay 21:04 CST Dec 5, from the merge of PR 4382 (97f832e15b).",
+  "note": "Flagged (relayed, lines not re-read here): docs/decisions/agent-model-cap.md lines 9, 60, 61, 62, 63, 66, 178; docs/decisions/session-tiers.md lines 148, 149. First say per line whether the claim lacks a cite or the judge misreads it: the session rows cite the owner ruling own-747-role-layout, which lives in the record branch's ruled store, and the judge may not resolve it (assumed). Done: the prose judge reads each line as backed, or the line is cut, or the false alarm is recorded. Not started."
+}
