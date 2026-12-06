@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T02:01:00-06:00",
+  "id": "owner-model-readers-accept-relays",
+  "title": "The owner-model and override readers in the guard accept a relayed owner word, as the Nov 25 rulings say",
+  "why": "Mac lane, 02:00 CST Dec 6, as where-else candidates from PR 4408's merge (model notes, not findings): hooks/guard.py `owner_names_model` and hooks/override.py read only the owner's typed turn, though the 10:41 and 10:49 CST Nov 25, 2026 rulings say relays count.",
+  "source": "Mac lane message, 02:00 CST Dec 6, after PR 4408 merged as b896a846e3; not read first-hand by triage. The Nov 25 rulings are not read here.",
+  "note": "Not started; no builder. Tests that need a relayed-grant case once the reader is built: tests/guard s43720-owner-model-word, s36421-override and s19328-model-cap. Caution: this widens what a guard accepts, so the builder first reads the two Nov 25 rulings and decision relayed-grant-read-from-page, and checks whether they cover a model word and an override, not only a ruling. A peer message still cannot approve a prompt or lift a safety rule; a relay that quotes the owner's words and names time and chat is the case in question. Guard or check: yes."
+}
