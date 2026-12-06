@@ -948,20 +948,19 @@ class SteHooksRemoved(unittest.TestCase):
         self.assertTrue(covered, "no PreToolUse call_judge.py command hook has AskUserQuestion in its matcher")
 
 
-# The SendMessage judges must see the receiver's busy state and the override. A prompt hook
-# sees only its tool input (to, summary, message), so both are read by code: a command hook.
-# `claude agents --json` rows carry name, sessionId, status (busy, idle, waiting), cwd.
+# The SendMessage judge reads the roster and the sender's transcript, and the override. A prompt hook sees only
+# its tool input (to, summary, message), so these are read by code: a command hook.
 def pre_tool_hooks(matcher):
     return [h for e in json.load(open(SETTINGS))["hooks"]["PreToolUse"] if e["matcher"] == matcher
             for h in e["hooks"]]
 
 
 class SendMessageJudge(unittest.TestCase):
-    def test_sendmessage_has_a_hook_that_reads_receiver_state(self):
+    def test_sendmessage_has_a_hook_that_reads_the_roster_and_the_transcript(self):
         hooks = pre_tool_hooks("SendMessage")
         self.assertTrue(hooks, "no PreToolUse hook on SendMessage")
         self.assertTrue(any(h.get("type") in ("command", "agent") for h in hooks),
-                        "SendMessage has only prompt hooks, which cannot read the board's busy state")
+                        "SendMessage has only prompt hooks, which cannot read the Standing sessions roster or the sender's transcript")
 
 
 # Every judge in hooks/call_judge.py must have a row in the model-per-role table
