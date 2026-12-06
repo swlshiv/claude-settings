@@ -414,7 +414,9 @@ def run_commands(name, cmds, root, keep):
                     said = [x.strip() for x in (probe.stderr + probe.stdout).splitlines() if x.strip()]
                     return ["%s could not start: %s" % (name, said[0][:300] if said else "--version exited %d" % probe.returncode)]
         except FileNotFoundError as e:
-            return ["%s could not start: %s" % (name, e)]
+            # Windows words it "[WinError 2] The system cannot find the file specified", with no program; POSIX already names it
+            program, text = str(e.filename or c[0]), str(e)
+            return ["%s could not start: %s" % (name, text if program in text else "%s: %s" % (text, program))]
         if p.returncode:
             # keep reads stdout only: stderr holds tool chatter such as npm's update notice, not diagnostics
             lines = (p.stdout if keep else p.stdout + p.stderr).strip().splitlines()
