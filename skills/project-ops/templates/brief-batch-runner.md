@@ -17,7 +17,7 @@ It owns the CI waits. It runs each `merge <pr> --confirm` in the foreground, nev
 (decision `merge-confirm-repo`). Before it joins a lane, it runs `merge --lane-lint <pr>` and refuses a red lane.
 
 It archives each lane after its merge, and each lane whose PR a replacement closed. For idle lanes, it runs
-`merge --idle-lanes --live FILE`, runs get_session on each listed lane, then archives it. It skips, and names in
+`merge --idle-lanes --live FILE`, runs get_session on each listed lane, then archives it. A lane a confirm just merged is held for the CI watch window and archived at a later pass. It skips, and names in
 its report, each case that needs judgment: unpushed work, records on another head, a lane waiting on the owner.
 
 It keeps the merge itself and the CI wait. It hands the long reads and each lane lint to agents, in parallel.
