@@ -37,6 +37,8 @@ PHASE = "next"  # the sheet names no phase; `now` would put every ported step in
 FINISHED = re.compile(r"(?:done|closed|dropped|landed|folded|superseded|merged)\b", re.I)
 # A gripe entry of the owner-decisions sheet: `## <gripe> (T<n>, <kind>) - <status>`.
 GRIPE_ENTRY = re.compile(r"## .*\(T\d[^()]*\) - (.+)")
+# The PR a row is about: its head starts `PR <n>` or `step:pr-<n>`. A PR named later in a row is not its subject.
+SUBJECT_PR = re.compile(r"- (?:step:pr-?|PR )(\d+)\b")
 STILL_OWED = re.compile(r"\bleft:|\bdrop once\b", re.I)  # a "merged ..." state that still names work
 NEXT = {"queued": "todo", "no item on the sheet": "todo", "held": "blocked", "in build": "doing"}
 # Read in order; the first match wins. A state that matches none is skipped, never guessed.
@@ -99,8 +101,8 @@ def title_of(text, slug):
     return title.rstrip(" :,;.") or slug
 
 
-def step_of(row_id, slug, status, parts, text, line, commit, blocked_by, stamp):
-    words = text.split()
+def step_of(row_id, slug, status, parts, text, also, line, commit, blocked_by, stamp):
+    words = (text + also).split()
     why = " ".join(words[:build.NOTE_WORDS])
     note = "Ported once from the open-work sheet. Lane: %s. State: %s. %s." % (parts[1], parts[2], parts[3])
     if len(words) > build.NOTE_WORDS:
@@ -111,6 +113,51 @@ def step_of(row_id, slug, status, parts, text, line, commit, blocked_by, stamp):
         check_ledger.OPEN, commit[:10], line, "row id " + row_id if row_id else "a row with no id")
     return {"id": slug, "title": title_of(text, slug), "status": status, "phase": PHASE, "blockedBy": blocked_by,
             "repo": shared_names.SETTINGS_REPO, "updatedAt": stamp, "why": why, "note": note, "source": source}
+
+
+def plain_title(text):
+    """A title or row body as it is compared: lower case, words only, with no leading `PR <n>`."""
+    return re.sub(r"^pr ?\d+ ", "", re.sub(r"[^a-z0-9]+", " ", text.lower()).strip())
+
+
+def repeated_step(pull, body, steps):
+    """-> the slug of the existing step a PR row repeats, else None: the same title, or the same PR with a title that
+    one side cuts short (the sheet cuts titles)."""
+    mine = plain_title(body)
+    titles = {slug: plain_title(str(step.get("title", ""))) for slug, step in sorted(steps.items())}
+    same = [slug for slug, theirs in titles.items() if theirs == mine]
+    if not same:
+        same = [slug for slug, theirs in titles.items()
+                if (pull_number(steps[slug].get("pr")) == pull or slug.startswith("pr-%d-" % pull))
+                and ((theirs + " ").startswith(mine + " ") or (mine + " ").startswith(theirs + " "))]
+    return same[0] if same and mine else None
+
+
+def pr_groups(lines, parsed, steps):
+    """-> ({line: the line that stands for its PR}, {that line: the existing step it repeats}) over the open rows that
+    are about one PR. The `step:` row stands for the PR, since others cite its slug; else the first row does."""
+    groups = collections.defaultdict(list)
+    for number, line in enumerate(lines, 1):
+        about = SUBJECT_PR.match(line)
+        if about and parsed[number]:
+            parts = line.rstrip().rsplit(" | ", 3)
+            if status_of(parts[2]) not in (None, "finished"):
+                groups[int(about.group(1))].append((number, parsed[number][0], parts[0]))
+    stands, repeats = {}, {}
+    for pull, found in groups.items():
+        first = next((row for row in found if row[1].startswith("step:")), found[0])
+        stands.update({row[0]: first[0] for row in found})
+        twins = [item_id[len("step:"):] for _, item_id, _ in found if item_id[len("step:"):] in steps
+                 and item_id.startswith("step:")]
+        twins += [repeated_step(pull, row_names(head, item_id)[2], steps) for _, item_id, head in found]
+        twin = next((slug for slug in twins if slug), None)
+        if twin:
+            repeats[first[0]] = twin
+    return stands, repeats
+
+
+def pull_number(value):
+    return int(value) if str(value).isdigit() else None
 
 
 def sheet_lines(data):
@@ -132,6 +179,12 @@ def port_open(lines, steps, commit, stamp):
     parsed = {n: check_ledger.parse_item(line) for n, line in enumerate(lines, 1)}
     # The step: slugs are the sheet's own cites, so a derived slug gives way to them.
     named = {item[0][len("step:"):] for item in parsed.values() if item and item[0].startswith("step:")}
+    stands, repeats = pr_groups(lines, parsed, steps)
+    also = collections.defaultdict(str)
+    for number, first in stands.items():
+        if number != first:
+            body = row_names(lines[number - 1].rstrip().rsplit(" | ", 3)[0], parsed[number][0])[2]
+            also[first] += " Also on the sheet, line %d: %s" % (number, body)
     rows, taken = [], set()
     for number, line in enumerate(lines, 1):
         item = parsed[number]
@@ -151,6 +204,11 @@ def port_open(lines, steps, commit, stamp):
             bucket = "match:%s" % steps[slug].get("status")
         elif status is None:
             bucket = "unknown-state"
+        elif stands.get(number, number) != number:
+            bucket, slug = "second-row-of-pr", repeats.get(stands[number], slug)
+        elif number in repeats:
+            slug = repeats[number]
+            bucket = "match:%s" % steps[slug].get("status")
         elif own and slug in taken:
             bucket = "duplicate"
         elif not own and slug in steps:
@@ -160,15 +218,13 @@ def port_open(lines, steps, commit, stamp):
                 derived, slug = slug, free_slug(slug, taken | named)
                 suffixed = slug != derived
             taken.add(slug)
+            if status == "doing":
+                status = "todo"  # a step names no lane here, and a doing step with no live lane reads stalled
             after = re.findall(r"\b(?:after|behind) step:([a-z0-9][a-z0-9\-]*)", state)
-            step = step_of(row_id, slug, status, parts, text, number, commit, after, stamp)
+            step = step_of(row_id, slug, status, parts, text, also[number], number, commit, after, stamp)
             bucket = "new:%s" % status
         rows.append(Row(number, bucket, row_id, slug, line, step, suffixed))
     return rows
-
-
-def pull_number(value):
-    return int(value) if str(value).isdigit() else None
 
 
 def port_done(lines, steps):
@@ -299,6 +355,7 @@ def report(sheets_ref, steps_ref, commit, steps_commit, rows, done_rows, gripe_r
         "  item rows (parse_item reads them): %d" % (len(rows) - not_rows - counts["unparsed"]),
         "  rows matching an existing step: %s" % tally(counts, "match:"),
         "  new steps: %s" % tally(counts, "new:"),
+        "  second row of a PR (one step or match stands for the PR): %d" % counts["second-row-of-pr"],
         "  skipped, unparsed (parse_item refuses the row): %d" % counts["unparsed"],
         "  skipped, finished (the state says so): %d" % counts["finished"],
         "  skipped, collision (derived slug is an existing step): %d" % counts["collision"],
