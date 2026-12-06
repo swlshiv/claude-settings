@@ -8,4 +8,4 @@
 
 **Retire.** Either `--review-record` can log a past round at its own reviewed sha, or each round posts its own log at its end (step record-tool-posts-itself). A case in `merge/test_merge.py` runs `--fix-check` on a head whose earlier round was never posted and expects the route the fix names.
 
-Seen: 2026-12-06 x3
+Seen: 2026-12-06 x2
