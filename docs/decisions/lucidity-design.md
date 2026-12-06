@@ -43,6 +43,8 @@ Q7 ruling (owner, 14:14 CST Dec 6, on 7a, filter by `owner`, `lane` and `repo` n
 
 Q6 ruling (owner, 14:21 CST Dec 6, on option 6c, a Python presence rule and the page's `placementProblem`, two copies tied by one shared case file): "as long as they're paired together like two peas in a pod i dont see aporblem with it". 6c is the pick. The shared case file must run in both suites, so one drifting from the other goes red.
 
+Screens (designer, opus, 14:39 CST; mockups in `docs/design/page-item-placed.html`, `page-tier-key.html`, `page-filter-bar.html`, `page-parked-dated.html`, each with notes): the card shows a dashed "Not placed" box that does not block Send; the tier key drops "triage's order" for an unranked tier and one line says what arrived since placing; the filter bar is native selects (Asked by, Lane, Repo, Order) with counts; parked lines show "Parked N days" and the writer's signal, never an age-only "stale". Session picks, undoable: a group's own rank is `rank` and `rankWhy` on `groups/<slug>`; parked lines keep the writer's order; the page judges no act; filters last for one visit. Open for the owner: the "Ask to place" button.
+
 ## Prior-work sweep
 
 13:52 CST, five sources, 15 `gh` search terms: nothing else covers the placement rule, `rankWhy`, "arrived since placed" or "lucid". Precedent for a write-time item-field guard: PR #3543 (merged).
