@@ -9187,7 +9187,7 @@ def role_path():
 def local_batch_runner_record(repo_dir=None):
     """A local session's merge record: {"role": "batch-runner"} when lease/batch-runner on the origin of the checkout at `repo_dir` (-C; None: the
     process directory's) is live and held by CLAUDE_CODE_SESSION_ID (decision lease), else None. A failed read, no id and no checkout are None,
-    which means unjudged. Cost: none with no id; else one rev-parse and one lease read (at most 4 git starts, one 10 s budget)."""
+    which means unjudged. Cost: none with no id; else one rev-parse and one lease read (at most 5 git starts in all: the rev-parse and the lease read's 4; the lease read has the one 10 s budget)."""
     sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
     if not sid:
         return None
