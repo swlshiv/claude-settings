@@ -2,7 +2,7 @@
 
 ## Status
 
-Design, filed before any build. Owner picks Q1 to Q5 (below) are open. Nothing here is built.
+Design, filed before any build. Owner picks Q1, Q3, Q4 and Q6 are open. Q2 (14 days) and Q5 (debt only) are taken as undoable picks, named in the report. Nothing here is built.
 
 ## The ruling
 
@@ -18,10 +18,14 @@ Earlier, same gripe: the leader staying lucid (owner, 18:12 Dec 3); a close need
 ## The design
 
 1. **One concept.** `docs/concepts/lucidity.md` holds the outcomes: the owner and the leading session can see what waits, how items relate, what comes first, what is already built or decided, and what has gone stale. It indexes records that stay in their own homes (decisions `shared-savings-mandate`, `check-before-add`, `gripe-loop`, `page-check-at-export`). It is not a second home for any rule.
-2. **Placement is held at write time.** A Stop check blocks one turn at most (`hooks/feedback_guard.py`, `stop_hook_active`), so a Stop hold is only a nudge. The hold is rule `item-placed` in `hooks/question_form.py`, beside `stops_hit`. It refuses an item `set` that is not closed, not a ruling, and has none of: `rank` with `rankWhy`, `group`, or `alone`. The guard judges new writes only, so no backfill is needed in any repo's page.
+2. **Placement is held at write time.** Rule `item-placed` in `hooks/question_form.py`, beside `stops_hit`, refuses an item write that is not closed and not a ruling and has none of: `rank` with `rankWhy`, `group`, or `alone`. Why write time: it refuses at each write. A Stop hold can hold (`lint/report_guard.py` `triage_hold` does), but it fires only at turn end and only for that session; this is the stronger of the two (round 2 refute, 13:39 CST).
+   - Cutoff: it judges a `set` only when its `added` is after a constant set at merge. `export_page.py --rebuild` and `--merge` send every open item as `set`, and the new fields exist on no stored item, so without a cutoff the guard would break page recovery on all five pages (`verification-recovery-independent-of-state`). A red-first row: a `set` from a rebuild batch of an old unplaced item passes.
+   - It judges `update` writes as `stops_hit` does: an `update` that sets `rank` without `rankWhy`, or deletes the last of `rank`, `group`, `alone`, is refused. Arbiter rulings are exempt, with a test row.
+   - One home for the test: the guard runs `placementProblem` from `page.html` through `page_check`, the way `guard.py` `_run_check_designs` runs `pictureProblem`. Cost: one Chromium start per item write (measured 0.7 to 1.0 s per item at export, decision `page-check-at-export`).
+   - Alternative put to the owner (Q6): drop the write guard and remold `triage_hold` to hold on the newest export's `not placed <n>` line. It adds no write-time cost and no recovery risk, but holds only at turn end and only after an export.
 3. **The page shows what is not placed.** `placementProblem` in `skills/waiting-page/page.html` is the one test. The card draws a "not placed" warning. Export runs it once and prints `not placed <n>` as a note.
 4. **Placement stays current.** The writer stamps `meta/page.placed` when it judges the whole set. The page shows "N arrived since placed" and names "triage's order" in the tier key only when the tier holds a ranked item. This absorbs step `tier-key-claims-only-when-ranked`.
-5. **Parked lines carry a date and a signal.** Each parked entry gets `at` and, when the writer finds the step file, `step`. `parked_mode` in `skills/waiting-page/stale_pages.py` is the one judge: `parked-stale`, `parked-pressing` (the step changed after `at`), `parked-undated`. The page draws the age and the writer's `signal`, and judges nothing. The id guard (refuse a parked line with no id, a non-slug id or a repeated id) is built in the same slice. This absorbs step `parked-line-id-guard`.
+5. **Parked lines carry a date and a signal.** Each parked entry gets `at` and, when the writer finds the step file, `step`. `parked_mode` in `skills/waiting-page/stale_pages.py` is the one judge: `parked-stale`, `parked-pressing` (the step changed after `at`), `parked-undated`. The page draws the age and the writer's `signal`, and judges nothing. The id guard (refuse a parked line with no id, a non-slug id or a repeated id) is built in the same slice. It needs its own filter on `meta/page` writes: `page_item_hit` passes the `items` collection only. This absorbs step `parked-line-id-guard`.
 6. **The Windows ledger checks retire with their sheet.** Their outcomes move to the concept. `lint/check_ledger.py` and its CI step are deleted once step `group-plans-to-record-branch` lands and the archive branch is pushed fresh.
 
 ## Limits
@@ -29,11 +33,15 @@ Earlier, same gripe: the leader staying lucid (owner, 18:12 Dec 3); a close need
 - The guard proves a placement exists at write time, not that it is current or good. The page's "arrived since placed" line shows the gap.
 - The guard cannot read the stored `groups/<slug>.why`; a blank one shows on the page only.
 - Old unplaced items are shown, not refused, until they close.
-- Known hole, to file as a debt with its retire test in slice 1: a pushed copy clears the Stop check for a held picture (`export_check`, `_cleared`).
+- Known hole, to file as a debt with its retire test in slice 1 (Q5 a): a pushed copy clears the Stop check for a held picture (`export_check`, `_cleared`; `export_check` gives up after one block, a choice of that guard).
+- Unknown: whether an `update` to a missing doc creates an item.
+- Slice 3 tests include a rebuild after the guard lands.
 
 ## Slices
 
 1. Records: concept page, this decision's finished form, the debt. 2. Page screen (designer, builder, design reviewer). 3. Guard `item-placed` and export note (test-author, builder, reviewer). 4. Parked lines and id guard. 5. Ledger delete.
+
+Same-day sibling: the lane on one shared-savings model for every check surface. The two lanes agree which concept page holds what before either page lands.
 
 Cost (rule `outcomes-mechanize-rules`): the guard rule runs inside the guard process already running; the export note adds one Chromium start per export within `CHECK_BUDGET`; `parked_mode` adds one `git log` per wake while lines are parked. No timer, no new log, no new process kind.
 
