@@ -1692,8 +1692,8 @@ def _octopus_hit(segment, stripped, cwd, args):
     directory and remote in the call) and the range is read again; the refusal stands only when the hit survives. A
     refresh that fails or times out reads the remote's live branch heads instead (`git_reads.ls_remote_heads`): the
     range is read once more less each live head the clone holds, so an octopus that is an ancestor of one is not sent.
-    That read decides, and `stale` stays False. When the live read fails too, the refusal stands with `stale` True so
-    the reason says so. A destination named like the default branch is skipped before any read: force-push refuses that push, and a deny from here would
+    That read decides whether the push is refused; when it fails too, the refusal stands. Either way a failed fetch
+    leaves `stale` True, so a refusal then carries the fetch step; a successful fetch leaves it False. A destination named like the default branch is skipped before any read: force-push refuses that push, and a deny from here would
     win over the ask. One `git rev-list` for each ref, one `git config` more for a remote named by a URL or a path
     (`_remote_refs`), and on a hit one `git fetch` of a plain remote name (a URL or a path has no tracking refs). A fetch that failed adds one `git ls-remote` and one `git cat-file`."""
     refreshed = {}
@@ -1710,8 +1710,8 @@ def _octopus_hit(segment, stripped, cwd, args):
             import git_reads  # the one home of a git call and its timeout
             fetched = git_reads.fetch_remote(where, remote)
             heads = None if fetched else git_reads.ls_remote_heads(where, remote)
-            # (live heads the clone holds, whether neither read reached the remote)
-            refreshed[key] = ([] if heads is None else git_reads.held_commits(where, heads), not fetched and heads is None)
+            # (live heads the clone holds, whether the fetch failed: the reason then carries the fetch step)
+            refreshed[key] = ([] if heads is None else git_reads.held_commits(where, heads), not fetched)
         live, dead = refreshed[key]
         sha = _octopus_in_range(where, source, refs, live)
         if not sha:
