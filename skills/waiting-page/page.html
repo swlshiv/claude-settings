@@ -1291,16 +1291,24 @@ function freezeSeen() {
   state.known = new Set(state.items.map((it) => it.id));
 }
 const isArrival = (it) => !!state.known && !mates(it).every((x) => state.known.has(x.id));
-// Sunk, worked out once and kept like seen: an item with a saved answer when the items and answers loaded (isSaved reads no receipts).
-// A receipt that arrives later moves no card. A Send moves the sent card into this set under SENT_MOVE "sink" (sinkSent; Undo takes it out) and moves nothing under "stay". A reload works it out again.
+// Sunk, worked out once and kept like seen: an item with a saved answer when the items and answers loaded. An item whose reply is newer than an answer that asked back waits for the receipts (sunkWait): it joins the set once, when they arrive, only if a filing receipt keeps its answer saved. No other receipt moves a card. A Send moves the sent card into this set under SENT_MOVE "sink" (sinkSent; Undo takes it out) and moves nothing under "stay". A reload works it out again.
 // A Change keeps the card in the section (isSaved turns false under it), so membership never reads isSaved after this.
 // A group sinks only when every member is in the set, so it never splits.
 const isSunk = (it) => !!state.sunk && mates(it).every((x) => state.sunk.has(x.id));
 function freezeSunk() {
   if (!feed.items || !feed.answers) return;
-  // The first set is read once, so an item whose reply is newer waits for the receipts: a filing receipt keeps it in Answered, and one that arrives later moves no card.
-  if (!state.sunk && !feed.receipts && state.items.some((it) => state.answers[it.id] && superseded(it, state.answers[it.id], true))) return;
-  if (!state.sunk) { state.sunk = new Set(state.items.filter((it) => !isRuling(it) && (isSaved(it) || answeredByWait(it))).map((it) => it.id)); return; }
+  if (!state.sunk) {
+    // Only an item that could be superseded (its reply is newer than an answer that asked back) waits for the receipts, per item: a filing receipt keeps
+    // it in Answered. Every other saved answer sorts at once, as before. Without a receipt the item stays in its tier.
+    const could = (it) => !!state.answers[it.id] && superseded(it, state.answers[it.id], true);
+    state.sunkWait = feed.receipts ? new Set() : new Set(state.items.filter(could).map((it) => it.id));
+    state.sunk = new Set(state.items.filter((it) => !state.sunkWait.has(it.id) && !isRuling(it) && (isSaved(it) || answeredByWait(it))).map((it) => it.id));
+    return;
+  }
+  if (state.sunkWait && state.sunkWait.size && feed.receipts) {
+    state.items.forEach((it) => { if (state.sunkWait.has(it.id) && !isRuling(it) && isSaved(it)) state.sunk.add(it.id); });
+    state.sunkWait = null;
+  }
   releaseReopened();
 }
 // An item a snapshot makes open again (savedOf and answeredByWait read none; a Change keeps savedOf, so it stays) leaves the sunk set and the Undo panel at once, with no reload.
@@ -1431,14 +1439,16 @@ const answerable = () => [...state.items, ...state.rulings];
 // The owner's saved answer. A ruling was an open item once, so a record under its id that is no overturn is stale and counts as none.
 // A record older than the item's `added` is no answer: the writer reopened or reworded the item by moving `added` past it, and the card is open again.
 const staleAnswer = (it, a) => { const at = ts(a.at), added = ts(it.added); return Number.isFinite(at) && Number.isFinite(added) && at < added; };
-// A record the writer's newer reply supersedes: the answer itself asked something back (a decision's "None of these" with a note, or a task's note with no
-// `done`) and the reply came after it, so the question is the owner's again. A plain pick asks nothing and never comes back. An item that waits, sits on a
-// lane, is filed, or is a ruling or closed keeps its place in Answered. A reply or answer with no readable time supersedes nothing.
+// A record the writer's newer reply supersedes: the answer itself asked something back (a decision's "None of these" with a note, or a task's note with `done` not true)
+// and the reply came after it, so the question is the owner's again. A plain pick asks nothing and never comes back. An item that waits, sits on a
+// lane, is filed, or is a ruling or closed keeps its place in Answered. A malformed `waits` counts as a wait, and a lane counts only when its
+// `lastAnswer.at` is this answer's `at` (stale_pages.py reads both the same way). A reply or answer with no readable time supersedes nothing.
 const asksBack = (it, a) => a.act !== "park" && typeof a.note === "string" && a.note.trim() !== "" && a.note !== LEGACY_NOTE && (it.kind === "task" ? a.done !== true : a.choice === NONE);
 // A filing receipt at or after the answer: the answer is routed, so its line stays in Answered (rcOf reads savedOf, which reads this, so it is read raw here).
 const filedFor = (it, a) => { const f = (state.receipts[it.id] || {}).filed; return !!f && !(Date.parse(f) < Date.parse(a.at)); };
+const routedTo = (it, a) => !!laneOf(it) && !!lastOf(it) && Number.isFinite(ts(a.at)) && ts(lastOf(it).at) === ts(a.at);
 const superseded = (it, a, ignoreFiled) => {
-  if (isRuling(it) || it.status === "closed" || waitsOf(it) || laneOf(it) || (!ignoreFiled && filedFor(it, a)) || !replyOf(it) || !asksBack(it, a)) return false;
+  if (isRuling(it) || it.status === "closed" || "waits" in it || routedTo(it, a) || (!ignoreFiled && filedFor(it, a)) || !replyOf(it) || !asksBack(it, a)) return false;
   const at = ts(a.at), replied = ts(it.replied);
   return Number.isFinite(at) && Number.isFinite(replied) && replied > at;
 };
@@ -2364,7 +2374,7 @@ function renderList() {
   const a0 = document.activeElement, focusId = a0 && a0.id && list.contains(a0) ? a0.id : "";
   // The sentence shows whenever no tier holds an item: a page whose only items are answered waits on nobody.
   if (!state.items.length || !TIERS.some((T) => by[T.k].length)) {
-    want.push(h("div", { class: "empty", id: "empty-top" },!state.loaded ? "Loading the items waiting on you…" : state.db === false ? "This view cannot reach the page's store. Paste your answers in chat instead." : "Nothing on this page waits on you. Sessions add an item here when they need your word."));
+    want.push(h("div", { class: "empty", id: "empty-top" }, !state.loaded ? "Loading the items waiting on you…" : state.db === false ? "This view cannot reach the page's store. Paste your answers in chat instead." : "Nothing on this page waits on you. Sessions add an item here when they need your word."));
   }
   const live = new Set();
   let wordsShown = false;
