@@ -65,7 +65,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   Open, not ruled: the tag test is a text prefix. A prompt that starts with an app block is dropped
   whatever its record says, so owner words after the block are not saved. The test author shows this
   in a fixture; whether the real payload carries the block is unmeasured. Step
-  `inbox-capture-app-block-drop` holds it, routed to triage.
+  inbox-capture-app-block-drop holds it, routed to triage.
 - **Burst.** A turn's messages are the ones captured since the last Stop. They are a burst when there
   are two or more, or when one message has three or more non-blank lines or two or more bullet lines.
   Only a burst's messages need items. A lone message of one or two plain lines never triggers the guard.
