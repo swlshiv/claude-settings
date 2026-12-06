@@ -34,7 +34,7 @@ Building covers four principles: one home per capability, a port keeps behaviour
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 8d9c19ec7d814619d6e6f712aeb47e8d76bb7860
+Built from store commit 2031dfc01b85f9d56c559cb0f2b4e01dcd954807
 
 Built from records commit d1f8216eb479ce6df2c0df42d638ff231c8ac9ee
 
@@ -42,7 +42,7 @@ Built from records commit d1f8216eb479ce6df2c0df42d638ff231c8ac9ee
 - owner, 2026-11-14T20:17:00-06:00: `"I want max efficiency with no waste and remaining accurate at the fastest outcome possible that’s it."` — store own-goal-max-efficiency-accurate-fast
 - owner, 2026-11-13T23:27:00-06:00: `"A yes"` — store own-shared-savings-widened, step shared-job-finder
 - owner, 2026-11-13T22:13:32-06:00: `"ya switch degen now (and home repo too)"` — store own-degen-home-switch-now, step merge-flow-after-anthropic
-- owner, 2026-11-11T14:05:00-06:00: `"on r44 yea agreed A build all 3; i don't want it to be that the repoos like Q_max have adopted a ton of old rules and they just stick in them and claude-settings comes and is unable to bring that lift immediately; no bot, no schedule; Check how far each child repo is from claude-settings main; audits feel more like one-timey than they are mechanical ... i'd allow for example one quick scan of a part of q_max; npm run lint runs the same lint, at the same pinned commit"` — store r44, step child-repo-gap
+- owner, 2026-11-11T14:05:00-06:00: `"on r44 yea agreed A build all 3; i don't want it to be that the repoos like Q_max have adopted a ton of old rules and they just stick in them and claude-settings comes and is unable to bring that lift immediately; audits feel more like one-timey than they are mechanical ... i'd allow for example one quick scan of a part of q_max"` — store r44, step child-repo-gap
 - owner, 2026-11-11T10:22:00-06:00: `"it would be optimal if something identified shared savings opportunities like this in a sense across my repos retroactively and proactively;  (file it after R28's deeper audit). Today lint/find_copies.py finds only word-for-word copies of this repo's files, and only in the compliance check; the plan refuter reads only its own repo. 1. Looking back: at each compliance check, a meaning match finds the same job built twice across repos. Each find goes to this repo's triage as a candidate for one shared home. 2. Looking ahead: the plan refuter asks"` — store r29, step shared-job-finder
 - owner, 2026-11-11T10:19:00-06:00: `"everything that marks prose should share the same ;  mechanism ... it should be more uniform, standardized, and shared as much as possible to avoid stale duplication and to ensure shared best practrices; i agree the fix is in r28; still true?; is the live page being used correctly then if the data in there needs to be manually copied in and out? i figured it's just temporally same as with git? it feels weird that it's partitioned steps; ya if anything the actual page gets its database disableed if that's possible and then it's never an issue ... remember ij just care about the outcomes not the"` — store r28, step page-data-one-store
 - owner, 2026-11-06T15:24:00-06:00: `"a"` — store load-def-shared-304a, step one-load-definition
