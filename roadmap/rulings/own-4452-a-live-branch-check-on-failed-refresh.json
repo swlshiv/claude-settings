@@ -1,0 +1,11 @@
+{
+ "id": "own-4452-a-live-branch-check-on-failed-refresh",
+ "at": "2026-12-06T16:45:24-06:00",
+ "title": "When the fetch refresh fails, the octopus push check reads GitHub's live branch instead of refusing; this replaces the sentence \"A fetch that fails or times out keeps the refusal\" in decision octopus-push-refused",
+ "ruling": "Owner, 16:44 CST Dec 6, typed in the Degen Coordinator's chat and relayed by it (relayed ruling, filed as his word), on PR 4452: option a, \"when the refresh fails, check the push against GitHub's live branch instead of refusing\", and \"ya approved\". It replaces the sentence \"A fetch that fails or times out keeps the refusal\" in decision octopus-push-refused; a record-writer PR must rewrite that sentence in place. Home: step octopus-push-bare-push-false-alarm (the fix is PR 4452, the Coordinator's lane).",
+ "quote": "when the refresh fails, check the push against GitHub's live branch instead of refusing | ya approved",
+ "source": "Owner, typed 16:44 CST Dec 6 in the Degen Coordinator's chat (local_97e620e9-327c-48f2-8993-72113b590e95); relayed to triage at 16:45 CST Dec 6. Relayed, not read first-hand; PR 4452 not read by triage.",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "octopus-push-bare-push-false-alarm"
+}
