@@ -1,0 +1,11 @@
+{
+ "id": "own-usage-brake-ladder-88-90-92-95",
+ "at": "2026-12-06T16:24:37-06:00",
+ "title": "The usage brake is a four-row ladder at 88, 90, 92 and 95 percent of seven_day only: no 85 notice, five_hour dropped, new sessions refused at 90, wind-down at 92, hard stop at 95 with override lifting it",
+ "ruling": "Owner, typed in the usage-brake lane's chat and question box on Dec 6, relayed by that lane (relayed ruling, filed as his word). 14:51 CST: \"I'm thinking I want a templatized plan utilizing thresholds lik 85%, 88%, 90%, 92%, and 95%\". 16:02 CST: \"ya drop five_hour and start the plan agent\". About 16:09 CST (the lane's estimate; the box answer carries no stamp): for 90 percent \"Sessions only at 90% (Recommended)\" (new sessions refused, agent spawns run until 92); for the 85 percent notice \"No 85% notice\"; for 95 percent \"stop at 95% and override lfits probably fits right?\" (hard stop, override lifts; no separate wind-down at 95, wind-down stays at 92). With the 85 row gone the ladder is 88/90/92/95. It replaces his 13:57 CST Nov 26 words ('90% is cautious, 93% is the wind down beginning, 97% hard stop') held in decision usage-brake, which are in no ruling file. Record: draft PR 4455 (docs/decisions/usage-brake.md). Home: step usage-brake-ladder.",
+ "quote": "I'm thinking I want a templatized plan utilizing thresholds lik 85%, 88%, 90%, 92%, and 95% | ya drop five_hour and start the plan agent | Sessions only at 90% (Recommended) | No 85% notice | stop at 95% and override lfits probably fits right?",
+ "source": "Owner, typed in the usage-brake lane (local_4164876e-ea99-490f-beb8-8f2c7302801d) 14:51, 16:02 and about 16:09 CST Dec 6; relayed by that lane to triage at 16:24 CST Dec 6. Relayed, not read first-hand.",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "usage-brake-ladder"
+}
