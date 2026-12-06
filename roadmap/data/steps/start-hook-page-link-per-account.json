@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T22:03:00-06:00",
+  "id": "start-hook-page-link-per-account",
+  "title": "The session-start hook prints this account's own page link, or says there is none",
+  "why": "Owner, 22:01 CST Dec 5, to the Mac lane: each account remakes its own page, and the page is meant to be synced to git. The start hook still prints the old page link (RddcgXbB6SvTrFZHPmsvFx), which this account reads as not found; the Mac lane then wrongly told the owner it could not read the page.",
+  "source": "Mac lane relay, 22:03 CST Dec 5; the owner's words as the Mac lane gives them, not seen here.",
+  "note": "Ask: the start hook prints the link of the page that the reading account can open, or says there is none for this account, never a link another account owns. Related: draft PR 4384 (registers the new page URL, held) and step layout-extras-queue-link-stale (Windows' report of the same stale link). The Mac lane checked first-hand: it reads page 9bia4YZRso3r194PnvMmmh with Artifact read and ArtifactData. Not started."
+}
