@@ -2025,6 +2025,29 @@ def brief_destructive_hit(tool: str, tool_input) -> str:
     return ""
 
 
+def spawn_brief_hits(tool_input, transcript, tool: str = "Agent") -> list:
+    """[(rule, reason, matched)] for each brief check an Agent or Task call breaks, in judge order, or []. The one home
+    of the three checks, read by judge() (which refuses on the first hit) and by the brief printer, so a printed brief is
+    one the guard lets through. Order: brief-claim-has-probe (a builder's or test-author's brief that claims what main or
+    today does with an input and shows no probe), spawn-searches-existing-builds (a build spawn names the prior work it
+    searched; the lane-brief check is the fallback) and brief-destructive-git (any writing role). An override lifts each:
+    the owner may mean the brief as it stands."""
+    hits = []
+    claimed = brief_claim_hit(tool, tool_input)
+    if claimed:
+        named = ", ".join("`" + item[:120].replace("`", "'") + "`" for item in claimed)
+        hits.append(("brief-claim-has-probe", BRIEF_CLAIM_REASON % named, named[:120]))
+    unsearched = prior_work_agent_hit(tool, tool_input, BRIEF_CLAIM_ROLES, transcript)
+    if not unsearched:  # two plain bindings, so the refusal audit reads both reasons (an `or` it cannot read)
+        unsearched = prior_work_lane_hit(tool, tool_input, transcript)
+    if unsearched:
+        hits.append(("spawn-searches-existing-builds", unsearched[1], unsearched[0]))
+    ordered = brief_destructive_hit(tool, tool_input)
+    if ordered:
+        hits.append(("brief-destructive-git", BRIEF_DESTRUCTIVE_REASON, ordered[:120]))
+    return hits
+
+
 # A Workflow agent() call is read statically; one whose prompt or model the scan cannot read passes.
 def step_up_hit(tool: str, tool_input) -> str:
     """The step-up reason for a spawn whose marker and model disagree, or "". Only a line
@@ -3977,24 +4000,16 @@ def judge(payload) -> None:
 
     # 9e. A builder's or test-author's brief that claims what main or today does with an input carries the probe that
     # showed it (rule brief-claim-has-probe). An override lifts it: the owner may mean the brief as it stands.
-    claimed = brief_claim_hit(tool, tool_input)
-    if claimed:
-        named = ", ".join("`" + item[:120].replace("`", "'") + "`" for item in claimed)
-        refuse(tool, "deny", "brief-claim-has-probe", BRIEF_CLAIM_REASON % named, named[:120])
-
-    # 9e1. A build spawn names the prior work it searched (rule spawn-searches-existing-builds): a builder or test-author
-    # spawn, a lane start, a lane brief. An override lifts it: the owner may mean the spawn as it stands.
-    unsearched = prior_work_agent_hit(tool, tool_input, BRIEF_CLAIM_ROLES, trust_transcript)
-    if not unsearched:  # two plain bindings, so the refusal audit reads both reasons (an `or` it cannot read)
-        unsearched = prior_work_lane_hit(tool, tool_input, trust_transcript)
-    if unsearched:
-        refuse(tool, "deny", "spawn-searches-existing-builds", unsearched[1], unsearched[0])
-
-    # 9e2. A brief that orders a discard of a working tree (rule brief-destructive-git). Any role; an override lifts it,
-    # because the owner may mean the brief as it stands.
-    ordered = brief_destructive_hit(tool, tool_input)
-    if ordered:
-        refuse(tool, "deny", "brief-destructive-git", BRIEF_DESTRUCTIVE_REASON, ordered[:120])
+    # 9e1 and 9e2 (rules spawn-searches-existing-builds and brief-destructive-git) are judged in the same call; the refusal
+    # audit reads each literal id below.
+    brief_hits = spawn_brief_hits(tool_input, trust_transcript, tool)
+    if brief_hits:
+        rule, reason, matched = brief_hits[0]
+        if rule == "brief-claim-has-probe":
+            refuse(tool, "deny", "brief-claim-has-probe", reason, matched)
+        if rule == "spawn-searches-existing-builds":
+            refuse(tool, "deny", "spawn-searches-existing-builds", reason, matched)
+        refuse(tool, "deny", "brief-destructive-git", reason, matched)
 
     # A merge through the MCP tool is judged by the same merge guard as `gh pr merge`.
     if tool in MERGE_TOOLS and merge_tool_merges(tool, tool_input):
