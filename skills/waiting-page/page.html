@@ -496,7 +496,7 @@ body.sheet-open { overflow: hidden; }
 .live li .act b { color: var(--ink); font-weight: 600; }
 .live li .act .tag { margin-right: 6px; vertical-align: 1px; }
 .live li.red { box-shadow: inset 3px 0 0 var(--holds); }
-.live li .tag.redm { color: var(--holds); }
+.live .tag.redm { color: var(--holds); }
 @container (max-width: 559px) { .live li { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
 .tag { font-size: 12.5px; font-weight: 600; padding: 0 8px; border-radius: 999px; border: 1.5px solid currentColor; line-height: 19px; white-space: nowrap; }
 .tag.st-working { color: var(--acc); }
@@ -621,8 +621,7 @@ body.sheet-open { overflow: hidden; }
   .orow .meta { grid-column: 2; grid-row: 2; justify-content: flex-start; }
   .orow .chev { grid-column: 3; grid-row: 1; }
   .obody { padding: 6px 10px 12px; }
-  .obody dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
-  .obody dd + dt { margin-top: 6px; }
+  .obody dl { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
 }
 @media (pointer: coarse) { .orow { min-height: 48px; } }
 
@@ -3405,7 +3404,7 @@ const rowsOf = (v) => (Array.isArray(v) ? v.map((x) => (typeof x === "string" ? 
 const stall = (() => {
   const r = B && B.stalled && typeof B.stalled === "object" ? B.stalled : null;
   if (!r) return { steps: null, why: "unknown (this page's build holds no stalled read)", plain: "this page's build holds no stalled read" };
-  if (!Array.isArray(r.steps)) return { steps: null, why: typeof r.why === "string" && r.why ? r.why : "unknown (the build gave no reason)", plain: "the build could not read the steps" };
+  if (!Array.isArray(r.steps)) return { steps: null, why: typeof r.why === "string" && r.why ? r.why : "unknown (the build gave no reason)", plain: "" };
   const bad = Object.fromEntries((Array.isArray(r.badPause) ? r.badPause : []).filter((b) => b && typeof b.id === "string").map((b) => [b.id, String(b.why == null ? "" : b.why)]));
   return { steps: rowsOf(r.steps), paused: rowsOf(r.paused), bad, active: Array.isArray(r.active) ? rowsOf(r.active) : null,
     items: Array.isArray(r.items) ? r.items.filter((x) => x && x.n != null) : null, itemsWhy: typeof r.itemsWhy === "string" ? r.itemsWhy : "" };
@@ -3548,6 +3547,8 @@ function liveWork() {
 const titleBtn = (x) => `<button type="button" class="tx" data-go="${esc(x.id)}">${typeof x.title === "string" && x.title.trim() ? esc(x.title) : `<span class="unk">${RING} title not read</span>`}</button>`;
 function wipSteps() {
   if (!hasData) return `<h4>Steps</h4>${notRead(D === null && B ? "Steps unknown: this repo has no roadmap yet." : "Steps unknown: this page holds no roadmap build yet.", "")}`;
+  // The build read the steps and could not tell stalled from in progress (no live file): the threads line already says not read, so no steps line says it again.
+  if (!stall.steps && !stall.plain) return "";
   if (!stall.steps) return `<h4>Steps</h4>${notRead(`Steps not read: ${esc(stall.plain)}, so a step in progress cannot be told from a stalled one.`, reason(stall.why))}`;
   const fix = (x) => {
     const marks = Array.isArray(x.fix) ? x.fix.filter((m) => typeof m === "string" && m) : typeof x.fix === "string" && x.fix !== "todo" ? [x.fix] : [];
