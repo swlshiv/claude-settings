@@ -513,7 +513,7 @@ function wip(s) {
   const counts = s === "notread" ? `<span class="unk thr-unk">${RING}not read</span>`
     : Object.keys(THREAD_NAME).map((k) => [k, THREADS.filter((t) => t.state === k).length]).filter(([, n]) => n).map(([k, n]) => `<span class="tag st-${k}">${n} ${esc(THREAD_NAME[k])}</span>`).join("")
       + `<span style="white-space:nowrap">${PULLS.length} open pull requests` + (nred ? ` <span class="tag ic redm" style="color:var(--holds);vertical-align:-1px" role="img" aria-label="${nred} red" title="${nred} red">${PR_RED_GLY}</span>` : "") + "</span>";
-  const stl = s === "unk" || s === "noplan" ? "" : `<span class="tag stl" role="img" aria-label="${STALLED.length} stalled steps" title="${STALLED.length} stalled steps">${GLY.stalled}<span class="num">${STALLED.length}</span></span>`;
+  const stl = s === "unk" || s === "noplan" || s === "notread" ? "" : `<span class="tag stl" role="img" aria-label="${STALLED.length} stalled steps" title="${STALLED.length} stalled steps">${GLY.stalled}<span class="num">${STALLED.length}</span></span>`;
   const read = s === "notread" ? "" : `<span class="asof">read <span class="num">${esc(fmt(ago(20)))}</span>; acts read <span class="num">${esc(fmt(ago(26)))}</span></span>`;
   return `<section class="live wip" aria-label="Work in progress" data-new="work in progress"><div class="whead"><h2>Work in progress</h2>${stl}</div>${wipSteps(s)}`
     + `<details class="lv" data-today="Live work, closed on load"><summary><span class="lh">Threads and pull requests</span>${counts}${read}</summary>${wipLive(s)}</details></section>`;
@@ -553,7 +553,7 @@ function openItems(s) {
     return `<section class="box oi" aria-label="Open items" data-new="database not read">${head(ct, asof)}<div class="unkline"><span class="unk">${RING} Not read: the page could not read its list of steps. The count above is from the last build.</span>`
       + `<button type="button" class="btn alt">Try again</button><details><summary>What the page said</summary><pre>db list steps: the request failed (sample)</pre></details></div></section>`;
   }
-  const mix = loaded === TOTAL ? `<span class="mix">${n0(MIX.todo - (s === "unk" ? 1 : 0))} to do, ${MIX.active} in progress, ${MIX.stalled} stalled, ${MIX.paused} paused, ${MIX.blocked} blocked, ${MIX.folded} folded${s === "unk" ? ", 1 status not known" : ""}</span>` : "";
+  const mix = loaded === TOTAL ? `<span class="mix">${n0(MIX.todo - (s === "unk" ? 1 : 0))} to do, ${s === "notread" ? `${MIX.active + MIX.stalled} in progress or stalled` : `${MIX.active} in progress, ${MIX.stalled} stalled`}, ${MIX.paused} paused, ${MIX.blocked} blocked, ${MIX.folded} folded${s === "unk" ? ", 1 status not known" : ""}</span>` : "";
   const seed = loaded < TOTAL ? `<p class="seedline" data-new="not loaded yet"><span class="unk">${RING} ${n0(TOTAL - loaded)} steps not loaded yet.</span><span class="why">Triage writes them about 100 at a time. A reload shows the ones written since.</span></p>` : "";
   const find = P.find === "on" && loaded > 0 ? `<div class="ofind" data-new="find box"><label for="ofq">Find</label><input id="ofq" type="search" placeholder="Id, title or note"><span class="hits">${loaded < TOTAL ? `in the ${n0(loaded)} loaded steps` : "in all " + n0(TOTAL) + " steps"}</span></div>` : "";
   if (loaded === 0) return `<section class="box oi" aria-label="Open items">${head(ct, asof)}${seed}</section>`;
