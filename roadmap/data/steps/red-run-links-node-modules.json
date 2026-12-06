@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T22:51:37-06:00",
+  "id": "red-run-links-node-modules",
+  "title": "red-run links each node_modules folder from the source tree, so the .bin links hold and no copy is made",
+  "why": "A Banchi test-author could not record a Playwright red run on banchi PR 1196: red-run's copy of the tree copies app/node_modules without its .bin symlinks, so the dev server exits before any assert, and the Red-run line had to read none (Banchi Coordinator 22:44 CST Dec 5, relayed by the Sim Manager).",
+  "source": "Sim Manager relay 22:45 CST Dec 5 (the Banchi Coordinator's words as the Sim Manager gives them, not seen here); the cause is the Banchi test-author's report, not rechecked.",
+  "note": "Pick (Sim Manager's, undoable, serves the goal, no owner question): red-run links each node_modules folder from the source tree (a symlink, no copy), so the .bin links and the size both hold. Needs a red test of a fixture whose .bin symlink must survive, red on the copying code. Code to read: bin/red-run, the tree-copy step (not read here). Prior-work check 22:50 CST (grep of every step for red-run, node_modules and .bin): no step names this. Near, different subjects: gripe-worktree-no-node-modules (a hand-made worktree gets no node_modules), red-run-reads-a-playwright-inden (red-run's FAIL classifier), one-shared-playwright-package-fo (one Playwright package for all repos). Not started."
+}

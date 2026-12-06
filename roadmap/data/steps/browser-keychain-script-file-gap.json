@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T22:51:37-06:00",
+  "id": "browser-keychain-script-file-gap",
+  "title": "The browser-keychain guard misses a Chromium launch inside a script file the agent writes and runs",
+  "why": "Note, not a debt (Sim Manager 22:48 CST Dec 5, from the Status tab design check by a design-reviewer on Opus): the guard catches a Chromium launch without --use-mock-keychain and --password-store=basic in a `node -e` command, but not in a script file the agent writes and then runs. No keychain prompt came up this time.",
+  "source": "Sim Manager relay 22:48 CST Dec 5 (the design-reviewer's finding as the Sim Manager gives it, not rechecked).",
+  "note": "Becomes a debt only if a prompt ever lands on the owner's screen (the Sim Manager's rule for it). Until then it stays a note here. Guard code not read here. Not started."
+}
