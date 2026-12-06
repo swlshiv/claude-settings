@@ -639,12 +639,6 @@ WTF_DIFFERENTIAL = (
     ("two linked worktrees, the list holds both", "dfx", [("wt1", "refs/heads/wt1"), ("sp ace", "refs/heads/sp")]),
     ("a prunable worktree, its folder gone", "dfx", [("gone", "refs/heads/gone")]),
     ("a worktree path with a space", "sp ace", [("sp ace", "refs/heads/sp")]),
-    # A SYMREF HEAD. HEAD names alias, and the loose ref file refs/heads/alias is a symref to main. git names main for the
-    # primary; reading the file names alias, so the reader's answer differs from git's list.
-    ("the primary's HEAD names alias, a loose ref that is a symref to main", "sym", [("sym", "refs/heads/main")]),
-    # A HEAD WITH A SECOND LINE. The first line names main, but git reads the whole file as no ref: the primary is listed
-    # with no branch, so the row's holds name the primary on no branch (None), and the reader's answer must match that.
-    ("the primary's HEAD has a second line after its ref, so git lists it with no branch", "twl", [("twl", None)]),
 )
 # THE FALLBACK ROWS. Each is (label, where, holds, env): `env` maps a git location variable to the checkout key whose
 # `.git` folder it names, or is None. Each names a layout the files do not give, so git must be asked.
@@ -655,6 +649,12 @@ WTF_FALLBACK = (
     ("core.worktree set", "cw", [("cw", "refs/heads/main")], None),
     ("a linked worktree whose gitdir file is removed, so git drops it", "gdm", [("gdm", "refs/heads/main")], None),
     ("a linked worktree whose HEAD names refs/remotes, not refs/heads", "hs-h", [("hs-h", "refs/remotes/origin/x")], None),
+    # A SYMREF HEAD. HEAD names alias, and the loose ref file refs/heads/alias is a symref to main. git names main for the
+    # primary; a reader that follows one file hop names alias, so it must ask git.
+    ("a primary whose HEAD names alias, a loose ref that is a symref to main", "sym", [("sym", "refs/heads/main")], None),
+    # A HEAD WITH A SECOND LINE. The first line names main, but git reads the whole file as no ref: the primary is listed
+    # with no branch, so the holds name the primary on no branch (None), and a reader that takes the first line must ask git.
+    ("a primary whose HEAD has a second line after its ref, so git lists it with no branch", "twl", [("twl", None)], None),
     ("a checkout whose own config sets core.bare true, read from its linked worktree", "bflag-wt",
      [("bflag-wt", "refs/heads/bw")], None),
     ("a separate git directory not named .git, the checkout beside it", "sepgit-wt", [("sepgit", "refs/heads/main")], None),
