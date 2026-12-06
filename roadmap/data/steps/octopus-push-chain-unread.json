@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T15:15:27-06:00",
+  "id": "octopus-push-chain-unread",
+  "title": "A chained `git merge a b && git push` passes the octopus-push refusal because the guard does not read the chain",
+  "why": "Coordinator, 15:15 CST Dec 6: the octopus-push refusal (octopus_push_hit in hooks/guard_merge.py) and the pairwise silent-undo read are built, but a merge of more than two parents chained with a push in one command still passes the refusal. The gap exists only as a note line (octopus-push-chain-unread, docs/debts/notes.md:200).",
+  "source": "Coordinator message to triage, 15:15 CST Dec 6; step octopus-merge-push-refused (done).",
+  "note": "Not started; no builder. Prior work: step octopus-merge-push-refused (done; the two shapes are built, commits d8d04cccc5, 94af7cec9b, c2f72b775f) and step octopus-push-bare-push-false-alarm (doing, the Coordinator's agents; a different gap, a false alarm on a bare push). Guard or check: yes, a guard change, so up to three review rounds. Triage has not read the note line or the guard code; first act: read docs/debts/notes.md:200 and octopus_push_hit, then write the red row for the chained command."
+}
