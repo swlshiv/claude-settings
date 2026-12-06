@@ -235,11 +235,17 @@ class CiWake(Quiet):
                           separators=(",", ":") if compact else None)
 
     def test_command_without_ready_starts_no_python(self):
-        # Both shell rows: the ready row and the confirm row carry the same command text, so neither starts python here.
+        # Both shell rows, on both shells: the ready row and the confirm row carry the same command text, so neither starts
+        # python here. The confirm row's shell prefilter is the `--confirm` in its pattern, so a call that names `confirm`
+        # without `--confirm` exits in the shell, before python: those two forms are the prefilter's own case.
         for word in ("ready", "confirm"):
-            for command in ("ls -la", "gh pr view 12", "git push origin HEAD:x", "merge 4399 --fast-checks"):
-                with self.subTest(word=word, command=command):
-                    self.assert_does_nothing(run_row(self.command("Bash", word), self.script, self.payload(command)))
+            for tool in ("Bash", "PowerShell"):
+                commands = ["ls -la", "gh pr view 12", "git push origin HEAD:x", "merge 4399 --fast-checks"]
+                if word == "confirm":
+                    commands += ["git log --grep=confirm", "echo confirmed"]
+                for command in commands:
+                    with self.subTest(word=word, tool=tool, command=command):
+                        self.assert_does_nothing(run_row(self.command(tool, word), self.script, self.payload(command, tool)))
 
     def test_other_ready_text_starts_no_python(self):
         # "ready" in a script name, a title, a later word, a description, or another case.
