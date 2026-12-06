@@ -41,6 +41,8 @@ Owner, 14:14 CST, on `concept`: "shouldn't we just revise the hook that gets que
 
 Q7 ruling (owner, 14:14 CST Dec 6, on 7a, filter by `owner`, `lane` and `repo` now, `concept` later): "i do agree with this breakout though". 7a is the pick. The `concept` field, and variant 7c, are a later step the owner has not ruled on.
 
+Q6 ruling (owner, 14:21 CST Dec 6, on option 6c, a Python presence rule and the page's `placementProblem`, two copies tied by one shared case file): "as long as they're paired together like two peas in a pod i dont see aporblem with it". 6c is the pick. The shared case file must run in both suites, so one drifting from the other goes red.
+
 ## Prior-work sweep
 
 13:52 CST, five sources, 15 `gh` search terms: nothing else covers the placement rule, `rankWhy`, "arrived since placed" or "lucid". Precedent for a write-time item-field guard: PR #3543 (merged).
