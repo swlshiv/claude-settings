@@ -7350,10 +7350,15 @@ class MergedLintTree(LaneFixture):
         self.assert_comments_name(claim, text)
 
     def test_a_batch_runner_pre_join_lint_behind_main_pushes_nothing(self):
+        # ruling 992a: the batch runner's role is the lease it holds in the run's checkout, not its role file (the file is no proof)
         old, _ = self.behind_main()
-        self.put_role("batch-runner")
+        import lease  # hooks/lease.py, the one home of a lease record: the case takes the hat lease with it, not through a helper of another file
+        with self.cloud():
+            holder = lease.holder_id(os.environ)
+        taken = lease.take(self.other, "origin", "batch-runner", holder)
+        self.assertIn(taken.status, ("taken", "own"), "the batch-runner lease was not taken for %s: %r" % (holder, taken))
         with self.cloud(CLAUDE_CODE_REMOTE=None):
-            self.assertEqual(merge.read_merge_role(), "batch-runner", "precondition: the session does not read the batch-runner role, so the run is not the pre-join call")
+            self.assertEqual(merge.read_merge_role(self.co), "batch-runner", "precondition: the session does not read the batch-runner role, so the run is not the pre-join call")
         self.use_ci_job(PASSING, 0)
         rc, text, _ = self.lint_once("--lane-lint", "7")
         self.assertEqual(rc, 0, text)
