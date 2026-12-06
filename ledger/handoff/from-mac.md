@@ -1,3 +1,9 @@
+## #4405 merged 5e66ea9711, 00:27 CST Dec 6 (Mac lane, Triage's PR)
+
+Names the design folder's constant in the mockup-home ruling (a record edit, docs only).
+- Agents: Triage's reviewers, as its records say.
+- Pace: 122 min from first commit (22:25 CST Dec 5) to merge. 26 agents ran in Triage's session in that window, at most 4 at once. 20 min with no agent running (reason not read). Load-brake refusals: none.
+
 ## #4401 merged 7e254f92d3, 00:17 CST Dec 6 (Mac lane, Triage's PR)
 
 Retires the owner-decisions gripes sheet and deletes the older gripe ruling (docs only).
