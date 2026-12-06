@@ -124,6 +124,12 @@ def iso_ago(minutes):
     return when.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def dated_env(when):
+    """Git's author and committer dates for a commit at `when` (an aware datetime): the one home of a dated fixture commit."""
+    stamp = "%d +0000" % int(when.timestamp())
+    return {"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}
+
+
 def session_row(sid, status, *tags, status_bucket=None):
     """One sessions row, as triage copies it from list_sessions. The status_bucket key (get_session's bucket) is
     added only when given, so a row without it reads as the live file's rows did before the key existed."""
@@ -5742,11 +5748,15 @@ class IdleLanes(UpkeepFixture):
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "handoff " + slug)
 
+    # A trailer_on_main commit is dated LANDED_AT, a fixed day far past the watch budget, so no existing lane sits inside the
+    # hold's window whichever clock reads it (test-practices P5).
+    LANDED_AT = datetime.datetime(2026, 11, 1, tzinfo=datetime.timezone.utc)
+
     def trailer_on_main(self, sid):
-        """A commit on main whose last paragraph is `Step: <sid>`, so the step reads as merged there. Leaves HEAD on
-        the record branch."""
+        """A commit on main whose last paragraph is `Step: <sid>`, so the step reads as merged there, dated LANDED_AT. Leaves
+        HEAD on the record branch."""
         git(self.repo, "checkout", "-q", "main")
-        git(self.repo, "commit", "-q", "--allow-empty", "-m", "%s merged\n\nStep: %s" % (sid, sid))
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "%s merged\n\nStep: %s" % (sid, sid), env=dated_env(self.LANDED_AT))
         git(self.repo, "checkout", "-q", "roadmap")
 
     def archive(self, *extra):
