@@ -40,9 +40,9 @@ Child repos covers what child repos inherit from claude-settings and how they sy
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 3a5e010e4bb1f4b61e61112400938cb86ecb5897
+Built from store commit 2031dfc01b85f9d56c559cb0f2b4e01dcd954807
 
-Built from records commit 38f08b1c2254c3e8d15efdb06fe86977f80e0a09
+Built from records commit 960f74cbe86767786fed239fbb3d43dbf4ec69ba
 
 - owner, 2026-11-16T11:20:00-06:00: `"was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory."` — store billing-drop-private-jobs, step github-billing-blocks-ci
 - owner, 2026-11-15T19:23:00-06:00: `"ok ill do that press. and then this means things land faster yea? have the child repos batch runner implement it for them too then too"` — store own-web-merge-3564-child-repos, step merge-on-lint-pass-child-repos
@@ -54,7 +54,7 @@ Built from records commit 38f08b1c2254c3e8d15efdb06fe86977f80e0a09
 - owner, 2026-11-13T16:10:28-06:00: `"if main gets green then it can already open the draft pr"` — store own-act6-draft-prs-when-green, step merge-flow-after-anthropic
 - owner, 2026-11-13T11:53:55-06:00: `"change child repos too"` — store lane-lint-follows-pins, step lane-lint-runs-local-tools
 - owner, 2026-11-12T16:01:00-06:00: `"just update the ci-hygiene skill for now, ill bring other repos in compliance only if there's free time on the runners"` — store r64, step ci-hygiene-once-per-batch
-- owner, 2026-11-11T14:05:00-06:00: `"on r44 yea agreed A build all 3; i don't want it to be that the repoos like Q_max have adopted a ton of old rules and they just stick in them and claude-settings comes and is unable to bring that lift immediately; no bot, no schedule; Check how far each child repo is from claude-settings main; audits feel more like one-timey than they are mechanical ... i'd allow for example one quick scan of a part of q_max; npm run lint runs the same lint, at the same pinned commit"` — store r44, step child-repo-gap
+- owner, 2026-11-11T14:05:00-06:00: `"on r44 yea agreed A build all 3; i don't want it to be that the repoos like Q_max have adopted a ton of old rules and they just stick in them and claude-settings comes and is unable to bring that lift immediately; audits feel more like one-timey than they are mechanical ... i'd allow for example one quick scan of a part of q_max"` — store r44, step child-repo-gap
 - owner, 2026-11-11T14:05:00-06:00: `"not recorded (coordinator relay)"` — store r44-child-fix-lanes-scope, step child-repo-gap
 - owner, 2026-11-11T10:22:00-06:00: `"it would be optimal if something identified shared savings opportunities like this in a sense across my repos retroactively and proactively;  (file it after R28's deeper audit). Today lint/find_copies.py finds only word-for-word copies of this repo's files, and only in the compliance check; the plan refuter reads only its own repo. 1. Looking back: at each compliance check, a meaning match finds the same job built twice across repos. Each find goes to this repo's triage as a candidate for one shared home. 2. Looking ahead: the plan refuter asks"` — store r29, step shared-job-finder
 - owner, 2026-11-10T16:25:00-06:00: `"repos that have no CI need to get an easy exemption so that they can still call claude-settings but basically things that need CI don't pertain to them -- how can that become a thing?; this is approved and sounds better than allowing no ci"` — store r17, step no-ci-starter
