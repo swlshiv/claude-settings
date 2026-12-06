@@ -4205,6 +4205,10 @@ MUTATIONS = [
      'if tip is not None and not tip_sha:',
      'if False:',
      "guard", "drops-lines-trailer: an amend that gives a misplaced tip a clean message, then a push whose tip read does not resolve"),
+    ("drops-lines-trailer: a same-call amend's new message is not judged, so a misplaced new message is allowed",
+     '        messages.append(tip)',
+     '        pass',
+     "guard", "drops-lines-trailer: a same-call amend whose new message has a misplaced line, then a push, is refused"),
 ]
 
 

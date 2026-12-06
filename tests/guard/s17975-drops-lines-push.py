@@ -245,6 +245,17 @@ dl_allow("an amend that gives a misplaced tip a clean message, then a push",
 # the guard's own failed read, so the chain is allowed. git gives this answer on Windows too, so no stand-in git is needed.
 dl_allow("an amend that gives a misplaced tip a clean message, then a push whose tip read does not resolve",
          VCS + ' commit --amend -m "Tip commit" -m "Why." && ' + VCS + " push origin HEAD^!:topic", DL_AMEND)
+# A PowerShell here-string message is unreadable to the guard: its `@'` and `'@` delimiters are not message text, so that commit
+# is unjudged and never refused. A clean trailer block in one is allowed, and so is a misplaced line in one.
+DL_CLEAN_HERE = "Clean commit\n\nWhy the change.\n\n" + DL_WHY + "\n" + DL_CO
+DL_MISPLACED_HERE = "Misplaced commit\n\n" + DL_WHY + "\n\nWhy the change."
+sh("drops-lines-trailer: a PowerShell here-string commit with a clean trailer block, then a push, is allowed",
+   VCS + " commit -m @'\n" + DL_CLEAN_HERE + "\n'@; " + VCS + " push", "allow", tool="PowerShell", cwd=DL_SAME)
+sh("drops-lines-trailer: a PowerShell here-string commit with a misplaced line, then a push, is unjudged and allowed",
+   VCS + " commit -m @'\n" + DL_MISPLACED_HERE + "\n'@; " + VCS + " push", "allow", tool="PowerShell", cwd=DL_SAME)
+# A same-call amend judges its new message: a line in a middle paragraph of the new message is refused, whatever the old tip held.
+dl_refuse("a same-call amend whose new message has a misplaced line, then a push, is refused",
+          VCS + ' commit --amend -m "Tip commit" -m "' + DL_WHY + '" -m "Why." && ' + VCS + " push", DL_AMEND)
 
 # A9: a misplaced line that names a record path is refused by this rule. cite-by-id reads a commit message at commit time, not
 # a push, so no other rule speaks here, and the refusal names no record path.
