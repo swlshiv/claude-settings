@@ -1610,6 +1610,11 @@ PW_LOG = 'git log --all --grep="prior work"'                   # one branch or m
 PW_ITEM = 'bin/item-search --in tests/guard "prior work"'       # the item-search of the suite
 PW_ZERO = "0 hits in tests/guard for prior work"
 PW_HITS = "tests/guard/s40805-role-model.py:1600: prior work\n2 hits in tests/guard for prior work"
+# The item-search a redirect or a pipe wraps (the incident: `item-search --in <suite> <words> 2>&1 | tail -2`). The words are
+# `foo` and the store is `tests`, so the printed last line is the one the tool prints for no hit.
+PW_FOO_NONE = "Prior work: none found for foo"
+PW_FOO_ITEM = "bin/item-search --in tests foo"
+PW_FOO_ZERO = "0 hits in tests for foo"
 # A parenthesised qualifier after n/a or a bare none names nothing; one after a pull-request number names that pull request.
 PW_NA_QUALIFIED = "Prior work: n/a (new area)"
 PW_BARE_QUALIFIED = "Prior work: none (checked open PRs)"
@@ -1689,6 +1694,22 @@ PW_LINES = {
                                           pw_bash("pw34", PW_BRANCH_LIST, "  main")),
     "prune-mq-all-branch": pw_session(pw_bash("pw35", PW_PRUNE_ALL, "[]"), pw_bash("pw36", PW_OTHER_ALL, "[]"),
                                       pw_bash("pw37", PW_BRANCH_LIST, "  main")),
+    "test-foo-stderr": pw_session(pw_bash("pw40", PW_FOO_ITEM + " 2>&1", PW_FOO_ZERO)),
+    "test-foo-tail": pw_session(pw_bash("pw41", PW_FOO_ITEM + " | tail -2", PW_FOO_ZERO)),
+    "test-foo-stderr-tail": pw_session(pw_bash("pw42", PW_FOO_ITEM + " 2>&1 | tail -3", PW_FOO_ZERO)),
+    "test-foo-grep": pw_session(pw_bash("pw43", PW_FOO_ITEM + " | grep -v x", PW_FOO_ZERO)),
+    "test-foo-head": pw_session(pw_bash("pw44", PW_FOO_ITEM + " | head -1", PW_FOO_ZERO)),
+    # A quoted redirect-looking token is a search word: `'>'` and `">=3"` and `'2>&1'` each back the none for their words.
+    "test-quoted-gt": pw_session(pw_bash("pw45", "bin/item-search --in tests '>' foo", "0 hits in tests for > foo")),
+    "test-quoted-gte": pw_session(pw_bash("pw46", 'bin/item-search --in tests ">=3"', "0 hits in tests for >=3")),
+    "test-quoted-stderr": pw_session(pw_bash("pw47", "bin/item-search --in tests '2>&1'", "0 hits in tests for 2>&1")),
+    # A quoted `'>'` is the only word and --in names tests: tests is the path, not a search word, so a none for tests is not backed.
+    "test-widen-gt": pw_session(pw_bash("pw48", "bin/item-search '>' --in tests", "0 hits in tests for >")),
+    # A tail whose count keeps no last line: the printed line is there, and the tail rule alone refuses it.
+    "test-tail-0": pw_session(pw_bash("pw49", PW_FOO_ITEM + " | tail -0", PW_FOO_ZERO)),
+    "test-tail-c5": pw_session(pw_bash("pw50", PW_FOO_ITEM + " | tail -c5", PW_FOO_ZERO)),
+    "test-tail-plus2": pw_session(pw_bash("pw51", PW_FOO_ITEM + " | tail +2", PW_FOO_ZERO)),
+    "test-tail-f": pw_session(pw_bash("pw52", PW_FOO_ITEM + " | tail -f", PW_FOO_ZERO)),
 }
 
 
@@ -1873,6 +1894,50 @@ add("prior-work: a test-author spawn whose none found for its words is refused w
 add("prior-work: a test-author spawn whose none found for its words is refused when the item-search reads the default stores, not the suite",
     "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-stores"),
     **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_NONE_FOR))
+# A redirect (`2>&1`) and a pipe into `tail` keep the tool's last line, so each backs a none as the plain call does. A pipe into a
+# filter that may drop that line, or into `head`, does not: the printed text is then not the tool's last line.
+add("prior-work: a test-author spawn whose none found for foo is allowed when the item-search 2>&1 holds 0 hits",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-foo-stderr"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+add("prior-work: a test-author spawn whose none found for foo is allowed when the item-search pipes into tail -2",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-foo-tail"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+add("prior-work: a test-author spawn whose none found for foo is allowed when the item-search 2>&1 pipes into tail -3",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-foo-stderr-tail"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into grep -v",
+    "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-foo-grep"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into head -1",
+    "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-foo-head"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+# A quoted `'>'` is a search word, so the none for foo that it and foo search is backed. Its unquoted form is covered in
+# lint/test_item_search.py: its target is no word, and a redirected stdout leaves no printed line here to pair with.
+add("prior-work: a test-author spawn whose none found for foo is allowed when the item-search quotes > and searches foo",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-quoted-gt"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+add("prior-work: a test-author spawn whose none found for 3 is allowed when the item-search quotes >=3 as one word",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-quoted-gte"),
+    **role_input("test-author", "haiku", "Write the failing cases.\nPrior work: none found for 3"))
+add("prior-work: a test-author spawn whose none found for 2>&1 is allowed when the item-search quotes 2>&1 as one word",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-quoted-stderr"),
+    **role_input("test-author", "haiku", "Write the failing cases.\nPrior work: none found for 2>&1"))
+add("prior-work: a test-author spawn whose none found for tests is refused when the item-search's only word is a quoted > and tests is its path",
+    "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-widen-gt"),
+    **role_input("test-author", "haiku", "Write the failing cases.\nPrior work: none found for tests"))
+# Pins of the tail rule: each count or form is refused, the printed line notwithstanding. Green on the old code too.
+add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into tail -0",
+    "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-tail-0"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into tail -c5",
+    "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-tail-c5"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into tail +2",
+    "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-tail-plus2"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
+add("prior-work: a test-author spawn whose none found for foo is refused when the item-search pipes into tail -f",
+    "deny", PW_RULE, carries=("item-search",), config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("test-tail-f"),
+    **role_input("test-author", "haiku", "Write the failing cases.\n" + PW_FOO_NONE))
 
 
 # ---- cost (rule outcomes-mechanize-rules): a line that names no none starts no process and reads no transcript. The probe

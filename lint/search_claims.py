@@ -336,9 +336,23 @@ def _git_show_of_ref(segment, guard_core):
                for sub, args in guard_core.git_calls(segment))
 
 
+class _RawTokens(list):
+    """A segment's tokens plus `raw`: the same tokens with their quotes kept, index for index, so a reader can tell a
+    quoted `">"` (a word) from an unquoted `>` (a redirect). Only `_item_words` reads it."""
+    raw = None
+
+
 def _tokens(segment, guard_core):
-    tokens = guard_core.segment_tokens(segment) or segment.split()
-    return [t for i, t in enumerate(tokens) if not (i == 0 and re.fullmatch(r"\w+=\S*", t))] or tokens
+    tokens = guard_core.segment_tokens(segment)
+    if not tokens:
+        tokens = segment.split()
+        raw = None
+    else:
+        raw = guard_core.raw_tokens(segment, len(tokens))
+    keep = [i for i, t in enumerate(tokens) if not (i == 0 and re.fullmatch(r"\w+=\S*", t))] or range(len(tokens))
+    kept = _RawTokens(tokens[i] for i in keep)
+    kept.raw = [raw[i] for i in keep] if raw else None
+    return kept
 
 
 def _shell_searches(command):
@@ -455,6 +469,10 @@ IN_FLAG = "--in"  # item-search --in <path> <words>: search that file or folder 
 ITEM_LAST_RE = re.compile(r"^(?P<count>\d+) hits? in (?P<stores>.+?) for (?P<words>.+)$", re.M)
 PYTHON_NAME_RE = re.compile(r"(?:python[\d.]*|py)(?:\.exe)?$")
 PATH_SPLIT_RE = re.compile(r"[\\/]")
+# A redirect token: `2>&1`, `>f`, `2>>f`, `>&2`. With no target glued on (`>`, `2>`), the next token is the target.
+REDIRECT_RE = re.compile(r"\d*>>?(?P<target>.*)")
+# A tail count that keeps the printed last line: `-2`, `-n 2`, `-n2`. A zero count prints nothing.
+TAIL_COUNT_RE = re.compile(r"-n?(\d+)")
 
 
 def _item_words(tokens):
@@ -462,30 +480,51 @@ def _item_words(tokens):
     path, with a .cmd or .py ending, or after python."""
     if not tokens:
         return None
-    name, rest = PATH_SPLIT_RE.split(tokens[0].lower())[-1], tokens[1:]
+    # Each token beside its quotes-kept twin: only an unquoted `>` is a redirect, and a plain token list has no twin.
+    pairs = list(zip(tokens, getattr(tokens, "raw", None) or tokens))
+    name, rest = PATH_SPLIT_RE.split(tokens[0].lower())[-1], pairs[1:]
     if PYTHON_NAME_RE.fullmatch(name):
-        while rest and rest[0].startswith("-"):
+        while rest and rest[0][0].startswith("-"):
             rest = rest[1:]
         if not rest:
             return None
-        name, rest = PATH_SPLIT_RE.split(rest[0].lower())[-1], rest[1:]
+        name, rest = PATH_SPLIT_RE.split(rest[0][0].lower())[-1], rest[1:]
     if re.sub(r"\.(?:cmd|exe|py)$", "", name) != ITEM_TOOL:
         return None
     words, skip = [], False
-    for token in rest:
+    for token, raw in rest:
+        redirect = REDIRECT_RE.fullmatch(raw)
         if skip:
             skip = False
         elif token == IN_FLAG:
             skip = True  # the next token is a path, not a word
+        elif redirect:
+            skip = not redirect.group("target")  # a bare `>` or `2>` takes the next token as its target
         elif not token.startswith("-"):
             words.append(token)
     return words
 
 
+def _keeps_last_line(segments, ends, index):
+    """True when the output of segment `index` reaches the transcript with its last line intact: it is not piped, or it
+    pipes into a `tail` with a count of 1 or more whose own output is not piped on."""
+    if ends[index] != "|":
+        return True
+    if index + 1 >= len(segments) or ends[index + 1] == "|":
+        return False
+    import guard_core
+    tokens = _tokens(segments[index + 1].replace("\\", "/"), guard_core)
+    if not tokens or PATH_SPLIT_RE.split(tokens[0].lower())[-1] != "tail":
+        return False
+    arg = "".join(tokens[1:3]) if tokens[1:2] == ["-n"] else "".join(tokens[1:2])
+    count = TAIL_COUNT_RE.fullmatch(arg)
+    return bool(count) and int(count.group(1)) >= 1
+
+
 def _item_searches(command, text):
     """The Search of each item-search call in a shell `command` whose output is `text`. The printed last line of each call
     gives its count and its stores: a store that is the open sheet (or the ledger folder) covers the sheet. The calls and
-    the printed lines pair in order; a count that does not pair, or a call whose output goes into a pipe, backs nothing."""
+    the printed lines pair in order; a count that does not pair, or a call whose output goes into a pipe other than `tail -N`, backs nothing."""
     import guard_core  # the one quote-aware segment cutter
     ends = []
     segments = guard_core.split_segments(command, ends)
@@ -495,7 +534,7 @@ def _item_searches(command, text):
     for index, segment in enumerate(segments):
         words = _item_words(_tokens(segment.replace("\\", "/"), guard_core))
         if words is not None:
-            calls.append(None if ends[index] == "|" else words)
+            calls.append(words if _keeps_last_line(segments, ends, index) else None)
     printed = ITEM_LAST_RE.findall(text)
     if not calls or len(calls) != len(printed):
         return []
