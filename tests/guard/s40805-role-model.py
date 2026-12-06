@@ -2054,11 +2054,12 @@ add("prior-work: a builder spawn whose none found for its words is refused when 
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
 
 
-# ---- cost (rule outcomes-mechanize-rules): a line that names no none starts no process and reads no transcript. The probe
-# is guard_probe in section 43860, the one home of the open and start counts. The control proves the probe sees a transcript
-# read on a none, so the pin below is not vacuous. The pin is green on the old code too: it guards the new reader's cost.
+# ---- cost (rule outcomes-mechanize-rules): a Prior work line reads the session transcript once, to find the --prior-work run,
+# and starts no process. The probe is guard_probe in section 43860, the one home of the open and start counts. The control proves
+# the probe sees a transcript read on a none, so the pin below is not vacuous. The pin reads one open on the run-full transcript,
+# and was 0 opens before the run was read (red on the old code, the named line reads no transcript).
 PW_CONTROL_LABEL = "prior-work: the probe sees the transcript open on a builder spawn whose none is searched"
-PW_PIN_LABEL = "prior-work: a builder spawn whose Prior work line names a PR opens no transcript and starts no process"
+PW_PIN_LABEL = "prior-work: a builder spawn whose Prior work line names a PR, after a --prior-work run, opens its transcript once and starts no process"
 PW_PROBE_LABEL = "prior-work: the probe counts one child start for one child process"
 
 
@@ -2078,16 +2079,17 @@ def pw_control_check():
 
 
 def pw_pin_check():
-    verdict, reason, opened, started = pw_probe(PW_BUILD + "\n" + PW_PR, pw_path("unsearched"))
+    verdict, reason, opened, started = pw_probe(PW_BUILD_PRUNE + "\n" + PW_PR, pw_path("run-full"))
     if verdict == "error":
         return False, "the guard run failed under the probe: %s" % reason
     if verdict != "allow":
-        return False, "a builder spawn whose Prior work line names a PR was not allowed: %s" % reason[:100]
-    if opened:
-        return False, "a builder spawn whose Prior work line names a PR opened its transcript %d time(s), not 0" % opened
+        return False, "a builder spawn whose Prior work line names a PR, after a full run, was not allowed: %s" % reason[:100]
+    if opened != 1:
+        return False, ("a builder spawn whose Prior work line names a PR, after a full run, opened its transcript %d time(s), "
+                       "not 1" % opened)
     if started:
         return False, "a builder spawn whose Prior work line names a PR started %d child process(es), not 0" % started
-    return True, "a builder spawn whose Prior work line names a PR opens its transcript 0 times and starts no process"
+    return True, "a builder spawn whose Prior work line names a PR, after a full run, opens its transcript once and starts no process"
 
 
 def pw_probe_check():
