@@ -235,6 +235,7 @@ import case_runner_test  # noqa: E402  the one zero-case check for a hand runner
 import shared_names  # noqa: E402  the one home of the audit marker (EXPLORE_AUDIT_MARKER, hooks/shared_names.py)
 import limits  # noqa: E402  the one reader of hooks/limits.json (field_cap: the per-field rows)
 import ruling_home  # noqa: E402  the one home of a ruling's git reads (hooks/ruling_home.py)
+import _transcript  # noqa: E402  the send tools the guard reads, and send_remedy() (lint/_transcript.py)
 LT_PATH =os.environ.get("LOCAL_TIME_UNDER_TEST") or os.path.join(HERE, "local_time.py")
 GUARD_PATH = os.environ.get("FEEDBACK_GUARD_UNDER_TEST") or os.path.join(HERE, "feedback_guard.py")
 PRECOMPACT_PATH = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
@@ -1227,6 +1228,13 @@ def expect_repo_unsent(name, p, item_id, slug):
     """A block with no proof of the send: the reason names the item id and the repo's slug."""
     reason = expect_unproved(name, p, item_id)
     check("%s: names %s" % (name, slug), slug in reason, reason)
+
+
+def expect_names_send_tools(name, reason):
+    """The refusal reason names each tool in SEND_TOOLS, one check per tool, so a miss names the tool it lacks.
+    The names come from the constant the guard reads, never from a copy of the list."""
+    for tool in _transcript.SEND_TOOLS:
+        check("%s: names %s" % (name, tool), tool in reason, reason)
 
 
 def expect_paused_ignored(name, p, item_id):
@@ -2224,6 +2232,8 @@ def case_page_desktop_send_must_be_delivered_to_prove_the_item():
                           result_rec("d1", desktop_result(delivery))])
             expect_send_missing("page desktop: a %s %s naming 98 does not prove the item" % (delivery, label),
                                 p, "fb-0958-7", "98")
+            expect_names_send_tools("page desktop: the refusal for a %s %s naming 98" % (delivery, label),
+                                    block_reason(p) or "")
 
 
 # --------------------------------------------------------------------------- repo cases
@@ -2272,6 +2282,30 @@ def case_repo_desktop_send_must_be_delivered_to_prove_the_repo():
                           result_rec("d1", desktop_result(delivery))])
             expect_repo_unsent("repo desktop: a %s %s naming the repo does not prove the item" % (delivery, label),
                                p, "fb-0958-21", REPO_SLUG)
+            expect_names_send_tools("repo desktop: the refusal for a %s %s naming the repo" % (delivery, label),
+                                    block_reason(p) or "")
+
+
+def case_send_remedy_names_every_send_tool_and_no_other():
+    """_transcript.send_remedy() returns one plain line that names each tool in SEND_TOOLS and no other tool. The
+    names come from the constant. Main has no send_remedy(), so the first check fails there; the refusal cases above
+    are the reds that name the missing tools on main."""
+    fn = getattr(_transcript, "send_remedy", None)
+    check("send_remedy: lint/_transcript.py defines send_remedy() beside SEND_TOOLS", callable(fn),
+          "no send_remedy in lint/_transcript.py")
+    if not callable(fn):
+        return
+    line = fn()
+    check("send_remedy: returns a str", isinstance(line, str), repr(line))
+    if not isinstance(line, str):
+        return
+    check("send_remedy: one non-empty line", bool(line.strip()) and "\n" not in line.strip(), repr(line))
+    for tool in _transcript.SEND_TOOLS:
+        check("send_remedy: names %s" % tool, tool in line, line)
+    outside = [t for t in re.findall(r"mcp__[A-Za-z0-9_-]+", line) if t not in _transcript.SEND_TOOLS]
+    check("send_remedy: names no mcp tool outside SEND_TOOLS", not outside, " ".join(outside))
+    for prefix in _transcript.ARTIFACT_DATA:
+        check("send_remedy: names no tool of the ArtifactData family (%s)" % prefix, prefix not in line, line)
 
 
 def case_repo_slug_match_ignores_case():
@@ -2672,6 +2706,7 @@ def case_chat_pick_without_a_send_blocks():
     for text, numbers in PICK_ANSWERS:
         p = page_run(new_cfg(), "pick-no-send", [(text, ())], [owner_rec(text), said_rec("Noted.")], cwd=repo)
         expect_numbers_named("pick answer: %r with no send" % text, p, numbers)
+        expect_names_send_tools("pick answer: the refusal for %r with no send" % text, block_reason(p) or "")
     p = page_run(new_cfg(), "pick-wrong-number", [("143 b", ())],
                  [owner_rec("143 b"), send_rec("Ruling on page 1430: b")], cwd=repo)
     expect_numbers_named("pick answer: a send naming 1430 does not prove item 143", p, ("143",))
@@ -5875,6 +5910,7 @@ CASES = (
     case_repo_send_naming_the_repo_passes,
     case_repo_send_with_error_result_does_not_count,
     case_repo_desktop_send_must_be_delivered_to_prove_the_repo,
+    case_send_remedy_names_every_send_tool_and_no_other,
     case_repo_slug_match_ignores_case,
     case_repo_send_before_the_owner_record_blocks,
     case_repo_send_naming_another_repo_blocks,
