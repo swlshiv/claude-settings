@@ -31,8 +31,6 @@ def lt_config(name, files, sub=os.path.join("state", "session-roles")):
 
 
 LT_TRIAGE = lt_config("triage", {LT_SID + ".json": lt_role(LT_SID, "triage")})
-LT_COORD = lt_config("coord", {LT_SID + ".json": lt_role(LT_SID, "coordinator")})
-LT_BATCH = lt_config("batch", {LT_SID + ".json": lt_role(LT_SID, "batch-runner")})
 LT_EMPTY = lt_config("empty", {})
 LT_ROLEFILE = os.path.join(LT_TRIAGE, "state", "session-roles", LT_SID + ".json")
 LT_FOLDER = os.path.join(LT_TRIAGE, "state", "session-roles")
