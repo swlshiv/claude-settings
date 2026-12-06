@@ -14,7 +14,7 @@ Owner, 2026-12-06 14:51 CST, typed in the usage-brake lane: "thresholds lik 85%,
 | 95 | hard stop | everything | main session only: one git line, its own handoff write; the typed override lifts it |
 
 - Wind-down: close work lands, far work is saved, committed and marked in the handoff.
-- The level is the `seven_day` reading. `five_hour` is dropped: a probe on 2026-12-06 saw only `seven_day` in the `rateLimits` list.
+- The level is the all-models `seven_day` reading (owner, 2026-12-06 16:31 CST: "the seven day is all we need of all models"). Per-model windows do not count. The reading comes from the session's own `session.measure` event, the account that session runs on, never from a shell login: a `claude -p` probe on 2026-12-06 read the other account (98%, while the session's account read 61%). `five_hour` is dropped: a probe on 2026-12-06 saw only `seven_day` in the `rateLimits` list.
 
 ## Why
 
