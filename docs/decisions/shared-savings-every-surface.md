@@ -21,6 +21,10 @@ Homes are remolded, not added: Read A in `lint/search_claims.py` behind `bin/ite
 3. The grant-ask check waits for a planner. His words: "send a planner first on this". Done: the plan and its refuter are in the lane's notes (side-session-notes, `even-mechanization-plan.md`); the plan found a repeat of a fact-fix over-ask is already caught while the ruling `own-fact-fix-needs-no-grant` is open, and the refuter found that catch ends when the step lands. See Open, 3.
 4. Relayed by the coordinator, owner 13:51 CST Dec 6: "agreed it ought to be templatized and frankly it's a one time run into being saved especially once we have PRs proprerly tagged in the past + our prose records properly sorted too like this can only be faster and more efficient over time". The coordinator's reading, not confirmed by the owner: one templated form for every repo, and a saved index of hits that later runs reuse and top up.
 
+5. Grant asks: file the ruling `own-fact-fix-needs-no-grant` in a decision record and widen `past_rulings` to read CLAUDE.md rule sentences. No new refusal rule. (Owner pick "Record plus wider read", question box, Dec 6 2026.)
+6. The saved index is one per repo, repo text only, never a secret. Only secrets stay out of this public repo (decision `public-paths-no-scrub`). Where it lives is a build detail the slice measures.
+7. The page `docs/concepts/shared-savings.md` is created only after the owner confirms that a Haiku audit read every pull request in every state, all prose records and the transcripts on this Mac, and found nothing already planned or landed. (Owner pick "yes new page", with that condition, question box, Dec 6 2026.)
+
 ## Slices (each red first, on a named old commit; one PR each, draft until reviewed)
 
 | Slice | Change | Stops (measured) | Cost |
@@ -29,6 +33,7 @@ Homes are remolded, not added: Read A in `lint/search_claims.py` behind `bin/ite
 | S2 `prior-work-search-depth` | Read A in `bin/item-search`, the spawn check reads the run, remolds step `cite-resolver-one-home`; adds the saved index (ruling 1) | 304 spawn denials on presence only; one-keyword passes | about 6 processes per full run, then 3 cheap git reads plus the changed part; written only when a session runs the tool |
 | S3 `ruling-premise-home` | A `[ruling]` handoff premise whose Source does not resolve is refused; edits `premise-format` (ruling 2); is Triage's step `handoff-ruling-guard` | the 13:13 CST over-ask | file reads on a handoff write |
 | S4 `prior-work-at-answer` | The question box reads Read A and folds `past_rulings` into it | no prior-work read at answer time | one transcript read per question |
+| S5 `grant-asks-read-claude-md` | Record the ruling `own-fact-fix-needs-no-grant`; `past_rulings` reads CLAUDE.md rule sentences and Standing grants bullets (ruling 5) | the 13:13 and 13:47 CST over-asks | one file read inside a call that already runs; measure rank among about 1,700 candidates |
 | S7 `question-reaches-writer` | A box from a non-writer session is refused unless the same turn sends the question to the page writer or the parent; calls `page_writer_id` (`lint/_transcript.py`), adds no resolver | two lanes missed it at 13:55 and 13:57 CST | no process; reads the transcript at the box |
 
 Left to existing steps, not slices here: tool pins wired into CI (steps `tool-pins-wiring`, `pr-3968-tool-pins-run-the`); `bin/ci-job` has one writer at a time, in the order draft PR 3551, then the tool-pins step, then `ci-job-runs-remote-cites`. Whether the question vetting checks that Goal, Gain and Lose are true is step `option-cost-read-from-code`.
@@ -36,9 +41,7 @@ Left to existing steps, not slices here: tool pins wired into CI (steps `tool-pi
 ## Open (the owner's word needed)
 
 1. The one id reader for Read B: `cited_rulings` over the `past_rulings` index, or `citation_problem` with a git read for ruled-store ids. The refuter found `citation_problem` reads only `path::name` and that the `past_rulings` index is filtered open entries only, so a valid id can fail it.
-2. Where the concept page lives: a new `docs/concepts/shared-savings.md`, or inside `building.md`. A search for an existing "cultural commandment" found no record under that name; the closest home is `shared-savings-mandate`.
-3. The grant-ask check: put the ruling `own-fact-fix-needs-no-grant` in a decision record and widen `past_rulings` to read CLAUDE.md rule sentences, rather than a new check (the refuter's simpler route).
-4. The saved index: one per repo or one per topic, and where it lives (untracked state folder, or a tracked file). The public repo allows no private-repo text in a tracked file.
+2. The audit confirmation for the new page (ruling 7).
 
 ## The cost
 
