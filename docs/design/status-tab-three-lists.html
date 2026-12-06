@@ -1,0 +1,661 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Status tab three lists</title>
+<style>
+/* Harness only: the toolbar and frames around the drawn screen. The screen is the page's own CSS (#pagecss), the new CSS (#newcss) and the picked options' CSS. */
+:root { --h-bg: #eef0f3; --h-ink: #161b22; --h-muted: #565f6b; --h-line: #cfd5dd; --h-btn: #ffffff; --h-on: #161b22; --h-on-ink: #ffffff; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --h-bg: #0c0f13; --h-ink: #e8ecf1; --h-muted: #a3adba; --h-line: #2c3440; --h-btn: #191e26; --h-on: #e8ecf1; --h-on-ink: #11151b; color-scheme: dark; } }
+:root[data-theme="dark"] { --h-bg: #0c0f13; --h-ink: #e8ecf1; --h-muted: #a3adba; --h-line: #2c3440; --h-btn: #191e26; --h-on: #e8ecf1; --h-on-ink: #11151b; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.sample { background: #5b21b6; color: #fff; font-weight: 700; text-align: center; padding: 8px 16px; }
+.tool { display: grid; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--h-line); }
+.tool h1 { margin: 0; font-size: 17px; }
+.tool .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tool .row > span { color: var(--h-muted); font-size: 13px; min-width: 64px; }
+.tool button { min-height: 32px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--h-line); background: var(--h-btn); color: var(--h-ink); font: inherit; font-size: 13.5px; cursor: pointer; }
+.tool button[aria-pressed="true"] { background: var(--h-on); color: var(--h-on-ink); border-color: var(--h-on); }
+.tool button.hide { border-style: dashed; color: var(--h-muted); }
+.tool p { margin: 0; font-size: 13.5px; color: var(--h-muted); max-width: 90ch; }
+.tool code { overflow-wrap: anywhere; }
+#stage { display: grid; gap: 24px; padding: 16px; justify-items: center; }
+.fr { display: grid; gap: 6px; width: 100%; justify-items: center; }
+.fr > b { font-size: 13px; color: var(--h-muted); }
+.fw { overflow: hidden; border: 1px solid var(--h-line); border-radius: 8px; background: var(--h-btn); max-width: 100%; }
+.fw iframe { border: 0; display: block; transform-origin: 0 0; }
+</style>
+</head>
+<body>
+<div class="sample" id="sampleBanner">Sample. No step, title, id, note, pull request, lane, count or time on this page is real.</div>
+<header class="tool">
+  <h1>Waiting page Status tab: work in progress, recently landed, open items</h1>
+  <div class="row"><span>State</span>
+    <button data-s="full">All loaded</button>
+    <button data-s="note">Long note open</button>
+    <button data-s="seed">Loading steps</button>
+    <button data-s="seed0">No step loaded yet</button>
+    <button data-s="dbfail">Steps not read</button>
+    <button data-s="unk">Parts unknown</button>
+    <button data-s="notread">Live file not read</button>
+    <button data-s="noplan">No roadmap</button>
+  </div>
+  <div class="row"><span>Row marks</span>
+    <button data-rows="edge">Edge and mark</button>
+    <button data-rows="tint">Tint as today</button>
+    <button class="hide" data-hide="edge" data-name="Edge and mark">Hide Edge and mark</button>
+    <button class="hide" data-hide="tint" data-name="Tint as today">Hide Tint as today</button>
+  </div>
+  <div class="row"><span>Landed place</span>
+    <button data-lp="beside">Beside on wide</button>
+    <button data-lp="stack">Stacked</button>
+    <button class="hide" data-hide="beside" data-name="Beside on wide">Hide Beside on wide</button>
+    <button class="hide" data-hide="stack" data-name="Stacked">Hide Stacked</button>
+  </div>
+  <div class="row"><span>Landed length</span>
+    <button data-lf="fold">Ten, then the rest</button>
+    <button data-lf="all">All fifty</button>
+    <button class="hide" data-hide="fold" data-name="Ten, then the rest">Hide Ten, then the rest</button>
+    <button class="hide" data-hide="all" data-name="All fifty">Hide All fifty</button>
+  </div>
+  <div class="row"><span>Find</span>
+    <button data-find="on">Find box</button>
+    <button data-find="off">No find box</button>
+    <button class="hide" data-hide="on" data-name="Find box">Hide Find box</button>
+    <button class="hide" data-hide="off" data-name="No find box">Hide No find box</button>
+  </div>
+  <div class="row"><span>Size</span>
+    <button data-w="all">All</button><button data-w="1280">Wide 1280</button><button data-w="800">Mid 800</button><button data-w="390">Phone 390</button>
+  </div>
+  <div class="row"><span>Theme</span>
+    <button data-t="both">Both</button><button data-t="light">Light</button><button data-t="dark">Dark</button>
+    <button id="labBtn">Labels on</button>
+  </div>
+  <p>Deep links: <code>#s=full|note|seed|seed0|dbfail|unk|notread|noplan, &amp;rows=edge|tint, &amp;lp=beside|stack, &amp;lf=fold|all, &amp;find=on|off, &amp;w=all|1280|800|390, &amp;t=both|light|dark, &amp;lab=off, &amp;hide=tint,stack</code>. Focus ids: <code>pick-tint</code> (the first stalled row in work in progress), <code>pick-landed</code> (the three lists' frame; the two places differ at Wide 1280 only), <code>pick-fold</code> (the landed list), <code>pick-find</code> (the open items head). The page CSS is an excerpt of skills/waiting-page/page.html at 66a75e227, default brand. Sizes 390, 800 and 1280 are the page's, from one-page-notes.md; this repo's device list reads unknown. The answer bar is not drawn. Notes: the file of the same name ending -notes.md.</p>
+</header>
+<main id="stage"></main>
+
+<script type="text/plain" id="pagecss">
+/* Excerpt of skills/waiting-page/page.html at 66a75e227: tokens, base, header, tab row, the Status tab's frame, Live work box, tags, marks,
+   buttons, the day list and the pager. Verbatim, but for the dark set keyed on data-theme alone. */
+:root {
+  --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --faint: #5b6470; --line: #d9dee5; --chip: #eef1f4;
+  --holds: var(--r-holds-l, #b3261e); --on-holds: var(--r-on-holds-l, #ffffff); --due: var(--r-due-l, #8a5300); --due-soft: #fbefd9; --calm: #56606e;
+  --good: var(--r-good-l, #1d7445); --good-soft: #e0f2e7; --gold-soft: #fbf3d6; --gold-ink: #6b5000;
+  --ground: var(--r-ground-l, #f3f4f6); --hdr: var(--r-hdr-l, #4b5a6b); --on-hdr: var(--r-on-hdr-l, #ffffff);
+  --acc: var(--r-ink-l, #4b5a6b); --on-acc: #ffffff; --acc-soft: var(--r-soft-l, #eceff3);
+  --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --wm: system-ui, sans-serif; --wmw: 700; --wmls: -0.01em;
+  --r: 10px;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: var(--r-holds-d, #ff8b7f); --on-holds: var(--r-on-holds-d, #11151b); --due: var(--r-due-d, #f2b55c); --due-soft: #35270f; --calm: #a3adba;
+  --good: var(--r-good-d, #6fcf98); --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: var(--r-ground-d, #11151b); --hdr: var(--r-hdr-d, #2b3440); --on-hdr: var(--r-on-hdr-d, #ffffff);
+  --acc: var(--r-ink-d, #9fb0c2); --on-acc: #11151b; --acc-soft: var(--r-soft-d, #222a35); color-scheme: dark }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.55 var(--body); }
+button, input, textarea { font: inherit; color: inherit; }
+a { color: var(--acc); }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.in { max-width: 1160px; margin: 0 auto; padding-left: 16px; padding-right: 16px; }
+h1, h2, h3 { text-wrap: balance; margin: 0; }
+.hdr { position: sticky; top: 0; z-index: 7; background: var(--hdr); color: var(--on-hdr); box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 12%, transparent); }
+.hdr .in { padding-block: 6px; min-height: 44px; display: flex; align-items: center; gap: 12px; }
+.mark { flex: none; width: 28px; height: 28px; border-radius: 7px; background: var(--on-hdr); color: var(--hdr); display: grid; place-items: center; font: 800 15px/1 var(--wm); }
+.who { min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+.who .repo { margin: 0; font: var(--wmw) 18px/1.2 var(--wm); letter-spacing: var(--wmls); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); padding-top: 10px; }
+.tabs a { padding: 8px 14px; border-radius: 8px 8px 0 0; color: var(--muted); text-decoration: none; font-weight: 600; border: 1px solid transparent; border-bottom: none; margin-bottom: -1px; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.tabs a[aria-selected="true"] { color: var(--ink); background: var(--surface); border-color: var(--line); }
+.tabs .cnt { font: 600 12px/1 var(--mono); color: var(--muted); }
+.tabs .tl { display: flex; gap: 4px; }
+.tabs .cnt:empty { display: none; }
+.tabs .cnt { display: inline-block; min-width: 3.5ch; font-variant-numeric: tabular-nums; text-align: start; }
+@media (max-width: 400px) { .tabs a { padding-inline: 6px; gap: 4px; } .tabs, .tabs .tl { gap: 2px; } .tabs { flex-wrap: wrap-reverse; } }
+.svwrap { container-type: inline-size; padding-block: 18px 40px; }
+.sv { display: grid; gap: 16px; min-width: 0; }
+.sv h2, .sv h3, .sv h4, .sv p { margin: 0; }
+:where(.sv) button { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+.sv .id, .sv .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.sv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.readat { font-size: 14px; color: var(--muted); min-width: 0; }
+.readat summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.readat ul { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; font-size: 13.5px; }
+.readat li { overflow-wrap: anywhere; }
+.unk { color: var(--due); font-weight: 600; }
+.sv summary { list-style: none; }
+.sv summary::-webkit-details-marker { display: none; }
+.sv summary::before { content: "\25B8"; flex: none; width: 1em; color: var(--muted); }
+.sv details[open] > summary::before { content: "\25BE"; }
+.rg.unk { display: inline-block; width: 12px; height: 12px; vertical-align: -1px; border: 2px dashed var(--due); border-radius: 50%; }
+.live { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.live summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 14px; min-height: 44px; font-size: 14.5px; }
+.live summary .lh { font-weight: 700; }
+.live summary .asof { margin-left: auto; font-size: 13px; color: var(--muted); padding: 0; }
+.live summary .thr-unk { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.live h4 { padding: 8px 14px 4px; font-size: 13px; font-weight: 600; color: var(--muted); border-top: 1px solid var(--line); }
+.live ul { list-style: none; margin: 0; padding: 0; }
+.live li { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 14px; }
+.live li .nm { display: block; font: 13px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.livenone { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 8px 14px; display: grid; gap: 2px; font-size: 14.5px; }
+.livenone .lh { font-weight: 700; }
+.livenone details { font-size: 14px; color: var(--muted); }
+.livenone summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }
+.livenone pre { margin: 0 0 6px; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.live a { color: var(--acc); text-decoration: none; }
+.live a:hover { text-decoration: underline; }
+.live h4.prh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.live h4.prh .cts { font-weight: 400; }
+.live h4.prh .cts .rd { color: var(--holds); font-weight: 600; }
+.live li .act { display: block; font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
+.live li .act b { color: var(--ink); font-weight: 600; }
+.live li .act .tag { margin-right: 6px; vertical-align: 1px; }
+.live li.red { box-shadow: inset 3px 0 0 var(--holds); }
+.live li .tag.redm { color: var(--holds); }
+@container (max-width: 559px) { .live li { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
+.tag { font-size: 12.5px; font-weight: 600; padding: 0 8px; border-radius: 999px; border: 1.5px solid currentColor; line-height: 19px; white-space: nowrap; }
+.tag.st-working { color: var(--acc); }
+.tag.st-blocked, .tag.blk { color: var(--holds); }
+.tag.st-review_ready, .tag.landed { color: var(--good); }
+.tag.stl { color: var(--holds); }
+.tag.pzd { color: var(--muted); }
+.tag.ic { display: inline-grid; place-items: center; min-width: 26px; padding: 0 4px; }
+.tag.ic svg { width: 12px; height: 12px; }
+.asof { font-size: 13px; color: var(--muted); padding: 0 14px 8px; }
+.rg { width: 16px; height: 16px; display: grid; place-items: center; }
+.rg svg { width: 14px; height: 14px; }
+.btn { min-height: 44px; padding: 8px 16px; border-radius: var(--r); border: 1.5px solid var(--acc); background: var(--acc); color: var(--on-acc); font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.btn.alt { background: transparent; color: var(--acc); }
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.ask { display: flex; gap: 8px; align-items: flex-start; background: var(--ground); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: 13px var(--mono); color: var(--ink); }
+.ask span { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 12em; overflow: auto; }
+.copy { flex: none; min-height: 44px; padding: 0 12px; border-radius: var(--r); background: var(--acc); color: var(--on-acc); font: 600 14px var(--body); }
+.morelink { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 14px; font-weight: 600; color: var(--acc); }
+.day h3 { padding: 10px 14px; font: 700 15px/1.3 var(--body); display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); background: var(--chip); }
+.day:not(:first-child) h3 { border-top: 1px solid var(--line); }
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 14px; border-top: 1px solid var(--line); background: var(--ground); }
+.pager .pc { font-size: 13.5px; color: var(--muted); text-align: center; }
+.pager button { min-height: 44px; padding: 4px 12px; font-size: 13.5px; font-weight: 600; color: var(--acc); border: 1px solid var(--line); background: var(--surface); border-radius: 8px; white-space: nowrap; }
+.pager button:disabled { color: var(--muted); opacity: .5; }
+.box > .pager:last-child { border-radius: 0 0 12px 12px; }
+.nob { padding: 16px; display: grid; gap: 10px; justify-items: start; }
+.nob h3 { font: 700 17px/1.3 var(--body); display: flex; gap: 8px; align-items: center; }
+.nob details { font-size: 14px; color: var(--muted); }
+.nob pre { margin: 0 0 6px; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (pointer: coarse) { .wsteps li .tx { min-height: 44px; } }
+</script>
+
+<script type="text/plain" id="newcss">
+/* New: the three lists. Work in progress and Recently landed share a frame; Open items takes the full width under them. The parent spaces its children. */
+.lists { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.sv h2 { font: 700 16px/1.3 var(--body); }
+
+/* New: work in progress is the Live work box, open on load. Steps come first, with the stalled ones first among them. */
+/* Steps show on load. Today's Live work body (threads, pull requests, branches) is a disclosure under them, closed on load as today. */
+.wip .whead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 14px 4px; }
+.wip .whead .tag.stl { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px 0 5px; }
+.wip .whead .tag.stl svg { width: 12px; height: 12px; }
+.wip .whead + h4 { border-top: 0; }
+.wip .lv { border-top: 1px solid var(--line); }
+.wip .lv > summary .lh { font-weight: 600; }
+.wip .wlead { padding: 0 14px 6px; font-size: 13.5px; color: var(--muted); }
+.wip .wlead b { color: var(--holds); font-weight: 600; }
+.wip li.ws { grid-template-columns: 16px minmax(0, 1fr); gap: 8px; align-items: start; }
+.wip li.ws .rg { margin-top: 3px; }
+.wip li.ws .tx { color: var(--ink); text-align: left; min-height: 32px; }
+.wip li.ws .tx:hover { text-decoration: underline; }
+.wip li.ws .nm { margin-top: 1px; }
+.wip li.ws .fx { display: block; font-size: 13.5px; color: var(--muted); }
+.wip li.ws .fx.land { color: var(--good); font-weight: 600; }
+.wip li.ws .fx.bad { color: var(--due); }
+.wip li.ws .fx.why { color: var(--ink); }
+.wip li.ws.stl .tx { font-weight: 700; }
+.wip .unkline { padding: 6px 14px 8px; font-size: 14px; display: grid; gap: 2px; }
+.wip .unkline details { color: var(--muted); }
+.wip .unkline summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }
+.wip .unkline pre { margin: 0 0 6px; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.wip .more { border-top: 1px solid var(--line); }
+@container (max-width: 559px) { .wip li.ws { grid-template-columns: 16px minmax(0, 1fr); gap: 8px; } }
+
+/* New: recently landed, a rolling log of the last 50 merged pull requests, by day. */
+.bx-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.bx-h .ct { font: 600 13px var(--mono); color: var(--muted); }
+.bx-h .asof { margin-left: auto; padding: 0; }
+.bx-lead { padding: 8px 14px; font-size: 13.5px; color: var(--muted); }
+.landed .day h3 { font-size: 13.5px; padding: 6px 14px; }
+.landed ul { list-style: none; margin: 0; padding: 0; }
+.lrow { display: grid; grid-template-columns: 48px 52px minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 6px 14px; font-size: 14px; }
+.lrow + .lrow { border-top: 1px solid var(--line); }
+.lrow .when, .lrow .pn { font: 13px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.lrow a { color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.lrow a:hover { text-decoration: underline; }
+.landed .fold-rest[hidden] { display: none; }
+.landed .unkline, .oi .unkline { padding: 10px 14px; font-size: 14px; display: grid; gap: 2px; justify-items: start; }
+.landed .unkline details, .oi .unkline details { color: var(--muted); }
+.landed .unkline summary, .oi .unkline summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }
+.landed .unkline pre, .oi .unkline pre { margin: 0 0 6px; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* New: open items, every open step from the database rows, newest update first. A row opens to the whole step: no clamp, no "Show all". */
+.oi .bx-h h2 + .ct { font-size: 14px; color: var(--ink); }
+.oi .mix { flex-basis: 100%; font-size: 13px; color: var(--muted); }
+.ofind { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.ofind label { font-size: 14px; font-weight: 600; }
+.ofind input { flex: 1 1 16rem; min-width: 0; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); }
+.ofind .hits { font-size: 13px; color: var(--muted); }
+.seedline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.seedline .unk { display: inline-flex; align-items: center; gap: 6px; }
+.seedline .why { color: var(--muted); }
+.ol { list-style: none; margin: 0; padding: 0; }
+.ol > li + li { border-top: 1px solid var(--line); }
+.orow { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto 12px; gap: 4px 10px; align-items: start; width: 100%; min-height: 44px; padding: 8px 14px; color: var(--ink); background: var(--surface); }
+.orow:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surface)); }
+.orow .rg { margin-top: 3px; }
+.orow .ttl { display: block; overflow-wrap: anywhere; }
+.orow .osub { display: block; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.orow .meta { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; padding-top: 2px; }
+.orow .chev { font-size: 11px; color: var(--muted); padding-top: 5px; }
+.ol li.open > .orow .chev { transform: rotate(90deg); }
+/* An open row's head stays in view under the header while its body scrolls, so a 20 KB note can be closed from anywhere in it. */
+.ol li.open > .orow { position: sticky; top: 44px; z-index: 2; border-bottom: 1px solid var(--line); }
+.obody { display: none; padding: 8px 14px 14px 40px; font-size: 14px; color: var(--muted); }
+.ol li.open > .obody { display: block; }
+.obody dl { margin: 0; display: grid; grid-template-columns: 68px minmax(0, 1fr); gap: 6px 10px; }
+.obody dt { font-size: 13px; padding-top: 2px; }
+.obody dd { margin: 0; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+.obody .note { max-width: 72ch; white-space: pre-wrap; line-height: 1.6; }
+.obody .size { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+@container (max-width: 639px) {
+  .orow { grid-template-columns: 16px minmax(0, 1fr) 12px; padding-inline: 10px; }
+  .orow .meta { grid-column: 2; grid-row: 2; justify-content: flex-start; }
+  .orow .chev { grid-column: 3; grid-row: 1; }
+  .obody { padding: 6px 10px 12px; }
+  .obody dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .obody dd + dt { margin-top: 6px; }
+}
+@media (pointer: coarse) { .orow { min-height: 48px; } }
+</script>
+
+<script type="text/plain" id="css-edge">
+/* Option Edge and mark: work in progress marks a stalled row with the red edge an open pull request's red row already has, and a paused row with a grey edge. No row has a tint. Open items carry the mark only. */
+.wip li.ws.stl, .wip li.wi { box-shadow: inset 3px 0 0 var(--holds); }
+.wip li.ws.pzd { box-shadow: inset 3px 0 0 var(--muted); }
+</script>
+<script type="text/plain" id="css-tint">
+/* Option Tint as today: the phase list's row tints (status-stalled-row-tint) move to both lists. */
+.wip li.ws.act { background: var(--acc-soft); box-shadow: inset 3px 0 0 var(--acc); }
+.wip li.ws.act .tx { font-weight: 700; }
+.wip li.ws.stl, .wip li.wi { background: color-mix(in srgb, var(--holds) 14%, var(--surface)); box-shadow: inset 3px 0 0 var(--holds); }
+.wip li.ws.pzd { box-shadow: inset 3px 0 0 var(--muted); }
+.ol li.active > .orow { background: var(--acc-soft); box-shadow: inset 3px 0 0 var(--acc); }
+.ol li.active .ttl { font-weight: 700; }
+.ol li.blocked > .orow { box-shadow: inset 3px 0 0 var(--holds); }
+.ol li.stl-row > .orow { background: color-mix(in srgb, var(--holds) 14%, var(--surface)); box-shadow: inset 3px 0 0 var(--holds); }
+.ol li.pzd-row > .orow { background: var(--surface); box-shadow: inset 3px 0 0 var(--muted); }
+</script>
+<script type="text/plain" id="css-beside">
+/* Option Beside on wide: from a 1000 px box, Recently landed takes a side column beside Work in progress. */
+@container (min-width: 1000px) { .lists { grid-template-columns: minmax(0, 1fr) 380px; } .lists > .oi { grid-column: 1 / -1; } }
+</script>
+<script type="text/plain" id="css-stack">
+/* Option Stacked: one column at every width. */
+</script>
+
+<script type="text/plain" id="labcss">
+/* Harness labels only: dashed "Today:" and "New:" marks. They are not part of the screen. */
+[data-new], [data-today] { position: relative; outline: 2px dashed #7c3aed; outline-offset: -2px; }
+[data-today] { outline-color: #0f766e; }
+[data-new]::after, [data-today]::after { position: absolute; z-index: 6; right: 8px; top: -8px; padding: 0 6px; border-radius: 4px; font: 600 10.5px/1.5 system-ui, sans-serif; color: #fff; white-space: nowrap; pointer-events: none; }
+[data-new]::after { content: "New: " attr(data-new); background: #6d28d9; }
+[data-today]::after { content: "Today: " attr(data-today); background: #0f766e; }
+html.nolab [data-new], html.nolab [data-today] { outline: none; }
+html.nolab [data-new]::after, html.nolab [data-today]::after { display: none; }
+</script>
+
+<script>
+const SCREEN_NAME = "Waiting page Status tab";
+const WIDTHS = [1280, 800, 390], WNAME = { 1280: "Wide", 800: "Mid", 390: "Phone" };
+const OPTS = { rows: ["edge", "tint"], lp: ["beside", "stack"], lf: ["fold", "all"], find: ["on", "off"] };
+const STATES = ["full", "note", "seed", "seed0", "dbfail", "unk", "notread", "noplan"];
+const DEF = { s: "full", rows: "edge", lp: "beside", lf: "fold", find: "on", w: "all", t: "both", lab: "on", hide: [] };
+const P = { ...DEF };
+
+/* A fixed clock, so every screenshot reads the same. 00:30Z on Dec 6 is 18:30 CST on Dec 5. */
+const NOW = Date.parse("2026-12-06T00:30:00Z");
+const ago = (min) => new Date(NOW - min * 60000).toISOString();
+
+/* The page's own time helpers: page.html fmt and span, verbatim at 66a75e227. */
+function fmt(iso, withDay = true) {
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" }).formatToParts(d);
+  const g = (t) => (p.find((x) => x.type === t) || {}).value;
+  return (withDay ? g("month") + " " + g("day") + ", " : "") + g("hour") + ":" + g("minute") + " " + g("timeZoneName");
+}
+const span = (ms) => { const hrs = Math.round(Math.abs(ms) / 36e5); if (hrs < 1) return "under an hour"; if (hrs < 24) return hrs + (hrs === 1 ? " hour" : " hours"); const d = Math.round(hrs / 24); return d + (d === 1 ? " day" : " days"); };
+const CT = "America/Chicago";
+const dayKey = (iso) => new Date(iso).toLocaleDateString("en-CA", { timeZone: CT });
+const dayLabel = (iso) => new Date(iso).toLocaleDateString("en-US", { timeZone: CT, weekday: "short", month: "short", day: "numeric" });
+const hm = (iso) => fmt(iso, false).replace(/ \S+$/, "");
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const n0 = (n) => n.toLocaleString("en-US");
+const RING = '<span class="rg unk" aria-hidden="true"></span>';
+
+/* Status marks: page.html GLY verbatim, plus two new ones: folded (a ring with an arrow out) and the dashed unknown ring. */
+const GLY = {
+  done: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="var(--good)"/><path d="M4 7.2l2 2 4-4.2" stroke="var(--surface)" stroke-width="1.7" fill="none"/></svg>',
+  active: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--acc)" stroke-width="1.6"/><path d="M7 1.5a5.5 5.5 0 0 1 0 11z" fill="var(--acc)"/></svg>',
+  todo: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--muted)" stroke-width="1.6"/></svg>',
+  blocked: '<svg viewBox="0 0 14 14" aria-hidden="true"><rect x="1" y="1" width="12" height="12" rx="2.5" fill="var(--holds)"/><path d="M4 7h6" stroke="var(--surface)" stroke-width="1.8"/></svg>',
+  stalled: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1.5a5.5 5.5 0 1 1-5.2 3.7" fill="none" stroke="var(--holds)" stroke-width="1.8" stroke-linecap="round"/><circle cx="7" cy="7" r="1.7" fill="var(--holds)"/></svg>',
+  paused: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--muted)" stroke-width="1.6"/><path d="M5.6 4.7v4.6M8.4 4.7v4.6" stroke="var(--muted)" stroke-width="1.6"/></svg>',
+  folded: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M9.5 2.2A5.5 5.5 0 1 0 12.5 7" fill="none" stroke="var(--muted)" stroke-width="1.6"/><path d="M7 7h6M10.5 4.5L13 7l-2.5 2.5" fill="none" stroke="var(--muted)" stroke-width="1.6"/></svg>',
+};
+const LBL = { todo: "To do", active: "In progress", blocked: "Blocked", folded: "Folded", stalled: "Stalled", paused: "Paused" };
+const rgl = (s) => (GLY[s] ? `<span class="rg" role="img" aria-label="${LBL[s]}">${GLY[s]}</span>` : `<span class="rg" role="img" aria-label="Status not known"><span class="rg unk"></span></span>`);
+const PR_RED_GLY = '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6.5" fill="currentColor"/><path d="M7 3.4v4.4" stroke="var(--surface)" stroke-width="1.9" stroke-linecap="round"/><circle cx="7" cy="10.3" r="1.1" fill="var(--surface)"/></svg>';
+
+/* ---------- sample data ---------- */
+/* Work in progress: B.stalled (stalled, paused, waiting items) and B.live (threads, pulls, branches). A step in progress is a doing or active
+   step that a live thread names. */
+const ACTIVE = [
+  { id: "status-tab-three-lists", title: "Status tab shows three lists", lane: "status tab three lists", pr: 4385 },
+  { id: "db-steps-delta", title: "Write changed steps to the page database", lane: "database delta", pr: 4386 },
+  { id: "landed-log-titles", title: "Live file carries landed titles and merge times", lane: "landed log titles", pr: null },
+  { id: "ruleset-read-merge", title: "Merge tool reads the main ruleset", lane: "ruleset read", pr: 4381 },
+  { id: "brake-cloud-reading", title: "Load brake reads cloud sessions", lane: "brake cloud", pr: null },
+  { id: "glossary-term-lint", title: "Lint flags a term the glossary renames", lane: "term lint", pr: 4383 },
+];
+const STALLED = [
+  { id: "page-register-rebuilt", title: "Register the rebuilt page", fix: ["#4371"] },
+  { id: "ask-reply-wake", title: "Wake the lane when an answer lands", bad: "the pause names no one who decides" },
+  { id: "prune-doing-steps", title: "Prune steps marked doing with no lane" },
+  { id: "shoot-touch-stitch", title: "Stitch touch shots on tall pages" },
+  { id: "notes-folder-index", title: "Index the notes folder on the records page" },
+  { id: "handoff-size-check", title: "Check the handoff size at compaction" },
+  { id: "ci-wake-red-job", title: "Wake the session on each red job" },
+  { id: "debt-store-dedupe", title: "Find two debts that name one gap" },
+  { id: "merge-tool-page-commit", title: "Merge tool proves page-only commits" },
+  { id: "lane-lint-cache", title: "Cache lane lint between rounds" },
+  { id: "label-once-data", title: "Label check tells data from labels" },
+  { id: "worktree-sweep-age", title: "Sweep worktrees by last commit age" },
+];
+const PAUSED = [
+  { id: "design-canvas-run", title: "Run the design canvas from a designer", why: "Waits on the owner's ruling on who runs the canvas.", decides: "Owner", at: ago(60 * 52) },
+  { id: "cloud-brake-reading", title: "Cloud reading for the load brake", why: "No cloud load reading exists yet.", decides: "Coordinator", at: ago(60 * 30) },
+];
+const ITEMS_GONE = [{ n: 975, lane: "ask-reply-wake" }];
+const THREADS = [
+  { state: "working", title: "Lane: status tab three lists", step: "status-tab-three-lists", pr: "#4385", last: ago(9) },
+  { state: "working", title: "Lane: database delta", step: "db-steps-delta", pr: "#4386", last: ago(14) },
+  { state: "working", title: "Lane: landed log titles", step: "landed-log-titles", last: ago(21) },
+  { state: "review_ready", title: "Lane: ruleset read", step: "ruleset-read-merge", pr: "#4381", last: ago(48) },
+  { state: "working", title: "Lane: brake cloud", step: "brake-cloud-reading", last: ago(33) },
+  { state: "blocked", title: "Lane: term lint", step: "glossary-term-lint", pr: "#4383", last: ago(70) },
+];
+const THREAD_NAME = { blocked: "asking in its chat", working: "working", review_ready: "ready for review" };
+const PULLS = [
+  { n: 4384, title: "Register the rebuilt page", branch: "page-register-rebuilt", checks: "green", act: "waits on status-tab-three-lists", owner: "coordinator", age: 30, red: true, why: "waited past its 24-hour limit" },
+  { n: 4386, draft: true, title: "Write changed steps to the page database", branch: "db-steps-delta", checks: "", act: "lane round 1", owner: "lane", age: 2 },
+  { n: 4385, draft: true, title: "Status tab shows three lists", branch: "status-tab-three-lists", checks: "", act: "lane round 1", owner: "lane", age: 1 },
+  { n: 4383, title: "Lint flags a term the glossary renames", branch: "glossary-term-lint", checks: "green", act: "waits on page:981", owner: "owner", age: 6 },
+  { n: 4381, title: "Merge tool reads the main ruleset", branch: "ruleset-read-merge", checks: "green", act: "lane lint", owner: "lane", age: 1 },
+];
+const BRANCHES = [{ name: "spike-page-virtual-list", at: ago(60 * 50) }];
+
+/* Recently landed: B.landedLog, the last 50 merged landedPulls rows by mergedAt, newest first. Title and merge time come from triage's live-file brief. */
+const LT = ["Record the three open findings as notes", "Brief fields have one home", "Short names win in the mutate check", "Stamp the merge time on landed rows",
+  "Design reviewer reads the mockup first", "Guard log report takes a time window", "Page writer keeps the roadmap block", "Lane start names its worktree",
+  "Records page lists notes by folder", "Pace numbers read the session transcript", "Merge tool accepts page-only commits", "Label check skips step ids",
+  "Handoff keeps the owner's open rulings", "Waiting page parks any item", "Shoot stitches touch shots", "Triage takes the hat by lease",
+  "CI wake posts one comment per red job", "Sweep offers a preview first", "Refuter gets the plan word for word", "Designer commits before it stops"];
+const LANDED = Array.from({ length: 50 }, (_, i) => ({ n: 4382 - i * 2 - Math.floor(i / 4), title: LT[i % LT.length], at: ago(22 + i * 53 + (i % 3) * 11) }));
+
+/* Open items: database rows steps/<id>, every step not done, dropped or done-obsolete. The page draws 50 a page, newest update first. */
+const TOTAL = 1455;
+const MIX = { todo: 1180, active: 6, stalled: 12, paused: 2, blocked: 214, folded: 41 };
+const OT = ["Move the stamp check into one home", "Name each hook in the glossary", "Cap the handoff at its token limit", "Read the device list from the extras file",
+  "Give each debt a decision link", "Retire the old roadmap viewer", "Count brake refusals per merge", "Split the guard tests by rule",
+  "Check each mockup's deep links", "Keep typed drafts across a tab change", "Show the repo colour on the Status tab", "Measure the page's first load",
+  "Fold the two merge grants into one record", "Report unknown reads as unknown", "Pin the newest Playwright that passes"];
+const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").split("-").slice(0, 4).join("-");
+const NOTE_PARAS = [
+  "Measured on the busiest day of the month. Each publish read the whole block, and the block held every open step with its note. The rows below come from the build's own printout, not from a guess.",
+  "The database keeps one document per step. A write replaces the whole document, so a step whose note did not change is not written. The writer reads each delta file before it writes, and that read is the cost the plan counts.",
+  "A size cap on the collection is not known yet. The builder loads the capabilities skill before any write and records the cap here. Until then, a write that is refused is reported as unknown, never as done.",
+  "Viewers of the page can read the steps. Whether a viewer can also write a step is not known. A page that lets any viewer write would let a stale tab overwrite a newer note, so the answer decides the test list.",
+  "The seed runs in slices of about one hundred steps per writer wake. Between slices the page shows how many steps are not loaded yet. A reload shows the steps written since the last one.",
+  "Long notes stay whole. The note below the fold is the same text that the step file holds, byte for byte. No line is cut, and no control hides the rest of it.",
+  "Risks: a seed that takes many wakes, a live file without titles, and a list of more than a thousand rows. Each one has a line in the plan and a test that shows it red first.",
+  "Out of scope: pruning stale steps, and the old roadmap viewer. Both stay as they are. A later step may take them up once this one lands.",
+];
+const BIG_NOTE = (() => { const out = []; let i = 0, len = 0; while (len < 20480) { const p = `${i + 1}. ${NOTE_PARAS[i % NOTE_PARAS.length]}`; out.push(p); len += p.length + 2; i++; } return out.join("\n\n"); })();
+
+function openRows(state) {
+  const rows = [];
+  const add = (r) => rows.push(r);
+  add({ id: "status-tab-three-lists", title: "Status tab shows three lists", st: "active", upd: ago(9), why: "The owner needs only three lists on the Status tab.", note: "Work in progress, recently landed and open items. Open long notes stay whole.", ask: "Build the Status tab's three lists from the revised plan." });
+  add({ id: "db-steps-delta", title: "Write changed steps to the page database", st: "active", upd: ago(14), note: "Writes one document per changed open step, and a delete list." });
+  add({ id: "page-db-size-cap", title: "Find the page database's size cap", st: "blocked", upd: ago(27), why: "The database route needs a known cap before the first seed.", blockedBy: "landed-log-titles", note: BIG_NOTE, big: true });
+  add({ id: "page-register-rebuilt", title: "Register the rebuilt page", st: "stalled", upd: ago(41), landed: ["#4371"], note: "Waits on this step's three lists before it can ship." });
+  add({ id: "glossary-term-lint", title: "Lint flags a term the glossary renames", st: "active", upd: ago(70) });
+  add({ id: "design-canvas-run", title: "Run the design canvas from a designer", st: "paused", upd: ago(150), note: "Deferred by the owner." });
+  add({ id: "split-guard-tests", title: "Split the guard tests by rule", st: "folded", upd: ago(60 * 3), note: "Folded into the guard test layout step." });
+  for (let i = 0; rows.length < 50; i++) {
+    const t = OT[i % OT.length] + (i >= OT.length ? " (part " + (Math.floor(i / OT.length) + 1) + ")" : "");
+    const st = i % 9 === 4 ? "blocked" : i % 13 === 7 ? "folded" : "todo";
+    add({ id: slug(t) + (i >= OT.length ? "-" + (Math.floor(i / OT.length) + 1) : ""), title: t, st, upd: ago(60 * 4 + i * 37) });
+  }
+  if (state === "unk") { rows[5] = { id: "status-viewer-drop", title: "Drop the old status viewer", st: "retired", raw: "retired", upd: rows[5].upd, note: "Written by hand with a status the build does not know." }; }
+  return rows;
+}
+
+/* ---------- the screen ---------- */
+function readAt(s) {
+  const live = s === "notread" ? `<li class="unk">${RING} Work in progress: the build had no live file</li>` : `<li>Work in progress: live file, read at <span class="num">${esc(fmt(ago(20)))}</span></li>`;
+  const land = s === "notread" ? `<li class="unk">${RING} Recently landed: the build had no live file</li>` : `<li>Recently landed: live file, landedPulls, read at <span class="num">${esc(fmt(ago(20)))}</span></li>`;
+  const open = s === "noplan" ? `<li class="unk">${RING} Open items: the build had no steps to read</li>`
+    : s === "dbfail" ? `<li class="unk">${RING} Open items: the page could not read its database</li>`
+    : `<li>Open items: database rows from <span class="num">66a75e227</span>, read at <span class="num">${esc(fmt(ago(18)))}</span></li>`;
+  const bad = ["notread", "noplan", "dbfail"].includes(s);
+  return `<details class="readat"><summary>Read ${esc(fmt(ago(20)))}${bad ? ' <span class="rg unk" role="img" aria-label="one part not read"></span>' : ""}</summary><ul>${live}${land}${open}</ul></details>`;
+}
+
+function wipSteps(s) {
+  if (s === "noplan") return `<h4>Steps</h4><div class="unkline"><span class="unk">${RING} Steps unknown: this repo has no roadmap yet.</span></div>`;
+  if (s === "unk") {
+    return `<h4>Steps</h4><div class="unkline" data-new="steps not read"><span class="unk">${RING} Steps not read: this page's build holds no stalled read, so a step in progress cannot be told from a stalled one.</span>`
+      + `<details><summary>What the build said</summary><pre>unknown (this page's build holds no stalled read)</pre></details></div>`;
+  }
+  const SHOW = 5;
+  const stl = STALLED.slice(0, SHOW).map((x, i) => {
+    const fx = x.fix ? `<span class="fx land">done: landed in ${esc(x.fix.join(", "))}</span>` : x.bad ? `<span class="fx bad">Pause not counted: ${esc(x.bad)}.</span>` : "";
+    return `<li class="ws stl"${i === 0 ? ' id="pick-tint"' : ""}${i === 0 ? ` data-new="stalled row, ${P.rows === "edge" ? "edge and mark" : "tint as today"}"` : ""}>${rgl("stalled")}<span><button type="button" class="tx" data-go="${esc(x.id)}">${esc(x.title)}</button><span class="nm">${esc(x.id)}</span>${fx}</span></li>`;
+  }).join("");
+  const more = STALLED.length > SHOW ? `<li class="more" style="display:block;padding:0"><button type="button" class="morelink" style="border:0">Show ${STALLED.length - SHOW} more stalled steps</button></li>` : "";
+  const act = ACTIVE.map((x, i) => `<li class="ws act"${i === 0 ? ' data-today="step row, lane from Live work"' : ""}>${rgl("active")}<span><button type="button" class="tx" data-go="${esc(x.id)}">${esc(x.title)}</button><span class="nm">${esc(x.id)}, lane ${esc(x.lane)}${x.pr ? ", #" + x.pr : ""}</span></span></li>`).join("");
+  const pz = PAUSED.map((x) => `<li class="ws pzd">${rgl("paused")}<span><button type="button" class="tx" data-go="${esc(x.id)}">${esc(x.title)}</button><span class="nm">${esc(x.id)}</span><span class="fx why">${esc(x.why)}</span><span class="fx">${esc(x.decides)} decides; paused <span class="num">${esc(fmt(x.at))}</span></span></span></li>`).join("");
+  const items = ITEMS_GONE.map((it) => `<li class="wi"><span class="num">Item ${esc(it.n)}</span><span>Answer routed to <span class="nm" style="display:inline">${esc(it.lane)}</span>; lane gone</span></li>`).join("");
+  return `<h4 class="prh"><span>Steps</span><span class="cts">${ACTIVE.length} in progress, ${PAUSED.length} paused</span></h4>`
+    + `<p class="wlead"><b>${STALLED.length} stalled</b>: no live lane and no open pull request. Triage resumes, pauses or closes each.</p>`
+    + `<ul class="wsteps">${stl}${more}${act}${pz}</ul>`
+    + (items ? `<h4>Waiting items whose lane is gone</h4><ul>${items}</ul>` : "");
+}
+
+function wipLive(s) {
+  if (s === "notread") {
+    return `<div class="unkline"><span class="unk">${RING} not read: the build had no live file</span><details><summary>What the build said</summary><pre>unknown (no --live file was given to the build)</pre></details></div>`;
+  }
+  const threads = THREADS.map((t) => `<li><span><span class="tag st-${t.state}">${esc(THREAD_NAME[t.state])}</span></span><span>${esc(t.title)}<span class="nm">${["step " + t.step, t.pr || "", "active " + fmt(t.last)].filter(Boolean).map(esc).join(", ")}</span></span></li>`).join("");
+  const red = PULLS.filter((p) => p.red), rest = PULLS.filter((p) => !p.red);
+  const pulls = [...red, ...rest].map((p) => {
+    const mark = p.red ? `<span class="tag ic redm" role="img" aria-label="Red: ${esc(p.why)}" title="Red: ${esc(p.why)}">${PR_RED_GLY}</span>` : "";
+    return `<li${p.red ? ' class="red"' : ""}><span class="num">#${p.n}${p.draft ? " draft" : ""}</span><span><a href="#">${esc(p.title)}</a><span class="nm">${[p.branch, p.checks ? "checks " + p.checks : ""].filter(Boolean).map(esc).join(", ")}</span><span class="act">${mark}<b>${esc(p.act)}</b>, owner ${esc(p.owner)}, waited ${span(p.age * 36e5)}</span></span></li>`;
+  }).join("");
+  const by = {}; PULLS.forEach((p) => { by[p.owner] = (by[p.owner] || 0) + 1; });
+  const cts = `<span class="cts"><span class="rd">${red.length} red</span>; ${Object.entries(by).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([o, n]) => o + " " + n).join(", ")}</span>`;
+  return `<h4>Threads</h4><ul>${threads}</ul>`
+    + `<h4 class="prh"><span>Open pull requests</span>${cts}</h4><ul>${pulls}</ul>`
+    + `<h4>Branches with no open pull request</h4><ul>${BRANCHES.map((b) => `<li><span class="num">${esc(fmt(b.at))}</span><span class="nm">${esc(b.name)}</span></li>`).join("")}</ul>`;
+}
+
+function wip(s) {
+  const nred = PULLS.filter((p) => p.red).length;
+  const counts = s === "notread" ? `<span class="unk thr-unk">${RING}not read</span>`
+    : Object.keys(THREAD_NAME).map((k) => [k, THREADS.filter((t) => t.state === k).length]).filter(([, n]) => n).map(([k, n]) => `<span class="tag st-${k}">${n} ${esc(THREAD_NAME[k])}</span>`).join("")
+      + `<span style="white-space:nowrap">${PULLS.length} open pull requests` + (nred ? ` <span class="tag ic redm" style="color:var(--holds);vertical-align:-1px" role="img" aria-label="${nred} red" title="${nred} red">${PR_RED_GLY}</span>` : "") + "</span>";
+  const stl = s === "unk" || s === "noplan" ? "" : `<span class="tag stl" role="img" aria-label="${STALLED.length} stalled steps" title="${STALLED.length} stalled steps">${GLY.stalled}<span class="num">${STALLED.length}</span></span>`;
+  const read = s === "notread" ? "" : `<span class="asof">read <span class="num">${esc(fmt(ago(20)))}</span>; acts read <span class="num">${esc(fmt(ago(26)))}</span></span>`;
+  return `<section class="live wip" aria-label="Work in progress" data-new="work in progress"><div class="whead"><h2>Work in progress</h2>${stl}</div>${wipSteps(s)}`
+    + `<details class="lv" data-today="Live work, closed on load"><summary><span class="lh">Threads and pull requests</span>${counts}${read}</summary>${wipLive(s)}</details></section>`;
+}
+
+function landed(s) {
+  const head = (extra) => `<div class="bx-h"><h2>Recently landed</h2>${extra}</div>`;
+  if (s === "notread") {
+    return `<section class="box landed" aria-label="Recently landed" data-new="landed log not read">${head(`<span class="asof unk">${RING} not read</span>`)}<div class="unkline" id="pick-fold"><span class="unk">${RING} Not read: the build had no live file, so the last merged pull requests are not known.</span>`
+      + `<details><summary>What the build said</summary><pre>unknown (no --live file was given to the build)</pre></details></div></section>`;
+  }
+  const rows = LANDED.map((r, i) => (s === "unk" && i === 2 ? { ...r, title: null } : s === "unk" && i === 6 ? { ...r, at: null } : r));
+  const known = rows.filter((r) => r.at), noTime = rows.filter((r) => !r.at);
+  const row = (r) => `<li class="lrow"><span class="when">${r.at ? esc(hm(r.at)) : RING}</span><span class="pn">#${r.n}</span>${r.title ? `<a href="#">${esc(r.title)}</a>` : `<span class="unk">${RING} title not read</span>`}</li>`;
+  const cut = P.lf === "fold" ? 10 : 50;
+  const groups = []; known.forEach((r, i) => { const k = dayKey(r.at); let g = groups[groups.length - 1]; if (!g || g.k !== k) { g = { k, lab: dayLabel(r.at), rows: [] }; groups.push(g); } g.rows.push({ r, i }); });
+  const days = (hiddenPart) => groups.map((g) => { const rs = g.rows.filter((x) => (hiddenPart ? x.i >= cut : x.i < cut)); return rs.length ? `<div class="day"><h3>${esc(g.lab)}</h3><ul>${rs.map((x) => row(x.r)).join("")}</ul></div>` : ""; }).join("");
+  const nt = noTime.length ? `<div class="day"><h3><span class="unk" style="display:inline-flex;gap:6px;align-items:center">${RING} Merge time not read</span></h3><ul>${noTime.map(row).join("")}</ul></div>` : "";
+  const fold = P.lf === "fold" ? `<button type="button" class="morelink" data-more="Show the other ${known.length - cut + noTime.length}">Show the other ${known.length - cut + noTime.length}</button><div class="fold-rest" hidden>${days(true)}${nt}</div>` : nt;
+  return `<section class="box landed" aria-label="Recently landed" data-new="recently landed, last 50">${head(`<span class="ct">last 50</span><span class="asof">read <span class="num">${esc(hm(ago(20)))}</span></span>`)}`
+    + `<p class="bx-lead">Merged pull requests, newest first. An older one drops off as a new one lands.</p>`
+    + `<div id="pick-fold" data-new="${P.lf === "fold" ? "ten, then the rest" : "all fifty"}">${days(false)}${fold}</div></section>`;
+}
+
+function openItems(s) {
+  const loaded = { full: TOTAL, note: TOTAL, seed: 300, seed0: 0, unk: TOTAL, notread: TOTAL }[s];
+  const head = (ct, extra = "") => `<div class="bx-h" id="pick-find"><h2>Open items</h2>${ct}${extra}</div>`;
+  if (s === "noplan") {
+    return `<section class="box oi" aria-label="Open items" id="pick-find" data-today="no roadmap, renamed"><div class="nob"><h2 style="display:flex;gap:8px;align-items:center"><span class="rg unk" aria-hidden="true"></span>Open items: unknown</h2>`
+      + `<p>This repo has no roadmap yet, so the build had no steps to read. Your questions are not affected.</p>`
+      + `<details><summary>What the build said</summary><pre>unknown (no record branch)</pre></details>`
+      + `<button type="button" class="btn alt">Copy the ask to start a roadmap</button></div></section>`;
+  }
+  const ct = `<span class="ct num">${n0(TOTAL)}</span>`;
+  const asof = s === "dbfail" ? `<span class="asof unk">${RING} rows not read</span>` : `<span class="asof">rows read <span class="num">${esc(hm(ago(18)))}</span></span>`;
+  if (s === "dbfail") {
+    return `<section class="box oi" aria-label="Open items" data-new="database not read">${head(ct, asof)}<div class="unkline"><span class="unk">${RING} Not read: the page could not read its list of steps. The count above is from the last build.</span>`
+      + `<button type="button" class="btn alt">Try again</button><details><summary>What the page said</summary><pre>db list steps: the request failed (sample)</pre></details></div></section>`;
+  }
+  const mix = loaded === TOTAL ? `<span class="mix">${n0(MIX.todo - (s === "unk" ? 1 : 0))} to do, ${MIX.active} in progress, ${MIX.stalled} stalled, ${MIX.paused} paused, ${MIX.blocked} blocked, ${MIX.folded} folded${s === "unk" ? ", 1 status not known" : ""}</span>` : "";
+  const seed = loaded < TOTAL ? `<p class="seedline" data-new="not loaded yet"><span class="unk">${RING} ${n0(TOTAL - loaded)} steps not loaded yet.</span><span class="why">Triage writes them about 100 at a time. A reload shows the ones written since.</span></p>` : "";
+  const find = P.find === "on" && loaded > 0 ? `<div class="ofind" data-new="find box"><label for="ofq">Find</label><input id="ofq" type="search" placeholder="Id, title or note"><span class="hits">${loaded < TOTAL ? `in the ${n0(loaded)} loaded steps` : "in all " + n0(TOTAL) + " steps"}</span></div>` : "";
+  if (loaded === 0) return `<section class="box oi" aria-label="Open items">${head(ct, asof)}${seed}</section>`;
+  const rows = openRows(s), opened = s === "note" ? "page-db-size-cap" : null;
+  const list = rows.map((r, i) => {
+    const shown = r.st, cls = r.st === "stalled" ? "active stl-row" : r.st === "paused" ? "active pzd-row" : GLY[r.st] ? r.st : "unknown";
+    const lbl = LBL[shown] || "Status not known";
+    // The row's mark names its state (shape, colour and an aria-label), so no word tag or icon tag repeats it. Only the landed tag stays: it is data.
+    const tags = r.landed ? `<span class="tag landed" title="Merged; waiting for triage to close the step">Landed in ${esc(r.landed.join(", "))}</span>` : "";
+    const open = r.id === opened;
+    const kb = r.big ? (new TextEncoder().encode(r.note).length / 1024).toFixed(0) : "";
+    const body = `<div class="obody"><dl><dt>Status</dt><dd>${GLY[shown] ? lbl : `<span class="unk">${RING} not known: “${esc(r.raw)}”</span>`}</dd>`
+      + (r.why ? `<dt>Why</dt><dd>${esc(r.why)}</dd>` : "")
+      + (r.blockedBy ? `<dt>Waits on</dt><dd><span class="id">${esc(r.blockedBy)}</span></dd>` : "")
+      + (r.note ? `<dt>Note</dt><dd>${r.big ? `<span class="size">${kb} KB note</span>` : ""}<div class="note"${r.big ? ' data-new="note shown whole, no clamp"' : ""}>${esc(r.note)}</div></dd>` : "")
+      + (r.ask ? `<dt>Ask</dt><dd><div class="ask"><span>${esc(r.ask)}</span><button type="button" class="copy">Copy</button></div></dd>` : "")
+      + `<dt>When</dt><dd><span class="num" style="font-size:13px">${esc(fmt(r.upd))}</span></dd></dl></div>`;
+    return `<li class="${cls}${open ? " open" : ""}"${r.st === "retired" ? ' data-new="status not known"' : ""}${i === 0 ? ' data-new="open item row: title over id"' : ""}><button type="button" class="orow" aria-expanded="${open}" aria-label="${esc(r.id)}, ${lbl}: ${esc(r.title)}">${rgl(shown)}<span><span class="ttl">${esc(r.title)}</span><span class="osub"><span class="id">${esc(r.id)}</span>, updated <span class="num">${esc(fmt(r.upd))}</span></span></span><span class="meta">${tags}</span><span class="chev" aria-hidden="true">▶</span></button>${body}</li>`;
+  }).join("");
+  const pages = Math.ceil(loaded / 50);
+  const pager = `<div class="pager" data-today="pager"><button type="button" disabled>← Previous</button><span class="pc">Page <span class="num">1</span> of <span class="num">${pages}</span><span> · ${n0(loaded)} steps</span></span><button type="button">Next →</button></div>`;
+  return `<section class="box oi" aria-label="Open items" data-new="open items, from the database">${head(ct, asof + mix)}${seed}${find}<ul class="ol">${list}</ul>${pager}</section>`;
+}
+
+function screen() {
+  const s = P.s;
+  return `<header class="hdr"><div class="in"><span class="mark" aria-hidden="true">c</span><div class="who"><p class="repo">claude-settings</p></div></div></header>`
+    + `<nav class="in tabs" aria-label="Page"><div class="tl" role="tablist" aria-label="Page parts"><a href="#" role="tab" aria-selected="false">Questions <span class="cnt">3</span></a><a href="#" role="tab" aria-selected="true">Status <span class="cnt"></span></a></div></nav>`
+    + `<main class="in svwrap"><h1 style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Status</h1><div class="sv"><div class="sv-head" data-today="read-at stamps, one per list">${readAt(s)}</div>`
+    + `<div class="lists" id="pick-landed">${wip(s)}${landed(s)}${openItems(s)}</div></div></main>`;
+}
+
+/* ---------- harness ---------- */
+function readHash() {
+  Object.assign(P, { ...DEF, hide: [] });
+  new URLSearchParams(location.hash.slice(1)).forEach((v, k) => { if (k === "hide") P.hide = v.split(",").filter(Boolean); else if (k in P) P[k] = v; });
+  Object.keys(OPTS).forEach((g) => { if (!OPTS[g].includes(P[g])) P[g] = DEF[g]; });
+  if (!STATES.includes(P.s)) P.s = DEF.s;
+  if (!["both", "light", "dark"].includes(P.t)) P.t = "both";
+  if (!["all", "1280", "800", "390"].includes(P.w)) P.w = "all";
+}
+function writeHash() {
+  const q = new URLSearchParams({ s: P.s, rows: P.rows, lp: P.lp, lf: P.lf, find: P.find, w: P.w, t: P.t });
+  if (P.lab === "off") q.set("lab", "off"); if (P.hide.length) q.set("hide", P.hide.join(","));
+  const h = "#" + q; if (location.hash !== h) history.replaceState(null, "", h);
+}
+const css = (id) => document.getElementById(id).textContent;
+function docFor(th) {
+  const opt = css("newcss") + css("css-" + P.rows) + css("css-" + P.lp) + css("labcss");
+  return `<!doctype html><html lang="en" data-theme="${th}" class="${P.lab === "off" ? "nolab" : ""}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Status</title><style>${css("pagecss")}${opt}</style></head><body>${screen()}</body></html>`;
+}
+function frame(w, th) {
+  const box = document.createElement("div"); box.className = "fr";
+  const cap = document.createElement("b"); cap.textContent = WNAME[w] + " " + w + ", " + th;
+  const wrap = document.createElement("div"); wrap.className = "fw";
+  const f = document.createElement("iframe"); f.title = SCREEN_NAME + " at " + w + " wide, " + th; f.style.width = w + "px"; f.dataset.w = w; f.dataset.th = th;
+  wrap.append(f); box.append(cap, wrap); document.getElementById("stage").append(box);
+  const fit = () => {
+    const avail = Math.min(document.getElementById("stage").clientWidth - 32, w), sc = avail / w;
+    let hgt = 600;
+    try { hgt = f.contentDocument.documentElement.scrollHeight; } catch (e) {}
+    f.style.height = hgt + "px"; f.style.transform = "scale(" + sc + ")";
+    wrap.style.width = Math.ceil(w * sc) + 2 + "px"; wrap.style.height = Math.ceil(hgt * sc) + 2 + "px";
+  };
+  f.addEventListener("load", () => {
+    fit(); setTimeout(fit, 250);
+    // The rows and folds open and close in the frame, so a reviewer can try them. Nothing is saved.
+    f.contentDocument.addEventListener("click", (e) => {
+      const row = e.target.closest(".orow"); if (row) { const li = row.parentElement; li.classList.toggle("open"); row.setAttribute("aria-expanded", li.classList.contains("open")); fit(); return; }
+      const ml = e.target.closest(".landed .morelink"); if (ml) { const r = ml.nextElementSibling; r.hidden = !r.hidden; ml.textContent = r.hidden ? ml.dataset.more || ml.textContent : "Show fewer"; fit(); }
+      const sm = e.target.closest("summary"); if (sm) setTimeout(fit, 0);
+    });
+  });
+  f.srcdoc = docFor(th);
+  addEventListener("resize", fit);
+}
+function render() {
+  // A hidden option is never drawn: the other one in its group takes its place.
+  Object.keys(OPTS).forEach((g) => { if (P.hide.includes(P[g])) { const v = OPTS[g].find((x) => !P.hide.includes(x)); if (v) P[g] = v; } });
+  writeHash();
+  const sys = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  document.documentElement.dataset.theme = P.t === "both" ? sys : P.t;
+  Object.keys(OPTS).forEach((g) => document.querySelectorAll(`[data-${g}]`).forEach((b) => { const v = b.dataset[g]; b.hidden = P.hide.includes(v); b.setAttribute("aria-pressed", String(v === P[g])); }));
+  document.querySelectorAll("[data-hide]").forEach((b) => { const off = P.hide.includes(b.dataset.hide); b.textContent = (off ? "Show " : "Hide ") + b.dataset.name; b.setAttribute("aria-pressed", String(off)); });
+  document.querySelectorAll("[data-s]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.s === P.s)));
+  document.querySelectorAll("[data-w]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.w === P.w)));
+  document.querySelectorAll("[data-t]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === P.t)));
+  const lb = document.getElementById("labBtn"); lb.textContent = P.lab === "off" ? "Labels off" : "Labels on"; lb.setAttribute("aria-pressed", String(P.lab !== "off"));
+  document.getElementById("stage").replaceChildren();
+  const themes = P.t === "both" ? ["light", "dark"] : [P.t];
+  (P.w === "all" ? WIDTHS : [Number(P.w)]).forEach((w) => themes.forEach((th) => frame(w, th)));
+}
+document.querySelector(".tool").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  Object.keys(OPTS).forEach((g) => { if (b.dataset[g]) P[g] = b.dataset[g]; });
+  if (b.dataset.s) P.s = b.dataset.s;
+  if (b.dataset.w) P.w = b.dataset.w;
+  if (b.dataset.t) P.t = b.dataset.t;
+  if (b.id === "labBtn") P.lab = P.lab === "off" ? "on" : "off";
+  if (b.dataset.hide) { const id = b.dataset.hide; P.hide = P.hide.includes(id) ? P.hide.filter((i) => i !== id) : [...P.hide, id]; }
+  render();
+});
+addEventListener("hashchange", () => { readHash(); render(); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (P.t === "both") render(); });
+readHash(); render();
+</script>
+</body>
+</html>
