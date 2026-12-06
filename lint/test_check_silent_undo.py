@@ -2600,7 +2600,8 @@ class DropsLinesHint(unittest.TestCase):
         self.assertNotIn(self.r.sh("rev-parse", "HEAD")[:7], text)  # the culprit, not the head
 
     def test_a_misplaced_line_in_any_paragraph_is_refused_with_a_hint(self):
-        """Rows: the line in its own paragraph above Co-Authored-By, and a line inside a body paragraph."""
+        """Rows: the line in its own paragraph above Co-Authored-By, and a line inside a body paragraph. Each row holds the
+        hint's wording through both APIs: check()'s refusal names the commit, and misplaced_message() names the message."""
         for msg in (self.ABOVE, self.IN_BODY):
             with self.subTest(msg=msg):
                 self.r = base_repo()
@@ -2608,6 +2609,8 @@ class DropsLinesHint(unittest.TestCase):
                 sha = self.revert_with(msg)
                 got, text = self.said()
                 self.assertRefusedWithHint(sha, got, text)
+                hint = C.misplaced_message(self.r.dir, msg)
+                self.assertTrue(hint and all(self.HINT in h for h in hint), hint)
 
     def test_a_trailer_that_parses_is_excused_with_no_hint(self):
         self.land_pr()
@@ -3002,11 +3005,6 @@ class DropsLinesHint(unittest.TestCase):
         self.assertEqual(len(out), 50, "the hint names %d commits for 50 candidates and one clean commit: %r" % (len(out), out))
         self.assertFalse(any(clean in h for h in out), "the clean commit is named: %r" % out)
         self.assertLessEqual(fault.n, 2, "git spawns for 50 candidate commits: %d" % fault.n)
-
-    def test_misplaced_message_hints_a_line_in_its_own_paragraph(self):
-        """The message form of the hint: one line per line that git does not read, with the wording the range's hint has."""
-        hint = C.misplaced_message(self.r.dir, self.ABOVE)
-        self.assertTrue(hint and all(self.HINT in h for h in hint), hint)
 
     def test_misplaced_message_hints_a_line_sharing_the_last_paragraph_with_prose(self):
         """Prose in the last paragraph stops git from reading the line, so the line is misplaced too."""
