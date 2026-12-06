@@ -13,7 +13,7 @@ Owner, 2026-12-05, 21:47 CST, waiting-page item 991 ("none of these"), on whethe
 - A work tool name in a public repo is not a leak.
 - A work item name in a public repo is not a leak.
 - No scrub removes any of these four.
-- No check refuses any of these four.
+- No check refuses a local folder path or a machine user name.
 - Secrets stay out: tokens, keys and passwords. This is as it is today.
 
 ## Why
@@ -33,6 +33,8 @@ Decision `repo-kind-and-caution`: its public caution level has the act "Keep tok
 
 Open: `lint/layout.json` does not yet say that a work tool name or a work item name is not personal data. A builder adds those words. This is not a Markdown change.
 
+Open: whether a check should read work tool and work item names is not ruled. It needs the owner's word.
+
 ## Does not cover
 
 - Secrets. Tokens, keys and passwords stay out, even when one sits inside a path. Decision `waiting-data-in-repo` holds the export's refusals for these. It also refuses an email address, a phone number and a postal address. This ruling does not change those refusals.
@@ -40,7 +42,7 @@ Open: `lint/layout.json` does not yet say that a work tool name or a work item n
 
 ## Outcome
 
-The outcome protected: no secret reaches a public repo. What protects it now: the secret refusals in decision `waiting-data-in-repo`. No check protects paths, user names, work tool names or work item names, by design.
+The outcome protected: no secret reaches a public repo. What protects it now: the waiting-page export's scan (decision `waiting-data-in-repo`). It covers that export only, and it reads shapes, not meaning, so a secret can pass. Its Known limits name the gaps. No check protects a local folder path or a machine user name, by design.
 
 Kind: process
 Home: docs/decisions/public-paths-no-scrub.md
