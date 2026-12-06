@@ -1,12 +1,12 @@
 {
   "id": "silent-undo-names-last-paragraph",
   "title": "the silent-undo refusal's remedy names the last-paragraph rule, and the scan names any `Drops-lines:` line it found",
-  "status": "todo",
+  "status": "done",
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-06T05:15:00-06:00",
   "why": "the silent-undo refusal's remedy names the last-paragraph rule, and the scan names any `Drops-lines:` line it found outside the body's last paragraph (relayed gripe, unchecked claim: the remedy says a PR-body line counts \"only where the merge tool reads the body\", but lint/check_silent_undo.py `last_paragraph` reads only the last paragraph; on another repo's PR three such lines mid-body were ignored and the merge refused twice; Mac mail 3e37bb4edc61, 01:15 CST Dec 5, 2026); re-check the claim first; a red case first",
-  "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued behind its silent-undo shards slice. PR none.",
+  "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued behind its silent-undo shards slice. PR none. DONE: PR 4418 (\"Silent-undo: say where a PR-body Drops-lines line counts\") merged as 320c33f694 at 05:05 CST Dec 6 (REST read 05:15 CST; Windows mail a20ee46476f4).",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 660, row id step:silent-undo-names-last-paragraph"
 }
