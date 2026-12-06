@@ -32,6 +32,7 @@ from collections import namedtuple
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # the layout module sits beside this file
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
+HOOKS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks")
 from _transcript import result_text, tool_results, tool_uses
 
 # One search: `words` is the set of word stems its pattern holds (None for a whole Read, which holds every word), `sheet`
@@ -713,7 +714,9 @@ TODO_STORE = _kind_path("todo")
 DEFAULT_STORES = (_kind_path("decisions"), _kind_path("debts"), NOTES_STORE, TODO_STORE)
 REPO_STORES_FILE = ".claude/item-stores.txt"  # one repo-relative path per line; replaces DEFAULT_STORES when it exists
 USER_STORES_FILE = "item-stores.txt"  # in the config folder: one absolute path per line, added after the repo's stores
-STORE_SUFFIXES = (".md", ".txt")
+FILE_MAX_ROW = "item-search-file-bytes"  # hooks/limits.json: a file a folder walk finds over it is not searched; a `skipped:` line names it
+PRUNED_DIRS = (".git", "node_modules")  # folders a folder search does not enter
+BINARY_PROBE = 8192  # bytes read from a file head to look for a NUL; a file with one is binary and is not searched
 SHOWN_MAX = 40  # most hit lines printed; the last line still counts every hit  # time-pinned-ok: display only, the count line still counts every hit
 HIT_TEXT_MAX = 200  # time-pinned-ok: display only, cuts the printed text of a hit, the count line is unchanged
 Store = namedtuple("Store", "label path")  # label: what the stores line names; path: the file or folder to read
@@ -774,17 +777,69 @@ def item_stores(repo):
     return [s for s in stores if os.path.exists(s.path)]
 
 
-def _store_files(path, failed=None):
-    """The text files of one store: the file itself, or each .md and .txt file under the folder, in name order. A folder
-    that cannot be listed adds its path to the list `failed` (when given)."""
+def _is_text(path):
+    """True when the file at `path` is text: no NUL byte in its first BINARY_PROBE bytes. A file that cannot be opened counts
+    as text, so the search reports it as unreadable instead of dropping it."""
+    try:
+        with open(path, "rb") as handle:
+            return b"\0" not in handle.read(BINARY_PROBE)
+    except OSError:
+        return True
+
+
+def _too_big(path, cap):
+    """True when the file at `path` is over `cap` bytes. A size that cannot be read counts as small, so the search reports
+    the file as unreadable instead of dropping it."""
+    try:
+        return os.path.getsize(path) > cap
+    except OSError:
+        return False
+
+
+def _file_cap():
+    """The size cap of a folder walk, read from hooks/limits.json when the walk needs it. It is read here, not at import:
+    this module is imported by the call judge, which must not fail open when the limits file cannot be read."""
+    if HOOKS_DIR not in sys.path:
+        sys.path.insert(0, HOOKS_DIR)
+    import limits  # hooks/limits.py: the one home of fixed numbers
+    return limits.limit(FILE_MAX_ROW)
+
+
+def _store_files(path, failed=None, skipped=None):
+    """The text files of one store: the file itself, or each regular text file under the folder (any suffix; PRUNED_DIRS
+    are not entered), in name order. A binary file (_is_text) is left out without a word. A file that a folder walk finds
+    over the item-search-file-bytes limit is left out and added to the list `skipped` (when given); a file named as the store itself is read
+    whole, whatever its size. A folder that cannot be listed adds its path to the list `failed` (when given)."""
     if os.path.isfile(path):
-        return [path]
-    found = []
+        return [path] if _is_text(path) else []
+    candidates = []
     note = (lambda error: failed.append(error.filename or path)) if failed is not None else None
     for folder, dirs, names in os.walk(path, onerror=note):
-        dirs.sort()
-        found += [os.path.join(folder, n) for n in sorted(names) if n.lower().endswith(STORE_SUFFIXES)]
+        dirs[:] = sorted(d for d in dirs if d not in PRUNED_DIRS)
+        candidates += [full for full in (os.path.join(folder, n) for n in sorted(names)) if os.path.isfile(full)]
+    try:
+        cap = _file_cap()
+    except Exception:  # the limits file or module cannot be read: the walk covered nothing, so the store is unreadable
+        if failed is not None:
+            failed.append(path)
+        return []
+    found = []
+    for full in candidates:
+        if not _is_text(full):
+            continue
+        if _too_big(full, cap):
+            if skipped is not None:
+                skipped.append(full)
+            continue
+        found.append(full)
     return found
+
+
+def _shown_path(path, repo):
+    """`path` as a hit line prints it: relative to `repo` when it is under it, else absolute."""
+    full = os.path.abspath(path)
+    prefix = os.path.abspath(repo).rstrip("\\/") + os.sep
+    return (os.path.relpath(full, repo) if full.startswith(prefix) else full).replace("\\", "/")
 
 
 def _word_pattern(word):
@@ -799,22 +854,22 @@ def _word_pattern(word):
     return re.compile(r"\b" + re.escape(base) + r"(?:s|es)?\b", re.I)
 
 
-def search_stores(words, stores, repo, unreadable=None):
+def search_stores(words, stores, repo, unreadable=None, skipped=None):
     """(hits, total) of a search: `hits` is up to SHOWN_MAX lines `path:line: text` of each line that holds a form of every
     word of `words`, case ignored, in the order of the stores; `total` counts every hit. A file or folder that cannot be
     read adds (its store, its path) to the list `unreadable` (when given): the caller drops that store from the stores
-    line, since the search did not cover it."""
+    line, since the search did not cover it. A file over the item-search-file-bytes limit adds (its store, its shown path) to the list `skipped` (when given)."""
     patterns = [_word_pattern(w) for w in words]
     shown, total = [], 0
-    prefix = os.path.abspath(repo).rstrip("\\/") + os.sep
 
     def shown_of(path):
-        full = os.path.abspath(path)
-        return (os.path.relpath(full, repo) if full.startswith(prefix) else full).replace("\\", "/")
+        return _shown_path(path, repo)
 
     for store in stores:
-        failed = []
-        files = _store_files(store.path, failed)
+        failed, big = [], []
+        files = _store_files(store.path, failed, big)
+        if skipped is not None:
+            skipped += [(store, shown_of(path)) for path in big]
         if unreadable is not None:
             unreadable += [(store, shown_of(path)) for path in failed]
         for path in files:
@@ -856,8 +911,10 @@ def main(argv):
     <words>`. Each `--in` path (a file or a folder) is searched after the stores and named in the stores line, so a
     session with no stores file can name the file it needs. A path that does not exist prints `absent: <path>`, and a store
     with a file that cannot be read prints `unreadable: <path>`; both are left out of the stores line: it was not read, so no
-    count covers it. Exit 0 on hits and on none, so the exit code never
-    tells one from the other; 2 for a call with no word or with no store at all."""
+    count covers it. So is a path that holds no text file to read: a file with a NUL byte near its start is binary and is
+    skipped quietly, a file over the item-search-file-bytes limit that a folder walk finds prints `skipped: <path>` and leaves its whole store out of the stores
+    line (an explicit --in file is read whole), and a folder walk does not enter PRUNED_DIRS.
+    Exit 0 on hits and on none, so the exit code never tells one from the other; 2 for a call with no word or with no store at all."""
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -871,25 +928,34 @@ def main(argv):
         return 2
     repo = _repo_of(os.getcwd())
     stores = item_stores(repo)
+    left_out = []  # oversize files of an --in path left out of the stores line: no file of it was read
     for given in extra:
         path = os.path.abspath(os.path.expanduser(given))
         if not os.path.exists(path):
             print("absent: %s" % given.replace("\\", "/"))
         elif not any(os.path.normcase(os.path.abspath(s.path)) == os.path.normcase(path) for s in stores):
-            stores.append(Store(given.replace("\\", "/"), path))
+            unlisted, big = [], []
+            if _store_files(path, unlisted, big) or unlisted:  # no file read and none failed: leave it out of the stores line
+                stores.append(Store(given.replace("\\", "/"), path))
+            else:
+                left_out += [_shown_path(p, repo) for p in big]
     if not stores:
         print("item-search: no store of %s exists (looked for %s and the stores files)" % (repo, ", ".join(DEFAULT_STORES)),
               file=sys.stderr)
         return 2
-    failed = []
-    shown, total = search_stores(words, stores, repo, failed)
+    failed, skipped = [], []
+    shown, total = search_stores(words, stores, repo, failed, skipped)
     for line in shown:
         print(line)
+    for _, path in skipped:
+        print("skipped: %s" % path)
+    for path in left_out:
+        print("skipped: %s" % path)
     for _, path in failed:
         print("unreadable: %s" % path)
     if total > len(shown):
         print("(%d more hits not shown)" % (total - len(shown)))
-    dropped = {store.path for store, _ in failed}
+    dropped = {store.path for store, _ in failed + skipped}  # a store with a file not read is not covered by a count
     stores = [s for s in stores if s.path not in dropped]
     if not stores:
         print("item-search: no store could be read, so no count covers any", file=sys.stderr)

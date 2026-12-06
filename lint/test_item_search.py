@@ -9,7 +9,11 @@ The contract these cases assume (the builder matches it):
 - `bin/item-search <words...>`, run in a repo; the repo is the one that holds the working directory.
 - The stores of a repo with no stores file are docs/decisions, docs/debts, docs/notes and docs/todo.md.
 - `--in <path>` (repeatable) searches a file or a folder after the stores and names it in the stores line. A path that does
-  not exist prints `absent: <path>` and stays out of the stores line.
+  not exist prints `absent: <path>` and stays out of the stores line. A folder is searched for each text file under it, of
+  any suffix (tests/guard holds .py cases), and not below a .git or node_modules folder. A file with a NUL byte in its first
+  8192 bytes is binary and is not searched. A file over 2,000,000 bytes that a folder walk finds is not read: it prints
+  `skipped: <path>`. An --in path to a file over that size is read whole. A store with any file skipped, or with no file
+  read, stays out of the stores line.
 - Exit 0 on hits and on none. The guard reads the last line; a non-zero exit would read as a failed call.
 
 Each case runs the tool in a fixture repo built in a folder of this run's run folder (lint/_test_temp.py). The user's
@@ -57,6 +61,35 @@ IN_FILE = "scratch/widget-review.md"
 IN_FOLDER = "scratch"
 IN_FILES = dict(FILES, **{IN_FILE: "- the pruning was checked by hand.\n"})
 MISSING_IN = "scratch/missing-review.md"  # not on disk
+IN_CODE_FILE = "scratch/widget_case.py"  # a .py case in the IN_FOLDER: the folder search reads .py files as well
+IN_SHELL_FILE = "scratch/widget_check.sh"  # a .sh file in the IN_FOLDER: read too, so no suffix list decides what is searched
+IN_JSON_FILE = "scratch/widget_case.json"  # a .json file in the IN_FOLDER: read too
+IN_BINARY_FILE = "scratch/widget_dump.txt"  # a .txt with a NUL byte at byte 8191, the last of the first 8192: binary, skipped
+PROBE_BYTES = 8192  # the head of a file the binary check reads: a NUL in it makes the file binary
+BINARY_TEXT = "the pruning step was checked"  # the hit, before the filler, so a file read in full would print a hit
+IN_FOLDER_FILES = dict(IN_FILES, **{
+    IN_CODE_FILE: "# the widget case checks the pruning step.\n",
+    IN_SHELL_FILE: "# the widget check runs the pruning step.\n",
+    IN_JSON_FILE: '{"check": "the pruning step"}\n',
+    # Filler runs to the last byte of the head, then the NUL: a checker that reads fewer bytes than the head sees no NUL.
+    IN_BINARY_FILE: BINARY_TEXT + "x" * (PROBE_BYTES - 1 - len(BINARY_TEXT)) + "\0" + "tail",
+})
+# Files under a .git or node_modules folder below IN_FOLDER: a folder search reads neither, so no hit prints for them.
+SKIPPED_DIR_FILES = {
+    "scratch/.git/widget_ref.txt": b"the pruning step is in git.\n",
+    "scratch/node_modules/pkg/widget_dep.txt": b"the pruning step is in a dependency.\n",
+}
+HUGE_LIMIT = 2000000  # the size a searched file may be; a file over it is skipped and printed as a `skipped:` line
+HUGE_FOLDER = "huge-only"  # an --in folder whose one file is over the limit, so no file of it is read
+HUGE_FILE = HUGE_FOLDER + "/widget_huge.txt"
+HUGE_WORD = "gigantic"  # in the huge file's first line only: no default store holds it, so a count of it is the file's hit
+HUGE_TEXT = BINARY_TEXT + " " + HUGE_WORD  # prune and gigantic both hit line 1 of the huge file
+HUGE_DATA = HUGE_TEXT.encode("ascii") + b"x" * (HUGE_LIMIT + 1 - len(HUGE_TEXT))  # one byte over the limit
+MIXED_FOLDER = "mixed-store"  # an --in folder with one file read and one file over the limit: a store with a skipped file
+MIXED_NOTE = MIXED_FOLDER + "/widget_note.txt"
+MIXED_HUGE = MIXED_FOLDER + "/widget_huge.txt"
+MIXED_NOTE_TEXT = b"the pruning step is in this note.\n"
+EMPTY_IN = "scratch/empty-review"  # an --in folder made with no file in it: no file of it is read
 # Word-form pairs: each word of a pair must find the other's line, in both directions.
 FORM_PAIRS = (("rule", "ruling"), ("plan", "planning"), ("make", "making"), ("name", "naming"), ("file", "filing"))
 
@@ -78,6 +111,16 @@ def fixture_repo(files=FILES):
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "fixture")
     return repo
+
+
+def write_raw(repo, files):
+    """Write `files` ({repo path: bytes}) into `repo` without a commit: a search reads the working tree, and git add skips
+    a .git path. Each file goes in the repo, which is in the run folder, so the fixture is removed with the run."""
+    for rel, data in files.items():
+        path = os.path.join(repo, *rel.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as handle:
+            handle.write(data)
 
 
 def run_tool(repo, *words):
@@ -204,23 +247,26 @@ class ItemSearchTests(unittest.TestCase):
 
     # ---- --in <path>: a file or a folder searched after the stores and named in the stores line
 
-    def in_repo(self):
-        """A fixture repo that holds IN_FILE, outside every default store, removed when the case ends."""
-        repo = fixture_repo(IN_FILES)
+    def in_repo(self, files=IN_FILES):
+        """A fixture repo that holds `files` (IN_FILES by default), outside every default store, removed when the case ends."""
+        repo = fixture_repo(files)
         self.addCleanup(shutil.rmtree, repo, True)
         return repo
 
-    def test_in_missing_path_prints_absent_and_is_left_out_of_the_stores_line(self):
-        # Catches: a missing --in path that is searched as nothing yet still named in the stores line, so a none reads as
-        # covering a file that was never read. The old tool has no --in: it fails here only as "option missing".
+    def test_in_path_nothing_is_read_from_is_left_out_of_the_stores_line(self):
+        # Catches: an --in path that no file was read from still named in the stores line, so a none reads as covering
+        # it: a missing path (MISSING_IN), and a folder that is on disk with no file in it (EMPTY_IN).
         self.assert_tool()
         repo = self.in_repo()
-        code, lines, _ = run_tool(repo, "--in", MISSING_IN, "prune")
+        os.makedirs(os.path.join(repo, *EMPTY_IN.split("/")))
+        code, lines, _ = run_tool(repo, "--in", MISSING_IN, "--in", EMPTY_IN, "prune")
         self.assertIn("absent: %s" % MISSING_IN, lines, "a missing --in path printed no `absent: <path>` line: %s" % lines)
         last = LAST.match(lines[-1]) if lines else None
         self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
         self.assertNotIn(MISSING_IN, last.group("stores"),
                          "the stores line names the missing path, which was never read: %r" % last.group("stores"))
+        self.assertNotIn(EMPTY_IN, last.group("stores"),
+                         "the stores line names the empty --in folder, from which no file was read: %r" % last.group("stores"))
 
     def test_in_value_is_not_searched_as_a_word(self):
         # Catches: the --in path's parts (scratch, widget, review, md) searched as words, which AND into the search and
@@ -239,17 +285,89 @@ class ItemSearchTests(unittest.TestCase):
         self.assertEqual(int(last.group("count")), 4, "the count is not the three default hits and the --in file's hit: %s" % lines)
 
     def test_in_folder_is_searched_and_named_in_the_stores_line(self):
-        # Catches: an --in folder that is not walked, so its files never count, or a stores line that drops the folder.
-        # The old tool has no --in: it fails here only as "option missing".
+        # Catches: an --in folder that is not walked, so its files never count; a folder walk that reads a fixed list of
+        # suffixes, so the .py, .sh and .json files in it never count; a folder walk that reads a binary file, so the NUL
+        # file counts; a folder walk that descends into a .git or node_modules folder; a folder walk that reads a file over
+        # the size limit (it must print a `skipped:` line, and a folder whose only file was skipped stays out of the stores
+        # line); an explicit --in file with a NUL byte that is read; an explicit --in file over the limit that is not read (the
+        # limit wrongly applied to a path named on the command line); a store with a file skipped over the limit that stays in
+        # the stores line; or a stores line that drops the folder.
         self.assert_tool()
-        repo = self.in_repo()
+        repo = self.in_repo(IN_FOLDER_FILES)
+        write_raw(repo, SKIPPED_DIR_FILES)
         code, lines, _ = run_tool(repo, "--in", IN_FOLDER, "prune")
         self.assertTrue(any(line.startswith(IN_FILE + ":1: ") for line in lines),
-                        "the --in folder's file was not searched for prune: %s" % lines)
+                        "the --in folder's .md file was not searched for prune: %s" % lines)
+        self.assertTrue(any(line.startswith(IN_CODE_FILE + ":1: ") for line in lines),
+                        "the --in folder's .py file was not searched for prune: %s" % lines)
+        for path in (IN_SHELL_FILE, IN_JSON_FILE):
+            with self.subTest(file=path):
+                self.assertTrue(any(line.startswith(path + ":1: ") for line in lines),
+                                "the --in folder's file %s was not searched for prune: %s" % (path, lines))
+        with self.subTest(file=IN_BINARY_FILE):
+            self.assertFalse(any(line.startswith(IN_BINARY_FILE + ":") for line in lines),
+                             "the binary file %s (a NUL byte in its first 8192 bytes) was searched: %s" % (IN_BINARY_FILE, lines))
+        for rel in SKIPPED_DIR_FILES:
+            with self.subTest(file=rel):
+                self.assertFalse(any(line.startswith(rel + ":") for line in lines),
+                                 "a folder search read %s, which is below a .git or node_modules folder: %s" % (rel, lines))
         last = LAST.match(lines[-1]) if lines else None
         self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
         self.assertIn(IN_FOLDER, last.group("stores").split(", "),
                       "the stores line does not name the --in folder: %r" % last.group("stores"))
+        # A folder whose one file is over the size limit: the walk must reach it (the skipped line), then it must not be read.
+        write_raw(repo, {HUGE_FILE: HUGE_DATA})
+        code, lines, _ = run_tool(repo, "--in", HUGE_FOLDER, "prune")
+        last = LAST.match(lines[-1]) if lines else None
+        self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
+        with self.subTest(row="skipped line"):
+            self.assertTrue(any(line.startswith("skipped: ") and HUGE_FILE in line for line in lines),
+                            "a file of %d bytes printed no `skipped: <path>` line naming it: %s" % (HUGE_LIMIT + 1, lines))
+        with self.subTest(row="not read"):
+            self.assertFalse(any(line.startswith(HUGE_FILE + ":") for line in lines),
+                             "a file over the %d-byte limit was read and hit: %s" % (HUGE_LIMIT, lines))
+        with self.subTest(row="stores line"):
+            self.assertNotIn(HUGE_FOLDER, last.group("stores").split(", "),
+                             "the stores line counts a folder whose only file was skipped as read: %r" % last.group("stores"))
+        # An explicit --in path to a file with a NUL byte near its start: the file is binary, so no line of it is a hit.
+        code, lines, _ = run_tool(repo, "--in", IN_BINARY_FILE, "prune")
+        last = LAST.match(lines[-1]) if lines else None
+        self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
+        with self.subTest(row="explicit NUL file: not read"):
+            self.assertFalse(any(line.startswith(IN_BINARY_FILE + ":") for line in lines),
+                             "an explicit --in file with a NUL byte in its first 8192 bytes was read: %s" % lines)
+        # An explicit --in path to a file over the limit is read whole: the limit is for files a folder walk finds. Its hit
+        # counts, and no `skipped:` line names it.
+        code, lines, _ = run_tool(repo, "--in", HUGE_FILE, HUGE_WORD)
+        last = LAST.match(lines[-1]) if lines else None
+        self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
+        with self.subTest(row="explicit over-limit file: read"):
+            self.assertTrue(any(line.startswith(HUGE_FILE + ":1: ") for line in lines),
+                            "an explicit --in file of %d bytes was not read for %s: %s" % (HUGE_LIMIT + 1, HUGE_WORD, lines))
+        with self.subTest(row="explicit over-limit file: no skipped line"):
+            self.assertFalse(any(line.startswith("skipped: ") and HUGE_FILE in line for line in lines),
+                             "an explicit --in file over the %d-byte limit printed a `skipped:` line: %s" % (HUGE_LIMIT, lines))
+        with self.subTest(row="explicit over-limit file: hit counted"):
+            self.assertEqual(int(last.group("count")), 1,
+                             "the count line does not count the one hit of the explicit file: %r" % lines[-1])
+        with self.subTest(row="explicit over-limit file: named in stores line"):
+            self.assertIn(HUGE_FILE, last.group("stores").split(", "),
+                          "the stores line does not name the explicit file that was read: %r" % last.group("stores"))
+        # A store with one file skipped over the limit: the store stays out of the stores line, even though the note was read.
+        write_raw(repo, {MIXED_NOTE: MIXED_NOTE_TEXT, MIXED_HUGE: HUGE_DATA})
+        code, lines, _ = run_tool(repo, "--in", MIXED_FOLDER, "prune")
+        self.assertTrue(any(line.startswith(MIXED_NOTE + ":1: ") for line in lines),
+                        "scope: the --in folder's note was not read for prune: %s" % lines)
+        with self.subTest(row="skipped line beside a read file"):
+            self.assertTrue(any(line.startswith("skipped: ") and MIXED_HUGE in line for line in lines),
+                            "the over-limit file of the --in folder printed no `skipped: <path>` line: %s" % lines)
+        code, lines, _ = run_tool(repo, "--in", MIXED_FOLDER, "quasar")
+        last = LAST.match(lines[-1]) if lines else None
+        self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
+        self.assertEqual(int(last.group("count")), 0, "quasar matched a line, so the last line is no none: %r" % lines[-1])
+        with self.subTest(row="zero-hit stores line"):
+            self.assertNotIn(MIXED_FOLDER, last.group("stores").split(", "),
+                             "the stores line names a store with a file skipped over the limit: %r" % last.group("stores"))
 
     def test_in_path_already_a_store_is_not_counted_twice(self):
         # Catches: an --in path that is already a store searched a second time, so each hit prints twice and the count and
