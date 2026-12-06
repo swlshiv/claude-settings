@@ -28,6 +28,7 @@ sys.path.append(os.path.join(SKILL, "..", "..", "hooks"))  # appended: a hook mo
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import test_ruled_store as fixture  # noqa: E402  the store helpers, the one home (lint/test_ruled_store.py)
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+import search_claims  # noqa: E402  the one matcher of a none's backing searches (lint/search_claims.py)
 import shared_names  # noqa: E402  the one home of a brief's header fields, BRIEF_FIELDS (hooks/shared_names.py)
 from test_scaffold import NEGATION, has_sentence, sentences  # noqa: E402  the one home of sentence splitting
 
@@ -260,6 +261,43 @@ def tail_has(*patterns):
     return has_sentence(sentences(template_tail()), *patterns)
 
 
+# A builder's none is backed by the transcript's searches (lint/search_claims.py). These records are written in the shape
+# that matcher reads, JSON lines of tool calls and their results. The guard's record builders sit in a tests/guard script
+# this suite cannot import, so the few lines here are the one copy of that shape in this file.
+PRIOR_WORDS = "brief printer roles"
+PRIOR_NONE = "none found for %s" % PRIOR_WORDS  # a builder's none, whose words the session must search
+PR_LISTING = 'gh pr list --state all --search "%s"' % PRIOR_WORDS  # the every-state pull-request listing
+BRANCH_SEARCH = 'git log --all --grep="%s"' % PRIOR_WORDS  # one branch or main search of the same words
+
+
+def call_record(tool_id, name, tool_input):
+    return json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": tool_id, "name": name, "input": tool_input}]}})
+
+
+def result_record(tool_id, text):
+    return json.dumps({"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": tool_id, "content": [{"type": "text", "text": text}]}]}})
+
+
+def shell_call(tool_id, command, text):
+    return [call_record(tool_id, "Bash", {"command": command}), result_record(tool_id, text)]
+
+
+# A session that ran a git status and a Read, and no search: a none it is asked to back is unbacked.
+UNSEARCHED = ([json.dumps({"type": "user", "message": {"role": "user", "content": "Start the build."}})]
+              + shell_call("s0", "git status --short", "")
+              + [call_record("s9", "Read", {"file_path": "README.md"}), result_record("s9", "# claude-settings")])
+# The same session, with both searches that back the none: an every-state listing and one branch or main search.
+SEARCHED = UNSEARCHED + shell_call("s1", PR_LISTING, "[]") + shell_call("s2", BRANCH_SEARCH, "")
+
+
+def backing(lines):
+    """True when the session's searches back PRIOR_NONE, as lint/search_claims.py reads them. The control for a case."""
+    records = [json.loads(line) for line in lines]
+    return search_claims.none_backed(search_claims.none_claim(PRIOR_NONE), search_claims.searches(records))
+
+
 class BriefCase(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="brief_from_step_", dir=RUN_FOLDER)
@@ -274,6 +312,15 @@ class BriefCase(unittest.TestCase):
         files.update(fixture.ruling_files(rulings or {}))
         fixture.point_ref(repo, "refs/heads/" + REF, files, self.root)
         return repo
+
+    def transcript(self, name, lines):
+        """A session transcript of JSON lines, in a folder of its own under this case's root, so no sibling is read."""
+        folder = os.path.join(self.root, name)
+        os.makedirs(folder)
+        path = os.path.join(folder, "session.jsonl")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+        return path
 
     def store_state(self, repo):
         return fixture.ruled_store.read_store(repo, REF)[1]
@@ -520,6 +567,14 @@ class Cli(BriefCase):
         self.assertEqual(done.returncode, 3,
                          "a builder brief with no --prior-work did not exit 3 (exit %d)" % done.returncode)
         self.assertIn(PRIOR_RULE, done.stderr, "the refusal does not name the rule %s" % PRIOR_RULE)
+        # A none the session's transcript does not back is refused, as the live guard refuses it: exit 3 and the rule.
+        self.assertTrue(backing(SEARCHED) and not backing(UNSEARCHED),
+                        "control: the transcripts do not read as backed and as unbacked")
+        unbacked = self.transcript("unsearched", UNSEARCHED)
+        done = cli(*role_args(repo, "builder", "--prior-work", PRIOR_NONE, "--transcript", unbacked))
+        self.assertEqual(done.returncode, 3, "a builder none that its transcript does not back did not exit 3 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        self.assertIn(PRIOR_RULE, done.stderr, "the refusal of an unbacked none does not name the rule %s" % PRIOR_RULE)
 
     def test_build_role_with_prior_work_fills_the_prior_work_line(self):
         repo = self.make_repo(step=step_doc())
@@ -528,6 +583,15 @@ class Cli(BriefCase):
                          % (done.returncode, done.stderr.strip()))
         lines = [line.strip() for line in done.stdout.splitlines()]
         self.assertIn("Prior work: %s" % PRIOR, lines, "--prior-work does not fill the Prior work line")
+        # A none that the transcript backs passes, and fills the Prior work line (the green half of the refusal above).
+        self.assertTrue(backing(SEARCHED), "control: the searched transcript does not back the none")
+        backed = self.transcript("searched", SEARCHED)
+        done = cli(*role_args(repo, "builder", "--prior-work", PRIOR_NONE, "--transcript", backed))
+        self.assertEqual(done.returncode, 0, "a builder none that its transcript backs did not exit 0 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        lines = [line.strip() for line in done.stdout.splitlines()]
+        self.assertIn("Prior work: %s" % PRIOR_NONE, lines,
+                      "a backed none does not fill the Prior work line")
 
     def test_round_two_builder_brief_opens_with_its_round_marker(self):
         repo = self.make_repo(step=step_doc())
