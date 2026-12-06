@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T00:04:30-06:00",
+  "id": "ledger-tag-prs-haiku-sets-of-100",
+  "title": "Tag claude-settings pull requests with haiku agents, 100 at a time, newest back, run by the Windows session",
+  "why": "Owner, 23:56 CST Dec 5, saved on the waiting page on item 1005 (ruling own-1005-none-haiku-tags-prs-windows): haiku agents work backwards through the claude-settings pull requests in sets of 100 to tag them; the Windows session runs it, not the Mac triage.",
+  "source": "Owner words as saved on page item 1005, 23:56 CST Dec 5.",
+  "note": "Ask: a first set of 100 (newest first, open and closed), tagged by haiku agents, run by the Windows session. Not settled, so a plan comes first: (1) what a tag says; triage's reading is whether the pull request holds lost work, which the owner may correct; (2) where the tags are kept (one file on the record branch is the nearest home; unchecked); (3) how a sample of haiku tags is checked before anyone trusts them; (4) whether the shared ledger tool (merge --ledger) is used or left alone. Related: step lost-work-ledger-no-merge-base (done, PR 3627) and the 23:21 CST audit counts on item 1005: 88 open pull requests (85 draft), 783 closed since Nov 18 (710 merged), unrechecked. Windows is mailed the owner's words. Not started; no lane."
+}

@@ -1,0 +1,10 @@
+{
+ "id": "own-1005-none-haiku-tags-prs-windows",
+ "at": "2026-12-05T23:56:29-06:00",
+ "title": "Start tagging claude-settings pull requests with haiku agents in sets of 100, newest back, run by the Windows session; not a rerun of the ledger tool",
+ "ruling": "Owner, 23:56 CST Dec 5, saved on the waiting page as \"none of these\" on item 1005 (ledger-unknown-rows-rerun), read from the artifact comment thread, his words: \"is this generic or to claude-settings? i'd say using a haiku agent we can start slowly working backwards in sets of 100 prs for claude-settings to start tagging them (windows session would do it not us btw)\". Triage's reading, not his words: (1) the item is about claude-settings pull requests; the ledger tool itself is shared code; (2) the direction is haiku agents tagging pull requests, 100 per set, newest first and working back, run by the Windows session, not the Mac triage; (3) what a tag says is not stated, and how a haiku tag is spot-checked is not stated; both are open and go back to him. Read from the page, not typed to triage.",
+ "quote": "using a haiku agent we can start slowly working backwards in sets of 100 prs for claude-settings to start tagging them (windows session would do it not us btw)",
+ "source": "Owner, waiting page item 1005 (ledger-unknown-rows-rerun), saved 23:56 CST Dec 5 (artifact comment d252fc9121890d57).",
+ "status": "open",
+ "supersedes_none": true
+}
