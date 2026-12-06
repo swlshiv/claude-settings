@@ -3208,14 +3208,15 @@ def case_cancelled_push_run_waits_for_its_covering_run_before_it_speaks():
 
 
 def case_cancelled_push_run_covering_run_still_going_at_the_deadline_wakes_unknown():
-    """The covering run still going at the watch's deadline (4 s here): the merge tool is asked again and again until the
-    deadline, then the watch wakes once with `main run <sha9>: unknown`."""
+    """The covering run still going at the watch's deadline: the merge tool is asked again and again until the
+    deadline, then the watch wakes once with `main run <sha9>: unknown`. The budget is VERDICT_DEADLINE, not a few seconds:
+    the budget runs from the hook's start, so hook startup under load must not use up the window the re-reads need."""
     unknown, superseded = merge_tool_outcome("RUN_UNKNOWN"), merge_tool_outcome("RUN_SUPERSEDED")
     if None in (unknown, superseded):
         check("merge tool loads for the unknown and superseded words", False, "guard_merge.merge_module() is None")
         return
     env = verdict_env(superseded, merge_line(superseded), still_calls=10 ** 6, still_line=COVER_STILL, fast=True)
-    res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_CANCELLED]), extra=dict(env, CI_WAKE_DEADLINE="4"),
+    res = run_hook(bash(MERGE_CMD), fixture([MERGED_PR], [PUSH_CANCELLED]), extra=dict(env, CI_WAKE_DEADLINE=VERDICT_DEADLINE),
                    launcher=VERDICT_LAUNCHER)
     expect_main_run_wake("covering run still going at the deadline", res, unknown)
     answers = [r["answer"] for r in verdict_records(env)]
@@ -3256,6 +3257,62 @@ def case_merge_watch_takes_one_lock_file():
     names = sorted(n for n in os.listdir(lock) if n.endswith(".lock"))
     check("merge watch: one lock file in its lock folder (%r)" % names, len(names) == 1, why(res))
     check("merge watch: the watch ran to its verdict (one merge-tool ask)", len(verdict_calls(env)) == 1, why(res))
+
+
+class MergeToolHost:
+    """The Host seam that merge.py's main_run_verdict reads: `api` for the base branch's runs (one page), `pages` for a
+    run's jobs. BASE_EVENTS is the merge tool's own map (Host.BASE_EVENTS). A refused read answers with its code and text,
+    as Host.api's does, so the verdict reads it as unknown."""
+
+    def __init__(self, runs, jobs=None, refuse=None):
+        import guard_merge
+        self.BASE_EVENTS = guard_merge.merge_module().Host.BASE_EVENTS
+        self.ignore = {}
+        self.runs, self.jobs, self.refuse = runs, jobs or {}, refuse
+
+    def api(self, rel, *extra, method="GET", fields=None, **kw):
+        if self.refuse:
+            return 1, self.refuse
+        return 0, json.dumps({"workflow_runs": self.runs})
+
+    def pages(self, rel, key=None, fields=None, **kw):
+        return self.jobs.get(int(rel.split("/")[2]), [])
+
+
+def workflow_run(run_id, sha, status="in_progress", conclusion=None):
+    """A push run of the checks workflow on `sha`, as the runs page of the base branch lists it."""
+    return {"id": run_id, "name": "checks", "path": ".github/workflows/checks.yml", "event": "push", "head_sha": sha,
+            "status": status, "conclusion": conclusion, "run_attempt": 1}
+
+
+def case_the_still_going_line_is_the_merge_tools_wording():
+    """ci_wake's RUN_STILL_GOING reads the unknown line that merge.py's main_run_verdict gives while a run goes on. The
+    case builds the real lines from the real verdict, on a fake Host that serves a run in progress, and a cancelled run
+    whose covering run is in progress (the verdict recurses into the covering run). The pattern matches each of them. A
+    refused read is a different unknown, and the pattern does not match it."""
+    import guard_merge
+    merge = guard_merge.merge_module()
+    if merge is None:
+        check("merge tool loads for the still-going wording", False, "guard_merge.merge_module() is None")
+        return
+    pattern = ci_wake_module().RUN_STILL_GOING
+    sha_run, sha_cover, sha_cancel = "9a8b7c6d" + "0" * 32, "1f2e3d4c" + "5" * 32, "6b7a8f9e" + "1" * 32
+    cancelled_job = {"id": 1, "name": "unit", "status": "completed", "conclusion": "cancelled", "steps": []}
+    cases = (
+        ("a run in progress", MergeToolHost([workflow_run(3001, sha_run)]), sha_run),
+        ("a cancelled run whose covering run is in progress",
+         MergeToolHost([workflow_run(3012, sha_cover), workflow_run(3011, sha_cancel, "completed", "cancelled")],
+                       jobs={3011: [cancelled_job]}), sha_cancel),
+    )
+    for label, host, sha in cases:
+        outcome, line = merge.main_run_verdict(host, sha)
+        check("%s: the merge tool reads unknown" % label, outcome == merge.RUN_UNKNOWN, line)
+        check("%s: RUN_STILL_GOING matches the merge tool's line" % label,
+              pattern.search(line) is not None, "line=%r" % line)
+    host = MergeToolHost([], refuse="HTTP 403: Resource not accessible by integration")
+    outcome, line = merge.main_run_verdict(host, sha_run)
+    check("a refused read: the merge tool reads unknown", outcome == merge.RUN_UNKNOWN, line)
+    check("a refused read: RUN_STILL_GOING does not match its line", pattern.search(line) is None, "line=%r" % line)
 
 
 def case_commands_that_start_no_watch_make_no_gh_call():
@@ -3702,6 +3759,7 @@ def main():
     case_cancelled_push_run_covering_run_still_going_at_the_deadline_wakes_unknown()
     case_merge_watch_lists_follow_the_pauses_until_its_push_run_shows()
     case_merge_watch_takes_one_lock_file()
+    case_the_still_going_line_is_the_merge_tools_wording()
 
     if not cost_probe.run_class(CostTests):
         FAILS.append("CostTests")
