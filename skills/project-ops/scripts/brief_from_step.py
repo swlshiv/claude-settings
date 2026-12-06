@@ -18,18 +18,20 @@ sections of the same template, and the lane-only lines stay out. An explore brie
 only; a plan brief adds the premise form (decision premise-format). A template line that starts `[lane] `, `[agent] ` or
 `[plan] ` prints, tag cut off, only in that kind of brief. A brief's first line is the marker the role needs (`Round N of 3`
 from `--round N` for a builder or reviewer when N is 2 or 3, `Fix check` for a fix verifier, `Guard or check: yes` when a
-`--files` path is a guard module). A fix verifier's brief also has a `Guard or check:` line and a finding line after its
-marker. `--files` lists the paths under Files and puts the suites `mutate_guard.py --tests-for` names
+`--files` path is a guard module). A fix verifier's brief also has a `Guard or check:` line (yes for a guard module, else a
+placeholder for the coordinator) and a finding line after its marker. `--files` lists the paths under Files and puts the suites `mutate_guard.py --tests-for` names
 for each under Done-check. `--prior-work` fills the Prior work line; `--transcript F` is the session transcript the guard
 reads to back a `none found for ...` there, so a none with no search in it exits 3. `--json` prints {prompt, subagent_type, model,
 effort}, the model and effort from the round rows and the role rows of decision agent-model-cap. The brief is judged by
-guard.spawn_brief_hits before it prints, so a printed brief is one the guard lets through. `--role refuter` prints
+guard.spawn_brief_hits before it prints. A printed brief passes the guard only when `--transcript` is given: without it the
+guard cannot read a `none found` Prior work line and does not refuse it. `--role refuter` prints
 nothing: its brief is the task and the plan word for word (decision plan-refuter).
 
 Exit 0 with the brief on stdout; exit 1 when the step file is missing or unreadable; exit 2 on a bad argument; exit 3
 when the guard's brief checks refuse the brief (the rule and its reason on stderr).
 Cost: four git reads: the two of ruled_store.read_store, one more ls-tree of the ruling folder to count unreadable
-files, and one cat-file --batch for the step. No file is written.
+files, and one cat-file --batch for the step. A role brief with `--files` also runs `mutate_guard.py --tests-for` once per
+path, a subprocess each. No file is written.
 """
 import argparse
 import json
@@ -155,7 +157,7 @@ def step_values(slug, step, repo, ref, topic, cap):
 def fill(template, values, step, kind="lane"):
     """`template` with its tagged lines chosen and its placeholders filled. `kind` is the brief's kind: lane, agent or
     plan. One pass, so a quote that holds `{{x}}` is never filled again."""
-    shown = {"ci_only": step.get("ci_only") is True,  # the batch-CI rule shows only for a step with such a check
+    shown = {"ci_only": step.get("ci_only") is True and kind == "lane",  # the batch-CI rule is the lane's own line
              "lane": kind == "lane", "agent": kind != "lane", "plan": kind == "plan"}
     lines = []
     for line in template.split("\n"):
@@ -187,7 +189,7 @@ ROUND_ROLES = ("builder", "reviewer")  # a brief for these may open with `Round 
 EXPLORE_FIELDS = ("Task", "Files", "Rulings", "Report cap")  # a read-only search has no failure classes or done check
 EXPLORE_DROPS = ("Fences:", "For test or merge changes")  # Task lines of a role that changes nothing
 GRANT_PREFIX = "Grant:"  # a line of the step's Why that grants the lane something; a role's brief never carries it
-GUARD_LINE_UNKNOWN = "Guard or check: <coordinator names yes or no>"  # a fix verifier's line when --files names no path
+GUARD_LINE_UNKNOWN = "Guard or check: <coordinator names yes or no>"  # a fix verifier's line when no --files path is a guard module
 FINDING_LINE = "Finding: <coordinator names the finding the fix answers>"
 ROLE_TASK_LINE = {  # the line a role's Task adds, for the coordinator to fill
     "test-author": "Old sha for the red run: <coordinator names the base commit>",
@@ -243,13 +245,14 @@ def suites_for(files):
 
 def role_markers(role, rnd, files):
     """The lines a role's brief opens with, in order: its round or fix-check marker, then the guard marker. A fix
-    verifier's brief always has a `Guard or check:` line (yes, no, or a placeholder when no file is named) and a finding
+    verifier's brief always has a `Guard or check:` line (yes for a guard module, else a placeholder for the coordinator) and a finding
     line, so the verifier knows what it checks."""
     guard = guard_module_files(files)
     lines = []
     if role == "fix-verifier":
         lines.append(FIX_CHECK_MARKER)  # glossary-ok: the name is the code's own; the rename to fix verifier is not built
-        lines.append(REVIEW_GUARD_MARKER if guard else "Guard or check: no" if files else GUARD_LINE_UNKNOWN)
+        # Only a guard module row proves `yes`; no row proves nothing about `no`, so the coordinator names it.
+        lines.append(REVIEW_GUARD_MARKER if guard else GUARD_LINE_UNKNOWN)
         lines.append(FINDING_LINE)
         return lines
     if role in ROUND_ROLES and rnd > 1:

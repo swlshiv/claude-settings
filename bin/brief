@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # brief <step slug> [--role R] [--files PATH...] [--round N] [--prior-work TEXT] [--cap N] [--json] [--repo DIR] [--ref REF]: print the brief of one
 # roadmap step for a lane or an agent role. It runs skills/project-ops/scripts/brief_from_step.py, which judges the brief
-# with the guard's own Agent brief checks (guard.spawn_brief_hits) before it prints, so a printed brief is one the guard lets through.
-# Exit 0 printed, 1 no step, 2 a wrong argument or the refuter, 3 a brief check refused (the rule is on stderr). Writes no file.
+# with the guard's own Agent brief checks (guard.spawn_brief_hits) before it prints. A printed brief passes the guard only when --transcript is given: without it a `none found` Prior work line is unread.
+# Cost: one `mutate_guard.py --tests-for` subprocess per --files path, plus the git reads. Exit 0 printed, 1 no step, 2 a wrong argument or the refuter, 3 a brief check refused (the rule is on stderr). Writes no file.
 import os, runpy, sys
 SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "skills", "project-ops", "scripts", "brief_from_step.py")
 if __name__ == "__main__":

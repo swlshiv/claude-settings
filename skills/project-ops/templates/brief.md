@@ -37,7 +37,7 @@ Round 1 follows the store's round-1 review ruling. Round 3 is not automatic; tha
 ## Done-check
 
 {{check}}
-The lane can run it.
+[lane] The lane can run it.
 [ci_only] A check marked `proved at batch CI` is proved only there; the lane does not fail on it.
 
 First re-run on main the check behind each dated Finding or Checked claim in the step note. Stop and report a failed claim. Report each: "Checked <Mon D> on main <commit>: <result>".
