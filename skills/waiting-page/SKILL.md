@@ -4,12 +4,12 @@ description: Use when a session has a question, a decision or a task for the own
 ---
 
 The waiting page is the one private page per repo or project. Its Questions tab holds every item
-that waits on the owner. Its Status tab shows the repo's roadmap, read only. Only triage writes an item (owner, 2026-11-10 14:30-14:32 CST). A lane that wears triage's hat in a run with one lane writes as triage (owner, 2026-11-10 14:33 CST).
+that waits on the owner. Its Status tab shows the repo's roadmap, read only. Only the page writer writes an item: whoever holds `lease/triage`, which the standing triage session keeps (owner, 2026-11-10 14:30-14:32 CST; owner, 2026-12-05 22:28 CST, "a: one lease", relayed by the Mac lane; gloss is the Mac lane's). A lane that wears triage's hat in a run with one lane writes as triage (owner, 2026-11-10 14:33 CST).
 
 In a larger build the owner talks in two places: the page for anything waiting on the owner, and the coordinator's chat for anything new, never a lane (decision `session-tiers`, the session roles; owner, 2026-11-10 16:46 CST, G15, the two-places ruling).
 
-A lane never writes an item, unless it wears triage's hat in a run with one lane. A lane puts its
-question in its report, and sends it to its parent in the same turn. Triage writes the item with the asking session as `owner`, and routes the
+A lane writes an item only as the page writer, when it holds the triage lease. When no triage session runs, a lane may take `lease/triage` with a plain take, write, and give it back (owner, 2026-12-05 22:28 CST, "a: one lease", relayed by the Mac lane; gloss is the Mac lane's; owner, 2026-12-05 22:05 CST, typed on the waiting page, ruling own-994; decision `lease`). A lane puts its
+question in its report, and sends it to its parent in the same turn. The page writer writes the item with the asking session as `owner`, and routes the
 answer back to the lane or its next try. Not built: the route from a lane to triage.
 
 Every repo's page is the same template. The page is fixed. All content lives in its database,
@@ -254,14 +254,14 @@ carries the badge "Answered, filing pending" or "Answered, filed in <home>". It 
 
 ## The writer
 
-Each page has one writer: triage (owner, 2026-11-10 14:30-14:32 CST). In a run with one lane, the lane
+Each page has one writer: whoever holds `lease/triage`, which the standing triage session keeps (owner, 2026-11-10 14:30-14:32 CST; owner, 2026-12-05 22:28 CST, "a: one lease", relayed by the Mac lane; gloss is the Mac lane's; decision `lease`). When no triage session runs, a session takes the lease with a plain take (`lease take triage`), writes, and gives it back. In a run with one lane, the lane
 wears triage's hat and writes it (owner, 2026-11-10 14:33 CST). The page's name for it is `writer` in `meta/page`. Find
 it with `ArtifactData get meta/page`. With no `writer`, the session that makes the page writes it
 into `meta/page`. The writer watches the page ("Read the answers"). A repo may name the writer's session id in its
 extras key `page-writer`; the pick guard uses it when the transcript has no `meta/page` read. A repo with no page writer sets the key to `none`. The pick guard then asks a session that faces the owner for no send and no page item, and prints a note that the question was not sent. A lane still sends its question to its parent (see below). The key send counts only on a delivered result, or on a failure of `session_inactive` (the writer is gone; the report names the failed send). A rotation updates it.
 
 - Every other session sends its question to the writer, which writes the item. A lane sends its question
-  to its parent in the same turn, and triage writes the item ("Add an item", step 0). Not built: the route from a lane to triage.
+  to its parent in the same turn, and the page writer writes the item ("Add an item", step 0). Not built: the route from a lane to triage.
   `owner` stays the session that asked. It reads its own answer at its wake, so nobody relays answers.
 - The writer ranks. The fact tiers are the base: Blocking, Upcoming and Whenever. Never
   write a tier. Inside a tier the writer sets `rank` on each item, judged against every open item on
