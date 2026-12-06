@@ -2009,6 +2009,16 @@ class CostTests(unittest.TestCase):
         self.assertEqual(os.listdir(folder), [])
         self.assertEqual(descendants() - procs, set())
 
+    def test_descendants_sees_a_child_until_it_ends(self):
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        self.addCleanup(child.wait, 10)  # runs last
+        self.addCleanup(child.kill)  # runs first: a child that a failed assert leaves running is ended
+        self.assertIn(child.pid, descendants(), "a child this test started is not among its descendants")
+        self.assertIn(child.pid, live_pids(), "a child this test started is not in the process table")
+        child.terminate()
+        child.wait(timeout=10)
+        self.assertNotIn(child.pid, descendants(), "an ended child is still among the descendants")
+
 
 # Playwright output in the shape `playwright test` prints on a non-terminal: a failure block headed by its
 # number, its title and a rule of box-drawing dashes, then the error text, then the source frame of the line
