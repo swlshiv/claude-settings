@@ -9185,14 +9185,12 @@ LOCAL_LEASE_REMOTE = "origin"  # the remote a hat lease lives on (hooks/lease.py
 def role_path():
     return pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")) / "state" / "merge-role.json"
 
-LEASE_BATCH = "batch-runner"  # the hat whose lease makes a session a batch runner
-STANDING_LEASES = ("coordinator", "triage", "consultant")  # the hats whose lease makes a cloud session the standing role (ruling own-993-a-standing-leases)
-_lease_reads = None  # one run's cache of lease reads, keyed by repo_dir; main() sets it for the length of a run, and a call outside a run reads afresh
+_lease_reads = None  # one run's cache of lease reads, keyed by the checkout's real path; main() sets it for the length of a run, and a call outside a run reads afresh
 
 def local_batch_runner_record(repo_dir=None):
     """The merge record that the hat leases a session holds give it, the one lease reader for a local and a cloud session (ruling 992a): {"role": "batch-runner"}
     when lease/batch-runner on the origin of the checkout at `repo_dir` (-C; None: the process directory's) is live and held by this session, else, in a cloud
-    session only, {"role": "standing"} when the lease of a hat in STANDING_LEASES is. The holder is hooks/lease.py holder_id (session_<x> for a cloud id cse_<x>,
+    session only, {"role": "standing"} when the lease of a hat in lease.STANDING_HATS is. The holder is hooks/lease.py holder_id (session_<x> for a cloud id cse_<x>,
     else CLAUDE_CODE_SESSION_ID; decision lease). A failed read, no id and no checkout are None, which means no lease proof.
     Cost: none with no id; else one rev-parse and one lease read (at most 5 git starts in all: the rev-parse and the lease read's 4; each read has the one 10 s budget).
     A cloud session that holds no batch lease reads up to three more leases, at most 4 reads and 13 git starts for the four hats."""
@@ -9204,10 +9202,10 @@ def local_batch_runner_record(repo_dir=None):
         code, root = sh(["git", "rev-parse", "--show-toplevel"], cwd=repo_dir)
         if code:
             return None
-        if lease.holds(root, LOCAL_LEASE_REMOTE, LEASE_BATCH, holder):
+        if lease.holds(root, LOCAL_LEASE_REMOTE, lease.BATCH_HAT, holder):
             return {"role": "batch-runner"}
         if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
-            for name in STANDING_LEASES:
+            for name in lease.STANDING_HATS:
                 if lease.holds(root, LOCAL_LEASE_REMOTE, name, holder):
                     return {"role": STANDING_ROLE}
     except Exception:
@@ -9225,9 +9223,10 @@ def read_merge_record(repo_dir=None):
     if _lease_reads is None:
         record = local_batch_runner_record(repo_dir)
     else:
-        if repo_dir not in _lease_reads:
-            _lease_reads[repo_dir] = local_batch_runner_record(repo_dir)
-        record = _lease_reads[repo_dir]
+        where = os.path.realpath(repo_dir or os.getcwd())  # -C and the process directory name one checkout, so they share one read
+        if where not in _lease_reads:
+            _lease_reads[where] = local_batch_runner_record(repo_dir)
+        record = _lease_reads[where]
     if record or not sid:
         return record
     try:
@@ -9244,12 +9243,12 @@ def read_merge_role(repo_dir=None):
     record = read_merge_record(repo_dir)
     return record["role"] if record else None
 
-def lane_own_pr_refusal(info, h, marking_ready=False):
+def lane_own_pr_refusal(info, h, marking_ready=False, repo_dir=None):
     """A lane's confirm or ready mark is refused unless the pull request is in LANE_MERGE_REPO (the repo read from `h`, repo_full_name; a read that fails refuses) and is its own: its head ref is one of lane_head_refs of the step its role record names.
     A confirm also needs it ready, because a draft would take the records step, which marks it ready. With `marking_ready` the draft is the point, so the draft test is skipped. -> the refusal text without its cite (the raise adds it), or None (not a lane, or its own pull request).
     The text names neither flag it refuses."""
     from shared_names import lane_head_refs  # hooks/shared_names.py, the one home of a lane's head refs, on sys.path from the top of this file
-    record = read_merge_record()
+    record = read_merge_record(repo_dir)
     if not record or record["role"] != LANE_ROLE:
         return None
     try:
@@ -9840,11 +9839,11 @@ def main(argv, host=None, lock=None, hosts=None):
             lines, ok = reviewed_roots(a.root, hosts, a.config, a.live)
             say(*lines)
             return 0 if ok else 1
-        if a.confirm and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and not read_merge_role():  # before any host read or lock
+        if a.confirm and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and not read_merge_role(a.repo_dir):  # before any host read or lock
             raise Stop("this session may not merge. Run `merge --lane-lint <pr>` first. Then post the review record on the pull request; the batch runner finds it. " + ROLE_CITE)
         if a.confirm and not a.head and read_merge_role(a.repo_dir) in MERGE_ROLES - {STANDING_ROLE}:  # before the lock, a claim or any write
             raise Stop(BATCH_RUNNER_NEEDS_HEAD)
-        if a.confirm and not a.head and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and read_merge_role() == STANDING_ROLE:
+        if a.confirm and not a.head and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and read_merge_role(a.repo_dir) == STANDING_ROLE:
             raise Stop("the merge needs the head the CI ran on, so pass it with the --head flag (decision auto-mode-owner-acts). Nothing was claimed or pushed. " + ROLE_CITE)  # names no valid role: BATCH_RUNNER_NEEDS_HEAD names the runner
         c, root = sh(["git", "rev-parse", "--show-toplevel"], cwd=a.repo_dir)
         if c:
@@ -9949,7 +9948,7 @@ def main(argv, host=None, lock=None, hosts=None):
                 return close_members_landed(h, a.pr, info, info["merge_commit"])
             refuse_bad_pr(info, lambda: not info["draft"] and (a.confirm or not (a.ready or a.fast_checks)) and heals_stale_page(root, info["base"], a.config))  # a closed PR stops before the config notice; a draft is previewed, or gets the records step under --confirm. A conflict passes on a ready --confirm or preview on the default base only: confirm and preview read its paths (page_repair)
             if (a.confirm or a.ready) and os.environ.get("CLAUDE_CODE_REMOTE") == "true":  # a lane's own-PR proof: before the lock, a claim or any write
-                why = lane_own_pr_refusal(info, h, marking_ready=a.ready)
+                why = lane_own_pr_refusal(info, h, marking_ready=a.ready, repo_dir=a.repo_dir)
                 if why:
                     raise Stop(why + " " + ROLE_CITE)
         if a.confirm and a.head and not relayed_head_holds(root, info["branch"], a.head, info["head"], info["base"], lambda: heals_stale_page(root, info["base"], a.config)):  # a relayed yes binds to the head at relay time (decision auto-mode-owner-acts): refused before the lock, a claim or any write
@@ -9986,14 +9985,14 @@ def main(argv, host=None, lock=None, hosts=None):
         if not host:
             h.required, h.ignore = cfg["merge"]["requiredChecks"], ignore
             h.refuse_pinned_mismatch()
-        if a.confirm and not a.reviewed and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and read_merge_role() == STANDING_ROLE:  # after the config sets h.required and h.ignore (head_state reads them), before the lock or any claim
+        if a.confirm and not a.reviewed and os.environ.get("CLAUDE_CODE_REMOTE") == "true" and read_merge_role(a.repo_dir) == STANDING_ROLE:  # after the config sets h.required and h.ignore (head_state reads them), before the lock or any claim
             why = standing_refusal(h, a.pr, info, a.head, cfg["defaultBranch"], a.config)
             if why:
                 raise Stop(why + " Nothing was claimed or pushed. " + ROLE_CITE)
         if a.fast_checks:  # before any lock: it reads a dry merge and writes nothing
             return fast_checks(root, cfg, a.pr, h, info)
         if a.ready:  # before any lock: a lane marks its own draft ready after its review and again after any return to draft, and a ready pull request is left as it is
-            if os.environ.get("CLAUDE_CODE_REMOTE") == "true" and read_merge_role() == STANDING_ROLE:  # the session --confirm reads the link for (standing_refusal)
+            if os.environ.get("CLAUDE_CODE_REMOTE") == "true" and read_merge_role(a.repo_dir) == STANDING_ROLE:  # the session --confirm reads the link for (standing_refusal)
                 note = session_link_note(info)
                 if note:
                     say(note)
