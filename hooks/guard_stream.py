@@ -243,7 +243,8 @@ NARRATED_TAIL_REASON = (
 # after the run can cut or hide the verdict line, the one useful line, so it can be lost or never read. `verdict <cmd>` keeps the whole log and prints the
 # verdict itself. Only named checks count, one entry per incident, because refusing every `| tail` is the
 # cry-wolf guard (docs/decisions/guard-that-cries-wolf-is-spent.md). The merge tool's verdict calls
-# (`--lane-lint`, `--review-record`, `--release-check`) are refused in the foreground too. They count as `merge`,
+# (`--lane-lint`, `--review-record`, `--release-check`) follow the same pipe rule in the foreground and in the background:
+# a plain call passes, a lone `tee` passes, a pipe into any other filter is refused. They count as `merge`,
 # `merge.cmd`, or `merge/merge.py` or `merge/launch.py` run by `python`, a `python3.N`, `pythonw` or
 # `py`, behind a wrapper or `uv run`. A call through `verdict` is verdict-pipe's, never read here.
 # `merge --confirm` is narrated_tail_hit's, so it is left out here and never refused twice.

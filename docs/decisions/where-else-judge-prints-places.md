@@ -45,5 +45,7 @@ How often (candidate count, GitHub REST not used). A count is merges on main by 
 
 Unmeasured: how often a printed candidate is right. The first reader is triage.
 
+The concept of prior work has one home: decision `check-before-add`.
+
 Kind: process
 Home: merge/merge.py
