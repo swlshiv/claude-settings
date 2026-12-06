@@ -234,8 +234,10 @@ LIFTS = (LIFTED, OPUS_LIFTED, STEP_LIFTED, SERVICE)  # the take() results that l
 HOOKS_DIR = os.path.dirname(os.path.realpath(__file__))  # where the hook scripts live
 SERVICE_KIND, SERVICE_FOLDER = "service", "service"  # an in service file's kind, and its folder under state/override/
 # Names no in service grant may take: the rules and hooks that guard the session's own state or write and end the grants.
-SERVICE_NEVER = ("load-brake", "handoff-unread", "precompact_handoff.py", "reread_check.py", "local_time.py",
-                 "rm_prompt_answer.py", "guard-crash")
+# The pre-compact handoff family goes in by hook file and by rule id, so a grant for guard.py never lifts its rules.
+SERVICE_NEVER = ("load-brake", "guard-crash", "precompact_handoff.py", "reread_check.py", "local_time.py",
+                 "rm_prompt_answer.py", "compaction-audit", "handoff-checked-stamp", "handoff-item-desc",
+                 "handoff-shell-write", "handoff-sections", "handoff-too-big", "handoff-unread")
 SERVICE_NAME = re.compile(r"[A-Za-z0-9][\w.-]*")  # a name that may be a file name under service/: no separator
 SERVICE_LINE = re.compile(r"in\s+service(?:\s+(off|here))?(?:\s+(\S+))?", re.I)  # `in service [off|here] [<name>]`
 STEP_REF = "refs/remotes/origin/roadmap"  # the record branch as the lane last fetched it; never fetched here
