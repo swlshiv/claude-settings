@@ -196,6 +196,7 @@ TRACED_READS = (
     "tests/guard/s16689-records-page.py",
     "tests/guard/s17500-conflict-markers.py",
     "tests/guard/s17973-octopus-push.py",
+    "tests/guard/s17975-drops-lines-push.py",
     "tests/guard/s18211-frozen.py",
     "tests/guard/s19328-model-cap.py",
     "tests/guard/s19834-ask-alone.py",
