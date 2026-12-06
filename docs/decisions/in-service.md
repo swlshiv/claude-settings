@@ -25,10 +25,10 @@ Filed ruling: the in service state gets both reaches. It applies to every sessio
 What is ruled:
 
 - The in service state is owner-granted. It turns a stale or reworked hook off.
-- Scope: one guard rule or a whole hook file, chosen by the name the owner types (question Q83).
+- Scope: one guard rule or a whole hook file (question Q83, as the Sim Manager read it).
 - Reach: every session by default, as pick 84b (inbox entry fb-2157-4) already said. This session only when the owner asks.
-- It ends on an end word only, with no timer (pick 84b, inbox entry fb-2157-4).
-- It is always in the owner's view (pick 84b, inbox entry fb-2157-4). The form of the note is a plan pick of the Roles lane, not an owner ruling.
+- It ends on an end word only (pick 84b, inbox entry fb-2157-4, as relayed).
+- It is always in the owner's view (pick 84b, inbox entry fb-2157-4, as relayed). The form of the note is a plan pick of the Roles lane, not an owner ruling.
 - The in service state is an exception to the line "An override covers only the session where the owner typed it" in decision `owner-override`, by the 18:27 CST ruling's "every session by default".
 
 What is not ruled yet. These are plan picks of the Roles lane, not owner words. They are open:
