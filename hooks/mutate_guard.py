@@ -4171,6 +4171,28 @@ MUTATIONS = [
      'def lint_start_hit_of(tool: str, tool_input) -> str:',
      'def lint_start_hit_of(tool: str, tool_input) -> str:\n    return ""',
      "guard", 'bin/ci-job --lint, background, 3.1 GB free of 926 GB: full, refused'),
+    # The drops-lines-trailer push refusal (decision silent-undo-check-design), read by octopus_push_hit in hooks/guard_merge.py.
+    # Each row kills on the case that names its piece, so the case name is the proof of the cause.
+    ('drops-lines-trailer: the push range is read without excluding the remote\'s refs, so a misplaced commit the remote holds is refused',
+     'source, "--not", refs, "--")',
+     'source, "--")',
+     "guard", "drops-lines-trailer: a push of a topic that merges origin/main, whose misplaced commit origin/main already holds is allowed"),
+    ('drops-lines-trailer: a misplaced line whose path a parsed trailer names is still refused, so the same-path exemption is gone',
+     'if any(path is None or path not in named for path in unread):',
+     'if unread:',
+     "guard", "drops-lines-trailer: a push of a misplaced line whose path a later commit's parsed trailer names is allowed"),
+    ('drops-lines-trailer: a commit made earlier in the same call is not read, so its misplaced line is never judged',
+     'messages = [m for m, _paths in virtual["pending"] if m]',
+     'messages = []',
+     "guard", "drops-lines-trailer: a commit whose line sits in a middle paragraph, then a push, in one call is refused"),
+    ('drops-lines-trailer: a dry run is judged, so a push that sends nothing is refused',
+     'if not read_verb("push", call[1]):',
+     'if True:',
+     "guard", "drops-lines-trailer: a dry run, --dry-run, of a push whose range holds a misplaced line is allowed"),
+    ('drops-lines-trailer: a clean trailer block counts as unread, so a message git reads is refused',
+     'unread = undo.unread_paths(body, parsed)',
+     'unread = undo.unread_paths(body, parsed) or [None]',
+     "guard", "drops-lines-trailer: a push of a commit whose last paragraph is one trailer block with the line and Co-Authored-By is allowed"),
 ]
 
 
