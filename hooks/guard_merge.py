@@ -2173,8 +2173,8 @@ ROLE_TAG_PREFIX = BUILD_TAG
 ROLE_REASON = (
     "merge-role-proof: this session's own record does not prove the merge tier it claims. "
     "A batch runner, a coordinator, a triage and a consultant prove their merge right with the hat lease each holds, which the merge tool reads itself, so none of them records a role. "
-    "Any other session, the coordinator too: post the review record on the PR for your branch; the batch runner finds it "
-    "(the session that holds the batch-runner hat lease)."
+    "A lane: run get_session (no argument) alone in its own turn, then retry; or post the review record on the PR for your branch, and the batch runner finds it "
+    "(list_sessions, tag cs-build:batch-runner, same cs-repo, names the runner)."
 )
 
 
@@ -3111,7 +3111,10 @@ def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of
             destinations = push_destinations(args, where, overrides)
             if not {record, DEFAULT_RECORD_BRANCH} & set(destinations):
                 continue
-            if _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, root):  # glossary-ok: RECORD_WRITER_TIER is the existing name
+            # The lease is read at the folder the push acts in; a folder the guard cannot read (an unassigned variable) falls back to the session's own checkout, as the
+            # old tag proof, which was session-wide, covered it.
+            proof_root = root if root and os.path.isdir(root) else _checkout_top(cwd)
+            if _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, proof_root):  # glossary-ok: RECORD_WRITER_TIER is the existing name
                 continue
             unread = _unread_folder_names(where)
             if unread and DEFAULT_RECORD_BRANCH in destinations:

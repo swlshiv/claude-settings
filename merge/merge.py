@@ -9192,8 +9192,9 @@ def local_batch_runner_record(repo_dir=None):
     when lease/batch-runner on the origin of the checkout at `repo_dir` (-C; None: the process directory's) is live and held by this session, else, in a cloud
     session only, {"role": "standing"} when the lease of a hat in lease.STANDING_HATS is. The holder is hooks/lease.py holder_id (session_<x> for a cloud id cse_<x>,
     else CLAUDE_CODE_SESSION_ID; decision lease). A failed read, no id and no checkout are None, which means no lease proof.
-    Cost: none with no id; else one rev-parse and one lease read (at most 5 git starts in all: the rev-parse and the lease read's 4; each read has the one 10 s budget).
-    A cloud session that holds no batch lease reads up to three more leases, at most 4 reads and 13 git starts for the four hats."""
+    Cost: none with no id; else one rev-parse and, locally, one lease read (at most 5 git starts in all: the rev-parse and the lease read's 4; each read has the one 10 s budget).
+    A cloud session lists the leases with one ls-remote (lease.tips), then reads each of the four hats' leases that is present, at 3 git starts each (ls-remote, fetch, log;
+    a fetch retry adds one): 1 + 3 for one present lease, at most 13 for the four. When no hat lease exists it starts the one ls-remote and nothing else."""
     try:
         import lease  # hooks/lease.py, on sys.path from the top of this file: the one reader of a lease
         holder = lease.holder_id(os.environ)
@@ -9202,12 +9203,13 @@ def local_batch_runner_record(repo_dir=None):
         code, root = sh(["git", "rev-parse", "--show-toplevel"], cwd=repo_dir)
         if code:
             return None
-        if lease.holds(root, LOCAL_LEASE_REMOTE, lease.BATCH_HAT, holder):
-            return {"role": "batch-runner"}
+        hats = [lease.BATCH_HAT]
         if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
-            for name in lease.STANDING_HATS:
-                if lease.holds(root, LOCAL_LEASE_REMOTE, name, holder):
-                    return {"role": STANDING_ROLE}
+            present = lease.tips(root, LOCAL_LEASE_REMOTE, "")
+            hats = [name for name in (lease.BATCH_HAT, *lease.STANDING_HATS) if name in present]
+        for name in hats:
+            if lease.holds(root, LOCAL_LEASE_REMOTE, name, holder):
+                return {"role": "batch-runner" if name == lease.BATCH_HAT else STANDING_ROLE}
     except Exception:
         return None
     return None
