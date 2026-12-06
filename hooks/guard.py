@@ -402,13 +402,13 @@ Other tools, in `judge` order:
                        (scratchpad-owner)
   agent-tree-scratch  deny. Text: hooks/guard_agent_tree_scratch.py
   spawn-searches-existing-builds
-                       deny. A builder or test-author Agent or Task spawn, a `create_session` tagged cs-build:lane and a
+                       deny. An Agent or Task spawn of any role but a reviewer, Explore, refuter, design-reviewer, claude-code-guide or web-fetch, a `create_session` tagged cs-build:lane and a
                        lane brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text
                        has no `Prior work:` line that names something, outside a fence. An empty or placeholder line
                        (nothing, `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and
                        only when the session transcript shows a pull-request listing in every state and a branch or main
                        search for those words; a test-author none needs a 0-hit item-search of the test suite instead. A
-                       named line passes with no read. A reviewer, an Explore and any other role pass. An override lifts it.
+                       named line passes with no read. A reviewer (a fix check too), an Explore, a refuter, a design-reviewer, a claude-code-guide and a web-fetch pass. An override lifts it.
                        (spawn-searches-existing-builds)
   agent-role-model     deny. A spawn whose model ranks above its role's row in the decision record
                        (haiku < sonnet < opus), or that names no model where the role has no `model:`
@@ -689,7 +689,7 @@ while True:
         _loading = "guard_core"
         import guard_core
         from guard_core import (
-            AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, GIT_WORK_TREE_RE, POWERSHELL_CALL, READ_ONLY_TOOLS, REDIRECTION, REFUTER_ROLE, SHELL_TOOLS,
+            AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, GIT_WORK_TREE_RE, POWERSHELL_CALL, PRIOR_WORK_EXEMPT_ROLES, READ_ONLY_TOOLS, REDIRECTION, REFUTER_ROLE, SHELL_TOOLS,
             WRITER_ROLE, WRITE_TOOLS, _absolute, _force_utf8_streams,
             _expanded,  # noqa: F401  re-export: tests patch and read guard._expanded
             _resolved,  # noqa: F401  re-exported: hooks/config_watch.py calls guard._resolved
@@ -3983,9 +3983,9 @@ def judge(payload) -> None:
         named = ", ".join("`" + item[:120].replace("`", "'") + "`" for item in claimed)
         refuse(tool, "deny", "brief-claim-has-probe", BRIEF_CLAIM_REASON % named, named[:120])
 
-    # 9e1. A build spawn names the prior work it searched (rule spawn-searches-existing-builds): a builder or test-author
-    # spawn, a lane start, a lane brief. An override lifts it: the owner may mean the spawn as it stands.
-    unsearched = prior_work_agent_hit(tool, tool_input, BRIEF_CLAIM_ROLES, trust_transcript)
+    # 9e1. A spawn names the prior work it searched (rule spawn-searches-existing-builds): any Agent or Task spawn but a
+    # reader's (PRIOR_WORK_EXEMPT_ROLES), a lane start, a lane brief. An override lifts it: the owner may mean the spawn as it stands.
+    unsearched = prior_work_agent_hit(tool, tool_input, PRIOR_WORK_EXEMPT_ROLES, trust_transcript)
     if not unsearched:  # two plain bindings, so the refusal audit reads both reasons (an `or` it cannot read)
         unsearched = prior_work_lane_hit(tool, tool_input, trust_transcript)
     if unsearched:

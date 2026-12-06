@@ -1582,9 +1582,10 @@ WINDOWS_CHECKERS.update({ov_parallel_check, ov_take_race_check, ov_late_reader_c
 # A build spawn names the prior work it searched, on a line of its own: `Prior work: #N (state) | branch <name>`, or
 # `Prior work: none found for <words>`. A none passes only when a search of the session backs it: a builder or a lane needs
 # an every-state pull-request listing and one branch or main search of the words; a test-author needs an item-search of the
-# suite that holds 0 hits. A search an agent of the session ran counts too. A builder or test-author Agent spawn carries the
-# line here, and a lane start or a lane brief carries it in section 42910. A reviewer and an Explore spawn are exempt, since
-# they build nothing new. Each spawn below runs its role's model from the role table, so only the Prior work line can refuse
+# suite that holds 0 hits. A search an agent of the session ran counts too. A maker's Agent spawn carries the line here: a
+# builder, a test-author, a record-writer or a designer. A lane start or a lane
+# brief carries it in section 42910. A reader is exempt, since it makes nothing: a reviewer, an Explore, a refuter and a design
+# reviewer. Each spawn below runs its role's model from the role table, so only the Prior work line can refuse
 # it. The constants below are read by section 42910 too.
 PW_RULE = "spawn-searches-existing-builds"
 PW_LINE = "Prior work:"
@@ -1711,10 +1712,51 @@ lazy_fixture([pw_path(name) for name in PW_LINES] + [pw_path("unreadable")], wri
 add("prior-work: a builder spawn whose Prior work line says none found is refused with no search in its transcript", "deny", PW_RULE,
     carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE))
+def pw_raw_spawn(role, model, prompt):
+    """A spawn's payload as the harness sends it. decide() adds the default Prior work line to a build spawn with none, so a
+    reader's row sends its payload raw: the guard reads it with no line, and a reader added to the build roles is refused."""
+    return json.dumps({"tool_name": "Agent", "tool_input": role_input(role, model, prompt)})
+
+
 add("prior-work: a reviewer spawn with no Prior work line is allowed", "allow",
-    config=ROLE_REAL_CFG, tool="Agent", **role_input("reviewer", "sonnet", "Round 2 of 3. Review the diff."))
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("reviewer", "sonnet", "Round 2 of 3. Review the diff."))
 add("prior-work: an Explore spawn with no Prior work line is allowed", "allow",
-    config=ROLE_REAL_CFG, tool="Agent", **role_input("Explore", "haiku", "Find where X is defined."))
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("Explore", "haiku", "Find where X is defined."))
+# The makers beyond builder and test-author: a record-writer and a designer make something, so their spawn names its prior
+# work as a builder's does. The readers below make nothing and pass with no line.
+add("prior-work: a record-writer spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+    config=ROLE_REAL_CFG, tool="Agent", **role_input("record-writer", "haiku", "Record the decision."))
+add("prior-work: a designer spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+    config=ROLE_REAL_CFG, tool="Agent", **role_input("designer", "opus", "Draw the mockup."))
+add("prior-work: a record-writer spawn whose none found for its words is allowed when the pull-request listing and a branch search ran",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both"),
+    **role_input("record-writer", "haiku", "Record the decision.\n" + PW_NONE_FOR))
+add("prior-work: a designer spawn whose none found for its words is allowed when the pull-request listing and a branch search ran",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both"),
+    **role_input("designer", "opus", "Draw the mockup.\n" + PW_NONE_FOR))
+add("prior-work: a refuter spawn with no Prior work line is allowed", "allow",
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn(REFUTER, "opus", "Refute the plan."))
+add("prior-work: a design-reviewer spawn with no Prior work line is allowed", "allow",
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("design-reviewer", "opus", "Review the mockup."))
+# Only a reader's spawn is exempt (rule spawn-searches-existing-builds). A Plan spawn and a spawn with no subagent_type are
+# judged, since neither is a reader. A `plugin:` prefix does not hide a reader's role, and a `plugin:` builder is still judged.
+add("prior-work: a Plan spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("Plan", "opus", "Plan the change."))
+add("prior-work: an Agent spawn with no subagent_type and no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn(None, "sonnet", "Do the task."))
+add("prior-work: a plugin-prefixed reviewer spawn with no Prior work line is allowed", "allow",
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("plugin:reviewer", "sonnet", "Round 2 of 3. Review the diff."))
+add("prior-work: a plugin-prefixed builder spawn with no Prior work line is refused", "deny", PW_RULE, carries=PW_LINE,
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("plugin:builder", "sonnet", PW_BUILD))
+# A Workflow agent() call that builds is judged as an Agent spawn is. The prompt's Prior work line sits on its own line inside a
+# template literal, so the line is read at a line start. A reviewer call is a reader's and passes with no line.
+PW_WF_BUILDER = 'await agent({agentType: "builder", model: "sonnet", prompt: "Build the widget."})'
+PW_WF_BUILDER_LINE = 'await agent({agentType: "builder", model: "sonnet", prompt: `Build the widget.\n' + PW_PR + '`})'
+PW_WF_REVIEWER = 'await agent({agentType: "reviewer", model: "sonnet", prompt: "Round 2 of 3. Review the widget."})'
+workflow_refuse("prior-work: a Workflow builder agent() call with no Prior work line is refused", PW_WF_BUILDER,
+                rule=PW_RULE, carries=PW_LINE)
+workflow_allow("prior-work: a Workflow builder agent() call whose prompt names a pull request is allowed", PW_WF_BUILDER_LINE)
+workflow_allow("prior-work: a Workflow reviewer agent() call with no Prior work line is allowed", PW_WF_REVIEWER)
 # A line inside a ``` fence is a quoted example and names no prior work. A fenced example beside a real line outside the
 # fence is allowed, since the real line counts.
 PW_FENCED = "```\n" + PW_PR + "\n```"

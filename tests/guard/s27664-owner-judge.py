@@ -5,14 +5,15 @@ FAMILY = "owner-judge"   # the family the cases after this section have always r
 # --------------------------------------------------------------------------- the runner
 
 
-# ---- The Prior work line a build spawn carries (rule spawn-searches-existing-builds). A build spawn that names no
-# prior work is refused, and most cases here probe another rule, so decide() adds the default line to each build spawn
+# ---- The Prior work line a spawn carries (rule spawn-searches-existing-builds). A spawn not on the exempt list that names
+# no prior work is refused, and most cases here probe another rule, so decide() adds the default line to each such spawn
 # that names none. A case that names this rule keeps its spawn as written: its absent or empty line is what it tests.
 # A spawn whose text mentions prior work at all is also kept as written, so a near-miss line (`**Prior work**: ...`)
 # reaches the guard unchanged, and the guard's reader decides it.
 # The lane reading is the guard's own (shared_names.is_lane_create_session), so the default follows the guard exactly.
 from shared_names import LANE_GRANT_MARKER, is_lane_create_session  # noqa: E402  the one reading of the lane tag and the Grant line
-from guard import BRIEF_CLAIM_ROLES, SPAWN_TOOLS, role_key  # noqa: E402  the guard's own spawn tools, build roles and role reader
+from guard import SPAWN_TOOLS, role_key  # noqa: E402  the guard's own spawn tools and role reader
+from guard_core import PRIOR_WORK_EXEMPT_ROLES  # noqa: E402  the one home of the roles that make nothing and name no prior work
 from guard_merge import BRIEF_TOOL, PRIOR_WORK_LINE, _BRIEF_MARKER_LINE  # noqa: E402  the guard's own lane brief tool, lane brief line and marker word
 from probe import crash_reason  # noqa: E402  the one reader of a guard-crash row, whichever writer logged it (hooks/probe.py)
 import shutil  # noqa: E402
@@ -26,11 +27,11 @@ PRIOR_WORK_WORDS = re.compile(re.escape(PRIOR_WORK_LINE.rstrip(":")), re.IGNOREC
 
 
 def _is_build_spawn(tool, tool_input):
-    """True for a builder or test-author Agent or Task spawn, a lane start, and a lane brief (its first line after
-    any Grant line). Each reading is the guard's: its spawn tools, its role reader, its build roles, its lane tag and
-    its lane brief line."""
+    """True for an Agent or Task spawn of any role but a reader's (PRIOR_WORK_EXEMPT_ROLES), a lane start, and a lane
+    brief (its first line after any Grant line). Each reading is the guard's: its spawn tools, its role reader, its
+    exempt roles, its lane tag and its lane brief line."""
     if tool in SPAWN_TOOLS:
-        return role_key(tool_input.get("subagent_type")) in BRIEF_CLAIM_ROLES
+        return role_key(tool_input.get("subagent_type")) not in PRIOR_WORK_EXEMPT_ROLES
     if is_lane_create_session(tool, tool_input):
         return True
     if tool == BRIEF_TOOL:
@@ -54,7 +55,7 @@ def _with_default_line(text):
 
 
 def with_prior_work(tool, tool_input, rule=None):
-    """The tool input a case judges. A build spawn that never mentions prior work gets the default line (see
+    """The tool input a case judges. A spawn the check covers that never mentions prior work gets the default line (see
     _with_default_line). A case that names this rule, a spawn that mentions prior work, and every other call keep
     their input as written. Returns a copy when it changes one."""
     if (rule or "").startswith(PRIOR_WORK_RULE) or not _is_build_spawn(tool, tool_input):
