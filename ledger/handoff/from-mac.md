@@ -1,3 +1,9 @@
+## #4382 merged 97f832e15b, 21:02 CST Dec 5 (Mac lane, Triage's PR)
+
+Session-model rows in the model-cap record. It conflicted with #4375 (lane effort high); Triage resolved it and reviewed the new head (fix check PASS).
+- Agents: Triage's; reviewer models as its review record says.
+- Pace: 2 h 52 min from first commit (18:10) to merge. 32 agents ran in Triage's session in that window, at most 5 at once. 94 min with no agent running (reason not read). Load-brake refusals: none.
+
 ## #4393 merged 45a0312957, 20:25 CST Dec 5 (Mac lane, Triage's PR)
 
 One-line docs note on the item-search folder walk and skipped lines.
