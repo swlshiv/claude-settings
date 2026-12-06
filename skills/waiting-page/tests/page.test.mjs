@@ -11037,6 +11037,12 @@ const pickFilter = async (sel, name) => {
   await sel.selectOption(await opt.evaluate((o) => o.value));
 };
 const gone = (page, it) => holds(page, (id) => !document.getElementById("item-" + id), it.id);
+// Each subhead the list draws, a lane or a repo: its name, its count and the ids of the cards under it, sorted.
+const subheads = (page) => page.evaluate(() => [...document.querySelectorAll("p.subhead")].map((p) => ({
+  name: p.querySelector(".nm")?.textContent.trim() ?? "",
+  count: Number(p.querySelector(".ct")?.textContent.trim()),
+  ids: [...p.parentElement.querySelectorAll("article.card")].map((c) => c.id).sort(),
+})));
 
 test("page-filter-bar: the bar holds Asked by, Lane and Repo selects, each option with its count over all open items", async (t) => {
   const F1 = mk("flt-1", 100, { owner: "sess-a", repo: "acme/alpha", lane: "lane-x" });
@@ -11070,6 +11076,12 @@ test("page-filter-bar: a filter narrows the list, and a group with one matching 
   await need(card(page, G2), `No. ${G2.n} is split from its group, which has a match under the filter`);
   assert.match(await card(page, G2).innerText(), /Outside your filter/, `No. ${G2.n} is not marked Outside your filter`);
   assert.doesNotMatch(await card(page, G1).innerText(), /Outside your filter/, `No. ${G1.n} matches the filter and is marked Outside it`);
+  // Scope first: the count bar says Showing 1 of 3. Every count below follows that matches-only number, so none counts No. 104, the group mate the filter draws as outside.
+  assert.match(flat(await page.locator("p.fcount").innerText()), /Showing 1 of 3\./, "the count bar does not say Showing 1 of 3 under a sess-a filter");
+  const heads = await subheads(page);
+  assert.equal(heads.length, 1, `the page draws ${heads.length} repo heads, not the one repo the items are in`);
+  const counts = { tier: Number(await page.locator("#th-calm .ct").textContent()), rail: Number(await page.locator('#rail a.ov-head[href="#tier-calm"] .ct').textContent()), repo: heads[0].count };
+  assert.deepEqual(counts, { tier: 1, rail: 1, repo: 1 }, "a count under a sess-a filter counts the group mate the filter draws as outside, not only the 1 card it shows");
 });
 
 // A filter that would change nothing is absent, not disabled. The scope is asserted first: the page with two sessions draws Asked by.
@@ -11139,13 +11151,10 @@ test("page-filter-bar: under By lane a group whose members differ in lane keeps 
   await need(card(page, C120), `No. ${C120.n} is not drawn under By lane`);
   await need(card(page, C121), `No. ${C121.n} is not drawn under By lane`);
   // Scope first: one Lane lane-y head holds both cards, and no Lane lane-x head is drawn.
-  const held = await page.evaluate((name) => {
-    const hd = [...document.querySelectorAll("p.subhead")].find((p) => p.querySelector(".nm")?.textContent.trim() === name);
-    return hd ? [...hd.parentElement.querySelectorAll("article.card")].map((c) => c.id).sort() : null;
-  }, "Lane lane-y");
+  const heads = await subheads(page);
+  const held = heads.find((h) => h.name === "Lane lane-y")?.ids ?? null;
   assert.deepEqual(held, [`item-${C120.id}`, `item-${C121.id}`].sort(), `the Lane lane-y head does not hold both No. ${C120.n} and No. ${C121.n}`);
-  const heads = await page.evaluate(() => [...document.querySelectorAll("p.subhead .nm")].map((n) => n.textContent.trim()));
-  assert.ok(!heads.includes("Lane lane-x"), `a Lane lane-x head is drawn, though the group files under lane-y`);
+  assert.ok(!heads.some((h) => h.name === "Lane lane-x"), `a Lane lane-x head is drawn, though the group files under lane-y`);
   const order = await page.locator("article.card").evaluateAll((els) => els.map((e) => e.id));
   assert.ok(order.indexOf(`item-${C121.id}`) < order.indexOf(`item-${C120.id}`), `No. ${C121.n} does not come before No. ${C120.n} under By lane, so it is not the group head`);
   // No. 120 differs from the head's lane-y, so its mark stays. No. 121 is the head and names lane-y already.
@@ -11164,5 +11173,59 @@ test("page-filter-bar: under By lane and a Lane filter, a member whose lane diff
   await need(card(page, C121), `No. ${C121.n} is split from its group, which has a match under the Lane filter`);
   // Scope first: No. 121 is excluded by the filter and says its lane in the Outside your filter tag.
   assert.equal(await card(page, C121).locator(".outtag").count(), 1, `No. ${C121.n} is not marked Outside your filter under the Lane filter`);
-  assert.match(flat(await card(page, C120).innerText()), /waits on lane lane-x/, `No. ${C120.n} does not say waits on lane lane-x under By lane and a Lane filter, so it reads as lane-y`);
+  // The group files under No. 120, the member the lane-x filter matches: one Lane lane-x head holds both cards and counts the one the filter shows.
+  const heads = await subheads(page);
+  assert.ok(heads.some((h) => h.name === "Lane lane-x"), `no Lane lane-x head is drawn, though No. ${C120.n}, which matches the lane-x filter, files the group`);
+  assert.ok(!heads.some((h) => h.name === "Lane lane-y"), `a Lane lane-y head is drawn under the lane-x filter, though No. ${C120.n} files the group`);
+  const head = heads.find((h) => h.name === "Lane lane-x");
+  assert.deepEqual(head.ids, [`item-${C120.id}`, `item-${C121.id}`].sort(), `the Lane lane-x head does not hold both No. ${C120.n} and No. ${C121.n}`);
+  assert.equal(head.count, 1, `the Lane lane-x head counts ${head.count}, not the 1 card the lane-x filter shows`);
+  // No. 121 keeps its lane in its tag. The head names lane-x, so No. 120 does not repeat it in a waits on lane line.
+  assert.match(flat(await card(page, C121).locator(".outtag").innerText()), /Outside your filter: lane lane-y/, `No. ${C121.n}'s tag does not name lane-y`);
+  assert.doesNotMatch(flat(await card(page, C120).innerText()), /waits on lane/, `No. ${C120.n} repeats its lane, which the Lane lane-x head already names`);
+});
+
+// Under By lane a lane head counts the cards its Lane filter shows, not the group mate the filter draws as outside. No. 121 is the group head under lane-y and matches the filter; No. 120 is outside it.
+test("page-filter-bar: under By lane and a Lane filter, a lane head counts only the cards the filter shows", async (t) => {
+  const [C120, C121] = cornerItems();
+  const page = await open(t, { items: sevenWith([C120, C121]) }); if (!page) return;
+  await need(filterOf(page, "Order"), "the page with two lanes has no Order select");
+  await pickFilter(filterOf(page, "Order"), "By lane");
+  await need(filterOf(page, "Lane"), "the page with two lanes has no Lane select");
+  await pickFilter(filterOf(page, "Lane"), "lane-y");
+  await need(card(page, C121), `No. ${C121.n}, which matches the lane-y filter, is not drawn`);
+  await need(card(page, C120), `No. ${C120.n} is split from its group, which has a match under the lane-y filter`);
+  // Scope first: the count bar says Showing 1 of 7, and one Lane lane-y head is drawn.
+  assert.match(flat(await page.locator("p.fcount").innerText()), /Showing 1 of 7\./, "the count bar does not say Showing 1 of 7 under the lane-y filter");
+  const heads = await subheads(page);
+  assert.deepEqual(heads.map((h) => h.name), ["Lane lane-y"], "the heads under the lane-y filter are not the one Lane lane-y head");
+  assert.equal(heads[0].count, 1, `the Lane lane-y head counts ${heads[0].count}, not the 1 card the lane-y filter shows: No. ${C120.n} is outside it`);
+});
+
+// Under By lane the words "Why here:" and "Stands alone" show on the first card on screen, once. No. 101 is first in page order; No. 102 is first under By lane, since the two swap lanes.
+test("page-filter-bar: under By lane the Why here and Stands alone words show once, on the first card on screen", async (t) => {
+  const W101 = mk("why-101", 101, { owner: "sess-a", lane: "lane-y", rank: 1, rankWhy: "Blocks the release.", alone: true });
+  const W102 = mk("why-102", 102, { owner: "sess-a", lane: "lane-x", rank: 2, rankWhy: "Blocks the release.", alone: true });
+  const page = await open(t, { items: sevenWith([W101, W102]) }); if (!page) return;
+  await need(card(page, W101), `No. ${W101.n} is not drawn`);
+  await need(card(page, W102), `No. ${W102.n} is not drawn`);
+  // Which cards carry the visible words: a Why here: label, or a Stands alone that is not the screen-reader copy. The first card on screen is the first article in the list's order.
+  const carried = () => page.evaluate(() => {
+    const id = (e) => e.closest("article.card").id;
+    return {
+      first: document.querySelector("article.card").id,
+      why: [...document.querySelectorAll(".whyhere .w")].map(id),
+      alone: [...document.querySelectorAll("article.card .alone")].filter((e) => !e.querySelector(".sr")).map(id),
+    };
+  });
+  // The control, in page order: No. 101 is first and carries both words.
+  let got = await carried();
+  assert.deepEqual(got.why, [`item-${W101.id}`], `in page order, the Why here: words are not on No. ${W101.n}, the first card`);
+  assert.deepEqual(got.alone, [`item-${W101.id}`], `in page order, the Stands alone words are not on No. ${W101.n}, the first card`);
+  await pickFilter(filterOf(page, "Order"), "By lane");
+  got = await carried();
+  // Scope first: No. 102 is the first card on screen under By lane.
+  assert.equal(got.first, `item-${W102.id}`, `under By lane the first card on screen is not No. ${W102.n}`);
+  assert.deepEqual(got.why, [`item-${W102.id}`], `under By lane the Why here: words are not on No. ${W102.n}, the first card on screen`);
+  assert.deepEqual(got.alone, [`item-${W102.id}`], `under By lane the Stands alone words are not on No. ${W102.n}, the first card on screen`);
 });
