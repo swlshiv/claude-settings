@@ -11229,3 +11229,104 @@ test("page-filter-bar: under By lane the Why here and Stands alone words show on
   assert.deepEqual(got.why, [`item-${W102.id}`], `under By lane the Why here: words are not on No. ${W102.n}, the first card on screen`);
   assert.deepEqual(got.alone, [`item-${W102.id}`], `under By lane the Stands alone words are not on No. ${W102.n}, the first card on screen`);
 });
+
+// ---------------------------------------------------------------- lucidity: group heads under an order and a filter
+
+// One mixed group: No. 150 (sess-a, lane-x) and No. 151 (sess-b, lane-y). No. 152 (sess-a, lane-y) and No. 153 (sess-b, lane-x, beta) stand alone.
+const MIX_A = mk("mix-a", 150, { owner: "sess-a", lane: "lane-x", repo: "acme/alpha", group: "g-mix" });
+const MIX_B = mk("mix-b", 151, { owner: "sess-b", lane: "lane-y", repo: "acme/alpha", group: "g-mix" });
+const MIX_S = mk("mix-s", 152, { owner: "sess-a", lane: "lane-y", repo: "acme/alpha" });
+const MIX_R = mk("mix-r", 153, { owner: "sess-b", lane: "lane-x", repo: "acme/beta" });
+// The value each filter reads on an item, as the page's filters read it: no lane or repo reads "".
+const FIELD = { "Asked by": (it) => it.owner, Lane: (it) => it.lane || "", Repo: (it) => it.repo || "" };
+const matchesF = (it, f) => !f || FIELD[f[0]](it) === f[1];
+// A group is drawn whole when any member the filter matches is drawn: it never splits.
+const drawnF = (all, it, f) => !f || (it.group ? all.filter((x) => x.group === it.group) : [it]).some((x) => matchesF(x, f));
+// The key a head or a card is judged on under each order: its session, or its lane. "" is no session and no lane.
+const KEY = {
+  "By session": { own: (it) => it.owner.trim(), head: (name) => (name === "No session" ? "" : name), mark: (k) => "asked by " + (k || "no session") },
+  "By lane": { own: (it) => (it.lane || "").trim(), head: (name) => (name === "No lane" ? "" : name.replace(/^Lane /, "")), mark: (k) => (k ? "lane " + k : "no lane") },
+};
+// What the list draws, read in the page: each card with its head and whether the filter excludes it; each head with its count and its cards.
+const drawnView = () => {
+  const txt = (e) => (e ? e.textContent.trim() : "");
+  const cards = [...document.querySelectorAll("article.card")].map((c) => {
+    const sec = c.closest("section.subgrp"), p = sec && sec.querySelector(":scope > p.subhead");
+    return { id: c.id.slice(5), text: c.innerText.replace(/\s+/g, " ").trim(), outside: !!c.querySelector(".outtag"), headName: p ? txt(p.querySelector(".nm")) : null, headText: p ? txt(p.querySelector(".nm")) + " " + txt(p.querySelector(".ct")) : null };
+  });
+  const heads = [...document.querySelectorAll("p.subhead")].map((p) => ({ name: txt(p.querySelector(".nm")), count: Number(txt(p.querySelector(".ct"))), cards: [...p.parentElement.querySelectorAll("article.card")].map((c) => ({ outside: !!c.querySelector(".outtag") })) }));
+  const bar = document.querySelector("p.fcount");
+  return { cards, heads, bar: bar ? bar.innerText.replace(/\s+/g, " ").trim() : "" };
+};
+const setView = async (page, label, order, f) => {
+  if (order) { await need(filterOf(page, "Order"), `${label}: the page has no Order select`); await pickFilter(filterOf(page, "Order"), order); }
+  if (f) { await need(filterOf(page, f[0]), `${label}: the page has no ${f[0]} select`); await pickFilter(filterOf(page, f[0]), f[1]); }
+};
+// The causes, one line each, that the list shows under one order and one filter. Scope first: the cards drawn are the ones the filter and the
+// group rule allow. Only then are the heads, their counts and the marks judged. A row's expect.heads names a card's head text; expect.marks names a phrase its card carries.
+async function headCauses(page, all, order, f, label, expect = {}) {
+  const view = await page.evaluate(drawnView);
+  const want = all.filter((it) => drawnF(all, it, f)).map((it) => it.id).sort();
+  const got = view.cards.map((c) => c.id).sort();
+  if (JSON.stringify(got) !== JSON.stringify(want)) return [`${label}: the list draws ${got.join(", ") || "nothing"}, not the ${want.join(", ") || "nothing"} that the filter and the group allow`];
+  const causes = [], cardOf = (id) => view.cards.find((c) => c.id === id), item = (id) => all.find((it) => it.id === id);
+  const by = KEY[order];
+  if (by) {
+    const headless = view.cards.filter((c) => c.headName === null).map((c) => c.id);
+    if (headless.length) return [`${label}: ${headless.join(", ")} draws under no head`];
+    for (const c of view.cards) {
+      const it = item(c.id), own = by.own(it), head = by.head(c.headName);
+      if (own !== head && !c.text.includes(by.mark(own))) causes.push(`${label}: No. ${it.n} is under head "${c.headName}", its own ${order === "By session" ? "session" : "lane"} is "${own}", and no mark on the card says so`);
+    }
+    if (f) for (const g of new Set(all.filter((it) => it.group).map((it) => it.group))) {
+      const drawn = all.filter((it) => it.group === g && cardOf(it.id));
+      if (!drawn.length) continue;
+      const heads = [...new Set(drawn.map((it) => by.head(cardOf(it.id).headName)))];
+      const files = drawn.filter((it) => matchesF(it, f)).map((it) => by.own(it));
+      if (heads.length > 1) causes.push(`${label}: group ${g} is split across heads ${heads.map((h) => `"${h}"`).join(" and ")}`);
+      else if (!files.includes(heads[0])) causes.push(`${label}: group ${g} files under head "${heads[0]}", which no member the filter matches holds`);
+    }
+  }
+  for (const h of view.heads) {
+    const shown = h.cards.filter((c) => !c.outside).length;
+    if (h.count !== shown) causes.push(`${label}: head "${h.name} ${h.count}" counts ${h.count}, but holds ${shown} cards it shows`);
+  }
+  if (f) {
+    const N = all.filter((it) => matchesF(it, f)).length, M = all.length, counted = view.cards.filter((c) => !c.outside).length;
+    if (counted !== N) causes.push(`${label}: the list shows ${counted} counted cards, not the ${N} the filter matches`);
+    if (!view.bar.includes(`Showing ${N} of ${M}.`)) causes.push(`${label}: the count bar reads "${view.bar}", not "Showing ${N} of ${M}."`);
+  }
+  for (const [it, text] of expect.heads || []) if (cardOf(it.id).headText !== text) causes.push(`${label}: No. ${it.n} is under head "${cardOf(it.id).headText}", not "${text}"`);
+  for (const [it, phrase] of expect.marks || []) if (!cardOf(it.id).text.includes(phrase)) causes.push(`${label}: No. ${it.n} has no "${phrase}" mark`);
+  return causes;
+}
+
+// Every order and filter pair over the mixed group, then four named instances, each on its own page. A head may name a session or a lane only
+// over cards that share it or carry a mark for their own; a group files under a member the filter matches. One case covers all of them, so a fix
+// that clears one instance still fails on the others.
+test("page-filter-bar: a group files under a member the filter matches, and a card whose session or lane differs from its head says so, in every order and filter pair", async (t) => {
+  const causes = [], mixed = sevenWith([MIX_A, MIX_B, MIX_S, MIX_R]);
+  for (const order of [null, "By session", "By lane"]) for (const f of [null, ["Asked by", "sess-a"], ["Asked by", "sess-b"], ["Lane", "lane-x"], ["Lane", "lane-y"], ["Repo", "acme/alpha"], ["Repo", "acme/beta"]]) {
+    const label = `${order || "Page order"}, ${f ? f.join(" ") : "no filter"}`;
+    const page = await open(t, { items: mixed }); if (!page) return;
+    await setView(page, label, order, f);
+    causes.push(...(await headCauses(page, mixed, order, f, label)));
+  }
+  const R1 = [mk("r1-130", 130, { owner: "sess-a", group: "g-r1" }), mk("r1-131", 131, { owner: "sess-b", group: "g-r1" }), mk("r1-132", 132, { owner: "sess-a" })];
+  const R2 = [mk("r2-140", 140, { owner: "sess-a", lane: "lane-x", group: "g-r2" }), mk("r2-141", 141, { owner: "sess-b", lane: "lane-y", group: "g-r2" })];
+  const R3 = [mk("r3-140", 140, { owner: "sess-a", lane: "lane-x", group: "g-r3" }), mk("r3-141", 141, { owner: "sess-b", lane: "lane-y", group: "g-r3" }), mk("r3-142", 142, { owner: "sess-a", lane: "lane-y" })];
+  const R4 = [mk("r4-130", 130, { owner: "sess-a", group: "g-r4" }), mk("r4-131", 131, { owner: "sess-b", group: "g-r4" })];
+  const ROWS = [
+    { label: "By session, Asked by sess-a: No. 130 (sess-a) + No. 131 (sess-b) in one group, No. 132 (sess-a) solo", order: "By session", f: ["Asked by", "sess-a"], items: R1, heads: [[R1[0], "sess-a 2"]], marks: [[R1[1], "asked by sess-b"]] },
+    { label: "By session, Lane lane-x: No. 140 (sess-a, lane-x) + No. 141 (sess-b, lane-y) in one group", order: "By session", f: ["Lane", "lane-x"], items: R2, heads: [[R2[0], "sess-a 1"]], marks: [[R2[1], "asked by sess-b"]] },
+    { label: "By lane, Asked by sess-a: No. 140 (sess-a, lane-x) + No. 141 (sess-b, lane-y) in one group, No. 142 (sess-a, lane-y) solo", order: "By lane", f: ["Asked by", "sess-a"], items: R3, heads: [[R3[0], "Lane lane-x 1"], [R3[2], "Lane lane-y 1"]], marks: [[R3[1], "waits on lane lane-y"]] },
+    { label: "By session, no filter: No. 130 (sess-a) + No. 131 (sess-b) in one group", order: "By session", f: null, items: R4, heads: [[R4[0], "sess-b 2"]], marks: [[R4[0], "asked by sess-a"]] },
+  ];
+  for (const row of ROWS) {
+    const all = sevenWith(row.items);
+    const page = await open(t, { items: all }); if (!page) return;
+    await setView(page, row.label, row.order, row.f);
+    causes.push(...(await headCauses(page, all, row.order, row.f, row.label, row)));
+  }
+  assert.deepEqual(causes, [], `a group head or a card's mark disagrees with the rules, one line per cause:\n${causes.join("\n")}`);
+});
