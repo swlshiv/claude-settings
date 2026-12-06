@@ -1,0 +1,10 @@
+{
+ "id": "own-993-a-standing-leases",
+ "at": "2026-12-05T22:05:17-06:00",
+ "title": "Coordinator and consultant leases are standing, with no expiry, like triage and batch runner",
+ "ruling": "Owner, 22:05 CST Dec 5, answered option a on waiting-page item 993 (Windows' question 112, Q-B of the hats plan: do coordinator and consultant leases expire?), saved on the page, not relayed. Option a, as shown: \"Coordinator and consultant leases are standing too, with no expiry.\" Windows' stated cost, which he accepted: a dead session holds its lease until someone lifts it. Lands in decision lease (line 10 names triage and batch runner as standing; line 25 is silent on the others); Windows' hats part 3 builds it.",
+ "quote": "Coordinator and consultant leases are standing too, with no expiry.",
+ "source": "Owner, waiting-page answer on item 993 (hats-lease-coord-consultant-expiry), choice a, 22:05 CST Dec 5 (answers/hats-lease-coord-consultant-expiry, at 2026-12-06T04:05:17Z).",
+ "status": "open",
+ "supersedes_none": "Triage read decision lease: line 10 lists triage and batch runner as standing and line 25 says the record is silent on coordinator and consultant. This ruling fills that silence; it replaces no ruling in the store."
+}
