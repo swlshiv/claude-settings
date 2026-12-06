@@ -63,7 +63,7 @@ record-writing, and the owner will measure cost and quality. Writing prose and r
 | batch runner, in this repo and in child repos (decision `session-tiers`; overrides the separate-sessions row below) | claude-sonnet-5-5, the owner's ruling of 2026-11-12 13:07 CST (R52), which ends his Opus hold of 2026-11-11 13:52 CST for this role only; it becomes the default when its batches show no wrong drop, no wrong merge and no stalled batch against the Opus runs before it | medium, the owner's ruling of 2026-11-12 13:07 CST (R52) |
 | separate sessions (`start_session`, `create_session`) | main model unless the owner names one. A `start_session` with no `model` runs the caller's model; the first-prompt check blocks a started session above Sonnet unless a model was named (decision `start-checks-after-call`) | default |
 | lane (decision `session-tiers`) | sonnet (temporary), the owner's ruling of 2026-11-08 12:21 CST, waiting-page item 439 (lane-model-sonnet), pick none; debt `lane-model-recheck` rechecks it | medium, the owner's ruling of 2026-11-10 13:19 CST; set by the start's effort field, below |
-| arbiter session (decision `session-tiers`) | opus, the owner's ruling of 2026-10-29 16:42 CDT, waiting item 81, pick a | high |
+| arbiter session (decision `session-tiers`) | opus, the owner's role-layout ruling of 2026-11-13 13:51 CST (`own-747-role-layout`, page item 747) | medium, the same ruling |
 | safety-classifier fallback | on, the default | n/a |
 | Agent spawn judge (`hooks/call_judge.py`, PreToolUse on Agent, so an override can lift it) | claude-sonnet-5-5, through `decision_watch.invoke_model` | model default: the call passes no effort |
 | prose judge (`hooks/prose_judge.py`, PreToolUse on Edit and Write; a model call only for a path with a `decisions` folder segment) | haiku, through `decision_watch.invoke_model` | xhigh |
@@ -173,7 +173,7 @@ started with no `cs-build:lane` tag is unseen; the
 tag is the coordinator's rule in `session-tiers`. An owner override lifts it; it is not one of the role and model guards
 that `owner-override` keeps beyond every override (owner, 2026-10-30 16:25 CDT, in chat to lane-effort-medium (session_013NEJL28Sky6HBLLehmziKH), pick a: liftable). `LANE_EFFORT` in `hooks/guard.py` is the one
 value; `lint/check_agent_models.py` fails when the lane row's effort cell does not start with it.
-The session rows that set an effort are the coordinator, triage, consultant, arbiter, lane and batch runner; separate sessions keep the model default. Not built: no hook or check starts a coordinator, triage, consultant or arbiter session at its row's model or effort; the starter picks them. Ruled out: `effortLevel` in user settings does not count for Opus
+The session rows that set an effort are the coordinator, triage, consultant, arbiter, lane and batch runner; separate sessions keep the model default. Lane effort is high in every lane (owner, 2026-12-05 17:46 CST, PR 4375). It supersedes the product, design and docs parts of `own-747-role-layout` (2026-11-13 13:51 CST); its guard-or-check high agrees. Ruled out: `effortLevel` in user settings does not count for Opus
 5.5, project settings and an environment's `CLAUDE_CODE_EFFORT_LEVEL` reach every tier, and a
 SessionStart hook reaches only Bash.
 
