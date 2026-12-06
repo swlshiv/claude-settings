@@ -320,7 +320,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        An override lifts it. (pr-create-session-link)
   records-page         deny. A `git commit` whose docs/records.md differs from the base's page.
                        A merge's own page at MERGE_HEAD passes: MERGE_HEAD is on the base's first-parent
-                       line, or the lane is stacked on a base that main has not merged.
+                       line, or the lane is stacked on a base that main has not merged. A commit that
+                       deletes the page passes only when the .gitignore that commit holds lists it.
                        (records-index-at-merge)
   conflict-markers     deny. A `git commit` that would hold a start, a lone mid and an end conflict marker
                        line in one file's added lines, read with `git diff --check`: the index, or the working
@@ -458,7 +459,7 @@ Other tools, in `judge` order:
                        (no `;`, `.` or `,` between) within 4 words before it. Prose with no span is not read. Any
                        role. An override lifts it. (brief-destructive-git)
   lane-effort-pin      deny. A `create_session` call tagged `cs-build:lane` whose `effort` field is not
-                       exactly `medium` (LANE_EFFORT), or whose prompt's first non-blank line does not
+                       exactly `high` (LANE_EFFORT), or whose prompt's first non-blank line does not
                        start `Grant: ` (LANE_GRANT_MARKER) with the owner's words after it: a letter or digit, and no `<`
                        (shared_names.grant_line_holds_words). The prompt is
                        the whole brief, the Grant line first. A lane tag is
