@@ -1,0 +1,1 @@
+- rekey-grant-lines-to-leases: `settings.json` autoMode.allow lines 111 and 114-116, and `.claude/CLAUDE.md` lines 27 and 31, still key on `cs-build:*` tags, not leases. Kept as is because they are owner grant lines and settings: the owner rules on the re-key, and the relay entries key on tags until then. Seen: 2026-12-06 x1
