@@ -39,8 +39,8 @@ second watcher on it exits at once. It lists that commit's runs with the ready w
 ends when its push run has completed or a job has failed. The rollup job (`all-jobs-passed`) is skipped on a push, so
 `settled` never ends this watch. It then calls the merge tool's `main_run_verdict` in this process and exits 2 with its
 line (`main run <sha9>: <outcome>. <detail>`) for every outcome but green, no verdict, carried and superseded, which exit
-0 with no output. The deadline wakes `main run <sha9>: unknown`. Cost: one REST read of the PR, the run list (twice at
-most), one status read and one view per push run, then the verdict's own reads (merge.py `main_run_verdict`). It reads no
+0 with no output. The deadline wakes `main run <sha9>: unknown`. Cost: one REST read of the PR, the run list (on the
+`pauses` schedule until a push run shows, then once more at once), one status read and one view per push run, then the verdict's own reads (merge.py `main_run_verdict`). It reads no
 job log itself. The process is the one a ready watch is.
 
 Seams: CI_WAKE_DEADLINE, the watch budget in seconds (default DEFAULT_DEADLINE, under the hook
