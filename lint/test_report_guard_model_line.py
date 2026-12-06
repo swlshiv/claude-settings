@@ -183,9 +183,9 @@ class TurnEndLineTests(ModelLineFixture):
 
 class SpawnTurnTests(ModelLineFixture):
     """The line is asked only on a turn that spawned an agent. A spawn's tool_result starts no turn, a task-notification
-    does, and a spawn by an agent (a sidechain) is no spawn of the session. Each refusal here is the main-session spawn that
-    main already refuses; main refuses every turn with a live hold, so these refusals pass on main as controls and the
-    mutant red run pins them (test-practices P3). The passes are red on main, which refuses them."""
+    does, and a spawn by an agent (a sidechain) is no spawn of the session. The refusals here are controls for the line's
+    gate: a mutant of the gate turns them red (test-practices P3). The passes say that no line is asked where no spawn ran
+    in the turn."""
 
     def test_a_haiku_hold_with_no_spawn_in_the_turn_asks_for_no_line(self):
         self.hold("s-model-line", "haiku")
