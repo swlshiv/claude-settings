@@ -1,0 +1,15 @@
+{
+ "id": "own-1009-b-lease-by-hand",
+ "at": "2026-12-06T01:10:08-06:00",
+ "title": "The roster's standing file stops being proof of a standing role; a standing session takes its lease by hand",
+ "ruling": "Owner, 01:10 CST Dec 6, saved on the waiting page as option b on item 1009 (how a standing session gets its role at start, once only a lease proves a role), read from the artifact comment thread: \"1009 b\". Option b as shown: no change to the start hook; the merge tool ignores the roster's standing file as proof, and a standing session grabs its lease as any session does. Cost shown with it: each standing session needs one more step before it can merge. Read from the page, not typed to triage. This changes ruling 942 (the start hook records the standing role from the roster, no network): the file no longer proves a role. Goes with rulings 992a and 993a (only a lease proves a role) and the owner's go on hats part 3b-1 (own-999-a-go-hats-3b1). Windows builds it in hats part 3b-1.",
+ "quote": "1009 b",
+ "source": "Owner, waiting page item 1009 (hats-3b1-standing-role-proof), saved 01:10 CST Dec 6 (artifact comment 4e3ef5f27be405f9).",
+ "status": "open",
+ "supersedes": [
+  {
+   "kind": "ruling",
+   "ref": "942: the start hook records the standing role from the roster with no network; the roster file stops proving a standing role"
+  }
+ ]
+}
