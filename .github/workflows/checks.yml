@@ -374,8 +374,30 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         uses: $/actions/claude-md-cites
 
-      - name: Silent undo fixture suite
+      # Four shards of one suite (SILENT_UNDO_SHARD=<i>/<n>, read by the suite's entry point), so no one step is the pool's tail.
+      # The value is step env: the guard refuses an inline VAR=value before a command.
+      - name: Silent undo fixture suite (shard 1 of 4)
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          SILENT_UNDO_SHARD: 1/4
+        run: python3 lint/test_check_silent_undo.py
+
+      - name: Silent undo fixture suite (shard 2 of 4)
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          SILENT_UNDO_SHARD: 2/4
+        run: python3 lint/test_check_silent_undo.py
+
+      - name: Silent undo fixture suite (shard 3 of 4)
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          SILENT_UNDO_SHARD: 3/4
+        run: python3 lint/test_check_silent_undo.py
+
+      - name: Silent undo fixture suite (shard 4 of 4)
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        env:
+          SILENT_UNDO_SHARD: 4/4
         run: python3 lint/test_check_silent_undo.py
 
       - name: Debt retire fixture suite

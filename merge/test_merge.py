@@ -27,6 +27,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
 sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this suite imports
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
+from shards import iter_tests, select_shard as select_named_shard, shard_loader  # noqa: E402  the one shard helper (testing/shards.py)
 from proc_fixture import stop_group, wait_for  # noqa: E402  the one home of the process helpers (testing/proc_fixture.py)
 from batch_history import expected_reason, folding_history, head_of, load_at, served_history  # noqa: E402  the batch-verdict fakes (testing/batch_history.py)
 sys.path.append(os.path.join(os.path.dirname(HERE), "skills", "roadmap"))  # append: no roadmap module shadows one this suite imports
@@ -76,10 +77,6 @@ def windows_slice(x):
     x._windows_slice = True
     return x
 
-def iter_tests(suite):
-    for t in suite:
-        yield from iter_tests(t) if isinstance(t, unittest.TestSuite) else [t]
-
 def select_tests(suite, mode):
     """"" keeps every test. "windows-slice" keeps the marked ones. Anything else, or an empty slice, stops the run."""
     if mode == "":
@@ -93,17 +90,8 @@ def select_tests(suite, mode):
     return unittest.TestSuite(keep)
 
 def select_shard(suite, value):
-    """"" keeps every test. "<i>/<n>" (1 <= i <= n) keeps every n-th test from index i-1. Anything else stops the run."""
-    if value == "":
-        return suite
-    m = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", value)
-    if not m or int(m.group(1)) > int(m.group(2)):
-        raise SystemExit(f"MERGE_SHARD={value!r}: want <i>/<n> with 1 <= i <= n. Nothing ran.")
-    i, n = int(m.group(1)), int(m.group(2))
-    keep = list(iter_tests(suite))[i - 1::n]
-    if not keep:
-        raise SystemExit(f"MERGE_SHARD={value!r}: this shard holds no test. Nothing ran.")
-    return unittest.TestSuite(keep)
+    """MERGE_SHARD's form of testing/shards.py select_shard: the variable's name is the only difference."""
+    return select_named_shard(suite, value, "MERGE_SHARD")
 
 def sh(cwd, *cmd):
     r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
@@ -11671,6 +11659,21 @@ class ShardSelector(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("MERGE_SHARD", r.stdout + r.stderr)
         self.assertNotIn("Ran ", r.stdout + r.stderr)
+
+    def test_a_shard_that_selects_no_test_refuses_and_runs_nothing(self):
+        class Two(unittest.TestCase):
+            def test_first(self):
+                pass
+
+            def test_second(self):
+                pass
+
+        two = unittest.defaultTestLoader.loadTestsFromTestCase(Two)
+        self.assertEqual(len(list(iter_tests(select_shard(two, "2/2")))), 1, "2/2 over two tests must keep one test")
+        with self.assertRaises(SystemExit) as cm:
+            select_shard(two, "3/3")
+        self.assertIn("MERGE_SHARD", str(cm.exception))
+        self.assertIn("holds no test", str(cm.exception))
 
 def workflow_text(name, *jobs):
     """A workflow file whose top-level name is `name`, with one job per id in `jobs`, one step each."""
@@ -35094,11 +35097,4 @@ if __name__ == "__main__":
         mutate_guard.MUTATIONS = []
         mutate_guard.mutate_shared.run_mutants = block
         sys.exit(mutate_guard.main())
-    class Slicer(unittest.TestLoader):
-        def loadTestsFromModule(self, *a, **k):
-            suite = select_shard(select_tests(super().loadTestsFromModule(*a, **k), os.environ.get("MERGE_TESTS", "")),
-                                 os.environ.get("MERGE_SHARD", ""))
-            if os.environ.get("MERGE_SHARD"):  # the count a reader sums across shards to see none dropped
-                print(f"MERGE_SHARD={os.environ['MERGE_SHARD']}: {suite.countTestCases()} tests run in this shard", file=sys.stderr)
-            return suite
-    unittest.main(testLoader=Slicer())
+    unittest.main(testLoader=shard_loader("MERGE_SHARD", lambda s: select_tests(s, os.environ.get("MERGE_TESTS", ""))))

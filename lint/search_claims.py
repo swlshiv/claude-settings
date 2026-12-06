@@ -31,6 +31,7 @@ import sys
 from collections import namedtuple
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # the layout module sits beside this file
+HOOKS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks")  # where guard_core lives; a caller puts it on sys.path
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
 from _transcript import result_text, tool_results, tool_uses
 
@@ -335,9 +336,23 @@ def _git_show_of_ref(segment, guard_core):
                for sub, args in guard_core.git_calls(segment))
 
 
+class _RawTokens(list):
+    """A segment's tokens plus `raw`: the same tokens with their quotes kept, index for index, so a reader can tell a
+    quoted `">"` (a word) from an unquoted `>` (a redirect). Only `_item_words` reads it."""
+    raw = None
+
+
 def _tokens(segment, guard_core):
-    tokens = guard_core.segment_tokens(segment) or segment.split()
-    return [t for i, t in enumerate(tokens) if not (i == 0 and re.fullmatch(r"\w+=\S*", t))] or tokens
+    tokens = guard_core.segment_tokens(segment)
+    if not tokens:
+        tokens = segment.split()
+        raw = None
+    else:
+        raw = guard_core.raw_tokens(segment, len(tokens))
+    keep = [i for i, t in enumerate(tokens) if not (i == 0 and re.fullmatch(r"\w+=\S*", t))] or range(len(tokens))
+    kept = _RawTokens(tokens[i] for i in keep)
+    kept.raw = [raw[i] for i in keep] if raw else None
+    return kept
 
 
 def _shell_searches(command):
@@ -454,6 +469,10 @@ IN_FLAG = "--in"  # item-search --in <path> <words>: search that file or folder 
 ITEM_LAST_RE = re.compile(r"^(?P<count>\d+) hits? in (?P<stores>.+?) for (?P<words>.+)$", re.M)
 PYTHON_NAME_RE = re.compile(r"(?:python[\d.]*|py)(?:\.exe)?$")
 PATH_SPLIT_RE = re.compile(r"[\\/]")
+# A redirect token: `2>&1`, `>f`, `2>>f`, `>&2`. With no target glued on (`>`, `2>`), the next token is the target.
+REDIRECT_RE = re.compile(r"\d*>>?(?P<target>.*)")
+# A tail count that keeps the printed last line: `-2`, `-n 2`, `-n2`. A zero count prints nothing.
+TAIL_COUNT_RE = re.compile(r"-n?(\d+)")
 
 
 def _item_words(tokens):
@@ -461,30 +480,51 @@ def _item_words(tokens):
     path, with a .cmd or .py ending, or after python."""
     if not tokens:
         return None
-    name, rest = PATH_SPLIT_RE.split(tokens[0].lower())[-1], tokens[1:]
+    # Each token beside its quotes-kept twin: only an unquoted `>` is a redirect, and a plain token list has no twin.
+    pairs = list(zip(tokens, getattr(tokens, "raw", None) or tokens))
+    name, rest = PATH_SPLIT_RE.split(tokens[0].lower())[-1], pairs[1:]
     if PYTHON_NAME_RE.fullmatch(name):
-        while rest and rest[0].startswith("-"):
+        while rest and rest[0][0].startswith("-"):
             rest = rest[1:]
         if not rest:
             return None
-        name, rest = PATH_SPLIT_RE.split(rest[0].lower())[-1], rest[1:]
+        name, rest = PATH_SPLIT_RE.split(rest[0][0].lower())[-1], rest[1:]
     if re.sub(r"\.(?:cmd|exe|py)$", "", name) != ITEM_TOOL:
         return None
     words, skip = [], False
-    for token in rest:
+    for token, raw in rest:
+        redirect = REDIRECT_RE.fullmatch(raw)
         if skip:
             skip = False
         elif token == IN_FLAG:
             skip = True  # the next token is a path, not a word
+        elif redirect:
+            skip = not redirect.group("target")  # a bare `>` or `2>` takes the next token as its target
         elif not token.startswith("-"):
             words.append(token)
     return words
 
 
+def _keeps_last_line(segments, ends, index):
+    """True when the output of segment `index` reaches the transcript with its last line intact: it is not piped, or it
+    pipes into a `tail` with a count of 1 or more whose own output is not piped on."""
+    if ends[index] != "|":
+        return True
+    if index + 1 >= len(segments) or ends[index + 1] == "|":
+        return False
+    import guard_core
+    tokens = _tokens(segments[index + 1].replace("\\", "/"), guard_core)
+    if not tokens or PATH_SPLIT_RE.split(tokens[0].lower())[-1] != "tail":
+        return False
+    arg = "".join(tokens[1:3]) if tokens[1:2] == ["-n"] else "".join(tokens[1:2])
+    count = TAIL_COUNT_RE.fullmatch(arg)
+    return bool(count) and int(count.group(1)) >= 1
+
+
 def _item_searches(command, text):
     """The Search of each item-search call in a shell `command` whose output is `text`. The printed last line of each call
     gives its count and its stores: a store that is the open sheet (or the ledger folder) covers the sheet. The calls and
-    the printed lines pair in order; a count that does not pair, or a call whose output goes into a pipe, backs nothing."""
+    the printed lines pair in order; a count that does not pair, or a call whose output goes into a pipe other than `tail -N`, backs nothing."""
     import guard_core  # the one quote-aware segment cutter
     ends = []
     segments = guard_core.split_segments(command, ends)
@@ -494,7 +534,7 @@ def _item_searches(command, text):
     for index, segment in enumerate(segments):
         words = _item_words(_tokens(segment.replace("\\", "/"), guard_core))
         if words is not None:
-            calls.append(None if ends[index] == "|" else words)
+            calls.append(words if _keeps_last_line(segments, ends, index) else None)
     printed = ITEM_LAST_RE.findall(text)
     if not calls or len(calls) != len(printed):
         return []
@@ -713,7 +753,8 @@ TODO_STORE = _kind_path("todo")
 DEFAULT_STORES = (_kind_path("decisions"), _kind_path("debts"), NOTES_STORE, TODO_STORE)
 REPO_STORES_FILE = ".claude/item-stores.txt"  # one repo-relative path per line; replaces DEFAULT_STORES when it exists
 USER_STORES_FILE = "item-stores.txt"  # in the config folder: one absolute path per line, added after the repo's stores
-STORE_SUFFIXES = (".md", ".txt")
+PRUNED_DIRS = (".git", "node_modules")  # folders a folder search does not enter
+BINARY_PROBE = 8192  # bytes read from a file head to look for a NUL; a file with one is binary and is not searched
 SHOWN_MAX = 40  # most hit lines printed; the last line still counts every hit  # time-pinned-ok: display only, the count line still counts every hit
 HIT_TEXT_MAX = 200  # time-pinned-ok: display only, cuts the printed text of a hit, the count line is unchanged
 Store = namedtuple("Store", "label path")  # label: what the stores line names; path: the file or folder to read
@@ -774,17 +815,35 @@ def item_stores(repo):
     return [s for s in stores if os.path.exists(s.path)]
 
 
+def _is_text(path):
+    """True when the file at `path` is text: no NUL byte in its first BINARY_PROBE bytes. A file that cannot be opened counts
+    as text, so the search reports it as unreadable instead of dropping it."""
+    try:
+        with open(path, "rb") as handle:
+            return b"\0" not in handle.read(BINARY_PROBE)
+    except OSError:
+        return True
+
+
 def _store_files(path, failed=None):
-    """The text files of one store: the file itself, or each .md and .txt file under the folder, in name order. A folder
-    that cannot be listed adds its path to the list `failed` (when given)."""
+    """The text files of one store: the file itself, or each regular text file under the folder (any suffix; PRUNED_DIRS
+    are not entered), in name order, whatever its size. A binary file (_is_text) is left out without a word. A folder that
+    cannot be listed adds its path to the list `failed` (when given)."""
     if os.path.isfile(path):
-        return [path]
+        return [path] if _is_text(path) else []
     found = []
     note = (lambda error: failed.append(error.filename or path)) if failed is not None else None
     for folder, dirs, names in os.walk(path, onerror=note):
-        dirs.sort()
-        found += [os.path.join(folder, n) for n in sorted(names) if n.lower().endswith(STORE_SUFFIXES)]
+        dirs[:] = sorted(d for d in dirs if d not in PRUNED_DIRS)
+        found += [full for full in (os.path.join(folder, n) for n in sorted(names)) if os.path.isfile(full) and _is_text(full)]
     return found
+
+
+def _shown_path(path, repo):
+    """`path` as a hit line prints it: relative to `repo` when it is under it, else absolute."""
+    full = os.path.abspath(path)
+    prefix = os.path.abspath(repo).rstrip("\\/") + os.sep
+    return (os.path.relpath(full, repo) if full.startswith(prefix) else full).replace("\\", "/")
 
 
 def _word_pattern(word):
@@ -803,14 +862,12 @@ def search_stores(words, stores, repo, unreadable=None):
     """(hits, total) of a search: `hits` is up to SHOWN_MAX lines `path:line: text` of each line that holds a form of every
     word of `words`, case ignored, in the order of the stores; `total` counts every hit. A file or folder that cannot be
     read adds (its store, its path) to the list `unreadable` (when given): the caller drops that store from the stores
-    line, since the search did not cover it."""
+    line, since the search did not cover it. Each file is read line by line, so a file of any size is searched."""
     patterns = [_word_pattern(w) for w in words]
     shown, total = [], 0
-    prefix = os.path.abspath(repo).rstrip("\\/") + os.sep
 
     def shown_of(path):
-        full = os.path.abspath(path)
-        return (os.path.relpath(full, repo) if full.startswith(prefix) else full).replace("\\", "/")
+        return _shown_path(path, repo)
 
     for store in stores:
         failed = []
@@ -821,16 +878,14 @@ def search_stores(words, stores, repo, unreadable=None):
             shown_path = shown_of(path)
             try:
                 with open(path, encoding="utf-8", errors="replace") as handle:
-                    lines = handle.read().splitlines()
+                    for number, line in enumerate(handle, 1):
+                        if all(p.search(line) for p in patterns):
+                            total += 1
+                            if len(shown) < SHOWN_MAX:
+                                shown.append("%s:%d: %s" % (shown_path, number, line.strip()[:HIT_TEXT_MAX]))
             except OSError:
                 if unreadable is not None:
                     unreadable.append((store, shown_path))
-                continue
-            for number, line in enumerate(lines, 1):
-                if all(p.search(line) for p in patterns):
-                    total += 1
-                    if len(shown) < SHOWN_MAX:
-                        shown.append("%s:%d: %s" % (shown_path, number, line.strip()[:HIT_TEXT_MAX]))
     return shown, total
 
 
@@ -856,8 +911,9 @@ def main(argv):
     <words>`. Each `--in` path (a file or a folder) is searched after the stores and named in the stores line, so a
     session with no stores file can name the file it needs. A path that does not exist prints `absent: <path>`, and a store
     with a file that cannot be read prints `unreadable: <path>`; both are left out of the stores line: it was not read, so no
-    count covers it. Exit 0 on hits and on none, so the exit code never
-    tells one from the other; 2 for a call with no word or with no store at all."""
+    count covers it. So is a path that holds no text file to read: a file with a NUL byte near its start is binary and is
+    skipped quietly, and a folder walk does not enter PRUNED_DIRS. A text file of any size is searched line by line.
+    Exit 0 on hits and on none, so the exit code never tells one from the other; 2 for a call with no word or with no store at all."""
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -876,7 +932,9 @@ def main(argv):
         if not os.path.exists(path):
             print("absent: %s" % given.replace("\\", "/"))
         elif not any(os.path.normcase(os.path.abspath(s.path)) == os.path.normcase(path) for s in stores):
-            stores.append(Store(given.replace("\\", "/"), path))
+            unlisted = []
+            if _store_files(path, unlisted) or unlisted:  # no file read and none failed: leave it out of the stores line
+                stores.append(Store(given.replace("\\", "/"), path))
     if not stores:
         print("item-search: no store of %s exists (looked for %s and the stores files)" % (repo, ", ".join(DEFAULT_STORES)),
               file=sys.stderr)
@@ -889,7 +947,7 @@ def main(argv):
         print("unreadable: %s" % path)
     if total > len(shown):
         print("(%d more hits not shown)" % (total - len(shown)))
-    dropped = {store.path for store, _ in failed}
+    dropped = {store.path for store, _ in failed}  # a store with a file not read is not covered by a count
     stores = [s for s in stores if s.path not in dropped]
     if not stores:
         print("item-search: no store could be read, so no count covers any", file=sys.stderr)

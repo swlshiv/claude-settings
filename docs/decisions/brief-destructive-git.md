@@ -2,7 +2,7 @@
 
 ## The ruling
 
-Rule `brief-destructive-git` in `hooks/guard.py` refuses an Agent, Task or Workflow spawn to a writing role whose brief orders a working-tree discard (rule `shared-trees-no-destructive-git`). Its home is `brief_destructive_hit`, called at step 9e2, after the brief-claim check at step 9e. Layer: the coordinator's lane brief, 2026-11-08 CST.
+Rule `brief-destructive-git` in `hooks/guard.py` refuses an Agent, Task or Workflow spawn to a writing role whose brief orders a working-tree discard (rule `shared-trees-no-destructive-git`). Its home is `brief_destructive_hit`, called from `spawn_brief_hits` in `hooks/guard.py` after the brief-claim check and the prior-work check; `judge` at step 9e refuses on the first hit. Layer: the coordinator's lane brief, 2026-11-08 CST.
 
 - The mistake: a lane's brief ordered an agent to run `git reset --hard` (lane reviewed-sends-back). No guard read a brief for destructive git.
 - The harm: the agent obeys in a shared tree and loses another session's uncommitted work, or stalls on the shell guard's refusal and works around it.
