@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T22:17:04-06:00",
+  "id": "page-writer-install-sync-gap",
+  "title": "Every repo's page writer gets new page rules and stays in sync, with no install left far behind stable",
+  "why": "Home Triage, relayed by the Sim Manager, owner asked 22:11 CST Dec 5: Home's claude-settings install ran about 500 commits behind stable until about 15:44 Dec 5. How does every repo's page writer get new page rules and stay in sync?",
+  "source": "Sim Manager relay 22:16 CST Dec 5 (not rechecked here).",
+  "note": "Facts the relay gives: a UserPromptSubmit hook refreshes the live pin (\"pin refreshed: was 16 commits behind origin/stable\"); SessionStart says when a waiting page is behind main's page.html. Open: why the install sat about 500 behind until 15:44, and whether a writer session that never gets a prompt is a gap. Not checked yet; first step is to read the pin refresh code and its log. Related: step:start-hook-page-link-per-account. Not started."
+}

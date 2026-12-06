@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T22:17:04-06:00",
+  "id": "triage-take-registers-page-link",
+  "title": "Taking the triage lease, or the first writer wake after an account change, registers this account's page link when it is missing",
+  "why": "Owner, 22:13 CST Dec 5, relayed by the Mac lane word for word: \"why is it that whoever takes the triage lease not immediately take the action of ensuring the artifact is up to date of wherever that account's aritfact link is?\"",
+  "source": "Mac lane relay 22:16 CST Dec 5.",
+  "note": "Mac lane's read, mine agrees: the recipe is prose only (skill waiting-page reference/copies-and-accounts.md lines 68-69; repo-pages.md step 4, `layout.py set-waiting-page <repo root> <url> <label>`). No hook or check at `lease take triage` compares the registry with the session's account, and a session has no automatic way to learn its account label. Registry file .claude/layout-extras.json holds one link, the old one, labelled current (lines 3 and 44). Ask: at the take or the first writer wake, check the registry for a link for this account; register it by a PR when missing, or refuse the writer wake until it is. Draft PR 4384 (head b9dcdccde7, held) registers the new URL once. Related: step:start-hook-page-link-per-account (the reader), step:layout-extras-queue-link-stale, step:page-writer-vs-triage-glossary (decides whose duty it is). Not started."
+}

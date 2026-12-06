@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T22:17:04-06:00",
+  "id": "judge-source-not-shown-unknown",
+  "title": "A line the merge prose judge was shown no source for reads unknown, and a large PR gets every line judged",
+  "why": "Owner gripe, 22:07 CST Dec 5, relayed by Mailaudit Coordinator through the Sim Manager, about the judge on mailaudit PR 451 (merged 06fd02f80): it printed \"UNKNOWN: 135 lines not judged (135 no readable verdict)\", and about 25 lines came out unbacked because the judge was shown no excerpt (src/app.jsx \"skipped for size\", mockup HTML \"not shown\"). His point: the judge reads too little to check a large PR, and unbacked is not a finding when no source was supplied.",
+  "source": "Sim Manager relay 22:16 CST Dec 5 (the owner's gripe as relayed, not seen here).",
+  "note": "Ask, three parts: (1) a line whose source was not shown reads `unknown: source not shown (<why>)`, never unbacked; (2) a large PR gets every line judged, by more judge calls or by reading the needed excerpts, not 135 lines with no readable verdict; (3) a test with a big-PR fixture that shows (1) and (2). Prior-work check 22:17 CST: step judge-no-readable-verdict (todo/ready) owns the no-readable-verdict cause only; near it prose-judge-exception-count, judge-sees-named-code, prose-judge-call-cap and judge-flags-pr4382 (a different gripe). None covers the not-shown label or the big-PR fixture. Mailaudit queues its own two stale lines (.claude/rules/screens.md:68, docs/decisions/native-build-lanes.md:184). Not started."
+}

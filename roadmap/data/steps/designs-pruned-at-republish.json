@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T22:17:04-06:00",
+  "id": "designs-pruned-at-republish",
+  "title": "The page writer's republish drops mockups that no open card names",
+  "why": "Home Triage, relayed by the Sim Manager, owner asked 22:11 CST Dec 5: skill waiting-page designs.md says a mockup leaves the page when its question closes and the page is next republished, but stale_pages.py --write and splice.carry keep designData byte for byte, and no tool removes closed cards' designs. Measured in home today: 10.7 MB of the 16 MB page cap was designData no open card used; they pruned by hand to fit 44 cards.",
+  "source": "Sim Manager relay 22:16 CST Dec 5 (measure is Home Triage's, not rechecked).",
+  "note": "Ask: a prune step in the writer's republish that drops designs no open card names (git keeps the copy in waiting/page/designData.json), plus a test. Near: P8 of triage's own handoff, the export empties the copy's designData when the new page has none. Not started."
+}

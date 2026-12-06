@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T22:17:04-06:00",
+  "id": "status-tab-stale-on-step-write",
+  "title": "The Status tab is rebuilt, or flagged stale, when a roadmap step is written",
+  "why": "Home Triage, relayed by the Sim Manager, owner asked 22:11 CST Dec 5: the Status tab was not rebuilt when a roadmap step changed; it sat stale for 2 hours until the owner asked.",
+  "source": "Sim Manager relay 22:16 CST Dec 5 (not rechecked).",
+  "note": "Ask: rebuild, or flag stale, at the step write. Near: step status-tab-three-lists (the new Status tab, built by the Sim Manager) and fb-1825-1. The writer today splices the roadmap block only when the writer runs build.py and splice.py by hand. Not started."
+}
