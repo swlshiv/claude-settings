@@ -462,6 +462,7 @@ RUNNER_UNSET = {"GH_TOKEN", "GITHUB_TOKEN", "ZIZMOR_PATHS"}  # absent from a run
 # so a step that runs ci-job on its own fixture repo reads that repo's HEAD.
 HEAD_SHA_ENV = "CI_JOB_HEAD_SHA"
 KNOWN_ACTION = re.compile(r"(?:\S*/)?actions/(ste-lint|code-check|zizmor)(?:@\S*)?")
+REMOTE_RUN_ACTIONS = ("claude-md-cites", "silent-undo")  # the only remote claude-settings actions --lint runs; any other remote one (all-jobs-passed, push-skip, stable-mover, ci-done-comment) stays not run
 SHA_PIN = pin_regex(("code-check", "zizmor"))  # a uses: pinned to a commit of this repo's action
 LOCAL_ACTION = re.compile(r"[$.]/actions/\S+")  # this repo's own action: a check --lint should run
 CODE_CHECK = os.path.join("actions", "code-check", "code_check.py")  # under a checkout of this repo
@@ -703,7 +704,7 @@ def plan(step, pr, values, top, lint=False, pinned=False):
 
 
 ACTION_FOLDER = re.compile(r"[$.]/(actions/[\w-]+)")  # a local uses: this runner can read: one folder directly under actions/
-CLAUDE_FOLDER = re.compile(r"[\w.-]+/claude-settings/(actions/[\w-]+)@\S+")  # a remote uses: of claude-settings that this runner can read: the same folder form
+CLAUDE_FOLDER = re.compile(r"[\w.-]+/claude-settings/(actions/(?:%s))@\S+" % "|".join(map(re.escape, REMOTE_RUN_ACTIONS)))  # a remote uses: of a REMOTE_RUN_ACTIONS action: the same folder form
 ACTION_PATH = re.compile(r'"\$\{\{\s*github\.action_path\s*\}\}([^"\s$`]*)"|\$\{\{\s*github\.action_path\s*\}\}')  # the quoted token, rest of path in group 1, or the bare one
 
 
