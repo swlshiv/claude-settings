@@ -11660,6 +11660,21 @@ class ShardSelector(unittest.TestCase):
         self.assertIn("MERGE_SHARD", r.stdout + r.stderr)
         self.assertNotIn("Ran ", r.stdout + r.stderr)
 
+    def test_a_shard_that_selects_no_test_refuses_and_runs_nothing(self):
+        class Two(unittest.TestCase):
+            def test_first(self):
+                pass
+
+            def test_second(self):
+                pass
+
+        two = unittest.defaultTestLoader.loadTestsFromTestCase(Two)
+        self.assertEqual(len(list(iter_tests(select_shard(two, "2/2")))), 1, "2/2 over two tests must keep one test")
+        with self.assertRaises(SystemExit) as cm:
+            select_shard(two, "3/3")
+        self.assertIn("MERGE_SHARD", str(cm.exception))
+        self.assertIn("holds no test", str(cm.exception))
+
 def workflow_text(name, *jobs):
     """A workflow file whose top-level name is `name`, with one job per id in `jobs`, one step each."""
     lines = [f"name: {name}", "on: push", "jobs:"]
