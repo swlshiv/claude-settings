@@ -1,6 +1,6 @@
 {
   "added": "2026-12-05T22:37:00-06:00",
-  "context": "Goal: a mockup move is not blocked by alerts on code that never ships.\nProblem (rule): GitHub code scanning (CodeQL) re-reported 100 alerts in mailaudit PR 453, mostly cross-site scripting (js/xss) in throwaway mockups, and you said that blocks the mockup move. You did not know code scanning did this. No record in this repo says how repos treat it.\nBased on (read): GitHub's docs, read by a research agent at 22:36 CST (not confirmed first-hand here): a CodeQL config file can exclude paths, with `paths-ignore` in advanced setup, and default setup accepts a config file too through the `github-codeql-config-file` repository property (which keys it honours is unconfirmed); excluded paths apply to analysis that needs no build, which covers JavaScript and Python; a merge-blocking rule, if a repo set one, counts only alerts on lines the PR changes. This repo's code scanning is on default setup (measured today: languages actions, javascript, python; weekly).\nBased on (notes): the Sim Manager's belief that default setup cannot exclude paths is partly wrong on the docs' word; unconfirmed here.\nDeparts from: main has no record on code scanning \u2014 adds one that every repo follows.\nWaiting on: mailaudit's mockup move waits on this. Also linked, 23:14 CST Dec 5 (Sim Manager): this repo's Status tab PR 4396 is blocked by a red CodeQL check, 7 alerts (1 high js/xss-through-dom at skills/waiting-page/page.html, 6 medium js/bad-code-sanitization in tests/page.test.mjs), all already open on main at shifted lines; CodeQL counts them as new because the lines moved. Triage's reading, not rechecked: these are not mockups, so option a (skip the design folder) would not clear them; the six test-file alerts fit option b's reason (used in tests); the one page.html alert is on a page that ships. The Sim Manager asks you in its chat; PR 4384 waits behind 4396.\nYour saved answer, Dec 05 23:09 CST: none of these. Your note: \"i more so dont even know what was scanned and flaggefd like what i did in just an image that flags some security thing etc?\" (kept here when triage reopened this item at your word on item 1013; the saved record is in the waiting copy in git).",
+  "context": "Goal: a mockup move is not blocked by alerts on code that never ships, and shipped code keeps its scan.\nProblem (rule): you doubted the alerts were really a problem and proposed a one-time clean up, prose guidance for designers, cheap lints and a path ignore for mockups. The audit (sonnet agent, 13:36 CST) read it per repo. It holds in claude-settings and banchi and fails in mailaudit: its Pages site serves docs/ (a mockup under docs/design-churn returns 200), on the same origin as the app's token (src/entry.jsx:304, :329). Open alerts on main: claude-settings 45 (12 in docs/design, 2 in docs/plans/3d-browser-dummy, 4 on shipped pages, 27 in tools and tests), mailaudit 118 (115 under docs/design-churn, 2 in docs/design/orders-extension, 1 in check-docs.mjs; none in src/, index.html, worker/, extension/ or native/), banchi 12. Earlier I said PR 453 had 118; wrong, 118 is main's total. All claude-settings alerts date from the first scan of Nov 27, so they are a one-time backlog. GitHub did not block either PR: the block is our merge tool, which counts every check on the head (merge/merge.py:2222-2224). No prose rule for designers mentions innerHTML or the URL hash; the designer rule even requires hash deep links. A plain innerHTML grep is too noisy to lint (153 of 165 mailaudit mockups).\nBased on (read): audit agent abeeb21b1aeda9282 (Explore, sonnet), 13:36 CST, with file:line in its report; GitHub docs for the config-file property. Whether default setup honours paths-ignore is unknown. Not re-read by me.\nBased on (ruling): your 13:28 CST Dec 6 ruling own-1001-none-cleanup-prose-lints.\nLinked: PR 4396 (the Status tab) is blocked by 7 CodeQL alerts (1 high at skills/waiting-page/page.html, 6 in tests/page.test.mjs). They are not mockups, so a mockup path ignore does not clear them; the six test alerts fit option b's reason. PR 4384 waits behind it.\nDeparts from: main has no record on code scanning and the merge tool counts every alert as red \u2014 option d adds a record, a designer prose rule, lints and a path ignore for design folders.\nWaiting on: mailaudit's mockup move and PR 4396 wait on this; I route the first act to mailaudit's coordinator after your word.\nYour saved answers: 13:28 CST Dec 6 (none of these, the combined route above); 23:09 CST Dec 5 (none of these, you did not know what was scanned).",
   "home": "new record code-scanning-non-shipped",
   "kind": "decision",
   "n": 1001,
@@ -28,14 +28,22 @@
       "key": "c",
       "label": "Fix the alerted code in the mockups",
       "lose": "Work spent on code that never ships; mailaudit would carry 100 edits."
+    },
+    {
+      "gain": "The alerts stop recurring and shipped code keeps its scan; claude-settings and banchi need no new gate loosening, and nothing ships from a throwaway mockup.",
+      "how": "In order: (1) mailaudit stops serving docs/ on its Pages site, since its mockups load on the same origin as the app's token; (2) a one-time clean up of the 115 mockup alerts in mailaudit and the 12 in claude-settings; (3) a prose rule for designers who write HTML (text goes in with textContent; a value read from the URL hash only picks from a fixed list; no object key or function name comes from it); (4) cheap lints aimed at the rule ids that fire in mockups; (5) the path ignore for design folders, set through a repository property, proven by one scan that shipped paths (src/, index.html, app/, skills/waiting-page/page.html) are still scanned.",
+      "id": "cleanup-prose-lints-path-ignore",
+      "key": "d",
+      "label": "Your combined route: a one-time clean up, a designer prose rule, cheap lints, and a path ignore for mockups once shipped code is proven scanned",
+      "lose": "Several acts, and three need your settings access: the mailaudit Pages change, the org property for a CodeQL config file, and (only if you want it) an ignoreChecks entry for CodeQL in .github/stamp.json, which loosens a gate. Whether default setup honours paths-ignore is unknown; whether the prose rule clears the alerts is unmeasured."
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
   "rank": 5,
-  "recommended": "a",
+  "recommended": "d",
   "ref": "Mailaudit page item 164 (22:25 CST Dec 5), relayed by the Sim Manager; mailaudit PR 453; decision mockup-home (the design folder constant)",
-  "replied": "2026-12-06T13:29:30-06:00",
-  "reply": "Your answer (13:28 CST): a one-time clean up, prose-only guidance for designers who write HTML, and extremely cheap lints; you doubt the alerts were really a problem; and a path ignore for mockups is good if the real design code that ships still gets the proper security scans. Two audit agents (sonnet) are reading the repos now: what is shipped versus a throwaway mockup in each repo, how scanning is set up and whether a default setup can ignore a path at all, the alert counts by path, whether any alert blocked a merge, which prose rules for designers exist, and which rule ids a cheap lint could target. I bring that here and rewrite this item around your combined route.",
+  "replied": "2026-12-06T13:44:11-06:00",
+  "reply": "Your 13:28 CST route, read per repo (audit, 13:36 CST). It becomes option d; I recommend it.\nWhat I need from you (each is a settings act I cannot do): (1) stop mailaudit serving docs/ (a _config.yml exclude is the smallest step; whether it works is unverified); (2) set the org property github-codeql-config-file once, then one scan to prove default setup honours paths-ignore; (3) only if you want it, add merge.ignoreChecks for CodeQL in .github/stamp.json with a reason; this loosens a gate and is not the same act as the path ignore.\nStill open: the 2 alerts in docs/plans/3d-browser-dummy (outside docs/design) and the 4 on shipped pages need their own call; child repos degen, q_max, ios-adblock and joyous have code scanning off (HTTP 403), so none of this applies there.\nUnmeasured: whether the prose rule clears the alerts; whether mailaudit's neutral CodeQL check reads red in our tool.",
   "repo": "swlshiv/claude-settings",
   "short": "Code scanning on mockups",
   "shown": [
@@ -53,9 +61,14 @@
       "id": "scan-fix-the-code",
       "key": "c",
       "label": "Fix the alerted code in the mockups"
+    },
+    {
+      "id": "cleanup-prose-lints-path-ignore",
+      "key": "d",
+      "label": "Your combined route: a one-time clean up, a designer prose rule, cheap lints, and a path ignore for mockups once shipped code is proven scanned"
     }
   ],
   "status": "open",
   "title": "How should every repo treat GitHub code scanning alerts on mockups and other pages that never ship?",
-  "why": "The folder is a named constant, so one config line covers every mockup, and nothing that ships lives there."
+  "why": "It is your own route, and the audit found it fits claude-settings and banchi; mailaudit needs its Pages exposure closed first or a path ignore would hide a real problem."
 }

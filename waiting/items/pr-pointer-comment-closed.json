@@ -1,6 +1,6 @@
 {
   "added": "2026-12-06T12:59:20-06:00",
-  "context": "Goal: a reader who opens a closed, superseded PR finds the PR that replaced it.\nProblem (cannot undo): a comment on GitHub is public to the repo's readers and notifies anyone watching the PR; a deleted comment may still be seen in notification mail. It writes to GitHub, so it needs your word.\nBased on (notes): mailaudit's proposal, not yet answered by you: superseded PRs get a label plus a one-line pointer comment; wrapped and dead-end PRs get a label only; live PRs are left alone. Mailaudit counts 18 superseded.\nBased on (ruling): your Dec 2 08:52 CST ruling (question 37) keeps GitHub labels unwritten; item 1005 asks whether to reopen it. Nothing has been written to GitHub.\nDeparts from: main has no rule for comments on closed PRs \u2014 option a lets a session write one pointer line on each superseded PR once the tag decision (item 1018) is filed.\nWaiting on: nothing stopped now; Mailaudit Triage tags files only until you answer, and I tell it your pick.\nGrouped with items 1005 and 1018: one rule for tagging pull requests in every repo.",
+  "context": "Goal: tagging closed pull requests lands once, for every repo, so a reader can find lost work, from the existing rulings and PRs and not from mailaudit's pitch.\nProblem (rule): you asked me to check every tagging ruling and PR in every state first, find the gaps, and then ask educated questions. The audit (sonnet agent, 13:36 CST) found: the rule is already built in claude-settings (decision pr-ledger; PR 4152; status labels wrapped, superseded, dead-end, unknown) but its write gate is shut (STATUS_WRITE_OPEN=False, merge.py:8177) and 0 of 4438 PRs carry a status label. Mailaudit's four words are three existing ones plus `live`, and `live` breaks the rule (open and merged PRs carry no status, pr-ledger.md:129-134). Windows' `lost` has no definition. The date floor has three values (question 37: Nov 14; your 'one month': Nov 6; a tool constant). The status label derives from a pointer comment, and mailaudit's pointer looks proposed, not posted, so its 26 wrapped and 17 dead-end PRs would read unknown. Three steps are stale (status-labels, pr-type-label-backfill, close-superseded-prs). Child-repo prose for degen, joyous, banchi, q_max, home and ios-adblock was not read.\nBased on (ruling): decision pr-ledger (questions 36 to 38: no label from idle time; PRs closed before Nov 14 stay unknown; a draft with no hold label shows no label), your 13:28 CST Dec 6 rulings own-1018-a-one-home-pr-tagging and own-1019-research-tagging-first, and own-1005-none-haiku-tags-prs-windows.\nBased on (read): an audit agent's read of origin/main, origin/roadmap and PRs by number, 13:36 CST; REST counts: 4438 PRs, 2737 merged, 1625 closed unmerged, 76 open. Not re-read by me.\nThe eight questions and my lean on each (the reply holds them in full): 1 what a tag is for; 2 where the truth lives; 3 whether open and merged PRs get a status; 4 which words; 5 which date floor; 6 who may write to a closed PR; 7 what a tag changes; 8 who keeps it true.\nDeparts from: main's built tagging has the write gate shut, no PR carries a label and `live` conflicts with its rule \u2014 option c sets one concept for every repo: its purpose, its truth, its words, its floor and its writers.\nWaiting on: nothing stopped now; Mailaudit Triage keeps to tag files only and I tell it your pick; item 1005 waits for this answer.\nGrouped with items 1005 and 1018: one rule for tagging pull requests in every repo.",
   "group": "pr-tagging-one-rule",
   "home": "step ledger-tag-prs-haiku-sets-of-100",
   "kind": "decision",
@@ -12,7 +12,8 @@
       "id": "pointer-on-superseded-only",
       "key": "a",
       "label": "Allow one pointer line on each closed superseded PR, naming the replacing PR",
-      "lose": "Public writes you cannot take back, and each one notifies watchers; it also needs the label-writing gate from item 1005 settled for the labels that go with it."
+      "lose": "Public writes you cannot take back, and each one notifies watchers; it also needs the label-writing gate from item 1005 settled for the labels that go with it.",
+      "note": "Now means: your question 6 below. Option c settles it with the rest."
     },
     {
       "gain": "Nothing public is written beyond the labels you allow; nothing to undo.",
@@ -20,15 +21,24 @@
       "id": "no-comments-labels-only",
       "key": "b",
       "label": "Allow no comments; tag with labels or files only",
-      "lose": "A reader on the closed PR on GitHub gets no pointer; they must open the tag file."
+      "lose": "A reader on the closed PR on GitHub gets no pointer; they must open the tag file.",
+      "note": "Now means: your question 6 below. Option c settles it with the rest."
+    },
+    {
+      "gain": "The concept lands once for every repo from the research, not from mailaudit's pitch; items 1005 and 1018 follow from it.",
+      "how": "A record-writer pull request files one decision in claude-settings: what a tag is for, where the truth lives, which PRs carry a status, the words, the date floor, who may write to a closed PR, what a tag changes and who keeps it true. Each repo cites it. Mailaudit Triage re-maps its 74 PRs to the words; nothing is written to GitHub.",
+      "id": "take-triage-leans-on-eight-questions",
+      "key": "c",
+      "label": "Take triage's leans on the eight tagging questions below and file one decision for every repo",
+      "lose": "Eight leans taken at once on an audit I have not re-read; a wrong lean means a rewritten decision. Say 'c except question N' to change one."
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
   "rank": 3,
-  "recommended": "a",
+  "recommended": "c",
   "ref": "Mailaudit Triage's proposal through the Sim Manager, 12:53 CST Dec 6; item 1018; item 1005",
-  "replied": "2026-12-06T13:29:30-06:00",
-  "reply": "You asked me to first check all the prose rulings on PR tagging and the PRs of every state (open, draft, closed, merged) on this concept, find the gaps, and then ask you more educated plan questions so tagging lands for all repos, not just mailaudit's pitch. An audit agent (sonnet) is reading the rulings, decisions, steps and PRs of every state now. I bring you its gaps and better questions here and rewrite this item. Nothing is written to GitHub meanwhile.",
+  "replied": "2026-12-06T13:44:11-06:00",
+  "reply": "Research done (13:36 CST); the questions and my lean on each. Answer 'c' to take them all, 'c except N' to change one, or write your own.\n1. What is a tag for? Your goal on 1005 is lost work. Lean: yes, a tag answers 'does this closed PR hold work no other PR carries?'; nothing else.\n2. Where does the truth live: the pointer comment, a tag file on the record branch, or the GitHub label? Today the label derives from the pointer (merge.py:6570). Lean: the tag file is the truth for the backfill (Windows' plan: no GitHub writes); labels stay unwritten until you open the gate (question 37).\n3. Do open and merged PRs get a status? The built rule says no (pr-ledger.md:129-134), so mailaudit's `live` is not a status (its 13 rows are open PRs, and 3 have since changed state). Lean: keep the rule.\n4. Which words? Keep wrapped, superseded, dead-end, unknown. Lean: add `lost` only if question 1 is yes (closed, unmerged, work no other PR carries); drop `live`; stop using replaced, duplicate and wontfix as statuses.\n5. Which floor: Nov 14 (156 closed-unmerged PRs by creation date), Nov 6 (1510), or each repo's own? Lean: your one month, Nov 6, in tag files of 100, newest first. Windows' plan says about 991 merged; REST says 1571.\n6. Who may write to a closed PR? Lean: no GitHub writes except the tool's own pointer at close (already ruled); the pointer-on-superseded of options a and b waits until you open the gate. Mailaudit has 18 superseded rows.\n7. What does a tag change? Today nothing (a test pins that no status label holds a PR). Lean: nothing runs on a tag, but a `lost` row feeds step bulk-close-needs-ledger (71 PRs were bulk-closed Nov 12 to 13 and 35 had no comment).\n8. Who keeps a tag true? Lean: each tag file row carries its read date and the PR's state at that read; a reopened PR drops its closed word on the next read.\nNot read: child-repo prose for degen, joyous, banchi, q_max, home and ios-adblock (I can send an Explore with add_repo). Nothing is written to GitHub meanwhile.",
   "repo": "swlshiv/claude-settings",
   "short": "Pointer on closed PR",
   "shown": [
@@ -41,9 +51,14 @@
       "id": "no-comments-labels-only",
       "key": "b",
       "label": "Allow no comments; tag with labels or files only"
+    },
+    {
+      "id": "take-triage-leans-on-eight-questions",
+      "key": "c",
+      "label": "Take triage's leans on the eight tagging questions below and file one decision for every repo"
     }
   ],
   "status": "open",
   "title": "May a session write a one-line pointer comment on a closed superseded PR, to name the PR that replaced it?",
-  "why": "It is the one case where a reader loses the trail without a pointer, and it is one line on 18 PRs; it waits for your word."
+  "why": "The research found the words mostly exist already and the write gate is shut; one answer on the eight questions settles it for every repo."
 }
