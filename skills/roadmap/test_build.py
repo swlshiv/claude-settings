@@ -7118,6 +7118,37 @@ class IdleLanes(UpkeepFixture):
         self.assertEqual(count, 0, "the older trailer time released a lane whose pull merged 60 s ago: %r" % (entries,))
         self.assert_held(self.line_for(entries, "session_a"), "session_a")
 
+    def check_path(self, heads, landed_seconds_ago):
+        """build.lanes_to_check (the check-this-lane path) for lane session_a on step c1: c1 is done and on main, its newest
+        landing `landed_seconds_ago` before the build's clock, and `heads` are the head refs with an open pull. -> the lines."""
+        steps = {"c1": {"status": "done", "order": 1, "lane": "session_a"}}
+        raw = {"readAt": self.FIXED_NOW, "sessions": [self.lane("session_a", "c1")]}
+        landed_at = {"c1": (self.now() - datetime.timedelta(seconds=landed_seconds_ago)).timestamp()}
+        return build.lanes_to_check(steps, ["c1"], "", raw, {"c1"}, lambda: set(heads), landed_at=landed_at)
+
+    def test_a_lane_with_an_open_pull_on_its_head_inside_the_budget_prints_no_check_line(self):
+        # A lane still working prints no line on the check path. Its newest landing is 5 min old, inside the budget, and an open
+        # pull is on its head. lanes_to_check runs the window hold before the pull test, so it prints a hold line here.
+        self.fixed_now()
+        lines = self.check_path(["lane/c1"], landed_seconds_ago=300)
+        self.assertEqual(lines, [], "a lane still working, with an open pull on its head and a merge inside the watch budget, "
+                                    "prints a line on the check path: %r" % (lines,))
+
+    def test_a_lane_with_no_open_pull_inside_the_budget_is_held_on_the_check_path(self):
+        # The control beside the red case: the same lane and merge with no open pull prints its window hold, so the empty list
+        # above is the pull's doing, not a lane the path skips.
+        self.fixed_now()
+        lines = self.check_path([], landed_seconds_ago=300)
+        release = (self.now() - datetime.timedelta(seconds=300) + datetime.timedelta(seconds=self.BUDGET)).strftime("%H:%M:%SZ")
+        self.assertEqual(lines, ["hold (merge still inside the CI wake watch window until %s; lane session_a)" % release],
+                         "the check path does not hold a lane whose merge is inside the budget: %r" % (lines,))
+
+    def test_a_lane_with_an_open_pull_past_the_budget_prints_no_check_line(self):
+        # The control for the pull alone: the same lane and open pull, merged an hour ago, prints no line on the check path today.
+        self.fixed_now()
+        lines = self.check_path(["lane/c1"], landed_seconds_ago=3600)
+        self.assertEqual(lines, [], "a lane with an open pull on its head prints a line on the check path: %r" % (lines,))
+
 
 class SharedTagNames(unittest.TestCase):
     """The roadmap's tag names have one home, hooks/shared_names.py. build reads the very objects, so a
