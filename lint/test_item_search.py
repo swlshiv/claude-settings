@@ -9,7 +9,8 @@ The contract these cases assume (the builder matches it):
 - `bin/item-search <words...>`, run in a repo; the repo is the one that holds the working directory.
 - The stores of a repo with no stores file are docs/decisions, docs/debts, docs/notes and docs/todo.md.
 - `--in <path>` (repeatable) searches a file or a folder after the stores and names it in the stores line. A path that does
-  not exist prints `absent: <path>` and stays out of the stores line.
+  not exist prints `absent: <path>` and stays out of the stores line. A folder is searched for its .md, .txt and .py files
+  (tests/guard holds .py cases), and a folder that holds none of them stays out of the stores line too.
 - Exit 0 on hits and on none. The guard reads the last line; a non-zero exit would read as a failed call.
 
 Each case runs the tool in a fixture repo built in a folder of this run's run folder (lint/_test_temp.py). The user's
@@ -57,6 +58,9 @@ IN_FILE = "scratch/widget-review.md"
 IN_FOLDER = "scratch"
 IN_FILES = dict(FILES, **{IN_FILE: "- the pruning was checked by hand.\n"})
 MISSING_IN = "scratch/missing-review.md"  # not on disk
+IN_CODE_FILE = "scratch/widget_case.py"  # a .py case in the IN_FOLDER: the folder search reads .py files as well
+IN_FOLDER_FILES = dict(IN_FILES, **{IN_CODE_FILE: "# the widget case checks the pruning step.\n"})
+EMPTY_IN = "scratch/empty-review"  # an --in folder made with no file in it: no file of it is read
 # Word-form pairs: each word of a pair must find the other's line, in both directions.
 FORM_PAIRS = (("rule", "ruling"), ("plan", "planning"), ("make", "making"), ("name", "naming"), ("file", "filing"))
 
@@ -204,23 +208,26 @@ class ItemSearchTests(unittest.TestCase):
 
     # ---- --in <path>: a file or a folder searched after the stores and named in the stores line
 
-    def in_repo(self):
-        """A fixture repo that holds IN_FILE, outside every default store, removed when the case ends."""
-        repo = fixture_repo(IN_FILES)
+    def in_repo(self, files=IN_FILES):
+        """A fixture repo that holds `files` (IN_FILES by default), outside every default store, removed when the case ends."""
+        repo = fixture_repo(files)
         self.addCleanup(shutil.rmtree, repo, True)
         return repo
 
-    def test_in_missing_path_prints_absent_and_is_left_out_of_the_stores_line(self):
-        # Catches: a missing --in path that is searched as nothing yet still named in the stores line, so a none reads as
-        # covering a file that was never read. The old tool has no --in: it fails here only as "option missing".
+    def test_in_path_nothing_is_read_from_is_left_out_of_the_stores_line(self):
+        # Catches: an --in path that no file was read from still named in the stores line, so a none reads as covering
+        # it: a missing path (MISSING_IN), and a folder that is on disk with no file in it (EMPTY_IN).
         self.assert_tool()
         repo = self.in_repo()
-        code, lines, _ = run_tool(repo, "--in", MISSING_IN, "prune")
+        os.makedirs(os.path.join(repo, *EMPTY_IN.split("/")))
+        code, lines, _ = run_tool(repo, "--in", MISSING_IN, "--in", EMPTY_IN, "prune")
         self.assertIn("absent: %s" % MISSING_IN, lines, "a missing --in path printed no `absent: <path>` line: %s" % lines)
         last = LAST.match(lines[-1]) if lines else None
         self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
         self.assertNotIn(MISSING_IN, last.group("stores"),
                          "the stores line names the missing path, which was never read: %r" % last.group("stores"))
+        self.assertNotIn(EMPTY_IN, last.group("stores"),
+                         "the stores line names the empty --in folder, from which no file was read: %r" % last.group("stores"))
 
     def test_in_value_is_not_searched_as_a_word(self):
         # Catches: the --in path's parts (scratch, widget, review, md) searched as words, which AND into the search and
@@ -239,13 +246,15 @@ class ItemSearchTests(unittest.TestCase):
         self.assertEqual(int(last.group("count")), 4, "the count is not the three default hits and the --in file's hit: %s" % lines)
 
     def test_in_folder_is_searched_and_named_in_the_stores_line(self):
-        # Catches: an --in folder that is not walked, so its files never count, or a stores line that drops the folder.
-        # The old tool has no --in: it fails here only as "option missing".
+        # Catches: an --in folder that is not walked, so its files never count; a folder walk that reads only .md and .txt
+        # files, so the .py case in it never counts; or a stores line that drops the folder.
         self.assert_tool()
-        repo = self.in_repo()
+        repo = self.in_repo(IN_FOLDER_FILES)
         code, lines, _ = run_tool(repo, "--in", IN_FOLDER, "prune")
         self.assertTrue(any(line.startswith(IN_FILE + ":1: ") for line in lines),
-                        "the --in folder's file was not searched for prune: %s" % lines)
+                        "the --in folder's .md file was not searched for prune: %s" % lines)
+        self.assertTrue(any(line.startswith(IN_CODE_FILE + ":1: ") for line in lines),
+                        "the --in folder's .py file was not searched for prune: %s" % lines)
         last = LAST.match(lines[-1]) if lines else None
         self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
         self.assertIn(IN_FOLDER, last.group("stores").split(", "),
