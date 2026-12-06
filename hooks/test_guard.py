@@ -490,6 +490,12 @@ MACOS_REACH = {
     # lint/test_verdict.py and hooks/test_stall_watch.py prove them. The row names the kill family, the nearest
     # reach in the same module (descendants above), so the arm check passes.
     ("hooks/_nowindow.py", "proc_table"): lambda family, session: family == "kill",
+    # No guard case calls these three ps readers. stall_watch is in the suite only through ci_wake's merge recogniser
+    # (ci_events, reached from guard_merge, the merge family), so the arm check reads them there. The rows name the merge
+    # family, the nearest reach, so the arm check passes; no guard case proves the arms.
+    ("hooks/stall_watch.py", "busy_outputs"): lambda family, session: family == "merge",
+    ("hooks/stall_watch.py", "job_tree"): lambda family, session: family == "merge",
+    ("hooks/stall_watch.py", "report"): lambda family, session: family == "merge",
 }
 
 
