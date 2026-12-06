@@ -4,8 +4,8 @@
 
 The consultant works the owner's claude-settings gripes with Sim Manager, the session that holds the sheets. The sheets are plain files on branch `ledger/sim-manager`, under `ledger/`. `bin/push-ledger` pushes them. They are never merged into main.
 
-- `ledger/claude-settings-open-work.md`: the open sheet. Open gripes sit in its gripe section.
-- `ledger/claude-settings-done-work.md`: the done sheet. Completed gripes go here.
+- `ledger/claude-settings-open-work.md`: the open sheet. Open gripes sit in its gripe section. Its open items are to be ported to roadmap steps (decision `open-work-to-roadmap`; not built).
+- `ledger/claude-settings-done-work.md`: the done sheet. Completed gripes go here. It is to be archived, not ported (decision `open-work-to-roadmap`; not built).
 - `ledger/claude-settings-gripes-owner-decisions.md`: the owner-decisions sheet. Gripes that need the owner go here, with the owner's words by time.
 
 The branch also holds `README.md`, `ledger/group-plans/` and `ledger/handoff/`. The push check allows only those (rule L1, below).
@@ -47,7 +47,7 @@ Owner, 23:50 CST Dec 3, 2026 (Mac mail id fb-2350-1), on closing items: "closed 
 
 The owner's earlier words that set the outcome, 09:33 CST Dec 2, 2026: "the size is A problem but just if u cut space doesn't mean u stay current, i thought i have very strong enfroced ruligns that all prose needs to always be rewritten/kept current, now, it's fair that if the entire file is like stale and shd just not be referenced that maybe thats a gap in my planning? a one time cleanup for now is for sure approved tho btw, i'd send a planner to determine a route though"
 
-The outcome: text that a session keeps for itself stays current. A stale file is not something a session can lean on.
+The outcome, for every sheet except the two that decision `open-work-to-roadmap` covers: text that a session keeps for itself stays current. A stale file is not something a session can lean on. For the open and done sheets, that decision replaces this outcome once the port lands (not built).
 
 ## Ledger push rules
 
@@ -115,7 +115,7 @@ The check runs once per push (not pinned), inside `bin/push-ledger`, before the 
 - `ledger/sim-manager` is the named exception to decision `memory-is-never-a-rulings-only-home` (memory is never a ruling's only home), which bars a standing per-session record branch. A ledger ref is no home: `ruling_home._list_refs` drops each ref whose branch name, after `refs/heads/` or `refs/remotes/<remote>/`, starts with `LEDGER_REF_PREFIX` or with `archive/` plus it (the ledger branches and their archive copies, numbered ones included), so a closed note's file home, a memory `home:` line and a step home do not resolve on one. The match is anchored, not any path segment, so a lane branch such as `fix/ledger/x` keeps its homes. This is the Sim Manager's reading of decisions gripe-loop and memory-is-never-a-rulings-only-home, and the anchored match is the Sim Manager's pick after a refuter consult, not an owner ruling. Open point: a lane that names its branch `ledger/<slug>` would lose its homes.
 - The planner measured on Dec 4 that the change refuses none of today's inbox items: 280 items, none closed, none with a home under `ledger/`, and no memory `home:` line that names a ledger path. Two open notes, fb-1010-1 and fb-1036-8, name the ledger as a home only in their text. No guard reads that text, so they need a hand rehome, which this change does not do.
 - `hooks/question_form.py` `past_rulings` still reads `## Open gripes` bullets on the ledger sheets as past rulings. This change leaves it, and it is a separate question for the owner.
-- The later route is 42c, the record branch or the page. The owner leans to it in the 42d words above.
+- The later route is 42c, the record branch or the page, for every sheet except the two that decision `open-work-to-roadmap` ports or archives. The owner leans to it in the 42d words above.
 
 Kind: process
 Home: rule:questions-go-to-owner
