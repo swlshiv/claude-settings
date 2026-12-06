@@ -10,7 +10,8 @@ list, where the owner reads it.
   An answer asked something back when it is "None of these" with a note, or a task answer with a note and
   a `done` that is not `true`.
 - Does not cover: a plain option pick, a park answer, a closed item, an arbiter ruling, an item with `waits`,
-  an item on a lane, or an item with a filing receipt at or after its answer. These stay in Answered.
+  or an item with a filing receipt at or after its answer. These stay in Answered. An item on a lane stays in
+  Answered only when its `lastAnswer.at` equals the answer's `at`.
 
 The owner's words, with their times:
 
