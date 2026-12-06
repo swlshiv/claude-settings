@@ -5290,12 +5290,12 @@ class BatchHeadMutation(LaneFixture):
 
     def pre_join(self, comments, role="batch-runner"):
         """The batch runner's pre-join call: `merge --lane-lint 7` in a cloud session, through the real Host on the gh shim, with `comments` as the
-        repo's issue comments, which the hand-off PASS record is read from. `role` is the session's recorded merge role; None records none, as a lane's
-        hand-off session does. -> (rc, stdout and stderr)."""
+        repo's issue comments, which the hand-off PASS record is read from. `role` is the hat lease the session holds (ruling 992a); None holds none, as a
+        lane's hand-off session does. -> (rc, stdout and stderr)."""
         tm.install_gh_shim(self)
         tm.GhHalf.set(self, issue_comments=comments, checks_seq=[[("touched", "pass", "")]])  # the draft's touched job passed: a PR-number lint reads the head's draft run first
         if role is not None:
-            self.put_role(role)
+            self.take_lease(role)
         out, err = io.StringIO(), io.StringIO()
         with self.cloud():
             try:
@@ -6397,13 +6397,13 @@ class LintCheckJoin(tm.CloudSession):
     def setUp(self):
         super().setUp()
         tm.gh_case_setup(self)  # GhHalf's setUp: the shim on PATH, the wait's clock, and one green check
+        self.take_lease("batch-runner")  # ruling 992a: the batch runner is the hat lease this session holds, not the role file. Taken here, so assert_refused's refs snapshot holds it on both sides
 
     def join(self, comments, ran_on=None, once=False, **state):
         """-> (rc, stdout and stderr) of `merge 7 --confirm --head <ran_on>` run by the batch runner, with `comments` as the repo's issue comments.
         `ran_on` defaults to the live head of feat, read when the call is made (main's runner_confirm does the same). once: one run of
         merge, so a join that pushes its claim stops there (two-step confirm), where the default runs both steps."""
         tm.GhHalf.set(self, issue_comments=comments, **state)
-        self.put_role("batch-runner")
         ran_on = ran_on or self.head("feat")
         run = self.run_merge_once if once else self.run_merge
         with self.cloud():
@@ -7375,7 +7375,7 @@ class MergedLintTree(LaneFixture):
         else a lint from a checkout that holds origin/main and not the head. -> (the head, origin/main's tip)."""
         old, tip = self.behind_main()
         if pre_join:
-            self.put_role("batch-runner")
+            self.take_lease("batch-runner")  # ruling 992a: the hat lease, not the role file
             scope = "batch runner pre-join"
         else:
             self.check_out(tip)
@@ -9388,7 +9388,7 @@ class CombineHint(LaneFixture):
         self.lock_lint_tree(self.live_pid())
         rc, text = self.hint_run(ReviewedRead(ready=range(101, 112)), "--lane-lint", "7")  # the control: a lane's own call prints the hint
         self.assertEqual(len(hint_lines(text)), 1, "control: no hint for a lane's own call, so the pre-join case proves nothing: " + text)
-        self.put_role("batch-runner")
+        self.take_lease("batch-runner")  # ruling 992a: the hat lease, not the role file
         reads = ReviewedRead(ready=range(101, 112))
         rc, text = self.hint_run(reads, "--lane-lint", "7", cloud=True)
         self.assertEqual(rc, 0, text)
