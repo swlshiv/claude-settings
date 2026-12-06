@@ -2,7 +2,7 @@
 
 ## Status
 
-Design, filed before any build. Owner picks open: Q3 (item 1021, where the handoff re-read rule lives), Q9 (whether the check on claims made from memory refuses or only notes; see the plan for step `report-claim-from-unchecked-premise`), Q10 (whether rank and a reason alone count as placed), and the "Ask to place" button. Ruled: Q1, Q4, Q6, Q7. Q2 (age threshold) is withdrawn: age is not the test. Q5 is filed with the page writer as step `held-picture-reaches-live-page`. Nothing here is built.
+Design, filed before any build. Owner picks open: Q3 (item 1021, where the handoff re-read rule lives), and the "Ask to place" button. Ruled: Q1, Q4, Q6, Q7, Q9 (refuse in the report guard), Q10 (rank plus reason). Q2 (age threshold) is withdrawn: age is not the test. Q5 is filed with the page writer as step `held-picture-reaches-live-page`. Nothing here is built.
 
 ## The ruling
 
@@ -46,6 +46,10 @@ Q6 ruling (owner, 14:21 CST Dec 6, on option 6c (page key a on item 1022), a Pyt
 Screens (designer, opus, 14:39 CST; mockups in `docs/design/page-item-placed.html`, `page-tier-key.html`, `page-filter-bar.html`, `page-parked-dated.html`, each with notes): the card shows a dashed "Not placed" box that does not block Send; the tier key drops "triage's order" for an unranked tier and one line says what arrived since placing; the filter bar is native selects (Asked by, Lane, Repo, Order) with counts; parked lines show "Parked N days" and the writer's signal, never an age-only "stale". Session picks, undoable: a group's own rank is `rank` and `rankWhy` on `groups/<slug>`; parked lines keep the writer's order; the page judges no act; filters last for one visit. Open for the owner: the "Ask to place" button.
 
 Report claims from unchecked premises (step `report-claim-from-unchecked-premise`, handed to this lane by the owner at 15:06 CST Dec 6). Plan: widen the reply judge (`hooks/reply_judge.py`, rule `verification-report-unknown-reads`); Q9 (page item 1038) asks whether it only notes or also refuses; the reply judge never refuses by ruling (`reply-judge-samples-never-refuses`). Added case (owner via the Coordinator, 16:39 CST Dec 6: "i think this fits in well with the lucidity lane's items i'd let it know to incorporate this into its plan"): a session tells the owner "filed" or "landed, commit X" after reading only a peer's report. The send tool's receipt proves delivery only; the proof is the record commit on origin/roadmap or main. Check to design: a report line that says filed, merged or landed must name a commit or PR the session read in the same turn (a tool call or result in this turn holds that hash); otherwise it says "asked". The report guard already requires a PR or commit on a BUILT or RECORDED line (`lint/report_guard.py`); the new part is that the named hash was read this turn. Example: the Coordinator said Triage had filed `coordinator-relay-only-landings` before reading commit a2194e13f3; it was true but unchecked.
+
+Q10 ruling (owner, 17:27 CST Dec 6, page item 1036 option a; Triage's record own-1036-a-placed-rank-plus-reason): rank plus a one-line reason counts as placed; group and `alone` are optional. The Q1 reading above is now confirmed.
+
+Q9 ruling (owner, 17:27 CST Dec 6, page item 1038 option b; Triage's record own-1038-b-claim-check-refuses): add the refusal in `lint/report_guard.py` on cause and "filed or landed" claims without `unchecked`, `(measured <date>, <check>)` or a commit read this turn. Condition: measure the false-alarm rate before it ships. The reply judge itself stays log-only (`reply-judge-samples-never-refuses`); only the report guard refuses. "Ask to place" (item 1037) is undecided: he asked for context.
 
 ## Prior-work sweep
 
