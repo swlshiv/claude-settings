@@ -42,7 +42,7 @@ TOPIC = "thermostat"
 LANE_BRIEF = "Lane brief: %s. Topic: %s." % (SLUG, TOPIC)
 FULL_SLUG = "abcdefghijklmnopqrstuvwxyz012345"  # 32 characters, the longest slug the Git rule allows
 # The literal copies a helper or a check must not hold: the values of shared_names' constants, read by prefix or whole.
-LANE_EFFORT_VALUE = "medium"
+LANE_EFFORT_VALUE = "high"
 LANE_MODEL_VALUE = "sonnet"
 TAG_PREFIXES = ("cs-build:", "cs-repo:", "cs-topic:", "cs-step:")
 LANE_BRIEF_VALUE = "Lane brief:"
@@ -398,9 +398,9 @@ class SharedConstants(unittest.TestCase):
                 return str_value(value)
         return None
 
-    def test_shared_names_defines_lane_effort_as_medium(self):
+    def test_shared_names_defines_lane_effort_as_high(self):
         self.assertEqual(self.shared_value("LANE_EFFORT"), LANE_EFFORT_VALUE,
-                         "hooks/shared_names.py defines no LANE_EFFORT of medium, so the helper and the guard share none")
+                         "hooks/shared_names.py defines no LANE_EFFORT of high, so the helper and the guard share none")
 
     def test_shared_names_defines_lane_model_as_sonnet(self):
         self.assertEqual(self.shared_value("LANE_MODEL"), LANE_MODEL_VALUE,
