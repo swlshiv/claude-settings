@@ -717,10 +717,12 @@ def role_call(tool_id, tags, session=ROLE_OWN, title="a lane session"):
     return [role_use(tool_id, GET_SESSION), role_result(tool_id, role_record(tags, session, title))]
 
 
-def role_tag_call(tool_id, session=ROLE_OWN):
-    """One paired set_session_tags call that adds a tag to `session`."""
-    return [role_use(tool_id, SET_SESSION_TAGS, {"session_ids": [session], "add": ["cs-build:coordinator"]}),
-            role_result(tool_id, "ok")]
+def role_tag_call(tool_id, session=ROLE_OWN, ids=True):
+    """One paired set_session_tags call that adds a tag to `session`. `ids=False` leaves out session_ids: a call that names no sessions."""
+    args = {"add": ["cs-build:coordinator"]}
+    if ids:
+        args["session_ids"] = [session]
+    return [role_use(tool_id, SET_SESSION_TAGS, args), role_result(tool_id, "ok")]
 
 
 # How a read of another session's text comes back: an opening tag with a nonce, a preamble line, the JSON indented
@@ -884,8 +886,7 @@ ROLE_LINES = {
     "triage-then-tags": role_call("g1", TRIAGE_TAGS) + role_tag_call("t1"),
     # A set_session_tags call on another session leaves the own record current.
     "triage-then-other-tags": role_call("g1", TRIAGE_TAGS) + role_tag_call("t1", session=ROLE_OTHER),
-    "triage-then-tags-no-ids": role_call("g1", TRIAGE_TAGS) + [role_use("t1", SET_SESSION_TAGS, {"add": ["x"]}),
-                                                               role_result("t1", "ok")],
+    "triage-then-tags-no-ids": role_call("g1", TRIAGE_TAGS) + role_tag_call("t1", ids=False),
     # A set_session_tags call with no get_session record before it: the tags have no record to sit on, so they prove nothing.
     "tags-no-record": role_tag_call("t1"),
     "untagged-then-other-tags": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1", session=ROLE_OTHER),

@@ -3436,7 +3436,7 @@ MUTATIONS = [
     ("roadmap-one-writer: a set_session_tags call with no id list is ignored, so the proof stands",
      '                    if not isinstance(ids, list) or own_id in ids:',
      '                    if isinstance(ids, list) and own_id in ids:', "guard",
-     "a triage record then a tag call that names no sessions is refused"),
+     "a lane record with a set_session_tags call that names no sessions is refused"),
     ("roadmap-one-writer: HEAD as a destination is not resolved to the current branch",
      '    if target in ("HEAD", "@"):\n        return _push_current_branch(cwd)',
      '    if False:\n        return _push_current_branch(cwd)', "guard",
