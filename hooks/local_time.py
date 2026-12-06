@@ -31,6 +31,8 @@ entry) is never saved. Nor is a prompt that is only a bash-input echo (`<bash-in
 and `<bash-stderr>` records, the trace a `!` command leaves): it holds no word of the owner's own. A paste-only prompt is saved, since
 the owner may send a paste as the message. A tag quoted in owner words, or owner words beside a record, keep the whole prompt
 (decision owner-feedback-inbox).
+Nor is a session's own timed check-in: a prompt whose own transcript record (payload transcript_path) is not an owner's typed turn
+(is_harness_prompt). A prompt whose record cannot be found or read is saved.
 After a save, capture writes `<session_id>.inbox.repo` once, when the payload cwd is inside a git
 repo (a `.git` found by walking up; no process starts): the real path of the cwd. The Stop guard reads
 it to find other sessions' inboxes of the same repo (decision owner-feedback-inbox, "Repeats"). Cost:
@@ -296,6 +298,22 @@ def is_bash_input_echo(prompt):
     return _only_blocks("bash-input|bash-stdout|bash-stderr", prompt)
 
 
+def is_harness_prompt(prompt, transcript):
+    """True when the prompt's own record in the transcript at path `transcript` is not an owner's typed turn: a session's
+    own cron-fired check-in (isMeta, promptSource "system", turnOrigin "scheduled"). The record is the last one in the
+    transcript's tail whose words equal the prompt (override._own_record), judged by override._owner_text, the owner test
+    the override grants use. Unknown is False, so the owner's words are saved: no path, an unreadable transcript, no
+    matching record, or any error. Cost: one read of the transcript's last MiB."""
+    try:
+        import override  # imported here, as grant_override does: the module loads only for an ordinary prompt
+        found = override._tail_prompts(transcript)
+        at = override._own_record(found, override._typed(prompt))
+        rec = next((r for pos, r in found if pos == at), None) if at is not None else None
+        return rec is not None and override._owner_text(rec) is None
+    except Exception:
+        return False
+
+
 def capture(raw, stamp):
     """Saves one owner prompt to the inbox. `raw` is the hook's stdin as bytes."""
     hook = json.loads(raw.decode("utf-8"))
@@ -311,6 +329,8 @@ def capture(raw, stamp):
         return  # a notice is not an owner message
     if is_bash_input_echo(prompt):
         return
+    if is_harness_prompt(prompt, hook.get("transcript_path")):
+        return  # a session's own timed check-in is no owner message
     err = save_message(paths[0], stamp, prompt)
     if err is not None:
         print(not_saved("message", err))
