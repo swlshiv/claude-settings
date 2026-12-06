@@ -1,0 +1,11 @@
+{
+ "id": "own-1001-d-combined-route",
+ "at": "2026-12-06T14:31:26-06:00",
+ "title": "Mockup alerts: his combined route (option D): one-time clean up, designer prose rule, cheap lints, and a path ignore once shipped code is proven scanned",
+ "ruling": "Owner, 14:28 CST Dec 6, saved on the waiting page as option D on item 1001 (CodeQL alerts in non-shipped mockup pages): \"Your combined route: a one-time clean up, a designer prose rule, cheap lints, and a path ignore for mockups once shipped code is proven scanned\". It confirms his 13:28 CST words (own-1001-none-cleanup-prose-lints). First act: mailaudit stops serving docs/ on its public Pages site. Home: step code-scanning-non-shipped-record.",
+ "quote": "Your combined route: a one-time clean up, a designer prose rule, cheap lints, and a path ignore for mockups once shipped code is proven scanned",
+ "source": "Owner, waiting page save 14:28 CST Dec 6 (comment d87d11af7e41ebc2, thread 33fd8f97-e436-49dd-b60c-fee28305a451).",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "code-scanning-non-shipped-record"
+}

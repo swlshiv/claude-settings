@@ -1,0 +1,11 @@
+{
+ "id": "own-1019-a-pointer-on-superseded",
+ "at": "2026-12-06T14:31:26-06:00",
+ "title": "One pointer line on each closed superseded PR, naming the replacing PR; no comment on wrapped, dead-end or live PRs",
+ "ruling": "Owner, 14:28 CST Dec 6, saved on the waiting page as option A on item 1019: \"Allow one pointer line on each closed superseded PR, naming the replacing PR\". It answers question 6 (who may write to a closed PR) only and overrides triage's lean to wait for the label gate; the rule goes into the same decision as the statuses. The other seven questions moved to item 1026. Home: step ledger-tag-prs-haiku-sets-of-100.",
+ "quote": "Allow one pointer line on each closed superseded PR, naming the replacing PR",
+ "source": "Owner, waiting page save 14:28 CST Dec 6 (comment d87d11af7e41ebc2, thread 33fd8f97-e436-49dd-b60c-fee28305a451).",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "ledger-tag-prs-haiku-sets-of-100"
+}

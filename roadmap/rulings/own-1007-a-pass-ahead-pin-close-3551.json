@@ -1,0 +1,11 @@
+{
+ "id": "own-1007-a-pass-ahead-pin-close-3551",
+ "at": "2026-12-06T14:31:26-06:00",
+ "title": "A pin ahead of stable passes once main has that commit; PR 3551 is closed",
+ "ruling": "Owner, 14:28 CST Dec 6, saved on the waiting page as option A on item 1007: \"Pass an ahead pin once main has that commit\", with his note asking whether the item was not resolved already. Option A closes PR 3551 and adds a small fix in bin/ste-changed (pass an ahead pin only if main already has that commit), so the Sim Manager's answer on PR 3551 is not needed. Home: step lane-lint-pin-ahead-of-stable.",
+ "quote": "Pass an ahead pin once main has that commit",
+ "source": "Owner, waiting page save 14:28 CST Dec 6 (comment d87d11af7e41ebc2, thread 33fd8f97-e436-49dd-b60c-fee28305a451).",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "lane-lint-pin-ahead-of-stable"
+}
