@@ -341,10 +341,13 @@ def sh_guard_starts(trace, tool, cwd, session, location, **tool_input):
     call runs under, or {} for none."""
     if os.path.exists(trace):
         os.remove(trace)
+    env = {name: None for name in GIT_ENV_NAMES}  # the runner's own git variables never reach the run
+    env.update(location)
+    env["GIT_TRACE"] = trace
     got, reason = decide({
         "raw": None, "tool": tool, "cwd": cwd, "session": session, "env_path": None,
         "config": None, "agent_id": None, "tool_input": tool_input,
-        "env": dict(location, GIT_TRACE=trace),
+        "env": env,
     })
     return got, reason, len(_rolemark_git_calls(trace))
 
@@ -387,6 +390,7 @@ def sh_spawn_cost(located):
     if not located:
         # Route D2: an Edit from the lane and an Edit from the primary read the worktree list from files, so each spends
         # no git start. Session-less, so each is judged by the other rules alone. The shell control is its own check.
+        # The zero counts here are sensed by the located arm of this same call: it asserts the trace sees a start (above).
         for label, cwd, file_path in (("an Edit from the lane", lane, os.path.join(lane, "src", "app.py")),
                                       ("an Edit from the primary", primary, src)):
             got, reason, n = counted("Edit", cwd, None, file_path=file_path, old_string="print(1)", new_string="print(2)")
@@ -431,7 +435,8 @@ SHELL_CONTROL_LABEL = ("session-home: a shell ls in a linked worktree, which wri
 def session_home_shell_control_case():
     """The shell control: a shell `ls` in a linked worktree writes no file, and with no git location
     variable set it spends no git start. A read that reaches the worktree list on every call, not only a write or a
-    cd, spends one here and turns the row red. The write rows of sh_spawn_cost carry the cost of the list read."""
+    cd, spends one here and turns the row red. The write rows of sh_spawn_cost carry the cost of the list read.
+    Its sensor is the located arm of sh_spawn_cost, which reads the same trace and asserts at least one start there."""
     primary = sh_new_primary("control")
     lane, _branch = sh_add_lane(primary, "lane-control")
     trace = os.path.join(ROOT, "shome_control.trace")
