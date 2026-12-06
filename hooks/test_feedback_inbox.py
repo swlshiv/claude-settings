@@ -209,6 +209,7 @@ Page note: hooks/local_time.py `--page-note`, a mode of the same file. A PostToo
 The expected strings are hardcoded here. The reader in this file follows the format above.
 """
 import contextlib
+import datetime
 import importlib.util
 import json
 import os
@@ -1145,8 +1146,12 @@ def write_transcript(cfg, sid, records):
     write_file(transcript_of(cfg, sid), "".join(json.dumps(rec) + "\n" for rec in records))
 
 
-def owner_rec(text):
-    return {"type": "user", "message": {"content": text}}
+def owner_rec(text, at=None):
+    """An owner message record. `at`, a transcript timestamp, is set only when a case reads the message's time."""
+    rec = {"type": "user", "message": {"content": text}}
+    if at is not None:
+        rec["timestamp"] = at
+    return rec
 
 
 def peer_rec(text):
@@ -1570,22 +1575,23 @@ def copy_files(items):
     return {"waiting/items/%s.json" % item_id: json.dumps({"id": item_id, "n": n}) for item_id, n in items}
 
 
-def record_repo(key, files, branch=RECORD_BRANCH, extras=None, torn=False, origin=None):
+def record_repo(key, files, branch=RECORD_BRANCH, extras=None, torn=False, origin=None, history=None):
     """A waiting-page repo. `files` ({path: text}) are committed on `branch` only. The branch's
     remote-tracking ref holds them, as after a fetch, and the local branch is gone. Main holds the
     ruling home and no copy. `torn` points the ref at no object, so git cannot read it. `origin` (a
     URL) is added as the remote named origin, when given: layout.repo_name reads the slug from it.
-    Built once per run for each key."""
+    `history` ((date, {path: text, or None to delete}), ...) is one dated commit each, in order, in place
+    of `files`: a case that reads commit times needs every commit dated (commit_files). Built once per run for each key."""
     def build():
         root = make_repo(key, tracked=("decisions/a-ruling.md",),
                          extras=filing_extras() if extras is None else extras)
         if origin is not None:
             git(root, "remote", "add", "origin", origin)
         git(root, "checkout", "-q", "-b", branch)
-        for rel, text in files.items():
-            write_file(os.path.join(root, *rel.split("/")), text)
-        git(root, "add", "-A")
-        git(root, "commit", "-q", "-m", "record branch")
+        if history is None:
+            commit_files(root, files, "record branch")
+        for when, changes in history or ():
+            commit_files(root, changes, "waiting copy " + when, when)
         git(root, "checkout", "-q", "main")
         if torn:
             write_file(os.path.join(root, ".git", "refs", "remotes", "origin", *branch.split("/")),
@@ -1634,10 +1640,90 @@ def case_page_filed_number_still_needs_its_send():
     expect_send_missing("page filing: n 98 filed, no send, blocks on the send", p, "fb-0958-7", "98")
 
 
+ITEM_398 = "rename-item"  # the waiting item the replay files as n 398; its doc id is a slug, never the number
+FILLER = ("sweep-notes", 99)  # an item the tip keeps, so the copy is not empty (99, not 98: "398" contains "98")
+ADDED_AT = "2026-10-13 14:00:00 +0000"  # git's date format; every history commit is before or after OWNER_AT
+CLOSED_AT = "2026-10-13 14:30:00 +0000"
+BEFORE_OWNER_AT = "2026-10-13 14:45:00 +0000"
+DELETED_AT = "2026-10-13 15:20:00 +0000"
+OWNER_AT = "2026-10-13T15:04:00Z"  # the owner's message: block 0 of page_run, 10:04 CDT
+OWNER_EPOCH = datetime.datetime(2026, 10, 13, 15, 4, tzinfo=datetime.timezone.utc).timestamp()
+NEUTRAL_398 = "rename item 398 now"  # no pick: "398 n" is no answer letter
+SENT_398 = "Ruling on item 398 now"  # a send that names 398 as a whole token
+PAGE_ITEM_398 = "- fb-0958-7 [page] -> page:398"
+
+
+def item_path(doc_id):
+    return "waiting/items/%s.json" % doc_id
+
+
+def full_item(doc_id, n, status="open"):
+    """A waiting item with the keys a full export item has, and synthetic values. The filing read takes n from it,
+    so the file is of real length, not a two-key stub."""
+    return json.dumps({
+        "id": doc_id, "n": n, "kind": "decision", "status": status, "title": "Item %d" % n,
+        "short": "Item %d" % n, "ref": "R-%03d" % n, "home": "queue", "owner": "Test Owner",
+        "added": "2026-10-13T14:00:00Z", "context": "Synthetic item %d." % n, "why": "Synthetic reason %d." % n,
+        "options": [{"key": k, "label": "Option " + k.upper(), "gain": "Gain", "lose": "Loss", "how": "Pick " + k}
+                    for k in "ab"],
+        "links": [{"label": "Record", "url": "https://example.invalid/record"}],
+        "pick": "a", "rank": 4}, indent=2)
+
+
+def replay_history():
+    """Item 398 added, closed, then deleted by an export after the owner's message: the replay of item 398."""
+    item = item_path(ITEM_398)
+    return [
+        (ADDED_AT, {item_path(FILLER[0]): full_item(*FILLER), item: full_item(ITEM_398, 398)}),
+        (CLOSED_AT, {item: full_item(ITEM_398, 398, status="closed")}),
+        (DELETED_AT, {item: None}),
+    ]
+
+
+def untouched_history():
+    """Item 398 added, closed and deleted before the owner's message, so no commit after it touches 398. A commit
+    after the message adds item 3980, whose number starts with 398: a prefix is no filing."""
+    item = item_path(ITEM_398)
+    return [
+        (ADDED_AT, {item_path(FILLER[0]): full_item(*FILLER), item: full_item(ITEM_398, 398)}),
+        (CLOSED_AT, {item: full_item(ITEM_398, 398, status="closed")}),
+        (BEFORE_OWNER_AT, {item: None}),
+        (DELETED_AT, {item_path("item-3980"): full_item("item-3980", 3980)}),
+    ]
+
+
+def in_tree_history():
+    """Item 398 added and still in the tip, beside FILLER."""
+    return [(ADDED_AT, {item_path(FILLER[0]): full_item(*FILLER), item_path(ITEM_398): full_item(ITEM_398, 398)})]
+
+
+def fixture_scope(name, root, item_id, held, touched_after):
+    """Asserts the fixture before the guard runs (P7): the tip holds FILLER, holds item_id's file only when `held`, and
+    the newest commit that touches that file is after the owner's message when `touched_after`, else before it."""
+    ref = "refs/remotes/origin/" + RECORD_BRANCH
+    tip = git(root, "ls-tree", "-r", "--name-only", ref, "waiting/items/").split()
+    newest = int(git(root, "log", "-1", "--format=%ct", ref, "--", item_path(item_id)).strip())
+    check("%s: scope, the tip holds the filler" % name, item_path(FILLER[0]) in tip, " ".join(tip))
+    check("%s: scope, the tip %s %s" % (name, "holds" if held else "holds no", item_path(item_id)),
+          (item_path(item_id) in tip) == held, " ".join(tip))
+    check("%s: scope, the newest commit on the item is %s the owner's message"
+          % (name, "after" if touched_after else "before"), (newest > OWNER_EPOCH) == touched_after, newest)
+
+
+def expect_blocks(name, p, item_id):
+    """The Stop outcome of a refusal: exit 0 and a block that names the item. The wording is not pinned."""
+    reason = block_reason(p) or ""
+    check("%s: blocks" % name, p.code == 0 and block_reason(p) is not None, p.desc())
+    check("%s: the block names %s" % (name, item_id), item_id in reason, reason)
+
+
 def case_page_unfiled_number_refuses_with_the_export_remedy():
-    """A page item whose number the copy does not hold is refused, though the send is there. Numbers 980 and
-    198 do not satisfy 98, so the check is equality, not a prefix or a substring. Red today: no filing check
-    runs, so the send alone passes it."""
+    """A page item's number counts as filed when the waiting copy holds it, or when a commit after the owner's message
+    touched that item's file: an export deletes a closed item, so that delete is the commit that files it. Numbers 980
+    and 198 do not satisfy 98, so the check is equality, not a prefix or a substring. Item 398, added, closed and then
+    deleted by a commit after the owner's message, passes. The same item touched only before the message, and a later
+    commit that adds 3980, still blocks. Item 398 in the tip passes. Red today: the replayed item blocks, as the copy
+    holds no n 398."""
     repo = record_repo("unfiled", copy_files(UNFILED))
     p = page_run(new_cfg(), "page-unfiled", [(NEUTRAL, (PAGE_ITEM,))],
                  [owner_rec(NEUTRAL), send_rec(SENT)], cwd=repo)
@@ -1645,6 +1731,21 @@ def case_page_unfiled_number_refuses_with_the_export_remedy():
     p = page_run(new_cfg(), "page-unfiled-closed", [(NEUTRAL, ("- fb-0958-7 [page] -> page:98 [closed]",))],
                  [owner_rec(NEUTRAL), said_rec("Noted.")], cwd=repo)
     expect_silent("page filing: a closed page item with an unfiled number is never checked", p)
+    records = [owner_rec(NEUTRAL_398, at=OWNER_AT), send_rec(SENT_398)]
+    repo = record_repo("replayed-398", {}, history=replay_history())
+    fixture_scope("page filing: item 398 replayed", repo, ITEM_398, held=False, touched_after=True)
+    p = page_run(new_cfg(), "page-replayed", [(NEUTRAL_398, (PAGE_ITEM_398,))], records, cwd=repo)
+    expect_silent("page filing: n 398 closed and deleted after the owner's message, with its send, passes", p)
+    repo = record_repo("untouched-398", {}, history=untouched_history())
+    fixture_scope("page filing: item 398 untouched since the owner's message", repo, ITEM_398,
+                  held=False, touched_after=False)
+    p = page_run(new_cfg(), "page-untouched", [(NEUTRAL_398, (PAGE_ITEM_398,))], records, cwd=repo)
+    expect_blocks("page filing: n 398 touched only before the owner's message, 3980 after, refuses",
+                  p, "fb-0958-7")
+    repo = record_repo("in-tree-398", {}, history=in_tree_history())
+    fixture_scope("page filing: item 398 in the tip", repo, ITEM_398, held=True, touched_after=False)
+    p = page_run(new_cfg(), "page-in-tree", [(NEUTRAL_398, (PAGE_ITEM_398,))], records, cwd=repo)
+    expect_silent("page filing: n 398 in the tip, with its send, passes", p)
 
 
 def case_page_unreadable_copy_is_unknown_and_checks_the_send():
@@ -1727,12 +1828,19 @@ def case_page_filing_reads_do_not_grow_with_the_copy():
 CORRUPT_ITEM = '{"id": "disk-cleanup", "n": 98'  # an item file cut short: not JSON
 
 
-def commit_files(root, files, message):
-    """Writes {path: text} into `root` and commits them in one commit."""
+def commit_files(root, files, message, when=None):
+    """Writes {path: text} into `root` and commits them in one commit. A text of None deletes the path. `when`
+    (git's date format) is the author and committer date: a history commit takes one, since an undated
+    commit carries the real clock."""
     for rel, text in files.items():
-        write_file(os.path.join(root, *rel.split("/")), text)
+        path = os.path.join(root, *rel.split("/"))
+        if text is None:
+            os.remove(path)
+        else:
+            write_file(path, text)
     git(root, "add", "-A")
-    git(root, "commit", "-q", "-m", message)
+    env = None if when is None else dict(os.environ, GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when)
+    git(root, "commit", "-q", "-m", message, env=env)
 
 
 def stale_origin_repo():
