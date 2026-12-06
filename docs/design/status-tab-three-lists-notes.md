@@ -23,7 +23,7 @@ Deep links: `#s=full|note|seed|seed0|dbfail|unk|notread|noplan`, `&rows=edge|tin
 | No step loaded yet | `#s=seed0` | 0 rows: the not-loaded line only. |
 | Steps not read | `#s=dbfail` | The database read failed. |
 | Parts unknown | `#s=unk` | No stalled read; landed rows with no title or no merge time; one step with an unknown status. |
-| Live file not read | `#s=notread` | No live file: threads, pull requests and the landed log unknown. |
+| Live file not read | `#s=notread` | No live file: no Steps part; threads, pull requests and the landed log unknown. |
 | No roadmap | `#s=noplan` | `ROADMAP_DATA` null. |
 
 ## Items
@@ -133,7 +133,7 @@ Deep links: `#s=full|note|seed|seed0|dbfail|unk|notread|noplan`, `&rows=edge|tin
       is from the last build." with Try again and "What the page said".
     - No roadmap: "Open items: unknown" (renamed from `noRoadmap`'s "Plan: unknown"), today's
       sentence, disclosure and "Copy the ask to start a roadmap". Steps reads unknown too.
-    - No live file: the threads summary reads "(ring) not read"; the landed box reads not read.
+    - No live file: no Steps part, since a stalled step is a doing step with no live lane or open pull request, and that needs the live file. The line reads "Threads and pull requests (ring) not read: the build had no live file"; the landed box reads not read.
 
 17. **Work in progress needs its titles in the block.** Today `stalledBand` reads each title, and
     each pause's why, who decides and when, from `steps`. Plan section 4 moves `steps` out of the
