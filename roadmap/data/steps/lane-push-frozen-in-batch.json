@@ -5,8 +5,8 @@
  "phase": "now",
  "owner": "coordinator (session_013NEJL2hB1pLZPDpzas7VgB) to route",
  "lane": "session_013NEJL1jcpgHgrBHbJCjDnH",
- "status": "doing",
+ "status": "todo",
  "order": 907,
- "updatedAt": "2026-11-15T23:19:04-06:00",
+ "updatedAt": "2026-12-06T14:48:29-06:00",
  "pr": 3019
 }

@@ -1,7 +1,7 @@
 {
   "id": "review-carries-live-head",
   "title": "A review carry reads the live PR head",
-  "status": "doing",
+  "status": "todo",
   "repo": "shivinate7/claude-settings",
   "phase": "now",
   "lane": "session_013NEJKzVWixDqQgAjMzTCgV",
@@ -11,5 +11,5 @@
   "note": "A review carry reads the live PR head. Guard or check: yes. Lane session_013NEJKzVWixDqQgAjMzTCgV. PR #3519.",
   "order": -300,
   "pr": 3519,
-  "updatedAt": "2026-11-15T12:50:00-06:00"
+  "updatedAt": "2026-12-06T14:48:29-06:00"
 }

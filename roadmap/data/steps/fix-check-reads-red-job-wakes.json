@@ -1,7 +1,7 @@
 {
  "id": "fix-check-reads-red-job-wakes",
  "title": "The fix check reads red-job wakes",
- "status": "doing",
+ "status": "todo",
  "pr": "#2860 and #2940",
  "repo": "shivinate7/claude-settings",
  "phase": "now",
@@ -11,5 +11,5 @@
  "why": "12:43 CST Nov 15 (coordinator, relayed; its pick, none owner-typed, undoable; triage read no lane): NEW step, lane session_013NEJKz4FSdVUgu9fC5JMhw started, doing now. PRs #2860 and #2940. Guard or check: yes. Triage's reading: it changes what a check reads (reading from the name; unverified).\n\n[12:57 CST Nov 15, triage] The lane edits the stale root CLAUDE.md sentence (rules git-ci-wait-checks-in and git-ci-done-comment-wakes) in its own PR #2860, keeping the rule anchors. (source: coordinator 12:57 CST, relayed by triage; not owner-typed, undoable)",
  "note": "The fix check reads red-job wakes. Guard or check: yes. Lane session_013NEJKz4FSdVUgu9fC5JMhw. PRs #2860 and #2940.",
  "order": -300,
- "updatedAt": "2026-11-15T12:58:00-06:00"
+ "updatedAt": "2026-12-06T14:48:29-06:00"
 }

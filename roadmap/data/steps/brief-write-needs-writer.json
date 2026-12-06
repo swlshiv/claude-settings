@@ -1,7 +1,7 @@
 {
   "id": "brief-write-needs-writer",
   "title": "A brief that asks a read-only agent to write a file is refused",
-  "status": "doing",
+  "status": "todo",
   "pr": 2693,
   "repo": "shivinate7/claude-settings",
   "lane": "session_013NEJL1SnHytvPFQsRypupi",
@@ -10,5 +10,5 @@
   "owner": "retrospective (session_013NEJKz5AWFJhGvmCUoi6wQ)",
   "source": "Retrospective 20:41 CST Nov 11 (its own mistake in the prose-wave audit)",
   "note": "Ask: agent_brief.py refuses a brief that asks a read-only agent type (Explore, Plan, refuter, reviewer, design-reviewer) to write or save a file. A test goes red on today's code with an Explore brief that says to write a file. Waits for the fan-out (owner 13:51). Lane code-agents started 07:29 CST Nov 12 (coordinator fan-out, Sonnet, medium).",
-  "updatedAt": "2026-11-12T07:29:00-06:00"
+  "updatedAt": "2026-12-06T14:48:29-06:00"
 }

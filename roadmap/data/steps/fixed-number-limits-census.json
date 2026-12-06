@@ -1,7 +1,7 @@
 {
   "id": "fixed-number-limits-census",
   "title": "Drop the 30-word sentence cap, and retire every fixed number that refuses or fails without an owner ruling",
-  "status": "doing",
+  "status": "todo",
   "repo": "shivinate7/claude-settings",
   "phase": "next",
   "lane": "session_013NEJL2yZF4msU7yNVTgeiC",
@@ -9,6 +9,6 @@
   "note": "#2842 = R37 part 1, merged 22:20:17 CST; remainder open (census and retiring the other fixed numbers). R37 (owner 12:54 and 12:56 CST Nov 11, relayed by the retrospective; plan 7066904): STE001 (max_words 30) stops failing; wordiness and repetition go to reviewers and judges; the lint, its action, codes and rule anchor output-write-in-ste drop \"STE\" (step ste-lint-rename). A read-only census (Explore Sonnet, 12:57 CST) lists every fixed number that refuses or fails; each one the owner did not rule is retired or derived from measured runs (plan R37, about 45, a7fb06a50, with two contradictions: merge.py 70% vs ci-job-caps 80%; bin/sim-lease load average vs machine-load-brake). Owner 13:10 CST (relayed): \"on fixed numbers A\". Lane fixed-number-limits-census started 11:05 CST Nov 12. Owner page save 12:54 CST Nov 12: item 602 a (a cap-lift end time joins the existing ask, shown in Central, any length); item 595 none of these (keep the 14-day missing-hook window, row L3 dropped with no change; reopen if the owner says otherwise). The full earlier note, with the owner's quoted words, is in why. The store holds pr as one number, so pr stays empty: #2842 is part 1 only (merge facts in why). PR class (triage 11, 22:01 CST Nov 17): unsure; candidate #3575 (open) from the saved match run, not confirmed.",
   "source": "owner 2026-11-11 12:54-12:56 CST, relayed by the retrospective session",
   "owner": "lane archived; consultant decides",
-  "updatedAt": "2026-11-17T22:01:56-06:00",
+  "updatedAt": "2026-12-06T14:48:29-06:00",
   "blockedBy": []
 }

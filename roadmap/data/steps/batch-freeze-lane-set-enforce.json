@@ -5,9 +5,9 @@
   "phase": "now",
   "owner": "coordinator",
   "lane": "session_013NEJL2YMSgMt9QbTnAKiN8",
-  "status": "doing",
+  "status": "todo",
   "order": -311,
-  "updatedAt": "2026-11-17T22:01:56-06:00",
+  "updatedAt": "2026-12-06T14:48:29-06:00",
   "pr": 2378,
   "repo": "shivinate7/claude-settings"
 }

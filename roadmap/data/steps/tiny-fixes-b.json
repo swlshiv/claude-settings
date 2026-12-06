@@ -1,7 +1,7 @@
 {
  "title": "Write the owner's tiny-fixes ruling into session-tiers",
  "phase": "now",
- "status": "doing",
+ "status": "todo",
  "repo": "shivinate7/claude-settings",
  "owner": "coordinator",
  "blockedBy": [],
@@ -9,6 +9,6 @@
  "source": "Ruling own-tiny-fixes-b; coordinator message 00:51 CST Nov 15.",
  "note": "Done check: session-tiers carries the ruling and the coordinator holds the CLAUDE.md sentence. Triage read no diff.",
  "lane": "session_013NEJL3pt8rspTsUuxzqCTc",
- "updatedAt": "2026-11-15T14:14:00-06:00",
+ "updatedAt": "2026-12-06T14:48:29-06:00",
  "pr": 3465
 }

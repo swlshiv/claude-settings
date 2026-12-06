@@ -1,12 +1,12 @@
 {
   "title": "Rewrite the old 'orchestrator' wording in agents/*.md and the design-explore, design-review and compliance-check skills to the glossary's session roles",
   "phase": "now",
-  "status": "doing",
+  "status": "todo",
   "order": -191,
   "owner": "triage",
   "why": "Owner glossary rulings, 2026-11-10: one name per thing, local and cloud alike.",
   "note": "The #2566 writer did not sweep these files (14:49 CST Nov 10). Glossary rulings G2 and G10. After #2566 merges. PR class (triage 11, 22:01 CST Nov 17): none; no PR text names this step.",
-  "updatedAt": "2026-11-17T22:01:56-06:00",
+  "updatedAt": "2026-12-06T14:48:29-06:00",
   "lane": "session_013NEJKziU6L3ZNvc77Eu2e2",
   "blockedBy": []
 }

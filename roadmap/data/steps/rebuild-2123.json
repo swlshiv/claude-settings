@@ -1,7 +1,7 @@
 {
  "id": "rebuild-2123",
  "title": "Rebuild of #2123 with a stdlib-only launcher-file reader",
- "status": "doing",
+ "status": "todo",
  "repo": "shivinate7/claude-settings",
  "phase": "now",
  "lane": "session_013NEJL4Lqx759D54GPKCSc2",
@@ -11,5 +11,5 @@
  "note": "Rebuild of #2123 with a stdlib-only launcher-file reader. Guard or check: yes. Lane session_013NEJL4Lqx759D54GPKCSc2. PR #3249.",
  "order": -300,
  "pr": 3249,
- "updatedAt": "2026-11-15T12:58:00-06:00"
+ "updatedAt": "2026-12-06T14:48:29-06:00"
 }

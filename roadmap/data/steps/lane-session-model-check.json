@@ -4,9 +4,9 @@
   "note": "Lands after step lanes-sonnet-trial. Fix: refuse a create_session tagged cs-build:lane whose model is not the lane-session row's model, read from that row (rule building-allow-list-is-the-constant), never a copied value. Lane code-guard-3 started 07:29 CST Nov 12 (coordinator fan-out, Sonnet, medium). Re-read 13:55 CST Nov 13 (coordinator 13:57 CST): lane session_013NEJL2m6PvqQJRsGM69scD (fan-code-guard-3) is archived since Nov 12. Its last report: #2799 and #2775 lint PASS, handed to runner 10. The step waits on those merges, not on a lane. Lane field cleared. Not checked against ruling own-747-role-layout; lane model-layout-to-table checks its PRs by title.",
   "phase": "now",
   "owner": "coordinator",
-  "status": "doing",
+  "status": "todo",
   "pr": 2755,
   "order": 881,
-  "updatedAt": "2026-11-13T13:55:23-06:00",
+  "updatedAt": "2026-12-06T14:48:29-06:00",
   "lane": ""
 }
