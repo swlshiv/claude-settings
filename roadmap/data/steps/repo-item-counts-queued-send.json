@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T18:12:44-06:00",
+  "id": "repo-item-counts-queued-send",
+  "title": "The feedback guard's repo check counts a queued send as sent",
+  "why": "hooks/feedback_guard.py blocks Stop with 'no send naming <repo>' when the send result was 'delivery: queued', which is normal when the target is mid-turn. The Mailaudit Coordinator hit it 3 times after 17:52 CST Dec 5.",
+  "source": "Windows, relayed by the Sim Manager 18:10 CST Dec 5; ledger/sim-manager at 6809c64cc4, open-work.md; Mac mail b250d0a1bcc2.",
+  "note": "The claim is unchecked. Ask: count queued as sent, or say 'queued, resend only if it expires'. The docstring skips queued sends on purpose. Not started."
+}

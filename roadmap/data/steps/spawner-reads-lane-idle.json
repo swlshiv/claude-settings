@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T18:12:44-06:00",
+  "id": "spawner-reads-lane-idle",
+  "title": "A spawner's Stop check reads each linked lane's state and refuses to end while a lane is idle with no named gate",
+  "why": "On Dec 5 the Sim Manager left three PC lanes unfed (lane-worker from 15:02 CST, guard-split from 15:51 CST, machine from 22:02 CST Dec 4), found only when the owner asked at 17:51 CST.",
+  "source": "Windows, relayed by the Sim Manager 18:10 CST Dec 5; ledger/sim-manager at 6809c64cc4, open-work.md.",
+  "note": "Owner answer, rule, empty queue. The check reads list_sessions linked. Not started."
+}

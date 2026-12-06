@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T18:12:44-06:00",
+  "id": "start-audit-reads-real-model",
+  "title": "The start-session audit reads the started session's real model and flags only above Sonnet",
+  "why": "hooks/start_session_audit.py (decision start-session-not-pretooluse) flags 'names no model' on a start with no model input, though the session runs claude-sonnet-5-5 and is not refused. Two false alarms on Dec 5, about 17:48 and 17:54 CST.",
+  "source": "Windows, relayed by the Sim Manager 18:10 CST Dec 5; ledger/sim-manager at 6809c64cc4, open-work.md; Mac mail 35cb6ce8b20b.",
+  "note": "The claim is unchecked. Both false alarms are recorded with guard-outcome. Not started."
+}
