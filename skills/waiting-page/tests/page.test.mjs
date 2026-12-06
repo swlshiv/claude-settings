@@ -7323,9 +7323,9 @@ const stalledPage = (stalled) => withStalled(phasePage(stalledFixture()), stalle
 // now (the build is a child process on the real clock, so a fixed readAt would be stale), with a sessions list: a4 and d6
 // have a running session row of this repo (--github names it), so the stalled part is read and only c1, a2 and a5 are stalled.
 const LANE_THREADS = [{ title: "Lane: a4", state: "working", step: "a4" }, { title: "Lane: d6", state: "working", step: "d6" }];
-const LANE_SESSIONS = ["a4", "d6"].map((s) => ({ id: "session_" + s, session_status: "SESSION_STATUS_RUNNING", tags: ["cs-repo:owner/fixture", "cs-step:" + s] }));
+const LANES = ["a4", "d6"].map((s) => ({ id: "session_" + s, session_status: "SESSION_STATUS_RUNNING", tags: ["cs-repo:owner/fixture", "cs-step:" + s] }));
 const wipPage = () => mergedPage("--data", JSON.stringify({ steps: stalledFixture(), meta: { phases: {} } }),
-  "--live", JSON.stringify({ readAt: new Date().toISOString(), sessions: LANE_SESSIONS, threads: LANE_THREADS, pulls: [] }),
+  "--live", JSON.stringify({ readAt: new Date().toISOString(), sessions: LANES, threads: LANE_THREADS, pulls: [] }),
   "--github", "owner/fixture");
 const wip = (page) => page.locator('section[aria-label="Work in progress"]');
 // The section, or a failed count that names the cause: a page with no section never reaches a row read.
