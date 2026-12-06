@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T13:52:23-06:00",
+  "id": "held-picture-reaches-live-page",
+  "title": "An item whose picture check printed `held item` cannot reach the live page unchecked, and the page writer's Stop check fails on it",
+  "why": "Owner, 13:47 CST Dec 6, relayed by the Lucidity lane: \"this is a large gap, probably one for page writer, but a gap nonetheless\". A read-only audit (Explore, sonnet, 13:52 CST, origin/main 2312e1b6c2) confirmed it: the Stop check `_cleared` (hooks/feedback_guard.py:1624-1633) reads only the export run's output lines and throws away the error flag; export_check (:1650-1694) passes once a newer commit exists on the branch. Neither reads `held item`. A refuter's reading that decision page-check-at-export is safe because a republish also needs `--check` does not hold: `--check` is prose (republish.md:24-30), and no hook reads its verdict.",
+  "source": "Lucidity lane message 13:4x CST Dec 6 (relayed owner words); audit agent a41f90bbc54488a41, file:line from its report, not re-read by triage.",
+  "note": "Not started; no builder. Routes the audit found with no gate on a held picture: an ArtifactData write (the guard hooks/guard.py:3654 page_design_hit denies only a clear miss and lets through an update that carries only options or designs, an unreadable stamp or a spent budget, and judges the stamped file, not the live page); mcp__claude-artifacts__db_write (on the allow list, not in the guard matcher at settings.json:321; step page-checks-match-db-write records it, unverified); --rebuild and --merge batches (no picture check); a republish (page_stale_hit guard.py:3546 checks only behind-main and empty data). Proposed fix: the writer's Stop check also fails on exit 4 or a `held item` line; re-point tests S3d and N6c (hooks/test_waiting_export.py:404-410, :627) red then green; close the db_write matcher gap in the same lane. The decision's Stop-check bullet (\"so no unsafe act gets through\") is a rotted argument: under outcomes-stale-decision-protocol the decision rewrite waits for the owner's grant; the code lane does not. Neighbours: steps page-checks-match-db-write (todo), page-check-at-publish (done), retire-page-copy (parked); debts cleared-same-under-all and check-empty-design-data. Not read: the live ~/.claude/hooks copy, check_designs.mjs, any test run, how the page draws a blocked card. A guard or check change: tests and review."
+}
