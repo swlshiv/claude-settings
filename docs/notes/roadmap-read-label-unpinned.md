@@ -1,0 +1,1 @@
+- roadmap-read-label-unpinned: No test reads `ROADMAP_DATA["read"]`. So the `steps_read` label, the dirty-tree suffix, has no pin. Reverting it stays green. Source: relayed by the Sim Manager session, from the fix check of PR 4396 (PASS), 2026-12-05 22:25 CST; not rechecked. Seen: 2026-12-05 x1
