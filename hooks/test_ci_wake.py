@@ -802,7 +802,8 @@ NON_CONFIRM_FORMS = [
     "# merge 4399 --confirm",
     "cat <<'EOF'\nmerge 4399 --confirm\nEOF",
     "ls -la",
-    # The confirm word with no --confirm: the confirm row runs the hook on these, so the hook makes no watch of them.
+    # The confirm word with no --confirm. The confirm row's shell prefilter exits before python on these
+    # (lint/test_hook_platform_exit.py pins that), and the hook itself makes no watch of them either way.
     "git log --grep=confirm",
     "echo confirmed",
 ]
@@ -3380,7 +3381,7 @@ def case_the_still_going_line_is_the_merge_tools_wording():
 def case_commands_that_start_no_watch_make_no_gh_call():
     """A push in any form, and a merge that is not a `--confirm` (or names one only in text), starts no watch and makes
     no gh call. The fixture holds a ready PR, a merged PR and a green run of each, so a hook that watched any of them
-    would read it. Green on main: the mutant record in the commit names the defect this guards."""
+    would read it, and its gh call would show the watch."""
     scen = fixture([pr(12), MERGED_PR], [GREEN, PUSH_GREEN])
     for command in PUSH_FORMS + NON_CONFIRM_FORMS:
         res = run_hook(bash(command), scen)
