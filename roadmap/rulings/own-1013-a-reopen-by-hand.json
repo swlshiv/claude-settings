@@ -1,0 +1,10 @@
+{
+ "id": "own-1013-a-reopen-by-hand",
+ "at": "2026-12-06T01:30:16-06:00",
+ "title": "Triage may reopen an answered item that still waits on the owner by hand: copy his saved words into the item, then delete his saved answer record, until the page is fixed",
+ "ruling": "Owner, 01:30 CST Dec 6, saved on the waiting page as option a on item 1013 (may triage reopen the items that still wait on you, by hand, until the page is fixed), read from the artifact comment thread: \"1013 a\". Option a as shown: for each open item he answered with \"none of these\" or a note, triage copies his saved words into the item's text, then deletes his answers record so the item returns to its tier; his words stay on the item. Cost shown with it: the answers record is deleted (the words are kept on the item and in the waiting copy in git); this repeats after each of his answers until the page is fixed (step answered-returns-waiting-question, the Sim Manager's lane). Read from the page, not typed to triage. Done at 01:31 CST for items 324, 398, 998, 1001, 1004, 1005, 1006 and 1007. Names ruling own-goal-dont-wait-on-me (2026-11-14) as the reason it may apply.",
+ "quote": "1013 a",
+ "source": "Owner, waiting page item 1013 (reopen-answered-items-by-hand), saved 01:30 CST Dec 6 (artifact comment 5edb24a7e548f3ce).",
+ "status": "open",
+ "supersedes_none": true
+}
