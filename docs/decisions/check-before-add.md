@@ -16,6 +16,8 @@ The owner's words, 15:03 CST, Dec 2, 2026, "go", on the option: "53a (my pick): 
 
 The owner's earlier words, 14:14 CST, Dec 2, 2026: "yeah shared savings gap good find agree, and agree on latter too but [...] plan yannoo" (a clause cut here, the owner's words otherwise as typed); and: "before someone decides a ruling, or like here for example before you decide to add a new gripe, did u check the list? does it fit in it? is it rly new? is it not?"
 
+Status: the open sheet this check reads is to be ported to roadmap steps and archived (decision `open-work-to-roadmap`, ruling 18:04 CST Dec 5, 2026; not built). The check stays until the port lands.
+
 ## Picks (lane's, not owner rulings)
 
 - Pick (lane's): the refusal is rule id `check-before-add` (deny, in `hooks/guard_search_claim.py`, `gripe_hit`). It stops an Edit, MultiEdit or Write of a sheet file (`ledger/<repo>-open-work.md`) that adds a top-level bullet (a line that starts `- `) under the sheet's `## Open gripes` section, unless the mark and the window below both hold.

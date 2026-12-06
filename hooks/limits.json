@@ -172,6 +172,16 @@
       "verified": true
     },
     {
+      "id": "item-search-file-bytes",
+      "value": 2000000,
+      "unit": "bytes",
+      "imposer": "item-search read cost",
+      "source": "measured, n = 5 runs, 2026-12-05: search_stores (lint/search_claims.py) reads one 1,999,998-byte text file in 0.03 s. The brief of PR 4383 round 2 set the cap, so a folder walk skips a generated or dump file larger than any note, decision or code file the stores hold.",
+      "date": "2026-12-05",
+      "source_kind": "outside-measured",
+      "note": "A file a folder walk finds over this is skipped and named on a `skipped:` line; an explicit --in file is read whole. The measured cost is low, so the value is a bound on one file, not a time budget: raise it when a store file nears it."
+    },
+    {
       "id": "judge-margin-question",
       "value": 30,
       "unit": "s",
