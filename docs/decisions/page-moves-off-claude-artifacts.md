@@ -1,4 +1,4 @@
-# The waiting page moves off Claude artifacts
+# The page moves off Claude artifacts
 
 ## The ruling
 
@@ -39,9 +39,9 @@ Also found: every Pages site under one account's `github.io` shares one origin, 
 - Slice 4: banchi and mailaudit, then degen and home. Older mockups that exist only in `designData` move out, one PR per repo.
 - The chat view the owner wants of the mailbox (lane `messaging`) is one more view of this page: same host, same token, one home.
 
-### Cost line
+### What it costs to run
 
-- Doorbell: processes 1, interval 30 s, reads per hour 120, files written 1 (lock). Word for word as today.
+- Doorbell: processes 1, interval 30 s, reads per hour 120, files written 1 (lock), pinned by `hooks/test_mail_wait.py`. Word for word as today.
 - Per answer: one commit on the mail ref, plus on a 409 one re-read and one retry; one fetch and one grep for each `mail wait` running then.
 - Per publish: one push to the pages ref, and no work for any waiter.
 - Phone: about 3 REST reads each time the page opens or regains focus (unmeasured), and 1 write per Send.
@@ -84,8 +84,8 @@ Scope widened by the Coordinator at 14:06 CST: this lane owns the page as one lo
 - Slice 0, the loop fix, needs no new host. `feedback_guard.page_problem` (`:974-984`) blocks because `filed_numbers` (`:757-803`) greps the current tree, and the export deletes closed items (`export_page.py` `closed_sightings`, `:715`). Fix: filed means the tree holds n, or a commit since the owner's message touched item n (`git log --name-status`, with `commit^:path` for a delete). A closed item then clears its feedback line with no hand-made `[closed]` mark. Known limit: a closed item the copy never held gets no commit and still loops, unless the export copies it once. Check: remold the existing `page_problem` case, red on a replay of item 398.
 - The guard that refuses a session write to `waiting/answers/**` is ruled (`own-565-a-poll-30s`) and not built. The new guard that refuses a hand-made commit to `waiting/` is its one home, with its grounds: commit 2c1a483799 was made by hand.
 - `DELETE:` commits are ruled and not followed: `origin/roadmap` has none. The writer applies the rule from slice 4.
-- Cost line for the store writer: one commit and one push per page write; the record branch takes about 50 to 60 commits a day; on a push collision it re-reads the tip and retries. Retry count and cost per write: unmeasured, set in slice 2.
+- Cost line for the store writer, not pinned yet: one commit and one push per page write; the record branch takes about 50 to 60 commits a day; on a push collision it re-reads the tip and retries. Retry count and cost per write: unmeasured, set in slice 2.
 
 Kind: build
-Plan: docs/decisions/waiting-page-off-artifacts.md#the-ruling (all)
+Plan: docs/decisions/page-moves-off-claude-artifacts.md#the-ruling (all)
 Home: skills/waiting-page/page.html
