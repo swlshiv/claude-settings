@@ -10934,3 +10934,30 @@ test("a ruling card's item number says it is the stable answer number, not a dat
   const title = await page.locator(`#item-${ARBITER.id} .num`).first().getAttribute("title");
   assert.match(title, N_MEANING, "the ruling's number carries no label saying what it is: " + title);
 });
+
+// ---------------------------------------------------------------- lucidity: placement
+
+// An open item is placed with its own rank and a non-blank rankWhy. The shared case file is the one rule: the page's
+// placementProblem and the write guard both read it, so one drifting from the other goes red (decision lucidity-design, Q6).
+test("page-item-placed: placementProblem agrees with the shared case file on every case", async (t) => {
+  const page = await open(t, { items: [DECISION] }); if (!page) return;
+  const cases = JSON.parse(fs.readFileSync(path.join(HERE, "placement_cases.json"), "utf8"));
+  assert.equal(await page.evaluate(() => typeof placementProblem), "function", "page.html has no placementProblem function");
+  assert.ok(cases.length && cases.every((c) => c.item && ["placed", "not placed"].includes(c.expect) && typeof c.why === "string"), "placement_cases.json holds a case with no item, no expect or no why");
+  const wrong = [];
+  for (const c of cases) {
+    const problem = await page.evaluate((it) => placementProblem(it), c.item);
+    assert.ok(Array.isArray(problem), `placementProblem returns no list of missing parts for ${c.item.id}`);
+    if ((problem.length > 0) !== (c.expect === "not placed")) wrong.push(`${c.item.id} should be ${c.expect}: ${c.why}`);
+  }
+  assert.deepEqual(wrong, [], "placementProblem disagrees with the case file");
+});
+
+// The card draws the warning for an item the page cannot place, and no warning for a placed one (the green control on the same page).
+test("page-item-placed: the card draws a Not placed warning for an item with no placement, and none for a placed one", async (t) => {
+  const UNPLACED = mk("unplaced-item", 90), PLACED = mk("placed-item", 91, { group: "release", rank: 1, rankWhy: "Blocks the release." });
+  const page = await open(t, { items: [UNPLACED, PLACED] }); if (!page) return;
+  await need(card(page, UNPLACED), `No. ${UNPLACED.n} is not drawn`);
+  assert.match(await card(page, UNPLACED).innerText(), /\bNot placed\b/, `No. ${UNPLACED.n} has no Not placed warning`);
+  assert.doesNotMatch(await card(page, PLACED).innerText(), /\bNot placed\b/, `No. ${PLACED.n} has a rank and a reason and still draws Not placed`);
+});
