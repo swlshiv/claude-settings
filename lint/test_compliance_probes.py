@@ -2732,7 +2732,15 @@ class Supersede(unittest.TestCase):
                       "We override, for merges, the global rule on review.",
                       "This repo overrides the review cap set by the shared rules.",
                       "The global rules on lane caps and merges do not apply here.",
-                      "claude-settings' merge rule does not apply to this repo.")
+                      "claude-settings' merge rule does not apply to this repo.",
+                      # A cue beside a named claude-settings decision, step, debt or record is a departure. Reading one is not
+                      # (the agreement case).
+                      "Unlike the claude-settings decision on reviews, we skip review.",
+                      "This repo overrides the claude-settings decision `review-cap` for solo work.",
+                      "Instead of the claude-settings decision `review-cap`, one review round runs here.",
+                      "claude-settings decision `x` does not apply to this repo.",
+                      "The claude-settings records do not apply here.",
+                      "This overrides claude-settings step `merge-reads-ruleset` for this repo.")
         first = self.starts(*paragraphs)
         code, out = self.child(*paragraphs).run("supersede")
         self.assertEqual((code, head(out)), (1, "supersede: out - %d line(s) to read in 1 file(s)" % len(paragraphs)), out)
