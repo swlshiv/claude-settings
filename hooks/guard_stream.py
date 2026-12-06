@@ -8,6 +8,7 @@ import importlib
 import os
 import re
 import shlex
+import sys
 
 from guard_core import (
     ASSIGNMENT, DURATION, PATH_PREFIX, PLAYWRIGHT_PS_SHELLS, PosixScript, PowerShellScript, _absolute,
@@ -770,10 +771,98 @@ def _full_lint_stage(segment: str) -> str:
     return ""
 
 
+# A WHOLE-FILE RUN OF A HEAVY SUITE (rule agent-full-lint, decision lanes-run-no-full-ci-job). The suites the batch's CI shards run are named by HEAVY in
+# .github/scripts/touched-tests.py, read from there and never copied (rule building-allow-list-is-the-constant). A run is narrowed by what its
+# own segment names: the suite behind GUARD_SUITE by an env word, any other suite by a test name or `--list` after the file. A glob member
+# (the section files under tests/guard) names files that cannot run alone, so it is judged by no one.
+HEAVY_SELECTOR_TAIL = (".github", "scripts", "touched-tests.py")
+GUARD_NARROWING = re.compile(r"(?:GUARD_FAMILY|MUTATE_ONLY)=.")   # GUARD_SHARD is a slice of the whole run, no narrowing
+SHELL_INTERPRETER = re.compile(r"(?:ba|da|z)?sh$")
+FULL_LINT_WORDS = ("cheap-lints", "ci-job", "merge")
+_HEAVY_SUITES = []   # one entry once read: (HEAVY, GUARD_SUITE), or None when the list cannot be read
+
+
+def _heavy_suites():
+    """(HEAVY, GUARD_SUITE) read from touched-tests.py in the clone beside this file, else the clone the global rules file
+    points at. None when neither loads: an unread list refuses nothing, as check-timeout does for its bound. Loaded on first
+    use, so a call that runs no test pays nothing. The load leaves no bytecode file in the clone."""
+    if _HEAVY_SUITES:
+        return _HEAVY_SUITES[0]
+    import guard_merge
+    import importlib.util
+    found = None
+    for root in guard_merge.settings_roots():
+        path = os.path.join(root, *HEAVY_SELECTOR_TAIL)
+        if not os.path.isfile(path):
+            continue
+        kept = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec = importlib.util.spec_from_file_location("heavy_suites_selector", path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            found = (dict(module.HEAVY), module.GUARD_SUITE)
+            break
+        except (Exception, SystemExit):   # a selector that exits at import is unloadable too
+            continue
+        finally:
+            sys.dont_write_bytecode = kept
+    _HEAVY_SUITES.append(found)
+    return found
+
+
+def _suite_narrowed(tokens, at: int, guard: bool) -> bool:
+    """True when the segment names a narrowing for the suite whose script sits at `at`: for the guard suite an env word
+    before the script, else a word after it that is no flag and no redirect, or `--list`."""
+    if guard:
+        return any(GUARD_NARROWING.match(token) for token in tokens[:at])
+    cursor = at + 1
+    while cursor < len(tokens):
+        width = redirect_width(tokens, cursor)
+        if width:
+            cursor += width
+            continue
+        if tokens[cursor] == "--list" or not tokens[cursor].startswith("-"):
+            return True
+        cursor += 1
+    return False
+
+
+def _suite_stage(segment: str) -> str:
+    """The HEAVY member (its path in HEAVY) when one segment runs that suite as a whole file, else ''."""
+    tokens = segment_tokens(segment)
+    index = resolve_command(tokens) if tokens else None
+    if index is None:
+        return ""
+    index = _skip_uv_run(tokens, index)
+    if index >= len(tokens):
+        return ""
+    word = basename(tokens[index]).removesuffix(".exe")
+    script = _script_run(tokens, index)
+    if not script and SHELL_INTERPRETER.match(word):
+        script = _script_operand(tokens, index)
+    if not script and word.endswith(".sh"):
+        script = tokens[index]
+    path = script.replace("\\", "/")
+    if "test" not in path.lower():   # every HEAVY member is a test file; a call that runs no test never loads the list
+        return ""
+    loaded = _heavy_suites()
+    if loaded is None:
+        return ""
+    heavy, guard_suite = loaded
+    for member in heavy:
+        if "*" in member or not (path == member or path.endswith("/" + member)):
+            continue
+        at = tokens.index(script, index) if script in tokens[index:] else index
+        return "" if _suite_narrowed(tokens, at, member == guard_suite) else member
+    return ""
+
+
 def agent_full_lint_hit(stripped: str) -> str:
-    """The command word when any segment of `stripped` runs a full local check (`_full_lint_stage`), else ''. The caller judges an agent's call only."""
+    """The command word when any segment of `stripped` runs a full local check (`_full_lint_stage`), or the HEAVY member it
+    runs whole (`_suite_stage`), else ''. The caller judges an agent's call only."""
     for segment in split_segments(stripped):
-        hit = _full_lint_stage(segment)
+        hit = _full_lint_stage(segment) or _suite_stage(segment)
         if hit:
             return hit
     return ""
@@ -786,6 +875,28 @@ AGENT_FULL_LINT_REASON = (
     "Remedy: run `bin/cheap-lints --diff <the PR's base>`, with the base the PR targets (a stacked PR's base is not main). "
     "It runs the checks that go red from your own lines. Run the test files your change touches, each on its own."
 )
+
+
+SUITE_LINT_REASON = (
+    "a whole-file run of a heavy suite takes minutes while the lanes wait on it, and the batch's CI shard jobs run it in full "
+    "(decision lanes-run-no-full-ci-job). Remedy: %s Run it in the background through `verdict`."
+)
+SUITE_NARROWINGS = (
+    "set an env word in the same command that names one family or one case, as `GUARD_FAMILY=<family>` or `MUTATE_ONLY=<case text>`. "
+    "`GUARD_SHARD` alone is a slice of the whole run, not a narrowing.",
+    "name one test class, or one test of it, after the file, as `<Class>` or `<Class>.<test>`.",
+    "name one case after the file, or pass `--list` to run none.",
+)
+
+
+def agent_full_lint_reason(matched: str) -> str:
+    """The refusal text for `matched`, a word from FULL_LINT_WORDS or a HEAVY member: the narrowing the suite takes."""
+    if matched in FULL_LINT_WORDS:
+        return AGENT_FULL_LINT_REASON
+    loaded = _heavy_suites()
+    if loaded is not None and matched == loaded[1]:
+        return SUITE_LINT_REASON % SUITE_NARROWINGS[0]
+    return SUITE_LINT_REASON % SUITE_NARROWINGS[2 if matched.endswith(".sh") else 1]
 
 
 # A PIPE OUT OF `verdict`. A pipeline's exit is its last stage's, so `verdict CMD | tail` returns
