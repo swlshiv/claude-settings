@@ -3818,27 +3818,36 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
 
 # ---- a spawn not on the exempt list names the prior work it searched (rule spawn-searches-existing-builds)
 # The line is `Prior work: #N (state) | <branch>` or `Prior work: none found for <words>`, on a line of its own, with some
-# text after the colon. A line that names something passes with no read: it is not checked against GitHub. A line that is
-# only `n/a`, a dash, `tbd` or a placeholder names nothing and is refused. A none passes only as `none found for <words>`
-# and only when the session's transcript (or its agents') shows the searches that back it (lint/search_claims.py): a
-# builder or a lane needs an every-state pull-request listing and one branch or main search of the words, a test-author an
-# item-search of a test suite with 0 hits. An unreadable or missing transcript lets the spawn through, as a hook timeout
-# does (decision guard-hooks-fail-closed). A line inside a ``` fence is a quoted example and does not count. The marker
-# matches without case, after optional markdown lead characters.
+# text after the colon. A line that is only `n/a`, a dash, `tbd` or a placeholder names nothing and is refused. A line that
+# names something, and a none (`none found for <words>`), pass only when the session's transcript (or its agents') shows a
+# `bin/item-search --prior-work` run (lint/search_claims.py, prior_run_backs) whose words share a root with the brief (a
+# none: with its own words) and whose `sources searched: N/N` read in full. A run with a source unknown backs a named line
+# that names that source. A test-author's none is the exception: it needs an item-search of a test suite with 0 hits. An
+# unreadable or missing transcript lets the spawn through, as a hook timeout does (decision guard-hooks-fail-closed). A line
+# inside a ``` fence is a quoted example and does not count. The marker matches without case, after optional markdown lead
+# characters.
 PRIOR_WORK_LINE = "Prior work:"
 PRIOR_WORK_REASON = (
-    "this is a spawn not on the exempt list, and it has no `Prior work:` line that names anything. Search the open and closed pull requests, the "
-    "branches and main for an existing build first, then add one line to the brief: `Prior work: #N (state) | <branch>`, "
-    "or `Prior work: none found for <words>`. A bare `Prior work:` line, a placeholder, `n/a`, a dash and `tbd` name "
-    "nothing. "
+    "this is a spawn not on the exempt list, and it has no `Prior work:` line that names anything. Run "
+    "`bin/item-search --prior-work <words of the brief>` first: it searches the pull requests in every state, the branches, "
+    "the commit messages, the decisions, debts, notes, concept pages, the glossary and the roadmap in one run. Then add one "
+    "line to the brief: `Prior work: #N (state) | <branch>`, or `Prior work: none found for <words>`. A bare `Prior work:` "
+    "line, a placeholder, `n/a`, a dash and `tbd` name nothing. "
     "(decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
 )
+PRIOR_WORK_RUN_REASON = (
+    "this spawn's brief has a `Prior work:` line, but this session shows no `bin/item-search --prior-work <words>` run that backs "
+    "it. Run it with words that share a root with the brief and read its `sources searched: N/N` line: N/N is a full read. A "
+    "source it prints as `unknown` stands only when the line names that source. A one-keyword grep, a run of other words and a "
+    "bare name do not count. (decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
+)
 PRIOR_WORK_NONE_REASON = (
-    "this spawn's brief says `none found` for its prior work, but this session shows no search that backs it. Run an "
-    "every-state pull-request listing of the words (`gh pr list --state all --search \"<words>\"`) and one search of the "
-    "branches or main (`git branch -a`, `git log --all --grep \"<words>\"` or `git grep <words> origin/main`) in this "
-    "session, then write the line as `Prior work: none found for <words>`. A bare `none found` does not count. "
-    "(decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
+    "this spawn's brief says `none found` for its prior work, but this session shows no run that backs it. Run "
+    "`bin/item-search --prior-work <words>` in this session with the words of the line. It reads the every-state pull-request "
+    "listing (`gh pr list --state all --search \"<words>\"`), the branches (`git branch -a`, as `git for-each-ref`), the "
+    "commit messages (`git log --all --grep \"<words>\"`) and the stores in one run. Read its `sources searched: N/N` "
+    "line (N/N is a full read), then write the line as `Prior work: none found for <words>`. A bare `none found` does not "
+    "count. (decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
 )
 PRIOR_WORK_NONE_TEST_REASON = (
     "this test-author spawn says `none found` for its prior work, and this session shows no item-search of the test suite "
@@ -3889,39 +3898,65 @@ def prior_work_lines(text) -> list:
     return lines
 
 
+def _unbacked(transcript, backs) -> bool:
+    """True when the session transcript (read once; the agents' transcripts only when the session's own searches leave
+    `backs(found)` false) shows no search for which `backs` is true. An unreadable or missing transcript, or a failed
+    read, is False: unknown is not a refusal."""
+    try:
+        lint = lint_dir()
+        if lint not in sys.path:
+            sys.path.insert(0, lint)
+        import search_claims
+        if not isinstance(transcript, str) or not os.path.isfile(transcript):
+            return False
+        from _transcript import read_transcript
+        found = search_claims.searches(read_transcript(transcript))
+        if backs(search_claims, found):
+            return False
+        return not backs(search_claims, found + search_claims.agent_searches(transcript))
+    except Exception as error:
+        print("prior-work check failed open: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
+              file=sys.stderr)  # unknown is not clear
+        return False
+
+
 def _none_unbacked(held, transcript, test_author) -> bool:
-    """True when a none's line text `held` is unbacked: it names no words, or the session transcript (read once; the
-    agents' transcripts only when the session's own searches leave it unbacked) shows no search that backs it (see the
-    header above). An unreadable or missing transcript, or a failed read, is False: unknown is not a refusal."""
+    """True when a none's line text `held` is unbacked: it names no words, or the session transcript shows no search that
+    backs it (see the header above): for a test-author an item-search of a test suite with 0 hits, for any other role a
+    --prior-work run. An unreadable or missing transcript is False."""
     try:
         lint = lint_dir()
         if lint not in sys.path:
             sys.path.insert(0, lint)
         import search_claims
         claim = search_claims.none_claim(held)
-        if claim is None:
-            return True
-        if not isinstance(transcript, str) or not os.path.isfile(transcript):
-            return False
-        from _transcript import read_transcript
-        backed = search_claims.suite_none_backed if test_author else search_claims.none_backed
-        found = search_claims.searches(read_transcript(transcript))
-        if backed(claim, found):
-            return False
-        return not backed(claim, found + search_claims.agent_searches(transcript))
     except Exception as error:
         print("prior-work none check failed open: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
               file=sys.stderr)  # unknown is not clear
         return False
+    if claim is None:
+        return True
+    return _unbacked(transcript, lambda sc, found: (sc.suite_none_backed if test_author else sc.prior_none_backed)(claim, found))
+
+
+def _named_unbacked(held, brief, transcript) -> bool:
+    """True when the session transcript shows no --prior-work run that backs a line that names something: `held` is the
+    line's text, `brief` the spawn's brief. The run's words must share a root with the brief less its Prior work lines."""
+    words = [line for line in (brief or "").split("\n") if not _PRIOR_WORK_LINE.match(line.rstrip())]
+    return _unbacked(transcript, lambda sc, found: sc.prior_run_backs(found, sc.words_of("\n".join(words), True), held))
 
 
 def _prior_work_verdict(text, what, transcript, test_author):
     """(matched, reason) when the Prior work line(s) of `text` do not stand, else None. `what` names the call in the
-    matched text. A line that names something passes with no read of the transcript."""
+    matched text. A line that names something, and a none, stand on a --prior-work run in the transcript (_named_unbacked,
+    _none_unbacked)."""
     lines = prior_work_lines(text)
-    if any(kind == "named" for kind, _ in lines):
+    named = [held for kind, held in lines if kind == "named"]
+    if any(not _named_unbacked(held, text, transcript) for held in named):
         return None
     nones = [held for kind, held in lines if kind == "none"]
+    if named and not nones:
+        return what + " whose Prior work line rests on no --prior-work run", PRIOR_WORK_RUN_REASON
     if not nones:
         return what + " with no Prior work line that names anything", PRIOR_WORK_REASON
     if any(not _none_unbacked(held, transcript, test_author) for held in nones):

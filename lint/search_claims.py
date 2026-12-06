@@ -42,8 +42,10 @@ from _transcript import result_text, tool_results, tool_uses
 # with `zero` backs a none. `branch` says the search reads branches or main (git log -S/-G/--grep, git grep, a branch
 # listing, a grep of a git show): for a listing of every branch, `words` is None and it holds every word. `pr_state` is
 # "open" or "closed" for a pull-request listing of that one state; an open one and a closed one together list every state.
-Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores branch pr_state",
-                    defaults=(None, False, None, False, None))
+# `sources` is (searched, total) from the `sources searched: N/N` line of a `--prior-work` run (None for any other search), and
+# `unknown` the labels of the sources that run printed as `unknown: <label> (...)`.
+Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores branch pr_state sources unknown",
+                    defaults=(None, False, None, False, None, None, ()))
 # A claim: the line, each term as a set of word stems, and whether the line's result says none.
 Claim = namedtuple("Claim", "line terms none")
 
@@ -464,6 +466,11 @@ def _failed(is_error, text, lenient):
 
 ITEM_TOOL = "item-search"
 IN_FLAG = "--in"  # item-search --in <path> <words>: search that file or folder too, and name it in the stores line
+PRIOR_FLAG = "--prior-work"  # item-search --prior-work <words>: also search every source of prior work (decision shared-savings-every-surface)
+# The two lines a --prior-work run prints before its last line: `unknown: <source> (<why>)` for a source that could not run
+# and `sources searched: N/N`. One home of both shapes, for the printer (prior_report) and the reader (_item_searches).
+SOURCES_RE = re.compile(r"^sources searched: (\d+)/(\d+)$", re.M)
+UNKNOWN_RE = re.compile(r"^unknown: (?P<label>[^()\n]+?)(?: \(.*\))?$", re.M)
 # The last line item-search prints, always: `N hits in <stores> for <words>`. Read from a line start, so a hit line
 # (`path:line: text`) never reads as one.
 ITEM_LAST_RE = re.compile(r"^(?P<count>\d+) hits? in (?P<stores>.+?) for (?P<words>.+)$", re.M)
@@ -478,6 +485,13 @@ TAIL_COUNT_RE = re.compile(r"-n?(\d+)")
 def _item_words(tokens):
     """The words an item-search segment searches, or None when the segment runs no item-search. The tool may be named by
     path, with a .cmd or .py ending, or after python."""
+    call = _item_call(tokens)
+    return None if call is None else call[0]
+
+
+def _item_call(tokens):
+    """(words, prior) of an item-search segment, or None when the segment runs no item-search. `prior` says the call has
+    the --prior-work flag."""
     if not tokens:
         return None
     # Each token beside its quotes-kept twin: only an unquoted `>` is a redirect, and a plain token list has no twin.
@@ -491,7 +505,7 @@ def _item_words(tokens):
         name, rest = PATH_SPLIT_RE.split(rest[0][0].lower())[-1], rest[1:]
     if re.sub(r"\.(?:cmd|exe|py)$", "", name) != ITEM_TOOL:
         return None
-    words, skip = [], False
+    words, skip, prior = [], False, False
     for token, raw in rest:
         redirect = REDIRECT_RE.fullmatch(raw)
         if skip:
@@ -500,9 +514,11 @@ def _item_words(tokens):
             skip = True  # the next token is a path, not a word
         elif redirect:
             skip = not redirect.group("target")  # a bare `>` or `2>` takes the next token as its target
+        elif token == PRIOR_FLAG:
+            prior = True
         elif not token.startswith("-"):
             words.append(token)
-    return words
+    return words, prior
 
 
 def _keeps_last_line(segments, ends, index):
@@ -532,19 +548,28 @@ def _item_searches(command, text):
         ends = [""] * len(segments)
     calls = []
     for index, segment in enumerate(segments):
-        words = _item_words(_tokens(segment.replace("\\", "/"), guard_core))
-        if words is not None:
-            calls.append(words if _keeps_last_line(segments, ends, index) else None)
+        call = _item_call(_tokens(segment.replace("\\", "/"), guard_core))
+        if call is not None:
+            calls.append(call if _keeps_last_line(segments, ends, index) else None)
     printed = ITEM_LAST_RE.findall(text)
     if not calls or len(calls) != len(printed):
         return []
-    found = []
-    for words, (count, stores, _) in zip(calls, printed):
-        if not words:
+    # The sources lines of the --prior-work calls pair with those calls in order; a count that does not pair proves nothing.
+    sources = SOURCES_RE.findall(text)
+    prior_calls = [call for call in calls if call and call[1]]
+    paired = len(sources) == len(prior_calls)
+    unknown = tuple(m.group("label").strip() for m in UNKNOWN_RE.finditer(text))
+    found, nth = [], 0
+    for call, (count, stores, _) in zip(calls, printed):
+        if call and call[1]:
+            nth += 1
+        if not call or not call[0]:
             continue
+        words, prior = call
         labels = tuple(w.strip() for w in stores.split(", "))
+        run = {"sources": (int(sources[nth - 1][0]), int(sources[nth - 1][1])), "unknown": unknown} if prior and paired else {}
         found.append(Search(words_of(" ".join(words)), _names_sheet(labels), False, False,
-                            roots_of(words_of(" ".join(words), True)), int(count) == 0, labels))
+                            roots_of(words_of(" ".join(words), True)), int(count) == 0, labels, **run))
     return found
 
 
@@ -733,6 +758,47 @@ def none_backed(claim, found):
                and branch_or_main_search([claim._replace(terms=[term])], found) for term in claim.terms)
 
 
+# The sources of a --prior-work run, each by the label the tool prints on an `unknown:` line. A Prior work line that names a
+# source whose run could not read it still stands: the pattern says what such a line holds.
+SRC_PULL_REQUESTS, SRC_BRANCHES, SRC_COMMITS, SRC_ROADMAP = "pull requests", "branches", "commit messages", "roadmap ref"
+SOURCE_NAMED_BY = {
+    SRC_PULL_REQUESTS: re.compile(r"#\d+|\bPRs?\b|pull requests?", re.I),
+    SRC_BRANCHES: re.compile(r"\bbranch(?:es)?\b|archive/", re.I),
+    SRC_COMMITS: re.compile(r"\bcommits?\b|\b[0-9a-f]{7,40}\b", re.I),
+    SRC_ROADMAP: re.compile(r"roadmap|\bsteps?\b", re.I),
+}
+
+
+def _line_names_source(label, line):
+    """True when the Prior work line text `line` names the source `label`. A store is named by its own path."""
+    named = SOURCE_NAMED_BY.get(label)
+    return bool(named.search(line)) if named else label.lower() in line.lower()
+
+
+def prior_run_backs(found, words, named=None):
+    """True when `found` holds a --prior-work run (item-search --prior-work) whose words share a root with `words` (an
+    iterable of word stems) and whose sources all ran: `sources searched: N/N`. A run that left a source unknown backs a line
+    only when `named`, the line's text, names every source the run printed as unknown (decision
+    shared-savings-every-surface, Read A). A run whose lines were cut off or did not pair backs nothing."""
+    have = roots_of(words_of(" ".join(words), True))
+    for s in found:
+        if not (s.sources and s.roots and s.roots & have):
+            continue
+        searched, total = s.sources
+        if total and searched == total:
+            return True
+        gap = total - searched
+        if (named is not None and gap > 0 and len(set(s.unknown)) == gap
+                and all(_line_names_source(label, named) for label in s.unknown)):
+            return True
+    return False
+
+
+def prior_none_backed(claim, found):
+    """True when a --prior-work run in `found` shares a root with the words of the none `claim` and printed every source."""
+    return prior_run_backs(found, {w for term in claim.terms for w in term})
+
+
 def suite_none_backed(claim, found):
     """True when each term of `claim` has an item-search of a test suite (a store that is a test path) that printed
     `0 hits` and was no wider than the term (_holds). A pull-request or branch search backs no none of a test case."""
@@ -758,6 +824,13 @@ BINARY_PROBE = 8192  # bytes read from a file head to look for a NUL; a file wit
 SHOWN_MAX = 40  # most hit lines printed; the last line still counts every hit  # time-pinned-ok: display only, the count line still counts every hit
 HIT_TEXT_MAX = 200  # time-pinned-ok: display only, cuts the printed text of a hit, the count line is unchanged
 Store = namedtuple("Store", "label path")  # label: what the stores line names; path: the file or folder to read
+# The stores a --prior-work run adds to the repo's own: the concept pages, the glossary and the child list, each read when it exists.
+PRIOR_STORES = ("docs/concepts", "GLOSSARY.md", "docs/children.txt")
+ROADMAP_REFS = ("refs/remotes/origin/roadmap", "refs/heads/roadmap")  # the record branch as the checkout holds it, never fetched
+ROADMAP_STEPS = "roadmap/data/steps"
+PRIOR_TIMEOUT = 60  # seconds for one gh or git read of a --prior-work run; a read that runs longer prints `unknown`
+PR_LIMIT = 40  # most pull requests one run reads
+PriorSource = namedtuple("PriorSource", "label hits total why")  # hits: the lines to print; why: None, or what stopped the read
 
 
 def _repo_of(start):
@@ -889,6 +962,111 @@ def search_stores(words, stores, repo, unreadable=None):
     return shown, total
 
 
+def _child(args, cwd):
+    """The CompletedProcess of one child run in `cwd` (no window on Windows), or the reason it could not run, as a string."""
+    sys.path.insert(0, HOOKS_DIR)
+    try:
+        import _nowindow
+    except ImportError:
+        import subprocess as _nowindow
+    finally:
+        sys.path.remove(HOOKS_DIR)
+    try:
+        done = _nowindow.run(args, cwd=cwd, capture_output=True, encoding="utf-8", errors="replace", timeout=PRIOR_TIMEOUT)
+    except FileNotFoundError:
+        return "%s is not installed" % args[0]
+    except Exception as error:  # a timeout or a start failure: the source is unknown, not empty
+        return "%s did not finish (%s)" % (args[0], type(error).__name__)
+    if done.returncode:
+        lines = [line for line in (done.stderr or "").strip().splitlines() if line.strip()]
+        return "%s exited %d%s" % (args[0], done.returncode, ": " + lines[-1][:HIT_TEXT_MAX] if lines else "")
+    return done
+
+
+def _git_base(word):
+    """The text of `word` that a git --grep reads as a substring: its root (the form the item-search matcher cuts to)."""
+    base = root(stem(word))
+    return base[:-1] if len(base) >= ROOT_MIN and base.endswith("e") else base
+
+
+def _shown(lines):
+    """(shown lines, total): up to SHOWN_MAX of `lines`."""
+    return lines[:SHOWN_MAX], len(lines)
+
+
+def _prior_pull_requests(words, repo):
+    """Every pull request, in every state, that gh's search of `words` returns (pull requests, a read of GitHub)."""
+    done = _child(["gh", "pr", "list", "--state", "all", "--search", " ".join(words), "--limit", str(PR_LIMIT),
+                   "--json", "number,title,state,headRefName"], repo)
+    if isinstance(done, str):
+        return PriorSource(SRC_PULL_REQUESTS, [], 0, done)
+    try:
+        rows = json.loads(done.stdout or "[]")
+        lines = ["pull request #%s (%s): %s [%s]" % (row["number"], str(row["state"]).lower(), row["title"], row["headRefName"])
+                 for row in rows]
+    except (ValueError, KeyError, TypeError):
+        return PriorSource(SRC_PULL_REQUESTS, [], 0, "gh printed rows that could not be read")
+    shown, total = _shown(lines)
+    return PriorSource(SRC_PULL_REQUESTS, shown, total, None)
+
+
+def _prior_branches(repo, patterns):
+    """(PriorSource, the refs listed): each branch ref, archive/* and the remote-tracking ones too, whose name holds every word."""
+    done = _child(["git", "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"], repo)
+    if isinstance(done, str):
+        return PriorSource(SRC_BRANCHES, [], 0, done), []
+    refs = [line.strip() for line in done.stdout.splitlines() if line.strip()]
+    names = [ref.split("/", 2)[2] for ref in refs]
+    hits = ["branch %s" % name for name in names if all(p.search(name) for p in patterns)]
+    shown, total = _shown(hits)
+    return PriorSource(SRC_BRANCHES, shown, total, None), refs
+
+
+def _prior_commits(words, repo, patterns):
+    """The commit messages, on every ref, that hold a form of every word."""
+    args = ["git", "log", "--all", "-i", "--all-match", "--format=%x1e%h%x1f%B"]
+    done = _child(args + ["--grep=" + _git_base(w) for w in words], repo)
+    if isinstance(done, str):
+        return PriorSource(SRC_COMMITS, [], 0, done)
+    lines = []
+    for record in done.stdout.split("\x1e"):
+        short, _, message = record.partition("\x1f")
+        if short.strip() and all(p.search(message) for p in patterns):
+            lines.append("commit %s: %s" % (short.strip(), (message.strip().splitlines() or [""])[0][:HIT_TEXT_MAX]))
+    shown, total = _shown(lines)
+    return PriorSource(SRC_COMMITS, shown, total, None)
+
+
+def _prior_roadmap(ref, words, repo, patterns):
+    """The lines of the roadmap steps, as the checkout holds the record branch `ref`, that hold a form of every word."""
+    done = _child(["git", "grep", "-n", "-i", "-e", _git_base(words[0]), ref, "--", ROADMAP_STEPS], repo)
+    if isinstance(done, str):
+        # git grep exits 1 when nothing matched: that is a read with no hit, not a gap
+        return PriorSource(SRC_ROADMAP, [], 0, None if done.endswith("exited 1") else done)
+    lines = []
+    for line in done.stdout.splitlines():
+        where, _, rest = line.partition(":")  # `<ref>:<path>:<line>:<text>`
+        path, _, rest = rest.partition(":")
+        number, _, text = rest.partition(":")
+        if all(p.search(text) for p in patterns):
+            lines.append("%s:%s: %s" % (path, number, text.strip()[:HIT_TEXT_MAX]))
+    shown, total = _shown(lines)
+    return PriorSource(SRC_ROADMAP, shown, total, None)
+
+
+def prior_sources(words, repo):
+    """The PriorSource of each source of prior work outside the stores, in print order: the pull requests in every state
+    (gh), the branches and the commit messages (git), the roadmap ref when the checkout holds one. Four child runs and no
+    network verb."""
+    patterns = [_word_pattern(w) for w in words]
+    branches, refs = _prior_branches(repo, patterns)
+    found = [_prior_pull_requests(words, repo), branches, _prior_commits(words, repo, patterns)]
+    ref = next((r for r in ROADMAP_REFS if r in refs), None)
+    if ref:
+        found.append(_prior_roadmap(ref, words, repo, patterns))
+    return found
+
+
 def _split_in(argv):
     """(paths, rest): the values of each `--in <path>` (or `--in=<path>`) of `argv`, and the other arguments. A trailing
     `--in` with no value is dropped."""
@@ -907,8 +1085,12 @@ def _split_in(argv):
 
 
 def main(argv):
-    """bin/item-search [--in <path>]... <words...>: print each hit, then always the last line `N hits in <stores> for
-    <words>`. Each `--in` path (a file or a folder) is searched after the stores and named in the stores line, so a
+    """bin/item-search [--prior-work] [--in <path>]... <words...>: print each hit, then always the last line `N hits in
+    <stores> for <words>`. With --prior-work the run also reads every other source of prior work (prior_sources, and the
+    concept pages, the glossary and the child list as stores), prints `unknown: <source> (<why>)` for each source that could
+    not run, then `sources searched: N/N` before the last line; its N counts the hits of every source that ran, and its stores
+    line names each of them (decision shared-savings-every-surface, Read A).
+    Each `--in` path (a file or a folder) is searched after the stores and named in the stores line, so a
     session with no stores file can name the file it needs. A path that does not exist prints `absent: <path>`, and a store
     with a file that cannot be read prints `unreadable: <path>`; both are left out of the stores line: it was not read, so no
     count covers it. So is a path that holds no text file to read: a file with a NUL byte near its start is binary and is
@@ -919,14 +1101,19 @@ def main(argv):
             stream.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
             pass
-    extra, rest = _split_in(argv)
+    prior = PRIOR_FLAG in argv
+    extra, rest = _split_in([a for a in argv if a != PRIOR_FLAG])
     words = re.findall(r"[a-z0-9]+", " ".join(rest).lower())
     words = [w for w in words if w not in STOP_WORDS] or words
     if not words:
-        print("usage: item-search [--in <path>]... <words...>", file=sys.stderr)
+        print("usage: item-search [--prior-work] [--in <path>]... <words...>", file=sys.stderr)
         return 2
     repo = _repo_of(os.getcwd())
     stores = item_stores(repo)
+    if prior:
+        listed = {os.path.normcase(os.path.abspath(s.path)) for s in stores}
+        stores += [Store(rel, os.path.join(repo, rel)) for rel in PRIOR_STORES
+                   if os.path.exists(os.path.join(repo, rel)) and os.path.normcase(os.path.abspath(os.path.join(repo, rel))) not in listed]
     for given in extra:
         path = os.path.abspath(os.path.expanduser(given))
         if not os.path.exists(path):
@@ -948,9 +1135,25 @@ def main(argv):
     if total > len(shown):
         print("(%d more hits not shown)" % (total - len(shown)))
     dropped = {store.path for store, _ in failed}  # a store with a file not read is not covered by a count
-    stores = [s for s in stores if s.path not in dropped]
-    if not stores:
+    covered = [s for s in stores if s.path not in dropped]
+    if not covered:
         print("item-search: no store could be read, so no count covers any", file=sys.stderr)
         return 2
-    print("%d hits in %s for %s" % (total, ", ".join(s.label for s in stores), " ".join(words)))
+    labels = [s.label for s in covered]
+    if prior:
+        others = prior_sources(words, repo)
+        gaps = [(s.label, None) for s in stores if s.path in dropped]
+        gaps += [(o.label, o.why) for o in others if o.why]
+        for other in others:
+            for line in other.hits:
+                print(line)
+            if other.total > len(other.hits):
+                print("(%d more %s hits not shown)" % (other.total - len(other.hits), other.label))
+            total += other.total
+        labels += [o.label for o in others if not o.why]
+        for label, why in gaps:
+            print("unknown: %s (%s)" % (label, why or "a file of it could not be read"))
+        count = len(stores) + len(others)
+        print("sources searched: %d/%d" % (count - len(gaps), count))
+    print("%d hits in %s for %s" % (total, ", ".join(labels), " ".join(words)))
     return 0
