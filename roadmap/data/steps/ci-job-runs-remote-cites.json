@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T13:21:00-06:00",
+  "id": "ci-job-runs-remote-cites",
+  "title": "ci-job runs the claude-md-cites and silent-undo checks in place, so a private repo with no Actions runs still gets them",
+  "why": "Coordinator, 13:2x CST Dec 6 (measured by it at 13:18 CST in joyous): `ci-job checks --lint` prints \"not run\" for `swlshiv/claude-settings/actions/claude-md-cites@stable` and `silent-undo@stable`, because a remote `uses:` is not one of the three kinds ci-job runs in place (header of bin/ci-job). Private repos with no Actions runs (stamp merge.requiredChecks \"none\") therefore never run the records-and-rules, supersede or silent-undo checks. It answers the owner's 13:08 CST question on private-repo CI.",
+  "note": "Fix (the Coordinator's): ci-job runs those two the way it runs code-check, from the copy beside ci-job. Triage did not read bin/ci-job; the cites are the Coordinator's. Open for the builder: which other remote `uses:` a child workflow carries that ci-job also prints as \"not run\" (list them; a read that cannot run is unknown, never a pass). Guard or check: yes (a shared tool's verdict; reviewer reads it; tests red first). Not started, no builder.",
+  "source": "Coordinator message to triage, 13:2x CST Dec 6 (relayed; its own measure in joyous, 13:18 CST)."
+}

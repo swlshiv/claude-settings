@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T13:21:00-06:00",
+  "id": "claude-md-cites-names-changed-form",
+  "title": "The claude-md-cites check's fix text names no accepted form for a changed rule, and a rerun reuses a stale PR body",
+  "why": "Mailaudit Coordinator, via the Resource Manager, 13:20 CST Dec 6 (relayed): mailaudit PR 453 failed `claude-md-cites` at 13:00 CST. Its body line read \"Rules checked: <record> — changed: ...\"; the check accepts only \"— no change\". Nothing in the fix text says what to write for \"changed\". Harm: one red run and an empty commit, since a rerun reuses the old body and only a push re-reads it.",
+  "note": "Triage read the code (claude-settings-live lint/compliance_probes.py): the pattern `RULES_CHECKED` at :1451 accepts only \"Rules checked: <record> — no change\", and the refusal text at :1668 names only that form. Line 97 of the same file says a changed record file needs a change of its own in each citing sentence, so the \"changed\" case may mean a different act (edit the citing sentence), which the fix text does not say either. Unread: why triage's own PR 4437 body line \"Rules checked: one-layout-every-repo — rewritten with the 12:31 CST ruling\" passed. Fix (the mailaudit Coordinator's): the fix text names the accepted form for a changed record, or the check re-reads the body on rerun. Prior work (the sender's check): PRs 3965 and 4270 print the owed Rules checked lines; PR 3827 refuses a ready PR whose cited record changed without its line; draft PR 4436 adds the supersede probe to the same action; none covers the changed form or a stale body. Guard or check: yes. Not started, no builder.",
+  "source": "Resource Manager message to triage, 13:20 CST Dec 6 (relayed from the Mailaudit Coordinator, sent under the owner's typed override of parallelism-no-mid-task-talk, 13:19 CST); triage read of compliance_probes.py."
+}
