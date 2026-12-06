@@ -11,5 +11,6 @@
    "kind": "ruling",
    "ref": "942: the start hook records the standing role from the roster with no network; the roster file stops proving a standing role"
   }
- ]
+ ],
+ "step": "hats-code-build"
 }

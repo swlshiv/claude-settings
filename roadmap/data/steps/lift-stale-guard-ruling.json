@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T03:30:00-06:00",
+  "id": "lift-stale-guard-ruling",
+  "title": "Lift the owner's ruling that a hook, rule or guardrail against his 20:17 goal is stale into decision questions-go-to-owner",
+  "why": "Ruling own-goal-stale-guard-is-stale holds his words \"Any sorta hook/rule/guardrail that goes against that is just plain stale\". Main holds only the generated docs/concepts quote of it, not a decision record (back-date sweep audit, Explore sonnet, 03:23 CST Dec 6, main 6b1181b4a8; the Sim Manager's pick, 03:28 CST).",
+  "source": "Back-date sweep list of the Sim Manager, 03:23 CST Dec 6; ruling entry own-goal-stale-guard-is-stale on the record branch.",
+  "note": "Ask: a record-writer lifts the ruling into decision docs/decisions/questions-go-to-owner.md (the home of the owner's 'don't wait on me' goal, line 12), with his quote and the entry's time, by a PR. Done means the decision file on main holds the sentence and the entry carries lands_in or its step is done. Read the ruling entry first; this step rests on the sweep audit and was not read by triage first-hand. Not started; no builder."
+}

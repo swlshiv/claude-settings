@@ -6,5 +6,6 @@
  "quote": "1002 b",
  "source": "Owner, waiting page item 1002 (code-scanning-bulk-dismiss-who), saved 23:09 CST Dec 5 (artifact comment 24229eb4fa24b7ff).",
  "status": "open",
- "supersedes_none": true
+ "supersedes_none": true,
+ "step": "code-scanning-non-shipped-record"
 }

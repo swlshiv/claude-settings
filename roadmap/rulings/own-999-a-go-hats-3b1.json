@@ -6,5 +6,6 @@
  "quote": "999 a",
  "source": "Owner, waiting page item 999 (hats-3b1-go), saved 23:10 CST Dec 5 (artifact comment b5f80844e0a52f40).",
  "status": "open",
- "supersedes_none": true
+ "supersedes_none": true,
+ "step": "hats-code-build"
 }

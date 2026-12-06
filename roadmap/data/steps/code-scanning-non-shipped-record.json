@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "blocked",
+  "updatedAt": "2026-12-06T03:30:00-06:00",
+  "id": "code-scanning-non-shipped-record",
+  "title": "Write decision code-scanning-non-shipped once page item 1001 is answered",
+  "why": "Ruling own-1002-b-session-dismisses-after-grant: a session may dismiss code scanning alerts in bulk after the owner's grant that names the repo, the folder and the reason. Its home, decision code-scanning-non-shipped, is not written (back-date sweep, 03:23 CST Dec 6; the Sim Manager's pick, 03:28 CST).",
+  "source": "Back-date sweep list of the Sim Manager, 03:23 CST Dec 6; page item 1001 (code-scanning-non-shipped-pages), which holds the question.",
+  "note": "BLOCKED on page item 1001 (the owner's pick on code scanning of non-shipped pages; he does not know what was scanned; PR 4396 is linked). After his answer a record-writer writes decision code-scanning-non-shipped with the grant form from ruling own-1002-b. Not started; no builder."
+}
