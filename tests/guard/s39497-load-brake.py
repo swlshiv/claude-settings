@@ -315,10 +315,13 @@ if out.get("probe_error"):
 LB_DIR = os.path.join(ROOT, "loadbrake")
 LB_TOOLS = (("Agent", "Agent"), ("Task", "Task"), ("Workflow", "Workflow"),
             ("start_session", "mcp__ccd_session__start_session"))
+# These cases test the load brake, so each Agent, Task and Workflow start names a Prior work line and passes that other rule
+# (rule spawn-searches-existing-builds). A named line passes without a search. The text matches the owner-judge default.
+LB_PRIOR_WORK = "Prior work: fixture default, no real build"
 LB_LANE_INPUT = {
-    "Agent": {"description": "d", "prompt": "x", "model": "sonnet"},
-    "Task": {"description": "d", "prompt": "x", "model": "sonnet"},
-    "Workflow": {"script": _flow("sonnet")},
+    "Agent": {"description": "d", "prompt": "x\n" + LB_PRIOR_WORK, "model": "sonnet"},
+    "Task": {"description": "d", "prompt": "x\n" + LB_PRIOR_WORK, "model": "sonnet"},
+    "Workflow": {"script": _flow("sonnet").replace("prompt: 'x'", "prompt: 'x\\n" + LB_PRIOR_WORK + "'")},
     "mcp__ccd_session__start_session": {"initiation": "user_asked", "prompt": "x", "model": "sonnet"},
 }
 LB_NORMAL = {"memory_pct": 40.0, "disk_free_gb": 500.0, "disk_total_gb": 926.0}
