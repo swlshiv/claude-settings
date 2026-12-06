@@ -1,0 +1,45 @@
+{
+  "added": "2026-12-05T22:22:50-06:00",
+  "context": "Goal: the records say one thing about who writes the page.\nProblem (rule): GLOSSARY.md says the page writer is the session that writes the page, and in a one-lane run the lane wears triage's hat. Decision lease line 10 treats the page writer as a role an agent takes for one change and then gives back. Decision session-tiers line 53 says the page-writer proof for a local holder is not built. On origin only lease/triage is live; there is no page-writer lease. So today the page writer is the triage holder, and the records do not agree.\nBased on (ruling): your 22:14 CST Dec 5 words, relayed by the Mac lane: \"isn't triage the standing session of which a lease it takes is page writer (while any session let's say one where a triage standing session isn't there can take that page-writer lease if need be?) page writer and triage are different but it seems not in the way we laid it out to be\".\nBased on (read): the Mac lane's reading of GLOSSARY.md, decision lease and session-tiers (read there at 22:15 CST; I did not re-read the glossary rows here).\nDeparts from: main has no page-writer lease, and the page writer is the triage holder in practice \u2014 option a adds a lease; option b keeps today and fixes the words.\nWaiting on: nothing is stopped; the registry-link duty (step triage-take-registers-page-link) goes to whoever you pick.",
+  "home": "step page-writer-vs-triage-glossary",
+  "kind": "decision",
+  "n": 997,
+  "options": [
+    {
+      "gain": "A page can be kept up to date when no triage session exists.",
+      "how": "A new lease, lease/page-writer, proves page writes; the triage holder takes it by default.",
+      "id": "page-writer-own-lease",
+      "key": "a",
+      "label": "The page writer is its own lease; any session may take it when no triage session holds it",
+      "lose": "One more lease to build and guard; the page writer and triage can be two sessions."
+    },
+    {
+      "gain": "No new lease; the records match what runs.",
+      "how": "Rewrite the records to match today: only the triage holder writes the page.",
+      "id": "page-writer-is-triage-act",
+      "key": "b",
+      "label": "The page writer stays an act of the triage holder; the glossary and decision lease say so",
+      "lose": "With no triage session, nobody may write the page."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "b",
+  "ref": "GLOSSARY.md rows page writer and triage; decision lease line 10; decision session-tiers line 53; step page-writer-vs-triage-glossary",
+  "repo": "swlshiv/claude-settings",
+  "short": "Page writer vs triage",
+  "shown": [
+    {
+      "id": "page-writer-own-lease",
+      "key": "a",
+      "label": "The page writer is its own lease; any session may take it when no triage session holds it"
+    },
+    {
+      "id": "page-writer-is-triage-act",
+      "key": "b",
+      "label": "The page writer stays an act of the triage holder; the glossary and decision lease say so"
+    }
+  ],
+  "status": "open",
+  "title": "Is the page writer its own lease any session may take, or an act of the triage holder?",
+  "why": "It matches what runs today and needs no new lease; a one-lane run already lets a lane wear triage's hat."
+}

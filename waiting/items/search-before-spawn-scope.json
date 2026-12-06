@@ -1,7 +1,8 @@
 {
   "added": "2026-11-16T07:41:13-06:00",
+  "closed": "2026-12-06T04:00:00Z",
   "context": "Goal: no duplicate work.\nProblem (rule): your ruling of 18:18 CST Nov 15 says to search open PRs, branches and main before every spawn. The guard (pull request 3563, the search-before-spawn check) checks only builder, test-author and lane spawns. Reviewer, Explore and fix-check spawns are not checked, so the guard is narrower than your words and needs your word on the gap.\nBased on (ruling): your ruling own-search-before-spawn (search before every spawn), filed on the step spawn-searches-existing-builds (your 18:18 and 18:33 CST Nov 15 words, relayed): before any standing session spawns work it searches open and closed PRs, branches and main for an existing build, and the rule is mechanized as a hook. It does not limit the search to build spawns.\nBased on (read): the consultant's first review of pull request 3563 at 07:39 CST Nov 16 (relayed by the consultant at 07:42 CST; triage read no diff).\nDeparts from: your ruling's \"every spawn\" \u2014 the guard checks build spawns only.\nWaiting on: nothing is stopped; pull request 3563 continues as built, which is option A. Option B would be a follow-up change.",
-  "home": "spawn-searches-existing-builds",
+  "home": "step prior-work-maker-spawns",
   "kind": "decision",
   "lastAnswer": {
     "at": "2026-12-06T00:25:47.471Z",
@@ -30,8 +31,8 @@
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
   "recommended": "a",
   "ref": "PR #3563 (the search-before-spawn guard), step spawn-searches-existing-builds, ruling own-search-before-spawn (your 18:18 CST Nov 15 words)",
-  "replied": "2026-12-06T03:58:00Z",
-  "reply": "Test-authors are already checked: main checks builder, test-author and lane spawns; reviewer, Explore and fix-check are not. The Sim Manager's view, put to you in its chat at about 21:50 CST: (a, its recommendation) narrow \"every spawn\" to every spawn that makes something: builder, test-author, record-writer, designer, lane; the readers are exempt: reviewer, fix check, Explore, refuter, design reviewer. That adds record-writer and designer to what main checks. (b) keep main's set as it is. (c) keep \"every spawn\" as written. This stays open until you rule.",
+  "replied": "2026-12-06T04:00:00Z",
+  "reply": "Ruled, 21:54 CST Dec 5, typed in the Sim Manager's chat and relayed to me word for word: \"Check every spawn that makes something: builder, test-author, record-writer, designer and lane. Readers make nothing, so they are exempt: reviewer, fix check, Explore, refuter, design reviewer.\" Filed: step prior-work-maker-spawns (the guard gains record-writer and designer; the Sim Manager runs the lane); a draft pull request rewrites ruling own-search-before-spawn and decision spawn-searches-existing-builds to this scope.",
   "short": "Search-before-spawn scope",
   "shown": [
     {
@@ -45,7 +46,7 @@
       "label": "Check every spawn"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Must the search-before-spawn guard check every spawn, or build spawns only?",
   "why": "The consultant recommends A: read-only and review spawns never duplicate a build, and B adds many refusals. It is the consultant's ask, relayed, not owner-typed."
 }

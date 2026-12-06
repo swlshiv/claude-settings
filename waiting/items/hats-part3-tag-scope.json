@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-05T22:00:59-06:00",
+  "closed": "2026-12-05T22:27:00-06:00",
+  "context": "Goal: your hats model, in which a session proves its role by holding a lease and not by a start tag.\nProblem (risk): once the tag stops proving the batch-runner and standing roles, each cloud session has to take its lease at start. A session that does not is refused on its next resume.\nBased on (ruling): 96b, 09:26 CST Dec 4 (\"this shd be fine\": any role lease proves a standing session; only the batch-runner lease proves the batch merge).\nDeparts from: main proves cloud batch-runner and standing by tag \u2014 the lease becomes their only proof.\nWaiting on: nothing is stopped; Windows builds PR 3a, which needs none of these answers, then waits on them.\nRelayed word for word from Windows' mail cbbea5c83cfa by the Mac lane (the owner has seen it in the Mac lane's chat only: \"are these questions reaching the triage page?\", 21:58 CST Dec 5). Windows' question number: 111 (Q-A).",
+  "home": "ruling own-992-a-cloud-uses-leases",
+  "kind": "decision",
+  "n": 992,
+  "options": [
+    {
+      "gain": "One proof per role; allow rules unchanged.",
+      "how": "Keep tagging at start, so allow rules and grants that name tags still match. Add `lease take <hat>` to the start steps.",
+      "id": "drop-batch-and-standing-tags",
+      "key": "a",
+      "label": "Drop only the batch-runner and standing tag proofs",
+      "lose": "A start step to add; a cloud session that skips it is refused."
+    },
+    {
+      "gain": "No tag proof is left.",
+      "how": "As (a), and the triage tag proof goes too.",
+      "id": "drop-triage-tag-too",
+      "key": "b",
+      "label": "Also drop the triage tag proof",
+      "lose": "Cloud triage must also take its lease at start."
+    },
+    {
+      "gain": "No risk of being locked out.",
+      "how": "Part 3 only removes the role file.",
+      "id": "keep-tags-second-proof",
+      "key": "c",
+      "label": "Keep tags as a second proof",
+      "lose": "Two proofs stay, and the hole from 104b stays open."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "Windows' question 111 (Q-A, Q7 of the hats plan); decision lease; ruling 96b (09:26 CST Dec 4)",
+  "replied": "2026-12-05T22:27:00-06:00",
+  "reply": "Filed as your ruling from the Mac lane's chat, 22:16 CST: cloud uses leases exactly like local; each cloud start takes its hat lease and tags stop being a merge proof. Your words: \"ya exactly -- and i mean we can test that in a cloud session and/or add the permission for it, nbd\". The Mac lane worded the option you were answering; it is broader than option a on this card (a keeps tagging for allow rules and grants), so Windows brings the allow-rule plan back to you. Windows measures in a cloud session first, then plans the next change with a refuter.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Hats part 3: tag proofs",
+  "shown": [
+    {
+      "id": "drop-batch-and-standing-tags",
+      "key": "a",
+      "label": "Drop only the batch-runner and standing tag proofs"
+    },
+    {
+      "id": "drop-triage-tag-too",
+      "key": "b",
+      "label": "Also drop the triage tag proof"
+    },
+    {
+      "id": "keep-tags-second-proof",
+      "key": "c",
+      "label": "Keep tags as a second proof"
+    }
+  ],
+  "status": "closed",
+  "title": "How far does hats part 3 take the tag out of the cloud start?",
+  "why": "Windows' pick: one proof per role, with allow rules unchanged."
+}

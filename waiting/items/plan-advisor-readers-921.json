@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-05T22:07:00-06:00",
+  "closed": "2026-12-05T22:28:00-06:00",
+  "context": "Goal: no duplicate work, with no extra lines on spawns that build nothing.\nProblem (rule): your ruling lists makers (builder, test-author, record-writer, designer, lane) as checked and readers (reviewer, fix check, Explore, refuter, design reviewer) as exempt. The Plan agent and the advisor are on neither list; today they pass the check unchecked. Only you can add a role to your own ruling's lists.\nBased on (ruling): your 21:54 CST Dec 5 words, relayed by the Sim Manager: \"Check every spawn that makes something ... Readers make nothing, so they are exempt\".\nBased on (read): the record-writer that filed draft PR 4403 flagged the gap; the Plan agent only plans and the advisor only advises, so neither makes a file.\nDeparts from: your ruling names ten roles \u2014 adds the Plan agent and the advisor to the readers.\nWaiting on: nothing is stopped; both pass the check as it is built.",
+  "home": "ruling own-996-plan-advisor-checked",
+  "kind": "decision",
+  "n": 996,
+  "options": [
+    {
+      "gain": "Matches your rule: what makes nothing is not checked.",
+      "how": "Add the Plan agent and the advisor to the exempt list in the record.",
+      "id": "plan-advisor-readers",
+      "key": "a",
+      "label": "Both are readers, exempt",
+      "lose": "A plan could repeat a search someone already did."
+    },
+    {
+      "gain": "Plans start from what already exists.",
+      "how": "The Plan agent and the advisor must name prior work.",
+      "id": "plan-advisor-checked",
+      "key": "b",
+      "label": "Both are checked like makers",
+      "lose": "More spawns carry a Prior work line, and the guard refuses more."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "waiting-page item 921 (closed, your 21:54 CST Dec 5 ruling); decision spawn-searches-existing-builds; draft PR 4403",
+  "replied": "2026-12-05T22:28:00-06:00",
+  "reply": "Filed as your ruling, 22:25 CST: the Plan agent and the advisor are checked like makers, unless you ask for them blind. None of options a or b was your pick; my reading, not your words, is that it is option b with a blind exception. Still open for the guard lane: how a spawn marks itself blind; it asks you when it builds the check. Say if you meant something else.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Plan and advisor: readers?",
+  "shown": [
+    {
+      "id": "plan-advisor-readers",
+      "key": "a",
+      "label": "Both are readers, exempt"
+    },
+    {
+      "id": "plan-advisor-checked",
+      "key": "b",
+      "label": "Both are checked like makers"
+    }
+  ],
+  "status": "closed",
+  "title": "Are the Plan agent and the advisor readers, exempt from the prior-work search?",
+  "why": "A plan or advice makes no file, so your own test (readers make nothing) says exempt."
+}

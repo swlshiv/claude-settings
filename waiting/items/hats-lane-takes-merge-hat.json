@@ -1,0 +1,61 @@
+{
+  "added": "2026-12-05T22:00:59-06:00",
+  "closed": "2026-12-05T22:09:00-06:00",
+  "context": "Goal: close the hole you accepted \"until part 3\" in 104b.\nProblem (rule): today any session, a lane included, can take a free batch-runner lease and merge as the batch runner.\nBased on (ruling): your 11:16 CST Nov 24 words, \"an agent itself can adopt the hat if the lock is free\" (decision session-tiers, line 50); 104b (22:33 CST Dec 4) accepted the hole until part 3.\nDeparts from: main lets any lease holder prove the role \u2014 narrows it for lanes under (a) only.\nWaiting on: nothing is stopped; Windows builds PR 3a meanwhile, then waits on this.\nRelayed word for word from Windows' mail cbbea5c83cfa by the Mac lane (the owner has seen it in the Mac lane's chat only: \"are these questions reaching the triage page?\", 21:58 CST Dec 5). Windows' question number: 113 (Q-C).",
+  "home": "ruling own-994-anyone-grabs-leases",
+  "kind": "decision",
+  "n": 994,
+  "options": [
+    {
+      "gain": "The hole closes.",
+      "how": "A lane cannot take a merge hat.",
+      "id": "lane-gets-no-lease-proof",
+      "key": "a",
+      "label": "A session tagged as a lane gets no lease proof",
+      "lose": "It narrows your Nov 24 words; a lane cannot adopt a hat."
+    },
+    {
+      "gain": "Your Nov 24 words stand as written.",
+      "how": "No code change; the ruling says the hole is closed.",
+      "id": "rule-closed-by-hats-model",
+      "key": "b",
+      "label": "Rule the hole closed by the hats model: one holder per lease",
+      "lose": "A lane can still take the batch-runner hat while it is free."
+    },
+    {
+      "gain": "You see each take.",
+      "how": "Each take of a merge hat waits on your yes.",
+      "id": "guard-asks-on-merge-hat",
+      "key": "c",
+      "label": "Add a guard on `lease take <merge hat>` that asks you first",
+      "lose": "One more question each time a merge hat is taken."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "Windows' question 113 (Q-C, Q6 of the Dec 3 plan); decision session-tiers, line 50; ruling 104b (22:33 CST Dec 4)",
+  "replied": "2026-12-05T22:09:00-06:00",
+  "reply": "Filed as your ruling, 22:05 CST: any session may take a free hat lease, a lane included; that is what hats are for. None of options a, b or c was your pick; my reading, not your words, is that it is closest to b (no narrowing, the hole accepted in 104b is the design). Windows gets your words and that reading by mail; say if you meant something else.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Lane takes a free hat",
+  "shown": [
+    {
+      "id": "lane-gets-no-lease-proof",
+      "key": "a",
+      "label": "A session tagged as a lane gets no lease proof"
+    },
+    {
+      "id": "rule-closed-by-hats-model",
+      "key": "b",
+      "label": "Rule the hole closed by the hats model: one holder per lease"
+    },
+    {
+      "id": "guard-asks-on-merge-hat",
+      "key": "c",
+      "label": "Add a guard on `lease take <merge hat>` that asks you first"
+    }
+  ],
+  "status": "closed",
+  "title": "May a lane-tagged session take a free hat lease?",
+  "why": "Windows' pick: it closes the hole you accepted until part 3."
+}

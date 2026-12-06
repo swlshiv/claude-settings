@@ -1,0 +1,48 @@
+{
+  "added": "2026-12-05T22:00:59-06:00",
+  "closed": "2026-12-05T22:12:00-06:00",
+  "context": "Goal: leases that never lock out a long-running session.\nProblem (risk): the lease record says only triage and batch-runner leases are standing (they never expire). It says nothing on coordinator and consultant, so under hats part 3 option (a) those leases could expire mid-session.\nBased on (read): decision lease, line 10 names triage and batch runner as standing; line 25 says the record is silent on the others.\nDeparts from: main lists triage and batch runner as standing \u2014 adds coordinator and consultant.\nWaiting on: nothing is stopped; Windows builds PR 3a meanwhile, then waits on this.\nRelayed word for word from Windows' mail cbbea5c83cfa by the Mac lane (the owner has seen it in the Mac lane's chat only: \"are these questions reaching the triage page?\", 21:58 CST Dec 5). Windows' question number: 112 (Q-B).",
+  "home": "ruling own-993-a-standing-leases",
+  "kind": "decision",
+  "n": 993,
+  "options": [
+    {
+      "gain": "No lockout.",
+      "how": "Both leases never expire, like triage and batch runner.",
+      "id": "standing-no-expiry",
+      "key": "a",
+      "label": "Coordinator and consultant leases are standing too, with no expiry",
+      "lose": "A dead session holds its lease until someone lifts it."
+    },
+    {
+      "gain": "A stale lease frees itself.",
+      "how": "Both leases expire on the lane-lease clock.",
+      "id": "expire-like-lane",
+      "key": "b",
+      "label": "They expire like a lane lease",
+      "lose": "A long session must renew it."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "Windows' question 112 (Q-B); decision lease, lines 10 and 25",
+  "replied": "2026-12-05T22:12:00-06:00",
+  "reply": "Filed as your ruling, answered a at 22:05 CST: coordinator and consultant leases are standing, with no expiry. Windows gets your pick by mail; decision lease is rewritten when its hats part 3 lands.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Coordinator lease expiry",
+  "shown": [
+    {
+      "id": "standing-no-expiry",
+      "key": "a",
+      "label": "Coordinator and consultant leases are standing too, with no expiry"
+    },
+    {
+      "id": "expire-like-lane",
+      "key": "b",
+      "label": "They expire like a lane lease"
+    }
+  ],
+  "status": "closed",
+  "title": "Do coordinator and consultant leases expire?",
+  "why": "Windows' pick: no lockout for a long session."
+}
