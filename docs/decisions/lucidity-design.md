@@ -62,7 +62,7 @@ Report claims from unchecked premises (step `report-claim-from-unchecked-premise
 
 ## Slices
 
-1. Records: concept page, this decision's finished form. 2. Page screen (designer, builder, design reviewer). 3. Guard `item-placed` and export note (test-author, builder, reviewer). 4. Parked lines and id guard. 5. Ledger delete.
+1. Records: concept page, this decision's finished form. 2. Page screen (designer, builder, design reviewer). 3. Guard `item-placed` and export note (test-author, builder, reviewer); its case file also holds a `db_write` row (`{slug, ops}` shape), proven after the waiting-page lane's normalizer in `lint/_transcript.py` lands (branch `write-path-db-write-reads`; whichever lands second merges main). 4. Parked lines and id guard. 5. Ledger delete.
 
 Same-day sibling: the lane on one shared-savings model for every check surface. The two lanes agree which concept page holds what before either page lands.
 
