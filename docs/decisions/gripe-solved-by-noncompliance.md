@@ -12,6 +12,8 @@ Owner: "if theres a deviation in that actually claude settings has aready solved
 
 The owner keeps the finding in the owner-decisions file, because nothing is left for the consultant to action.
 
+Clash, not settled: decision `open-work-to-roadmap` reads its 18:16 CST option as archiving the owner-decisions file. It goes to the owner on the waiting page.
+
 Kind: process
 Home: rule:questions-go-to-owner
 Landed 2026-11-22.
