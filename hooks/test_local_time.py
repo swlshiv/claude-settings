@@ -851,6 +851,23 @@ def case_override_context_line():
               "stdout=%r" % (proc.stdout[-200:] if proc else "timed out"))
 
 
+def case_in_service_lines():
+    # The grant and the end of an in service state print their lines from this hook, as the override grant prints its
+    # line (override_line), so the owner sees each one. The grant's line names the state and the rule; the end's line
+    # is a line of its own that names the same rule.
+    cfg = ov_cfg()
+    proc = ov_type(cfg, "in service machine-wide-kill")
+    grant = [l for l in (proc.stdout.splitlines() if proc else []) if "in service" in l.lower()]
+    check("in service: `in service machine-wide-kill` prints one line that names the state and the rule",
+          len(grant) == 1 and "machine-wide-kill" in grant[0],
+          "stdout=%r" % (proc.stdout[-200:] if proc else "timed out"))
+    proc = ov_type(cfg, "in service off machine-wide-kill")
+    ended = [l for l in (proc.stdout.splitlines() if proc else []) if "in service" in l.lower()]
+    check("in service: `in service off machine-wide-kill` prints one line of its own that names the rule",
+          len(ended) == 1 and "machine-wide-kill" in ended[0] and bool(grant) and ended[0] != grant[0],
+          "stdout=%r" % (proc.stdout[-200:] if proc else "timed out"))
+
+
 def case_opus_context_line():
     # A typed Opus word is a judged model ask, so its one line names the held model, its role and its end (override_line).
     # `opus off` ends the held Opus model with its own line, and `override off` leaves a held model in place.
@@ -4838,6 +4855,7 @@ def suite_cases():
         case_cwd_gone_ascii_path_ascii_stdout_prints_override_line,
         case_override_grants,
         case_override_context_line,
+        case_in_service_lines,
         case_override_off,
         case_override_off_with_a_full_stop_is_a_reason,
         case_opus_context_line,

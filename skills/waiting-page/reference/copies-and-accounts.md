@@ -66,7 +66,7 @@ Each claude.ai artifact a repo holds is one entry in the `artifacts` key of its 
 `links`. `export` is the entry's git path under the record branch, or `false` for a page the repo holds and never
 exports. It is required, and the waiting page cannot be `false`. `links` is a list of `{account, url}`, one per
 account label, such as `work`, never an email. A session opens the link for its own account. When the entry has none,
-rebuild the page from git (`--rebuild`, or `--all`) and add the new link to `links`. An entry-level `url` or `account`
+rebuild the page from git (`--rebuild`, or `--all`) and add the new link to `links`. The lease holder adds a new account's link when it takes `lease/triage`, as a prose duty: no check enforces it yet. The roadmap step that would add a check, `triage-take-registers-page-link`, was not started as of 2026-12-05 22:17 CST. An entry-level `url` or `account`
 is refused, with the remedy to move it into `links`. A role other than `waiting-page` also has `collections`,
 the collections to export. An empty list (`"collections": []`) makes a page-only entry: its page and files export, and
 no database does. `id` is a slug of 32 characters or fewer. The role `waiting-page` marks the repo's waiting page.

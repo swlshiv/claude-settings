@@ -6,7 +6,7 @@ The consultant works the owner's claude-settings gripes with Sim Manager, the se
 
 - `ledger/claude-settings-open-work.md`: the open sheet. Open gripes sit in its gripe section. Its open items are to be ported to roadmap steps (decision `open-work-to-roadmap`; not built).
 - `ledger/claude-settings-done-work.md`: the done sheet. Completed gripes go here. It is to be archived, not ported (decision `open-work-to-roadmap`; not built).
-- `ledger/claude-settings-gripes-owner-decisions.md`: the owner-decisions sheet. Gripes that need the owner go here, with the owner's words by time. Sim Manager's reading of 18:16, file not named by owner: it ports to triage and is then archived (decision `open-work-to-roadmap`; not built).
+- `ledger/claude-settings-gripes-owner-decisions.md`: the owner-decisions sheet. It held gripes that needed the owner, with the owner's words by time. The owner retired it (21:46 CST Dec 5, 2026; decision `open-work-to-roadmap`). Its archive push waits on waiting-page item 991 (the owner's question on that push).
 
 The branch also holds `README.md`, `ledger/group-plans/` and `ledger/handoff/`. The push check allows only those (rule L1, below).
 
