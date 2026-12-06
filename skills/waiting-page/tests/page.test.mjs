@@ -7256,6 +7256,27 @@ test("a 20 KB open note is drawn whole in Open items: no Show all control, and i
   assert.equal(await row.getByRole("button", { name: /Show all/ }).count(), 0, "the note has a Show all control");
 });
 
+test("the Open items seed line counts the open steps not loaded yet, and is absent once every open step is loaded", async (t) => {
+  // The fixture repo adds its own open step c1, so the build bakes 3 open steps (c1, a1, b2). The database holds 1 of
+  // them, then 2, then all 3: the seed line counts the rest.
+  const steps = { a1: dbStep("Alpha step", 1), b2: dbStep("Bravo step", 2), c1: dbStep("Built-in step", 4) };
+  const pageHtml = mergedPage("--data", JSON.stringify({ steps: { a1: steps.a1, b2: steps.b2 }, meta: { phases: {} } }));
+  const seedLineOf = async (page) => {
+    await openStatus(page);
+    const oi = page.locator('section[aria-label="Open items"]');
+    await oi.getByText("Alpha step").waitFor(); // the loaded steps are drawn, and the seed line with them
+    return oi.locator(".seedline");
+  };
+  for (const [loaded, want] of [[{ a1: steps.a1 }, /\b2 steps not loaded yet\./], [{ a1: steps.a1, b2: steps.b2 }, /\b1 step not loaded yet\./]]) {
+    const page = await open(t, { pageHtml, dbExtra: { steps: loaded } }); if (!page) return;
+    const line = await seedLineOf(page);
+    assert.equal(await line.count(), 1, `no seed line with ${Object.keys(loaded).length} of 3 open steps loaded`);
+    assert.match(await line.textContent(), want, "the seed line does not count the open steps not loaded");
+  }
+  const all = await open(t, { pageHtml, dbExtra: { steps } }); if (!all) return;
+  assert.equal(await (await seedLineOf(all)).count(), 0, "the seed line shows with every open step loaded");
+});
+
 // ---------------------------------------------------------------- one page: the phase list draws every step (Status tab)
 // The rail holds one button per phase that has a step: the five known phases in their order, and any other
 // phase id a step carries, ordered by its smallest order and then by id, with Later last. A step with no
