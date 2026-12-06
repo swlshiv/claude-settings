@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T01:28:30-06:00",
+  "id": "cross-repo-brief-report-home",
+  "title": "A task brief sent to a session in another repo must name where its report goes, or SendMessage refuses it",
+  "why": "Banchi Coordinator's own mistake tonight, relayed by the Sim Manager at 01:26 CST Dec 6 (not rechecked): a task brief sent to a session in another repo did not say where the report goes, so mailaudit's audit results landed in Banchi's session and in the owner report. Harm: another repo's findings reach the wrong session and the owner's report.",
+  "source": "Sim Manager cross-session message, 01:26 CST Dec 6, from the Banchi Coordinator; triage has read no transcript of the incident.",
+  "note": "Ask: a guard on SendMessage: a brief to a session of another repo must name where its report goes (that repo's own session or its triage); without it the send is refused with a remedy that names the rule, never the forbidden target. A guard change, so a red test, then review. Mistake class: a misread task (a cross-repo brief with no report home). Prior-work check 01:28 CST (grep of roadmap/data/steps for cross-repo, report home, SendMessage plus report plus repo): no step names this guard; near, not the same: ask-reaches-writer, agent-transcript-path-one-home, registry-every-artifact. The builder reads those first and folds this step into whichever covers it. Not started; no lane."
+}
