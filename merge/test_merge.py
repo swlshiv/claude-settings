@@ -20472,7 +20472,7 @@ class MergeRoleCheck(CloudSession):
 
     # ---- the writer: merge --role <tier>
     # ruling 992a: a batch runner's role is its lease, so the writer records the lane tier only. Its refusal writes no file and reads no host.
-    def test_role_refuses_the_batch_runner_tier_and_writes_no_file(self):
+    def test_role_refuses_the_batch_runner_session_role_and_writes_no_file(self):
         self.assertEqual(self.role_files(), {})
         self.assert_writer_refused("--role", "batch-runner")
         self.assertEqual(self.host.pr_calls, [])  # the writer reads no host
@@ -20486,7 +20486,7 @@ class MergeRoleCheck(CloudSession):
             self.assertNotIn(name, err.lower())
         self.assertEqual(self.role_files(), {}, "the refused call wrote a role file")
 
-    def test_role_refuses_the_batch_runner_tier_and_leaves_an_earlier_session_record(self):
+    def test_role_refuses_the_batch_runner_session_role_and_leaves_an_earlier_session_record(self):
         # ruling 992a: the writer records no batch-runner role, so an earlier session's record stays as it was
         self.put_role("batch-runner", session="cse_an_earlier_session")
         self.assert_writer_refused("--role", "batch-runner")
@@ -20497,11 +20497,11 @@ class MergeRoleCheck(CloudSession):
         self.put_role("batch-runner")
         self.assert_runner_confirm_refused()
 
-    def test_role_refuses_every_tier_but_the_lane_and_writes_nothing(self):
+    def test_role_refuses_every_session_role_but_the_lane_and_writes_nothing(self):
         # ruling 992a: the writer records the lane tier only. A lane with no step is refused too (test_role_lane_with_no_step...).
-        for tier in ("lane", "triage", "", "solo", "Coordinator", "coordinator ", "batch_runner", "batch-runner", "standing"):
-            with self.subTest(tier=tier):
-                self.assert_writer_refused("--role", tier)
+        for session_role in ("lane", "triage", "", "solo", "Coordinator", "coordinator ", "batch_runner", "batch-runner", "standing"):
+            with self.subTest(session_role=session_role):
+                self.assert_writer_refused("--role", session_role)
                 self.assertEqual(self.role_files(), {})
 
     def test_the_refusal_of_a_tier_outside_the_merge_set_does_not_list_the_valid_tiers(self):

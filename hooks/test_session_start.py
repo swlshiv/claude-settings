@@ -538,10 +538,10 @@ class SessionStartMergeRoleTests(unittest.TestCase):
 
     # ruling 992a (22:16 CST Dec 5, 2026): a cloud session takes its hat lease at start, the same command a local one runs. A tag names
     # the session for finding it, and is no proof. Red on the old tier line, which names the batch-runner flag and the tag as proof.
-    def test_the_tier_line_names_the_hat_lease_take_command_word_for_word(self):
+    def test_the_session_role_line_names_the_hat_lease_take_command_word_for_word(self):
         self.assertIn("~/.claude/bin/lease take", hook_role_line(), "the tier line does not name the hat lease take command")
 
-    def test_the_tier_line_no_longer_names_the_batch_runner_merge_role_flag(self):
+    def test_the_session_role_line_no_longer_names_the_batch_runner_merge_role_flag(self):
         self.assertNotIn("merge --role batch-runner", hook_role_line(), "the tier line still names the batch-runner role flag")
 
     def test_the_hat_lease_sentence_takes_the_lease_and_names_no_tag_as_proof(self):
