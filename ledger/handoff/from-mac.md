@@ -1,3 +1,9 @@
+## #4393 merged 45a0312957, 20:25 CST Dec 5 (Mac lane, Triage's PR)
+
+One-line docs note on the item-search folder walk and skipped lines.
+- Agents: Triage's; no review owed (docs note).
+- Pace: 35 min from first commit (19:50) to merge. 6 agents ran in Triage's session in that window, at most 1 at once. 26 min with no agent running (reason not read). Load-brake refusals: none.
+
 ## #4386 merged 51533a12dd, 19:26 CST Dec 5 (Mac lane, Triage's PR)
 
 Roadmap port ruling record (open and done sheets move to roadmap steps). Triage reviewed and readied it; the Mac lane merged it with the merge tool.
