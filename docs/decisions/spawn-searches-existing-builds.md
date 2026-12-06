@@ -54,5 +54,7 @@ Rule `spawn-searches-existing-builds` (the search-before-spawn rule) in `hooks/g
 
 The `prior-work:` cases in `tests/guard/s40805-role-model.py` (the Agent spawns, the none cases, and the test-author item-search case) and in `tests/guard/s42910-lane-step-pr.py` (the lane starts and briefs).
 
+The concept of prior work has one home: decision `check-before-add`.
+
 Kind: process
 Home: hooks/guard_merge.py
