@@ -1,3 +1,9 @@
+## #4379 merged 66a75e227, 18:32 CST Dec 5 (Mac lane)
+
+Three notes filed from the PR 4372 reviews: config-watch-lift-past-ask, config-watch-judge-error-allows, unpinned-load-in-other-suites. Docs only: merged on green. step:config-watch-sonnet-cap-workflow-macos still waits on a green scheduled macOS run.
+- Agents: record-writer.
+- Pace: 30 min from first commit (18:02) to merge. 1 agent ran, at most 1 at once. 29 min with no agent running (CI waits). Load-brake refusals: none.
+
 ## #4372 merged 4a6562353, 17:56 CST Dec 5 (Mac lane)
 
 step:config-watch-sonnet-cap-workflow-macos (Windows mail 802be9ace3a8). Main was red on macOS (scheduled run 47548210062): hooks/test_config_watch.py runs the real guard, whose load brake reads the host's live load and refused a Workflow spawn on a busy runner. The test now pins the load reading, and its three expired-lift cases require rule agent-model-cap. Test only. Not yet confirmed: no scheduled macOS run since the merge.
