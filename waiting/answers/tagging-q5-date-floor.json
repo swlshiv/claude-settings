@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-06T23:27:43.208Z",
+  "choice": "a",
+  "item": "tagging-q5-date-floor",
+  "label": "A: Your one month: tag back to Nov 6, in files of 100, newest first",
+  "n": 1032,
+  "note": "that deicsion of nov 14 was supposed to be a first pass as we then continue going further back (note that windows session is to land this tagging work btw not the mac) so now we do one month back, and eventually the goal will be all.\n",
+  "optionId": "floor-nov-6"
+}

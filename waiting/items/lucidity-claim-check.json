@@ -1,5 +1,7 @@
 {
   "added": "2026-12-06T16:02:57-06:00",
+  "choice": "b",
+  "closed": "2026-12-06T17:29:32-06:00",
   "context": "Goal: you do not read a wrong claim that rested on memory or an unchecked premise (step report-claim-from-unchecked-premise, handed to the lucidity lane by you at 15:06 CST).\nProblem (rule): the lane plans to widen the reply judge (hooks/reply_judge.py) trigger and give it the weak premise lines; whether it may refuse a reply is your rule.\nBased on (ruling): decision reply-judge-samples-never-refuses.\nBased on (read): the lucidity lane's plan; about 14% of long replies match the trigger (measured Dec 6; false-alarm rate unmeasured). Gain and lose are from the lucidity lane's plans, not verified by triage. The lane (local_0a80cf52-6db9-4c4b-a7e3-870470edd3e5) sent this at 15:54 CST Dec 6; your chat answer to it closes the item.\nDeparts from: main \u2014 the reply judge samples and never refuses; option a keeps that, option b adds a refusal in lint/report_guard.py.\nWaiting on: nothing stopped; the lucidity lane builds after your pick.",
   "home": "step report-claim-from-unchecked-premise",
   "kind": "decision",
@@ -26,6 +28,8 @@
   "rank": 19,
   "recommended": "a",
   "ref": "step report-claim-from-unchecked-premise; decision reply-judge-samples-never-refuses",
+  "replied": "2026-12-06T17:29:32-06:00",
+  "reply": "Closed at your pick, option B, saved on the page 17:27 CST Dec 6: add a refusal in lint/report_guard.py on a cause sentence that carries neither `unchecked` nor `(measured <date>, <check>)`, as well as the note. Filed as ruling own-1038-b-claim-check-refuses; the lucidity lane is told. The false-alarm rate is unmeasured, so the lane must measure it before the refusal ships.",
   "repo": "swlshiv/claude-settings",
   "short": "Claim check: note/refuse",
   "shown": [
@@ -40,7 +44,7 @@
       "label": "Add a refusal in lint/report_guard.py on a cause sentence without `unchecked` or `(measured <date>, <check>)`"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the check on claims made from memory or an unchecked premise only leave a note, or refuse the reply?",
   "why": "It matches the standing decision and costs nothing if wrong; the logs can justify b later."
 }

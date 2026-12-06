@@ -1,50 +1,56 @@
 {
   "added": "2026-12-06T16:02:57-06:00",
-  "context": "Goal: a main push skips test jobs that already passed on the pull request, in every repo the same way, from one form made in claude-settings that every repo points to and none keeps its own.\nProblem (rule): you said at 15:52 CST Dec 6 to drop options A and B on item 1006 and to confirm that the rest are the best four, or to write four well-written options. A fresh opus refuter read the code and said they are not: option C (the fan-in form) cannot work as written and option E missed one act. These four replace the old six.\nBased on (owner): your 15:52 CST note on item 1006; your 13:33 CST note that the form is made in claude-settings and passed down, none keeps its own.\nBased on (ruling): item 734 (decision uniform-over-variants), as you scoped it at 19:31 CST Nov 24: a change to the shared tool that every repo gets alike, with no repo named as its reason, is not a widening. My step note of Nov 13 says 'no change to the action (ruling: a repo changes to fit the tool)'; that is my note, and I read your Nov 24 scoping as covering options a and b. Not confirmed.\nBased on (read): the refuter's read of actions/push-skip/push-skip.py (whole file), lint/all_jobs_passed_rules.py:128-192, skills/ci-hygiene/snippets.md:86-88, claude-settings checks.yml and q_max checks.yml:496-536 at origin/main. It did not read degen's or mailaudit's workflow, and did not measure how GitHub names a reusable workflow's rows. Not re-read by me.\nDeparts from: main \u2014 the shared tool matches a check to one exact job key and q_max alone carries a name line to fit it; options a and b change the shared tool for every repo, option c documents q_max's line as the form, option d changes every repo's workflow.\nWaiting on: nothing stopped (mailaudit's suite lane stays parked, about 236 s per push, unrechecked); a builder starts the option you pick.\nReplaces item 1006.",
+  "context": "Goal: after a pull request's tests pass, the push to main skips the tests that already passed, the same way in every repo, from one rule made in claude-settings that every repo follows and none keeps its own.\nProblem (rule): on item 1006 you said to drop options A and B and to confirm the rest are the best four, or to write four well-written options. A fresh opus checker read the code and said they were not: the old option C could not work as written and the old option E missed one step. These four replace the old six.\nBased on (owner): your 15:52 CST Dec 6 note on item 1006, and your 13:33 CST note that the rule is made in claude-settings and passed down.\nBased on (ruling): your item 734 ruling (a repo changes to fit a shared tool, never the tool to fit a repo), as you scoped it at 19:31 CST Nov 24: a change to the shared tool that every repo gets alike is fine. My Nov 13 step note says the skip tool should not change; that is my note, not your ruling, and I read your Nov 24 scoping as covering options a and b. Not confirmed.\nBased on (read): an agent read the skip tool, its checks and the test setups of claude-settings and q_max. It did not read mailaudit's or degen's setup, and did not check how GitHub names the split pieces. I have not re-read any of it.\nDeparts from: main, where the skip tool finds a test piece by its exact name and only q_max has a trick line so its twelve pieces share one name. Options a and b change the tool for every repo, option c writes q_max's trick line down as the standard, option d changes every repo's test setup.\nWaiting on: nothing stopped (mailaudit's test lane stays parked; its tests take about 236 s on each push, not rechecked); a builder starts the option you pick.\nReplaces item 1006.\nPlain version. The tests run as 12 pieces side by side. On main we want to skip the pieces that already passed on the pull request, but the skip tool finds each piece by its exact name.\n- claude-settings: gives every piece its own named job (checks-windows-merge-2, -3 and so on). Good: the tool finds each piece by name, no tricks. Bad: many near-identical jobs to keep up.\n- q_max: one job that GitHub splits into 12 pieces, which it names test (1), test (2) and so on; q_max adds one trick line so all 12 share one name. Good: short, and it works today. Bad: it leans on how GitHub names things (GitHub does not promise it), the tool checks only the newest of the 12, and every repo must copy the trick.\n- mailaudit: the same 12-piece split as q_max, but no trick line and no skip on main, so every push re-runs every piece. Good: simple. Bad: slow and wasteful.\nIn one line each: a = teach the tool once that test (1) means test, for every repo; b = add one final all-tests-done job that the tool trusts; c = every repo copies q_max's trick line; d = every repo copies claude-settings' one-named-job-per-piece. The repo facts come from agent reads at origin/main, not re-read by me.",
   "group": "main-run-proof",
   "home": "step push-skip-main-run",
   "kind": "decision",
   "n": 1035,
   "options": [
     {
-      "gain": "A repo writes a plain matrix and carries no workaround; the form lives only in claude-settings.",
-      "how": "The push-skip tool strips a trailing ` (...)` from each check name once, in one helper, and judges all twelve rows of a job, not the newest. A test covers twelve rows. Every repo gets it through its @stable pin. q_max's name line and degen's two are deleted after it lands; mailaudit adopts the standard with no name line.",
+      "gain": "A repo writes its tests the plain way and carries no trick; the rule lives only in claude-settings.",
+      "how": "The skip tool ignores the (number) on a piece's name and judges all twelve pieces, not just the newest. Every repo gets it through the shared tool; q_max's and degen's trick lines are deleted after it lands; mailaudit adopts it with no trick line.",
       "id": "tool-reads-matrix-rows",
       "key": "a",
-      "label": "Make the shared tool read matrix rows for every repo: a row named like suite (1) counts as the job suite, and every row of a job is judged",
-      "lose": "A change to a check's verdict (up to three review rounds); it rests on GitHub's matrix row naming, which GitHub does not document (if it changes the skip stops, never skips wrongly)."
+      "label": "Teach the skip tool, once and for every repo, that test (1), test (2) and so on all count as the one test, and check every piece",
+      "lose": "The skip tool's verdict changes (up to three review rounds); it rests on how GitHub names the pieces, which GitHub does not promise (if that changes the skip just stops, it never skips wrongly).",
+      "note": "Reworded in plain words at 17:45 CST Dec 6 after his 17:42 CST note; same option."
     },
     {
-      "gain": "No reliance on GitHub's undocumented row names, and it matches advice the CI skill already gives.",
-      "how": "The CI skill's fan-in advice becomes true: the tool and the lint count a matrix job that a fan-in job needs as proven by that fan-in job. Mailaudit adopts it; q_max moves to it when it next touches CI.",
+      "gain": "No reliance on GitHub's naming, and it matches advice the CI skill already gives.",
+      "how": "The twelve pieces feed one final job; the tool and the lint accept that one job as proof the pieces passed, as the CI skill's advice already says. mailaudit adopts it; q_max moves to it when it next touches its tests.",
       "id": "fan-in-read-by-tool",
       "key": "b",
-      "label": "Teach the tool and the lint to read the fan-in form: shards behind one job named suite that the rollup needs",
-      "lose": "Each repo carries one more job, and both the tool's verdict and the lint's verdict change (up to three review rounds each)."
+      "label": "Add one all-tests-done job in each repo and teach the tool and the lint to trust it",
+      "lose": "Each repo carries one more job, and both the tool's and the lint's verdicts change (up to three review rounds each).",
+      "note": "Reworded in plain words at 17:45 CST Dec 6 after his 17:42 CST note; same option."
     },
     {
-      "gain": "Works today in q_max, which changes nothing.",
-      "how": "The CI skill gives the line (q_max checks.yml:512) as the one form; the tool also changes to judge all rows of one name, not the newest, for every repo; mailaudit copies the line.",
+      "gain": "It works today in q_max, which changes nothing.",
+      "how": "The CI skill documents q_max's line (checks.yml:512) as the one form; the tool also judges all twelve pieces, not the newest, for every repo; mailaudit copies the line.",
       "id": "q-max-form-documented",
       "key": "c",
-      "label": "Document q_max's name line as the standard form for a matrix suite",
-      "lose": "Every repo keeps its own copy of the line, which is what you said none should; it rests on a GitHub name rule measured once."
+      "label": "Write q_max's trick line down as the standard way, and have mailaudit copy it",
+      "lose": "Every repo keeps its own copy of the line, which is what you said none should; it rests on a GitHub naming rule measured once.",
+      "note": "Reworded in plain words at 17:45 CST Dec 6 after his 17:42 CST note; same option."
     },
     {
-      "gain": "No change to the shared tool and no reliance on a GitHub name rule.",
-      "how": "Each repo replaces its matrix with one job per shard, as claude-settings does (checks-windows-merge-2 to -10). No tool change.",
+      "gain": "No change to the shared tool and no reliance on a GitHub naming rule.",
+      "how": "Each repo replaces its twelve-way split with twelve named jobs, as claude-settings does (checks-windows-merge-2 to -10). No tool change.",
       "id": "one-key-per-shard",
       "key": "d",
-      "label": "Use claude-settings' own form everywhere: one job key per shard, no matrix",
-      "lose": "The most rework: q_max goes to 12 jobs and mailaudit to 3, with their decisions and tests rewritten, for a skip that works today."
+      "label": "Use claude-settings' way everywhere: one named job per piece, no split by GitHub",
+      "lose": "The most rework: q_max goes to 12 jobs and mailaudit to 3, with their decisions and tests rewritten, for a skip that already works today.",
+      "note": "Reworded in plain words at 17:45 CST Dec 6 after his 17:42 CST note; same option."
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "rank": 9,
+  "rank": 6,
   "recommended": "a",
   "ref": "Replaces item 1006; steps push-skip-main-run and push-skip-needs-constant-job-names",
+  "replied": "2026-12-06T17:45:45-06:00",
+  "reply": "You said the Based on (read) line was unreadable. I rewrote the whole item in plain words: no file names or line numbers, and each option now says in one sentence what changes. Still open.",
   "repo": "swlshiv/claude-settings",
-  "short": "Matrix push-skip form",
+  "short": "How tests are named",
   "shown": [
     {
       "id": "tool-reads-matrix-rows",
@@ -68,6 +74,6 @@
     }
   ],
   "status": "open",
-  "title": "Which push-skip form is the standard for a matrix test suite, and does mailaudit get it?",
-  "why": "It is the only option where no repo keeps its own form, and if GitHub's naming changes it fails safe; pick b instead if the shared tool should not change."
+  "title": "How should every repo split its tests so the skip on main can find each piece?",
+  "why": "It is the only option where no repo keeps its own trick, and if GitHub's naming changes it stops safely; pick b instead if the shared tool should not change."
 }

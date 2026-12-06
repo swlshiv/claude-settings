@@ -1,5 +1,7 @@
 {
   "added": "2026-12-06T16:02:57-06:00",
+  "choice": "a",
+  "closed": "2026-12-06T17:29:32-06:00",
   "context": "Goal: every open item on the waiting page says how it relates to the others, without a field on every item that adds work (decision lucidity-design, draft #4439).\nProblem (rule): the check for 'placed' needs your rule: your words at 13:06 and 13:47 CST leave open whether an item that is ranked but in no group and not marked alone is placed. The `alone` reading is the lane's, not yet yours.\nBased on (owner): your 13:06 CST \"correct\" and your 13:47 CST words \"the rank needs to be at the individual level but can share a group's priority\"; relayed by the lane.\nBased on (read): the lucidity lane's plan, Gain and lose are from the lucidity lane's plans, not verified by triage. The lane (local_0a80cf52-6db9-4c4b-a7e3-870470edd3e5) sent this at 15:54 CST Dec 6; your chat answer to it closes the item.\nDeparts from: main \u2014 the page has no check that an open item is placed; the lane's draft adds one; option a counts rank plus reason, option b also needs a group or `alone`.\nWaiting on: nothing stopped; the lucidity lane builds the check after your pick.",
   "home": "decision lucidity-design",
   "kind": "decision",
@@ -26,6 +28,8 @@
   "rank": 17,
   "recommended": "a",
   "ref": "Lucidity lane draft #4439; decision lucidity-design",
+  "replied": "2026-12-06T17:29:32-06:00",
+  "reply": "Closed at your pick, option A, saved on the page 17:27 CST Dec 6: rank plus a one-line reason is enough to count an item as placed; a group and `alone` stay optional. Filed as ruling own-1036-a-placed-rank-plus-reason; the lucidity lane is told.",
   "repo": "swlshiv/claude-settings",
   "short": "Placed = rank + reason",
   "shown": [
@@ -40,7 +44,7 @@
       "label": "Also require a group or `alone`"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Is a rank plus a one-line reason enough to count an open page item as placed, with a group or `alone` optional?",
   "why": "It narrows your 13:06 CST \"correct\" using your 13:47 CST words and costs the least; say b if you want every item grouped or marked alone."
 }

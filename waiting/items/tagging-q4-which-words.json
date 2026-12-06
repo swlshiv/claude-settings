@@ -1,6 +1,6 @@
 {
   "added": "2026-12-06T16:02:57-06:00",
-  "context": "Goal: tagging closed pull requests lands once, for every repo, so a reader can find lost work.\nProblem (rule): you asked at 15:52 CST Dec 6 to be asked the remaining tagging questions one at a time; this is question 4 of the seven still open (question 6 was answered by your 1019 A). The built words are wrapped, superseded, dead-end and unknown; mailaudit adds `live`, Windows used `lost`, and replaced, duplicate and wontfix also appear.\nBased on (ruling): your 14:28 CST Dec 6 pick own-1019-a-pointer-on-superseded answered question 6 only; decision pr-ledger (questions 36 to 38: no label from idle time; PRs closed before Nov 14 stay unknown; a draft with no hold label shows no label); your 13:28 CST rulings own-1018-a-one-home-pr-tagging and own-1019-research-tagging-first.\nBased on (read): my lean, from the 13:36 CST Sonnet audit of origin/main, origin/roadmap and PRs by number; not re-read since. Child-repo prose for degen, joyous, banchi, q_max, home and ios-adblock was not read.\nDeparts from: main builds four words (merge.py:6570) \u2014 option a adds `lost` and drops the rest; option b keeps the four.\nWaiting on: item 1005 (the Windows haiku tagging run) and the one decision wait for these seven answers; Mailaudit Triage keeps to tag files only; nothing else is stopped; a record-writer files the decision after the seven picks.\nGrouped with items 1005 and 1018: one rule for tagging pull requests in every repo.",
+  "context": "Goal: tagging closed pull requests lands once, for every repo, so a reader can find lost work.\nProblem (rule): you asked at 15:52 CST Dec 6 to be asked the remaining tagging questions one at a time; this is question 4 of the seven still open (question 6 was answered by your 1019 A). The built words are wrapped, superseded, dead-end and unknown; mailaudit adds `live`, Windows used `lost`, and replaced, duplicate and wontfix also appear.\nBased on (ruling): your 14:28 CST Dec 6 pick own-1019-a-pointer-on-superseded answered question 6 only; decision pr-ledger (questions 36 to 38: no label from idle time; PRs closed before Nov 14 stay unknown; a draft with no hold label shows no label); your 13:28 CST rulings own-1018-a-one-home-pr-tagging and own-1019-research-tagging-first.\nBased on (read): my lean, from the 13:36 CST Sonnet audit of origin/main, origin/roadmap and PRs by number; not re-read since. Child-repo prose for degen, joyous, banchi, q_max, home and ios-adblock was not read.\nDeparts from: main builds four words (merge.py:6570) \u2014 option a adds `lost` and drops the rest; option b keeps the four.\nWaiting on: item 1005 (the Windows haiku tagging run) and the one decision wait for these seven answers; Mailaudit Triage keeps to tag files only; nothing else is stopped; a record-writer files the decision after the seven picks.\nGrouped with items 1005 and 1018: one rule for tagging pull requests in every repo.\nPlain version (added 17:29 CST after your note 'can I get this explained more plainly'). A tag is one word on a closed pull request. Four words are already built: wrapped = closed without merging, but its work reached main through another PR; superseded = closed because a named newer PR replaced it; dead-end = abandoned on purpose, with a note saying why; unknown = nobody wrote why. The question: add a fifth word, `lost` = closed without merging and its work is in no other PR (the one a person should look at), and retire three older words (replaced, duplicate, wontfix) that mean the same as the four. Option a does that. Option b keeps just the four; lost work would then be a yes or no in the PR's row, not a word. Mailaudit's `live` (an open PR being worked on) is item 1030's question, not this one.",
   "group": "pr-tagging-one-rule",
   "home": "step ledger-tag-prs-haiku-sets-of-100",
   "kind": "decision",
@@ -11,8 +11,9 @@
       "how": "The decision defines the five words in one line each and every repo maps its own words to them.",
       "id": "four-words-plus-lost",
       "key": "a",
-      "label": "Use wrapped, superseded, dead-end, unknown and `lost` (closed unmerged, its work in no other PR); drop `live`; stop using replaced, duplicate and wontfix as statuses",
-      "lose": "One new word to build into the ledger tool."
+      "label": "Add one word, `lost`, to the four built words; stop using replaced, duplicate and wontfix as statuses (whether `live` stays is item 1030)",
+      "lose": "One new word to build into the ledger tool.",
+      "note": "Now means: your note asked for this in plainer words; `live` is no longer dropped here because item 1030 decides it."
     },
     {
       "gain": "Nothing new in the ledger tool.",
@@ -27,6 +28,8 @@
   "rank": 5,
   "recommended": "a",
   "ref": "step ledger-tag-prs-haiku-sets-of-100; decision pr-ledger; items 1005, 1018, 1019, 1026",
+  "replied": "2026-12-06T17:29:32-06:00",
+  "reply": "Rewrote the context in plain words: what each of the four built words means, what `lost` would add, and what option a and option b each do. Option a no longer drops `live`; item 1030 decides that. Still open.",
   "repo": "swlshiv/claude-settings",
   "short": "Tagging 4: the words",
   "shown": [

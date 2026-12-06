@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-06T23:27:43.208Z",
+  "choice": "a",
+  "item": "tagging-q7-what-a-tag-changes",
+  "label": "A: A tag changes nothing, except that a `lost` row feeds step bulk-close-needs-ledger",
+  "n": 1033,
+  "note": "",
+  "optionId": "tag-changes-nothing-but-lost-feeds-bulk-close"
+}

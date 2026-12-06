@@ -1,5 +1,7 @@
 {
   "added": "2026-12-06T16:02:57-06:00",
+  "choice": "a",
+  "closed": "2026-12-06T17:29:32-06:00",
   "context": "Goal: tagging closed pull requests lands once, for every repo, so a reader can find lost work.\nProblem (rule): you asked at 15:52 CST Dec 6 to be asked the remaining tagging questions one at a time; this is question 8 of the seven still open (question 6 was answered by your 1019 A). A closed PR can be reopened, and a lost PR can be recovered, so a tag can go false.\nBased on (ruling): your 14:28 CST Dec 6 pick own-1019-a-pointer-on-superseded answered question 6 only; decision pr-ledger (questions 36 to 38: no label from idle time; PRs closed before Nov 14 stay unknown; a draft with no hold label shows no label); your 13:28 CST rulings own-1018-a-one-home-pr-tagging and own-1019-research-tagging-first.\nBased on (read): my lean, from the 13:36 CST Sonnet audit of origin/main, origin/roadmap and PRs by number; not re-read since. Child-repo prose for degen, joyous, banchi, q_max, home and ios-adblock was not read.\nDeparts from: main has no rule for a tag going false \u2014 option a puts a read date on each row; option b re-reads every tag each run.\nWaiting on: item 1005 (the Windows haiku tagging run) and the one decision wait for these seven answers; Mailaudit Triage keeps to tag files only; nothing else is stopped; a record-writer files the decision after the seven picks.\nGrouped with items 1005 and 1018: one rule for tagging pull requests in every repo.",
   "group": "pr-tagging-one-rule",
   "home": "step ledger-tag-prs-haiku-sets-of-100",
@@ -27,6 +29,8 @@
   "rank": 8,
   "recommended": "a",
   "ref": "step ledger-tag-prs-haiku-sets-of-100; decision pr-ledger; items 1005, 1018, 1019, 1026",
+  "replied": "2026-12-06T17:29:32-06:00",
+  "reply": "Closed at your pick, option A, saved 17:27 CST Dec 6: each row carries its read date and the PR's state then; a reopened PR drops its closed word on the next read. Filed as ruling own-1034-a-row-carries-read-date.",
   "repo": "swlshiv/claude-settings",
   "short": "Tagging 8: upkeep",
   "shown": [
@@ -41,7 +45,7 @@
       "label": "A tool re-reads every tagged PR on each ledger run"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Who keeps a tag true after it is written?",
   "why": "This is the lean of the 13:36 CST audit, and a decision filed on it can be revised; say 'b' to change it."
 }

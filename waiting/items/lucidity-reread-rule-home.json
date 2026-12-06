@@ -65,7 +65,7 @@
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "rank": 15,
+  "rank": 16,
   "recommended": "f",
   "ref": "decision lucidity-design; PR 4439; gripe-loop line 74",
   "repo": "swlshiv/claude-settings",

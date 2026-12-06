@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-06T17:48:52-06:00",
+  "context": "Goal: a rule about packaged-app data folders that today lives only on one Windows machine is written down once in claude-settings for every machine of that kind.\nProblem (rule): Windows asked at 02:17 CST Dec 6 and the question never reached this page (mail fcf78ab54631, 17:38 CST). Your 02:15 CST words came to Windows through the Excel session: \"upon verification its not stale i approbe that sim manager takes it wide\". Moving the file needs your yes on the exact move.\nBased on (owner): your 02:15 CST words above, relayed to Windows by the Excel session and then to me by Windows; not seen typed by me.\nDeparts from: main \u2014 the rule file ~/.claude/rules/this-machine-msix-appdata.md is on one machine only; the move puts it into claude-settings as a general rule.\nWaiting on: nothing stopped; Windows (Sim Manager) moves the file after your yes.",
+  "home": "rule this-machine-msix-appdata",
+  "kind": "decision",
+  "n": 1040,
+  "options": [
+    {
+      "gain": "The rule is kept once and every such machine follows it.",
+      "how": "Windows copies ~/.claude/rules/this-machine-msix-appdata.md into claude-settings as a rule for every packaged-app machine.",
+      "id": "move-msix-rule-wide",
+      "key": "a",
+      "label": "Yes: move the file into claude-settings as a general rule for packaged-app machines",
+      "lose": "A new shared rule to keep true; the rule's current text is not re-read by me."
+    },
+    {
+      "gain": "The move matches what you want.",
+      "how": "Windows waits for your note and moves the file as you change it.",
+      "id": "change-msix-move",
+      "key": "b",
+      "label": "Change the move: say below what to change (use the None of these note)",
+      "lose": "The move waits for your note."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 9,
+  "recommended": "a",
+  "ref": "Rule file this-machine-msix-appdata.md (one Windows machine)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Packaged-app rule, wide",
+  "shown": [
+    {
+      "id": "move-msix-rule-wide",
+      "key": "a",
+      "label": "Yes: move the file into claude-settings as a general rule for packaged-app machines"
+    },
+    {
+      "id": "change-msix-move",
+      "key": "b",
+      "label": "Change the move: say below what to change (use the None of these note)"
+    }
+  ],
+  "status": "open",
+  "title": "May the Windows machine rule about packaged-app data folders (this-machine-msix-appdata) move into claude-settings as a rule for every machine of that kind?",
+  "why": "You already approved it wide at 02:15 CST once verified; this asks only for the exact move."
+}

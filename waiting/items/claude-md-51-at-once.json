@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-06T17:48:52-06:00",
+  "context": "Goal: a red main is fixed fast, but not on a red that a rerun would clear.\nProblem (rule): Windows' roles lane flagged at 17:00 CST that CLAUDE.md line 51 says a red main \"becomes the top lane at once\", while your ruling 1015 a (rerun first) says a red gets a rerun before anything acts. CLAUDE.md is your rule file, so only you can change a line of it. The question never reached this page (Windows' mail fcf78ab54631, 17:38 CST).\nBased on (ruling): your ruling 1015 a, own-1015-a-rerun-first (rerun first); Windows' read of CLAUDE.md line 51, not re-read by me.\nDeparts from: main \u2014 CLAUDE.md line 51 says the red becomes the top lane at once; option a rewords it to say after a rerun confirms it.\nWaiting on: nothing stopped; step nothing-acts-on-a-red-main (Windows' roles lane) acts on your pick.",
+  "home": "step nothing-acts-on-a-red-main",
+  "kind": "decision",
+  "n": 1041,
+  "options": [
+    {
+      "gain": "The rule file and your ruling say the same thing.",
+      "how": "One sentence in your CLAUDE.md changes so it matches your ruling 1015 a; I make no edit to CLAUDE.md until you say yes here.",
+      "id": "reword-line-51-after-rerun",
+      "key": "a",
+      "label": "Reword line 51 to say the red becomes the top lane after a rerun confirms it",
+      "lose": "A red that is real waits for one rerun before it becomes the top lane."
+    },
+    {
+      "gain": "A real red becomes the top lane at once.",
+      "how": "No edit; the rerun-first ruling is read as covering when a lane acts, not when the red becomes the top lane.",
+      "id": "keep-line-51",
+      "key": "b",
+      "label": "Keep line 51 as it is",
+      "lose": "The rule file and your ruling stay in conflict for a reader."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 10,
+  "recommended": "a",
+  "ref": "CLAUDE.md line 51; ruling own-1015-a-rerun-first",
+  "repo": "swlshiv/claude-settings",
+  "short": "Red main: rerun first",
+  "shown": [
+    {
+      "id": "reword-line-51-after-rerun",
+      "key": "a",
+      "label": "Reword line 51 to say the red becomes the top lane after a rerun confirms it"
+    },
+    {
+      "id": "keep-line-51",
+      "key": "b",
+      "label": "Keep line 51 as it is"
+    }
+  ],
+  "status": "open",
+  "title": "Should line 51 of your CLAUDE.md say a red main becomes the top lane after a rerun confirms it, not at once?",
+  "why": "It makes the rule file match your 1015 a ruling; say b if a real red should still jump the queue."
+}

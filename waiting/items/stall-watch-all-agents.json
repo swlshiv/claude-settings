@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-06T17:48:52-06:00",
+  "context": "Goal: a background agent that goes quiet is noticed and asked once, without a timer that runs on its own.\nProblem (rule): Windows asked at 11:31 CST Dec 6 to widen your ruling QQ c in decision stall-watch (line 198), and the question never reached this page (Windows' mail fcf78ab54631, 17:38 CST). Today the ruling covers fewer agents; this would cover every open background agent. It is your ruling, so only you can widen it.\nBased on (read): Windows' mail fcf78ab54631. I have not read decision stall-watch or step agent-overrun-wake.\nDeparts from: main \u2014 decision stall-watch (line 198, your ruling QQ c) covers only some background agents; this adds every open background agent with no check-in, blocked once at its 30-minute crossing.\nWaiting on: the rest of step agent-overrun-wake waits on your answer; Windows builds it after a yes.",
+  "home": "step agent-overrun-wake",
+  "kind": "decision",
+  "n": 1039,
+  "options": [
+    {
+      "gain": "A quiet agent is asked about once, and the rest of step agent-overrun-wake can be built.",
+      "how": "Decision stall-watch line 198 is widened so every open background agent with no check-in blocks Stop once, then gets one check-in when it crosses 30 minutes.",
+      "id": "widen-stall-watch-all",
+      "key": "a",
+      "label": "Yes: block Stop once for each open background agent with no check-in, and ask for one check-in at 30 minutes",
+      "lose": "One more Stop block per quiet agent; it widens your ruling QQ c; a guard change needs up to three review rounds."
+    },
+    {
+      "gain": "No new Stop block and your ruling stays as you made it.",
+      "how": "Nothing changes; step agent-overrun-wake stays partly unbuilt.",
+      "id": "keep-stall-watch-as-is",
+      "key": "b",
+      "label": "No: leave decision stall-watch as it is",
+      "lose": "A quiet agent outside today's cover can run on unnoticed."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 8,
+  "recommended": "a",
+  "ref": "Decision stall-watch, line 198 (ruling QQ c); step agent-overrun-wake",
+  "repo": "swlshiv/claude-settings",
+  "short": "Check in on idle agents",
+  "shown": [
+    {
+      "id": "widen-stall-watch-all",
+      "key": "a",
+      "label": "Yes: block Stop once for each open background agent with no check-in, and ask for one check-in at 30 minutes"
+    },
+    {
+      "id": "keep-stall-watch-as-is",
+      "key": "b",
+      "label": "No: leave decision stall-watch as it is"
+    }
+  ],
+  "status": "open",
+  "title": "Should Stop block once on every background agent that has gone 30 minutes with no check-in, and ask for one check-in?",
+  "why": "Windows asked for the widening because quiet agents otherwise run unnoticed; say b to keep your ruling as it is."
+}

@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-06T23:27:43.208Z",
+  "choice": "b",
+  "item": "lucidity-claim-check",
+  "label": "B: Add a refusal in lint/report_guard.py on a cause sentence without `unchecked` or `(measured <date>, <check>)`",
+  "n": 1038,
+  "note": "",
+  "optionId": "refuse-cause-without-unchecked"
+}

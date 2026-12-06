@@ -1,5 +1,7 @@
 {
   "added": "2026-12-06T16:02:57-06:00",
+  "choice": "a",
+  "closed": "2026-12-06T17:29:32-06:00",
   "context": "Goal: tagging closed pull requests lands once, for every repo, so a reader can find lost work.\nProblem (rule): you asked at 15:52 CST Dec 6 to be asked the remaining tagging questions one at a time; this is question 7 of the seven still open (question 6 was answered by your 1019 A). A tag could be only a record, or it could gate a merge or a bulk close.\nBased on (ruling): your 14:28 CST Dec 6 pick own-1019-a-pointer-on-superseded answered question 6 only; decision pr-ledger (questions 36 to 38: no label from idle time; PRs closed before Nov 14 stay unknown; a draft with no hold label shows no label); your 13:28 CST rulings own-1018-a-one-home-pr-tagging and own-1019-research-tagging-first.\nBased on (read): my lean, from the 13:36 CST Sonnet audit of origin/main, origin/roadmap and PRs by number; not re-read since. Child-repo prose for degen, joyous, banchi, q_max, home and ios-adblock was not read.\nDeparts from: main's tags change nothing and step bulk-close-needs-ledger is not built \u2014 option a lets one word feed that step; option b lets tags gate acts.\nWaiting on: item 1005 (the Windows haiku tagging run) and the one decision wait for these seven answers; Mailaudit Triage keeps to tag files only; nothing else is stopped; a record-writer files the decision after the seven picks.\nGrouped with items 1005 and 1018: one rule for tagging pull requests in every repo.",
   "group": "pr-tagging-one-rule",
   "home": "step ledger-tag-prs-haiku-sets-of-100",
@@ -27,6 +29,8 @@
   "rank": 7,
   "recommended": "a",
   "ref": "step ledger-tag-prs-haiku-sets-of-100; decision pr-ledger; items 1005, 1018, 1019, 1026",
+  "replied": "2026-12-06T17:29:32-06:00",
+  "reply": "Closed at your pick, option A, saved 17:27 CST Dec 6: a tag changes nothing, except that a `lost` row feeds step bulk-close-needs-ledger. Filed as ruling own-1033-a-lost-feeds-bulk-close.",
   "repo": "swlshiv/claude-settings",
   "short": "Tagging 7: effect",
   "shown": [
@@ -41,7 +45,7 @@
       "label": "Tags also gate acts: a bulk close or a merge refuses a PR tagged `lost` until a person reads it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "What does a tag change?",
   "why": "This is the lean of the 13:36 CST audit, and a decision filed on it can be revised; say 'b' to change it."
 }
