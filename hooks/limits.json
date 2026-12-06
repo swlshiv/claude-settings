@@ -261,17 +261,6 @@
       "note": "The 5-minute load average per CPU at which the one load brake (hooks/guard_load_brake.py load_verdict) reads the CPU as over. Over is at or above the limit. Windows and Linux have no row, so they judge no CPU. No step-down machinery: the owner decides a lower value after it runs a while."
     },
     {
-      "id": "merge-lint-seconds",
-      "value": 5400,
-      "unit": "s",
-      "imposer": "owner",
-      "owner_picked": true,
-      "source": "owner, 13:51 CST Nov 30 2026, relayed by Sim Manager, on raising the bound from 3600 s to 5400 s: \"yeah thats right\"; owner, 00:51 CST Dec 6 2026, relayed word for word by the Mac lane, option c: \"c: merge PR 4115 (5400 s) first, then remove the bound under a.\" then \"approved\"",
-      "date": "2026-12-06",
-      "source_kind": "owner-ruling",
-      "note": "The bound on the merge tool's lint run of a lane's merge result, and again on the suites that run hits (merge/merge.py LINT_SECONDS). A run that goes past it is stopped and reads as unknown. Measure: a Windows local ready pass takes 3062 s to 3552.5 s on a quiet machine and over 3600 s under load (3 runs). The owner ruled to remove the bound after this row lands (decision ci-job-caps)."
-    },
-    {
       "id": "prompt-cache-ttl",
       "value": 3600,
       "unit": "s",
