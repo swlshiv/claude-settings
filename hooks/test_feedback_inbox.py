@@ -3886,14 +3886,15 @@ def case_other_harness_records_are_not_saved():
 
 
 def case_check_in_record_not_last_still_decides():
-    """The check-in's record is followed by an assistant reply, a tool call and its result. The matching record still
-    decides, so the prompt is skipped. Control: the owner's typed record with the same records after it is saved."""
+    """The check-in's record is followed by an assistant reply, a tool call and its result. Under the settled rule a later
+    user or assistant record makes the check-in an old record, so the owner's prompt is saved, not skipped. Control: the
+    owner's typed record with the same records after it is saved."""
     after = [said_rec("Checking the PR now."), used_rec("Bash", {"command": "gh pr view 4428"}, tool_id="t9"),
              result_rec("t9", "open")]
     cfg, sid = new_cfg(), "not-last"
     p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, scheduled_rec(CHECK_IN), *after))
     check("check-in record not last: hook ran", ran_central(p), p.desc())
-    check("check-in record not last: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+    check("check-in record not last: saved once", captured_texts(cfg, sid) == [CHECK_IN], captured_texts(cfg, sid))
     cfg, sid = new_cfg(), "not-last-control"
     p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, typed_rec(CHECK_IN), *after))
     check("typed record not last: hook ran", ran_central(p), p.desc())
@@ -3902,17 +3903,25 @@ def case_check_in_record_not_last_still_decides():
 
 def case_last_identical_record_decides():
     """Two records hold the same words: a check-in and the owner's typed turn. The last matching record decides, as
-    _own_record does. Order check-in then typed: the typed record is last, so the words are saved. Order typed then
-    check-in: the check-in record is last, so the words are skipped, though the owner typed them first. The case pins
-    both results as the rule gives them."""
+    _own_record does, and a matched check-in is skipped only when no later user or assistant record follows it. Order
+    typed then check-in: the check-in is the last conversation record, so the words are skipped, though the owner typed
+    them first. Order check-in then typed: the typed record matches last, so the words are saved. Order check-in then an
+    assistant record, with the owner's typed turn not yet written: a conversation record follows the check-in, so the
+    words are saved."""
     cfg, sid = new_cfg(), "twin-typed-last"
     p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, scheduled_rec(CHECK_IN), typed_rec(CHECK_IN)))
-    check("identical records, typed last: hook ran", ran_central(p), p.desc())
-    check("identical records, typed last: saved once", captured_texts(cfg, sid) == [CHECK_IN], captured_texts(cfg, sid))
+    check("identical records, check-in then typed: hook ran", ran_central(p), p.desc())
+    check("identical records, check-in then typed: saved once", captured_texts(cfg, sid) == [CHECK_IN],
+          captured_texts(cfg, sid))
     cfg, sid = new_cfg(), "twin-scheduled-last"
     p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, typed_rec(CHECK_IN), scheduled_rec(CHECK_IN)))
-    check("identical records, check-in last: hook ran", ran_central(p), p.desc())
-    check("identical records, check-in last: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+    check("identical records, typed then check-in: hook ran", ran_central(p), p.desc())
+    check("identical records, typed then check-in: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "twin-late-typed"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, scheduled_rec(CHECK_IN), said_rec("Checking the PR now.")))
+    check("identical records, check-in then assistant, typed not yet written: hook ran", ran_central(p), p.desc())
+    check("identical records, check-in then assistant, typed not yet written: saved once",
+          captured_texts(cfg, sid) == [CHECK_IN], captured_texts(cfg, sid))
 
 
 def case_check_in_then_an_owner_prompt_files_only_the_owner():
@@ -3941,6 +3950,99 @@ def case_early_skips_read_no_transcript():
     p, opens = owner_turn_opens(cfg, sid, TYPED_NOTE, transcript_lines(cfg, typed_rec(TYPED_NOTE)))
     check("cost, a typed prompt: hook ran", ran_central(p), p.desc())
     check("cost, a typed prompt: its transcript is opened once", len(opens) == 1, opens)
+
+
+# The records a session writes after a check-in, before any later user or assistant record, as measured on a transcript.
+OUTPUT_STYLE_REC = {"type": "attachment", "attachment": {"type": "output_style", "style": "default"}}
+HOOK_SUCCESS_REC = {"type": "attachment", "attachment": {"type": "hook_success", "hookName": "UserPromptSubmit"}}
+QUEUE_REC = {"type": "queue-operation", "operation": "enqueue"}
+HARNESS_TAIL = [OUTPUT_STYLE_REC, HOOK_SUCCESS_REC, QUEUE_REC, HOOK_SUCCESS_REC]
+
+
+def case_check_in_followed_only_by_harness_records_is_skipped():
+    """A check-in followed by attachment, queue-operation and hook_success records, and no later user or assistant record,
+    is still the session's last conversation record when its hook runs: the prompt is skipped. Control: the owner's typed
+    record with the same tail is saved, so the tail alone does not change the result."""
+    cfg, sid = new_cfg(), "harness-tail"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, scheduled_rec(CHECK_IN), *HARNESS_TAIL))
+    check("check-in with a harness-only tail: hook ran", ran_central(p), p.desc())
+    check("check-in with a harness-only tail: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "harness-tail-control"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, typed_rec(CHECK_IN), *HARNESS_TAIL))
+    check("typed record with a harness-only tail: hook ran", ran_central(p), p.desc())
+    check("typed record with a harness-only tail: saved once", captured_texts(cfg, sid) == [CHECK_IN],
+          captured_texts(cfg, sid))
+
+
+FIRED_WORDS = "Check the PR for the fired task."
+FIRED_BLOCK = "<system-reminder>\nThis task fired at 2026-12-06 09:00 CST.\n</system-reminder>"
+
+
+def case_fired_task_record_is_skipped():
+    """A fired scheduled task's block (hooks/override.py FIRED_TASK) marks its record as not the owner's. The block follows
+    owner words here: a prompt that starts with the block is dropped by the prefix test before its record is read, so only
+    this shape reaches the record check. Control: the same words typed with no block are saved."""
+    prompt = FIRED_WORDS + "\n" + FIRED_BLOCK
+    cfg, sid = new_cfg(), "fired-task"
+    p = capture_from(cfg, sid, prompt, transcript_lines(cfg, owner_rec(prompt)))
+    check("fired task record: hook ran", ran_central(p), p.desc())
+    check("fired task record: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "fired-task-control"
+    p = capture_from(cfg, sid, FIRED_WORDS, transcript_lines(cfg, owner_rec(FIRED_WORDS)))
+    check("fired task control, the words with no block: hook ran", ran_central(p), p.desc())
+    check("fired task control, the words with no block: saved once", captured_texts(cfg, sid) == [FIRED_WORDS],
+          captured_texts(cfg, sid))
+
+
+SUMMARY_TEXT = "This session is being continued from a previous conversation. Carry on with the PR check."
+
+
+def case_compact_summary_record_is_skipped():
+    """A compaction summary record (isCompactSummary) is not the owner's turn, so the prompt that matches it is skipped.
+    Control: the same words in an owner's record without the mark are saved."""
+    cfg, sid = new_cfg(), "compact-summary"
+    p = capture_from(cfg, sid, SUMMARY_TEXT, transcript_lines(cfg, dict(owner_rec(SUMMARY_TEXT), isCompactSummary=True)))
+    check("compaction summary record: hook ran", ran_central(p), p.desc())
+    check("compaction summary record: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "compact-summary-control"
+    p = capture_from(cfg, sid, SUMMARY_TEXT, transcript_lines(cfg, owner_rec(SUMMARY_TEXT)))
+    check("compaction summary control, no mark: hook ran", ran_central(p), p.desc())
+    check("compaction summary control, no mark: saved once", captured_texts(cfg, sid) == [SUMMARY_TEXT],
+          captured_texts(cfg, sid))
+
+
+COMMAND_TEXT = ("<command-name>/effort</command-name>\n<command-message>effort</command-message>\n"
+                "<command-args>high</command-args>")
+COMMAND_WORDS = "set the effort to high"
+
+
+def case_command_record_is_skipped():
+    """A command record (hooks/override.py COMMAND_RECORDS, a record whose text starts with a command tag) is not the
+    owner's turn: the prompt that matches it is skipped. Control: plain owner words are saved."""
+    cfg, sid = new_cfg(), "command-record"
+    p = capture_from(cfg, sid, COMMAND_TEXT, transcript_lines(cfg, owner_rec(COMMAND_TEXT)))
+    check("command record: hook ran", ran_central(p), p.desc())
+    check("command record: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "command-record-control"
+    p = capture_from(cfg, sid, COMMAND_WORDS, transcript_lines(cfg, owner_rec(COMMAND_WORDS)))
+    check("command record control, plain words: hook ran", ran_central(p), p.desc())
+    check("command record control, plain words: saved once", captured_texts(cfg, sid) == [COMMAND_WORDS],
+          captured_texts(cfg, sid))
+
+
+def case_non_string_transcript_path_saves():
+    """A transcript_path that is not a string (a number, a list) reads no transcript, so no record matches and the prompt is
+    saved. Control: a string path to a transcript that holds the check-in skips the same prompt."""
+    for label, value in (("a number", 5), ("a list", ["transcript.jsonl"])):
+        cfg, sid = new_cfg(), "non-str-path"
+        p = capture_from(cfg, sid, CHECK_IN, value)
+        check("non-string transcript_path, %s: hook ran" % label, ran_central(p), p.desc())
+        check("non-string transcript_path, %s: saved once" % label, captured_texts(cfg, sid) == [CHECK_IN],
+              captured_texts(cfg, sid))
+    cfg, sid = new_cfg(), "non-str-control"
+    p = capture_from(cfg, sid, CHECK_IN, transcript_lines(cfg, scheduled_rec(CHECK_IN)))
+    check("string transcript_path control: hook ran", ran_central(p), p.desc())
+    check("string transcript_path control: not saved", captured_texts(cfg, sid) == [], captured_texts(cfg, sid))
 
 
 # --------------------------------------------------------------------------- page note cases
@@ -5976,6 +6078,11 @@ CASES = (
     case_last_identical_record_decides,
     case_check_in_then_an_owner_prompt_files_only_the_owner,
     case_early_skips_read_no_transcript,
+    case_check_in_followed_only_by_harness_records_is_skipped,
+    case_fired_task_record_is_skipped,
+    case_compact_summary_record_is_skipped,
+    case_command_record_is_skipped,
+    case_non_string_transcript_path_saves,
     case_one_line_messages_never_trigger_the_guard,
     case_two_messages_in_a_turn_are_a_burst,
     case_long_or_bulleted_message_is_a_burst,
