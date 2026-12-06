@@ -429,7 +429,7 @@ SHELL_CONTROL_LABEL = ("session-home: a shell ls in a linked worktree, which wri
 
 
 def session_home_shell_control_case():
-    """The route D2 control, green on main: a shell `ls` in a linked worktree writes no file, and with no git location
+    """The shell control: a shell `ls` in a linked worktree writes no file, and with no git location
     variable set it spends no git start. A read that reaches the worktree list on every call, not only a write or a
     cd, spends one here and turns the row red. The write rows of sh_spawn_cost carry the cost of the list read."""
     primary = sh_new_primary("control")
