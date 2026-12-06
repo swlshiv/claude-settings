@@ -573,7 +573,11 @@ def old_shape_baseline(project):
 # is a fixed instant in 2001: the verdict never reads the real date, because any real date is past it.
 
 SPAWN_PASSED_UNTIL = "2001-01-01T00:00:00Z"
-SPAWN_CALL = {"description": "probe", "prompt": "probe", "subagent_type": "general-purpose", "model": "sonnet"}
+# The Prior work line a spawn carries when it names none (rule spawn-searches-existing-builds). These cases test the cap lift, so
+# the spawn names a line and passes that rule. A named line passes without a search. The text matches the owner-judge default.
+PRIOR_WORK_DEFAULT = "Prior work: fixture default, no real build"
+SPAWN_CALL = {"description": "probe", "prompt": "probe\n" + PRIOR_WORK_DEFAULT, "subagent_type": "general-purpose",
+              "model": "sonnet"}
 
 
 @case("an Agent spawn under a lift past its deadline is refused", "spawn", kind="lift_past")
@@ -590,7 +594,7 @@ def spawn_under_passed_sonnet(project):
     return {"pre": decision, "lifted": project.lifted(), "message": "", "settings": project.content()}
 
 
-WORKFLOW_CALL = {"script": 'agent("probe", { model: "sonnet" })'}
+WORKFLOW_CALL = {"script": 'agent("probe\\n' + PRIOR_WORK_DEFAULT + '", { model: "sonnet" })'}
 
 
 @case("a Workflow spawn under a lift past its deadline is refused", "spawn", kind="workflow_passed")
