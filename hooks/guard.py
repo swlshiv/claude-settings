@@ -364,7 +364,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        `git config` more per pushed ref for a URL or path remote, and on a hit one `git fetch`
                        (10 s at most). (octopus-push-refused)
   drops-lines-trailer  deny. A `git push` whose range (octopus-push's), or a `git commit` made earlier in the same call
-                       (no other step, and a `merge`, `echo` or other step between clears it), holds a line that starts
+                       (only `git add`, a git read, `cd`, `mkdir`, `true`, `false` or a plain `VAR=value` may sit
+                       between it and the push; any other step, such as a `merge` or an `echo`, clears it), holds a line that starts
                        `Drops-lines:` that git does not read as a trailer, so the silent-undo check excuses nothing.
                        A path that a parsed trailer in the range or the call names is not refused. Same skips, refresh and
                        reader as octopus-push; a message the guard cannot read leaves its commit unjudged.
