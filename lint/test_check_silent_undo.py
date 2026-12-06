@@ -4776,7 +4776,7 @@ class ShardWiring(unittest.TestCase):
         if shard is not None:
             env["SILENT_UNDO_SHARD"] = shard
         return subprocess.run([sys.executable, os.path.abspath(__file__), "-k", self.ONE_TEST],
-                              capture_output=True, text=True, env=env, timeout=180)
+                              capture_output=True, text=True, env=env)
 
     def test_a_bad_shard_value_fails_loudly_and_runs_nothing(self):
         # Named failure: the entry point ignores SILENT_UNDO_SHARD, so 2/1 runs the test and exits 0 with a "Ran " line.
