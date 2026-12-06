@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T18:34:30-06:00",
+  "id": "recorded-cite-accepts-page",
+  "title": "The report guard accepts page:<n> as a RECORDED cite",
+  "why": "A waiting-page item write has no accepted cite: DONE_REF_RE in the report guard does not accept page:<n>.",
+  "source": "Gripe 'Report-shape guard: a waiting-page item write has no RECORDED cite', owner-decisions sheet line 176 at ledger fa06ae28cc; Windows mail 0b4a3831dbf5, 18:35 CST Dec 5.",
+  "note": "Windows' read-only check against main 0b4cf428ea found no open-sheet row for it; not rechecked here. Not started."
+}
