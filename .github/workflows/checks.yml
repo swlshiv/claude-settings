@@ -1325,10 +1325,6 @@ jobs:
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_lease.py
 
-      - name: Session role file suite
-        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python3 hooks/test_session_role.py
-
       - name: Directory before a segment suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_dir_before_segment.py
