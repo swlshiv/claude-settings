@@ -246,7 +246,7 @@ dl_allow("an amend that gives a misplaced tip a clean message, then a push",
 dl_allow("an amend that gives a misplaced tip a clean message, then a push whose tip read does not resolve",
          VCS + ' commit --amend -m "Tip commit" -m "Why." && ' + VCS + " push origin HEAD^!:topic", DL_AMEND)
 
-# A9:a misplaced line that names a record path is refused by this rule. cite-by-id reads a commit message at commit time, not
+# A9: a misplaced line that names a record path is refused by this rule. cite-by-id reads a commit message at commit time, not
 # a push, so no other rule speaks here, and the refusal names no record path.
 sh("drops-lines-trailer: a misplaced line that names a record path is refused by this rule, and the refusal names no record path",
    VCS + " push", "deny", DL_RULE, cwd=DL_RECORD, lacks=("docs/decisions",))
