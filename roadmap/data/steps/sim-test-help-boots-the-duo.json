@@ -5,8 +5,8 @@
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-06T00:19:30-06:00",
   "why": "[T4] sim-test --help boots the Duo: `sim-test --help` boots the Duo and takes the lease; overlaps N22",
-  "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued. PR none.",
+  "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued. PR none. Second incident, relayed by the Sim Manager 00:18 CST Dec 6 (not rechecked): at about 00:14 CST the Degen design reviewer a7f6111e54baaa489 ran `sim-test --help`; it took the lease, booted iPhone Duo 2 (801F55F4) and passed --help through to xcodebuild test; sim-test then shut the sim down itself, so nothing was left running. Gap: sim-test takes the lease and boots before it reads its own flags. Fix asked: --help and any flag sim-test does not know prints usage or a refusal before any lease or boot. Mistake class: a misread task (a session asking a tool for its usage). Low priority; sits under step sim-lease-one-home. Not started.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 532, row id step:sim-test-help-boots-the-duo"
 }
