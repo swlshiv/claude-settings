@@ -609,6 +609,15 @@ class Cli(BriefCase):
         named = done.stderr.count("--round")
         self.assertEqual(named, 1, "the refusal names --round %d times, not once: %s" % (named, done.stderr.strip()))
 
+    def test_plan_role_prints_the_premise_form_and_exits_0(self):
+        # A plan's brief prints the premise form of decision premise-format: a line with its Source: and its Checked.
+        repo = self.make_repo(step=step_doc())
+        done = cli(*role_args(repo, "plan"))
+        self.assertEqual(done.returncode, 0, "--role plan did not exit 0 (exit %d): %s"
+                         % (done.returncode, done.stderr.strip()))
+        self.assertTrue(any("Source:" in line and "Checked" in line for line in done.stdout.splitlines()),
+                        "the plan brief prints no premise-form line with Source: and Checked")
+
     def test_json_names_the_agent_type_model_and_effort_of_the_role(self):
         repo = self.make_repo(step=step_doc())
         done = cli(*role_args(repo, "builder", "--prior-work", PRIOR, "--json"))
@@ -668,6 +677,13 @@ class FixedLayout(BriefCase):
                 self.assertEqual([name for name in fields if name in got], got,
                                  "the %s brief's headings are not BRIEF_FIELDS in order: %s" % (role, got))
                 self.assertIn("Done-check", got, "the %s brief has no ## Done-check section" % role)
+        # Explore's brief has no Done-check section, so its headings are checked here, apart from the loop above.
+        explore = cli(*role_args(repo, "explore"))
+        self.assertEqual(explore.returncode, 0, "--role explore did not exit 0 (exit %d): %s"
+                         % (explore.returncode, explore.stderr.strip()))
+        got = headings(explore.stdout)
+        for name in ("Task", "Files", "Rulings", "Report cap"):
+            self.assertIn(name, got, "the explore brief has no ## %s section" % name)
 
     def test_files_flag_puts_the_path_under_the_files_heading(self):
         repo = self.make_repo(step=step_doc())
