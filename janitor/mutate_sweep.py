@@ -890,6 +890,35 @@ MUTATIONS = [
      'test_is_link_sees_a_junction_and_a_symlink_and_not_a_real_folder',
      "windows"),
 
+    # ---- junction husk unlink: git leaves the folder a junction sat in (step sweep-unlinks-junction-husk) ----
+    ('junction husk unlink: remove_worktree skips clearing the folder git leaves',
+     "sweep",
+     '        leftover = clear_tree_leftover(path)\n',
+     '        leftover = None\n',
+     'test_on_windows_a_removed_tree_holding_an_ignored_junction_leaves_its_target_intact',
+     "windows"),
+
+    ('junction husk unlink: an unreadable entry is judged an outside link',
+     "sweep",
+     '    except (OSError, ValueError):\n        return False\n\n\ndef _is_throwaway_ignored',
+     '    except (OSError, ValueError):\n        return True\n\n\ndef _is_throwaway_ignored',
+     'test_an_unreadable_entry_is_not_an_outside_link',
+     "windows"),
+
+    ('junction husk unlink: a failed leftover clear is recorded as an error',
+     "sweep",
+     '            decision["leftover"] = leftover\n',
+     '            decision["error"] = leftover\n',
+     'test_a_failed_leftover_clear_is_recorded_as_leftover_and_never_as_error',
+     "windows"),
+
+    ('junction husk unlink: a junction is not seen as a link, only a symlink is',
+     "sweep",
+     '        getattr(st, "st_reparse_tag", 0) == stat.IO_REPARSE_TAG_MOUNT_POINT)\n',
+     '        False)\n',
+     'test_a_junction_with_a_plain_name_to_an_outside_path_is_removed_and_its_target_intact',
+     "windows"),
+
     # ---- build folders reaped at agent end (decisions/build-dirs-reaped-at-agent-end.md) ----
     ('build dirs: a link named as a build folder is renamed',
      'sweep',

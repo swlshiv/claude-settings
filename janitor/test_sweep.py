@@ -4029,6 +4029,16 @@ class JunctionTests(unittest.TestCase):
         self._intact(target)
 
 
+class UnreadableLinkTests(unittest.TestCase):
+    """An entry the sweep cannot read is judged by its name, never as a link to an outside target."""
+
+    def test_an_unreadable_entry_is_not_an_outside_link(self):
+        tree = os.path.join(ROOT, "unreadable-entry-tree")
+        os.makedirs(tree, exist_ok=True)
+        self.assertFalse(sweep._links_outside_tree(tree, ["no-such-entry"]),
+                         "an entry that cannot be read was judged an outside link")
+
+
 class AllCwdsMacosTests(unittest.TestCase):
     """`sweep._all_cwds_macos` against a faked lsof, on every platform."""
 
