@@ -4,7 +4,7 @@ description: Use when a session has a question, a decision or a task for the own
 ---
 
 The waiting page is the one private page per repo or project. Its Questions tab holds every item
-that waits on the owner. Its Status tab shows the repo's roadmap, read only. Only triage writes an item (owner, 2026-11-10 14:30-14:32 CST). A lane that wears triage's hat in a run with one lane writes as triage (owner, 2026-11-10 14:33 CST).
+that waits on the owner. Its Status tab shows the repo's roadmap, read only. Only the page writer writes an item: whoever holds `lease/triage`, which the standing triage session keeps (owner, 2026-11-10 14:30-14:32 CST; owner, 2026-12-05 22:28 CST, relayed by the Mac lane). A lane that wears triage's hat in a run with one lane writes as triage (owner, 2026-11-10 14:33 CST).
 
 In a larger build the owner talks in two places: the page for anything waiting on the owner, and the coordinator's chat for anything new, never a lane (decision `session-tiers`, the session roles; owner, 2026-11-10 16:46 CST, G15, the two-places ruling).
 
@@ -254,7 +254,7 @@ carries the badge "Answered, filing pending" or "Answered, filed in <home>". It 
 
 ## The writer
 
-Each page has one writer: triage (owner, 2026-11-10 14:30-14:32 CST). In a run with one lane, the lane
+Each page has one writer: whoever holds `lease/triage`, which the standing triage session keeps (owner, 2026-11-10 14:30-14:32 CST; owner, 2026-12-05 22:28 CST, relayed by the Mac lane; decision `lease`). When no triage session runs, a session takes the lease with a plain take (`lease take triage`), writes, and gives it back. In a run with one lane, the lane
 wears triage's hat and writes it (owner, 2026-11-10 14:33 CST). The page's name for it is `writer` in `meta/page`. Find
 it with `ArtifactData get meta/page`. With no `writer`, the session that makes the page writes it
 into `meta/page`. The writer watches the page ("Read the answers"). A repo may name the writer's session id in its
