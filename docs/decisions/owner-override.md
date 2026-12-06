@@ -43,7 +43,7 @@ Owner, 2026-12-03 22:15 CST, typed on the Mac and relayed by Mac mail de3cb06585
 
 Orchestrator's call, not an owner grant:
 
-- An override covers only the session where the owner typed it.
+- An override covers only the session where the owner typed it. The in service state is the one exception (owner, 2026-12-05 18:27 CST; decision `in-service`).
 - A one-act override (blanket or for one rule) that nothing uses ends after 10 minutes (`ONCE_WINDOW`).
 - A bare number is minutes: `override 15` is 15 minutes. The units are `m` and `h`.
 - `override off` ends any override at once.
