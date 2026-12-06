@@ -1,3 +1,9 @@
+## #4437 merged 41d133550e, 13:16 CST Dec 6 (Mac lane, Triage's PR)
+
+Records the owner's 12:31 CST ruling that a repo's waiting-page entry holds a list of page addresses (docs/decisions/one-layout-every-repo.md, +3 lines, docs only). Merged on a green all-jobs-passed run on its exact head, after waiting for that run.
+- Agents: Triage's; round 1 PASS by reviewer haiku, as Triage reported.
+- Pace: 34 min from first commit (12:42 CST) to merge. 11 agents ran in Triage's session in that window, at most 5 at once. 12 min with no agent running (reason not read). Load-brake refusals: none.
+
 ## #4410 merged 0cb0a4f3ac, 04:18 CST Dec 6 (Mac lane, Triage's PR)
 
 Rewrites the spawn-check decision to the owner's exempt-list ruling (docs only). Merged on a local lane-lint PASS (1994 s) because the proof head's CI run showed all-jobs-passed skipped.
