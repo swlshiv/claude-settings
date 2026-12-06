@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T13:31:30-06:00",
+  "id": "inbox-capture-app-block-drop",
+  "title": "The feedback inbox may drop owner words typed after a desktop app block, because capture skips a prompt that starts with a machine tag",
+  "why": "Windows' machine lane test author, measured on main at 13:27 CST Dec 6 (mail aca48da7c3c5, relayed): hooks/local_time.py capture() (:307-310) skips any prompt whose stripped text starts with a shared_names.MACHINE_TAGS entry (rule since 2df17bba1c, Oct 21). The `<system-reminder>` app block is one such tag, so owner words typed after an app block are never saved to the inbox. In the fixture no inbox file is written.",
+  "note": "Unmeasured: whether the desktop app's real UserPromptSubmit payload `prompt` starts with the app block, or only the transcript record does. Without that measure there is no incident yet. First act: one capture of a real desktop payload (a throwaway hook that writes the prompt's first 200 characters, outside the repo, removed after one owner message). Then, if the payload carries the block: run the prefix test on override._typed(prompt), the owner-typed part, as the machine lane proposed. Home: debt inbox-saves-other-notices rules on the skip one tag at a time, so the change needs that debt reread. It is not part of step:inbox-skips-scheduled-prompts (the machine lane keeps it out of that PR). Harm if real: owner rulings typed in a session lose their inbox line, so the feedback-inbox Stop check misses them. Guard or check: yes (a shared hook). Not started, no builder.",
+  "source": "Windows mail aca48da7c3c5, 13:28 CST Dec 6 (relayed; triage did not read hooks/local_time.py)."
+}

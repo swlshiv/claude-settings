@@ -5,8 +5,8 @@
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-06T13:32:00-06:00",
   "why": "Nothing acts on a red main: watchers pass on hold Plans: group-plans/claude-settings-gripes-red-main-plan.md",
-  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none.",
-  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 284, row id step:nothing-acts-on-a-red-main"
+  "note": "Ported once from the open-work sheet. Lane: Roles lane. State: queued. PR none. RULED 13:30 CST Dec 6 (ruling own-1015-a-rerun-first): when a merge first turns main red, rerun the failed jobs first; the revert-or-fix lane stays the top priority and opens if the rerun stays red (the session reruns the failed jobs, checks in once at the rerun's end, and if still red opens the revert-or-fix lane). Windows' roles lane draft PR 4420 carries it. Still open, not settled by that pick: what counts as a flaky job (a threshold such as two second attempts per job in seven days), whether a cancelled attempt counts (triage recommended no), and where a flaky list lives (a debt per job). Also ruling own-1016-a-merge-watch-same-exception.",
+  "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 284, row id step:nothing-acts-on-a-red-main; waiting page item 1015, his save 13:30 CST Dec 6"
 }

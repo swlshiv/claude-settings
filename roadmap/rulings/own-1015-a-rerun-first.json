@@ -1,0 +1,11 @@
+{
+ "id": "own-1015-a-rerun-first",
+ "at": "2026-12-06T13:30:00-06:00",
+ "title": "When a merge first turns main red, rerun the failed jobs first; the revert-or-fix lane stays the top priority and opens if the rerun stays red",
+ "ruling": "Owner, 13:30 CST Dec 6, saved on the waiting page as option a on item 1015 (red-main-first-act): rerun the failed jobs first; the revert-or-fix lane stays the top priority and opens if the rerun stays red. The session reruns the failed jobs and checks in once at the rerun's end; if still red it opens the revert-or-fix lane. Home: step nothing-acts-on-a-red-main (Windows' roles lane, draft #4420). The three asks triage's reply left on the item (flake threshold, cancelled attempts, where a flaky list lives) are not answered by this pick.",
+ "quote": "1015 a",
+ "source": "Owner, waiting page save 13:30 CST Dec 6 (comment abfa57b6bad70348, thread 33fd8f97-e436-49dd-b60c-fee28305a451).",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "nothing-acts-on-a-red-main"
+}
