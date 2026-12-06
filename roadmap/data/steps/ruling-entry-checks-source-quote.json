@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T22:10:00-06:00",
+  "id": "ruling-entry-checks-source-quote",
+  "title": "A ruled-store entry that says whose reading a phrase is checks the older quote first",
+  "why": "At 22:08 CST Dec 5 triage filed entry own-921-search-makers-only saying \"every standing session\" was the consultant's reading. The older entry's own quote holds the owner's words \"all standing sessions\". A reviewer found the same slip in draft PR 4403. No check read the older quote against the new claim.",
+  "source": "Triage, 22:10 CST Dec 5; reviewer report on PR 4403, finding F3.",
+  "note": "Ask: a check or rule line that an entry or record which attributes a phrase to someone other than the owner (\"the consultant's reading\", \"the Sim Manager's reading\") is compared with the quote field of the entry it supersedes, and refuses when the quote holds the phrase. The entry was fixed by triage the same turn (the sentence now says the owner's words were \"all standing sessions\" and only \"every spawn\" was the consultant's). Not started."
+}
