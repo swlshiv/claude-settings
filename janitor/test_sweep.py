@@ -12087,6 +12087,8 @@ IGNORED_KEPT_TREES = {
     # pointing at the tree's own parent folder: removed, and the parent is left whole.
     # `link_inside_case` is `harness/images` pointing at the tree spelled in another letter case: judged by name, so
     # the tree is kept. Only a case-insensitive file system has that spelling; elsewhere the case is skipped.
+    # The `link_junction_*` rows are the same four shapes as a Windows junction, under a name no throwaway rule
+    # covers: a junction is judged as a symlink is (step sweep-unlinks-junction-husk).
     "link_symlink": ({}, ["node_modules"]),
     "link_junction": ({}, ["node_modules"]),
     "link_owner": ({}, ["harness/images"]),
@@ -12096,6 +12098,9 @@ IGNORED_KEPT_TREES = {
     "link_file": ({}, ["harness/images"]),
     "link_parent": ({}, ["harness/images"]),
     "link_inside_case": ({}, ["harness/images"]),
+    "link_junction_outside": ({}, ["harness/images"]),
+    "link_junction_parent": ({}, ["harness/images"]),
+    "link_junction_inside": ({}, ["harness/images"]),
 }
 # The link each `link_*` tree holds: label -> (path in the tree, a Windows junction instead of a symlink, where its
 # target is). `outside`: a folder under ROOT, outside every tree, that holds `LINK_TARGET_FILES`. `file`: a file under
@@ -12112,6 +12117,9 @@ IGNORED_KEPT_LINKS = {
     "link_file": (os.path.join("harness", "images"), False, "file"),
     "link_parent": (os.path.join("harness", "images"), False, "parent"),
     "link_inside_case": (os.path.join("harness", "images"), False, "inside_case"),
+    "link_junction_outside": (os.path.join("harness", "images"), True, "outside"),
+    "link_junction_parent": (os.path.join("harness", "images"), True, "parent"),
+    "link_junction_inside": (os.path.join("harness", "images"), True, "inside"),
 }
 LINK_TARGET_FILES = {"keep.txt": "not ours\n", "deep/more.txt": "not ours either\n"}
 LINK_TARGET_TEXT = "not ours\n"
@@ -12422,21 +12430,9 @@ class IgnoredKeptUnattendedTests(_IgnoredKeptRun, unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "a junction is a Windows folder link")
     def test_on_windows_a_removed_tree_holding_an_ignored_junction_leaves_its_target_intact(self):
-        # Git for Windows neither follows nor removes a junction: the one `git worktree remove` (no --force) leaves
-        # the tree folder holding only `node_modules`, and the target whole. That leftover is
-        # step:sweep-unlinks-junction-husk: the sweep should unlink the junction itself, never
-        # through it, and then remove the tree. When it does, the folder-is-gone assert below goes red and this case
-        # re-points to `assert_removed`. The target assert never changes.
-        self.need_link("link_junction")
-        tree = self.trees["link_junction"]
-        self.assert_reap_verdict("link_junction")
-        self.assert_one_git_removal("link_junction")
-        self.assertTrue(os.path.isdir(tree), "the tree folder is gone: the sweep now removes a junction tree, so "
-                        "re-point this case to removed (step:sweep-unlinks-junction-husk)")
-        self.assertEqual(os.listdir(tree), ["node_modules"], "the leftover tree folder holds more than the junction")
-        self.assertTrue(sweep.is_link(os.path.join(tree, "node_modules")),
-                        "the leftover node_modules is no junction: the removal changed it")
-        self.assert_link_target_intact("link_junction")
+        # Git for Windows neither follows nor removes a junction, so the sweep unlinks the junction itself and then
+        # removes the tree folder. The target folder stays whole.
+        self.assert_removed_leaves_link_target("link_junction")
 
     def test_a_tree_holding_an_ignored_link_to_an_outside_path_is_removed_and_its_target_intact(self):
         # A link whose target lies outside the tree is throwaway by its target, whatever its name, and needs no
@@ -12469,11 +12465,87 @@ class IgnoredKeptUnattendedTests(_IgnoredKeptRun, unittest.TestCase):
         self.need_link("link_inside_pkg")
         self.assert_removed("link_inside_pkg")
 
+    def test_a_junction_with_a_plain_name_to_an_outside_path_is_removed_and_its_target_intact(self):
+        # A junction is judged as a symlink is: its target lies outside the tree, so it is throwaway whatever its name.
+        self.assert_removed_leaves_link_target("link_junction_outside")
+
+    def test_a_junction_to_the_trees_own_parent_is_removed_and_the_parent_is_whole(self):
+        self.assert_removed_leaves_link_target("link_junction_parent")
+
+    def test_a_junction_pointing_inside_the_tree_is_judged_by_its_name_and_kept(self):
+        self.need_link("link_junction_inside")
+        self.assert_kept("link_junction_inside", "harness/images")
+
 
 class IgnoredKeptFastTests(IgnoredKeptUnattendedTests):
     """`--fast`, thirty hours on so no idle rule decides anything. The same trees, the same verdicts."""
 
     FLAGS, HOURS, LABEL = ["--fast"], 30, "fast"
+
+
+def _git_remove_exits_zero():
+    """Make `git worktree remove` exit 0 and leave the tree folder, as git for Windows does for a folder that
+    holds a junction. Every other git read runs for real."""
+    real = sweep.git_reads._git
+
+    def answer(where, *args, stdin=None):
+        if args[:2] == ("worktree", "remove"):
+            return subprocess.CompletedProcess(args, 0, "", "")
+        return real(where, *args, stdin=stdin)
+
+    return mock.patch.object(sweep.git_reads, "_git", side_effect=answer)
+
+
+class LeftoverFolderTests(unittest.TestCase):
+    """`remove_worktree` when git exits 0 and the tree folder is still there. A leftover is recorded as
+    `leftover`, never as `error`: an `error` keeps the branch."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.root = _fast_repo("leftover")
+        cls.trees = {name: _add_tree(cls.root, name) for name in ("file", "clear")}
+        cls.junction_target = os.path.join(ROOT, "leftover-junction-target")
+        write(os.path.join(cls.junction_target, "sentinel.txt"), LINK_TARGET_TEXT)
+        cls.junction = os.path.join(ROOT, "leftover-junction")
+        cls.junction_skip = temp_make_link(cls.junction, cls.junction_target, junction=True)
+
+    def test_a_leftover_folder_holding_a_real_file_is_kept_whole_and_recorded_as_leftover(self):
+        tree = self.trees["file"]
+        keep = os.path.join(tree, "keep.txt")
+        write(keep, "owner text\n")
+        decision = {"path": tree, "action": "reap"}
+        with _git_remove_exits_zero():
+            sweep.remove_worktree(self.root, tree, decision)
+        self.assertIn("leftover", decision,
+                      "a leftover folder holding a real file was left after git exit 0, and no leftover was recorded")
+        self.assertNotIn("error", decision, "the leftover was recorded as an error, which would keep the branch")
+        self.assertTrue(os.path.isdir(tree), "the leftover folder with a real file was removed")
+        with open(keep, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "owner text\n", "the real file in the leftover folder changed")
+
+    def test_a_leftover_that_is_itself_a_junction_is_refused_and_its_target_stays_whole(self):
+        if self.junction_skip:
+            self.skipTest("no junction here: %s" % self.junction_skip)
+        self.assertTrue(sweep.is_link(self.junction), "fixture: the leftover junction is not a link")
+        decision = {"path": self.junction, "action": "reap"}
+        with _git_remove_exits_zero():
+            sweep.remove_worktree(self.root, self.junction, decision)
+        self.assertIn("leftover", decision, "a leftover folder that is itself a junction was not recorded as leftover")
+        self.assertNotIn("error", decision, "the leftover junction was recorded as an error, which would keep the branch")
+        self.assertTrue(sweep.is_link(self.junction), "the leftover junction was removed: a link folder is refused")
+        with open(os.path.join(self.junction_target, "sentinel.txt"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), LINK_TARGET_TEXT, "the junction's target lost its sentinel file")
+
+    def test_a_failed_leftover_clear_is_recorded_as_leftover_and_never_as_error(self):
+        tree = self.trees["clear"]
+        decision = {"path": tree, "action": "reap"}
+        with _git_remove_exits_zero(), \
+                mock.patch.object(sweep, "clear_tree_leftover", create=True,
+                                  return_value="held open by another process"):
+            sweep.remove_worktree(self.root, tree, decision)
+        self.assertEqual(decision.get("leftover"), "held open by another process",
+                         "a failed clear of the leftover folder was not recorded as the leftover")
+        self.assertNotIn("error", decision, "a failed clear of the leftover folder set `error`, which keeps the branch")
 
 
 # The git starts `decide_worktree` makes for one clean, merged tree with nothing ignored, counted at the Popen layer
