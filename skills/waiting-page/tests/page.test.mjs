@@ -11098,6 +11098,8 @@ test("page-filter-bar: under a Lane filter a group mate is marked Outside your f
   assert.equal(await tag.count(), 1, `No. ${L2.n} is not marked Outside your filter under a Lane filter`);
   assert.doesNotMatch(await tag.innerText(), /asked by/i, `the Outside your filter tag on No. ${L2.n} says asked by, though a Lane filter excluded it`);
   assert.match(await tag.innerText(), /\blane\b/i, `the Outside your filter tag on No. ${L2.n} does not name the Lane filter that excluded it`);
+  // The tag already names the lane, so the card's wait line does not name it again.
+  assert.doesNotMatch(flat(await card(page, L2).innerText()), /waits on lane/, `No. ${L2.n} names its lane twice under a Lane filter: the Outside your filter tag and a waits on lane line`);
 });
 
 // By lane files a group under its first member's lane. A member whose own lane differs keeps its lane mark.
