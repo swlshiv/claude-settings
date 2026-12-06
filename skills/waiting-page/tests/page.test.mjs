@@ -7279,12 +7279,10 @@ async function assertBaked(page, steps) {
   assert.deepEqual(baked, phaseOf(steps), "the roadmap build did not bake the fixture's steps under their phases, so the page is not the one the case set up");
 }
 
-// ---------------------------------------------------------------- the stalled band on the Status tab (lane doing-needs-live-lane)
-// The build writes window.ROADMAP_BUILD.stalled and the page only draws it. These cases set that key on a built page, so the
-// band is proved apart from the build. Mockup: docs/design/stalled-band.html, option "Words once": the action once in the
-// band, and the rows carry marks only.
-
-// The built page's ROADMAP_BUILD block: the one regex that reads it. withStalled rewrites it; the --live case reads it back.
+// ---------------------------------------------------------------- the Status tab's Work in progress section (stalled, paused, in progress)
+// The section is the mockup's box. Each row is a list item holding one button named by its step id (data-go) and its state mark.
+// The build writes window.ROADMAP_BUILD.stalled and the page only draws it. The built page's ROADMAP_BUILD block is the one regex
+// that reads it. withStalled rewrites that key on a built page, so a case can set the waiting items unread.
 const BUILD_BLOCK = /window\.ROADMAP_BUILD = (\{.*\});<\/script>/;
 function withStalled(html, stalled) {
   assert.match(html, BUILD_BLOCK, "the built page has no ROADMAP_BUILD block to set the stalled read on");
@@ -7294,112 +7292,40 @@ function withStalled(html, stalled) {
     return "window.ROADMAP_BUILD = " + JSON.stringify(b).replace(/</g, "\\u003c") + ";</script>";
   });
 }
-const NO_ITEMS = { itemsWhy: "" };
-// c1, a2, a5 stalled (a2 landed, a5 with a pause that holds no one to decide it); a3 paused; a4 has a live lane; d6 is doing with a live lane.
+// c1, a2 and a5 hold no lane (stalled), a3 is paused, a4 and d6 are doing with a lane in the live file (in progress).
 function stalledFixture() {
   const steps = stepsOf([["c1", "cleanup", 1, "doing"], ["a2", "cleanup", 2, "doing"], ["a3", "cleanup", 3, "doing"], ["a4", "cleanup", 4, "active"], ["a5", "cleanup", 5, "doing"], ["d6", "cleanup", 6, "doing"]]);
   steps.a3.paused = { why: "Waits for a month of CI numbers.", decides: "owner", at: "2026-11-05T16:20:00-06:00", by: "triage" };
   return steps;
 }
-const STALLED = {
-  why: "", steps: [{ id: "c1", fix: "todo" }, { id: "a2", fix: ["#9"] }, { id: "a5", fix: "todo" }], paused: ["a3"],
-  badPause: [{ id: "a5", why: "it names no one to decide" }], items: [{ n: 14, lane: "fold-done-steps" }], itemsWhy: "",
-};
 const stalledPage = (stalled) => withStalled(phasePage(stalledFixture()), stalled);
-const band = (page) => page.locator("#stBand");
-// The band's text on one line. A page with no band fails here by name, before a text read waits out its timeout.
-async function bandText(page) {
-  assert.equal(await band(page).count(), 1, "the Status tab draws no stalled band (#stBand)");
-  return (await band(page).textContent()).replace(/\s+/g, " ");
+// The built page for the section: the fixture's steps, and a live file whose two lanes are a4 and d6.
+const LANE_THREADS = [{ title: "Lane: a4", state: "working", step: "a4" }, { title: "Lane: d6", state: "working", step: "d6" }];
+const wipPage = () => mergedPage("--data", JSON.stringify({ steps: stalledFixture(), meta: { phases: {} } }),
+  "--live", JSON.stringify({ readAt: LIVE_READ, threads: LANE_THREADS, pulls: [] }));
+const wip = (page) => page.locator('section[aria-label="Work in progress"]');
+// The section, or a failed count that names the cause: a page with no section never reaches a row read.
+async function wipSection(page) {
+  assert.equal(await wip(page).count(), 1, 'the Status tab has no Work in progress section (section[aria-label="Work in progress"])');
+  return wip(page);
 }
-
-
-test("a stalled step's row carries a Stalled mark, a paused one a Paused mark, and each says its word once", async (t) => {
-  const page = await open(t, { pageHtml: stalledPage(STALLED) }); if (!page) return;
-  await openStatus(page);
-  assert.equal(await page.locator('#s-c1 [aria-label="Stalled"]').count(), 1, "the stalled row has no Stalled mark");
-  assert.equal(await page.locator('#s-a3 [aria-label="Paused"]').count(), 1, "the paused row has no Paused mark");
-  assert.equal(await page.locator('#s-a4 .meta .tag').count(), 0, "a step with a live lane carries a tag");
-  assert.doesNotMatch(await page.locator("#s-c1 .meta").innerText(), /Stalled/, "the row repeats the word the band says");
-  assert.match(await page.locator("#s-c1 .rrow").getAttribute("aria-label"), /Stalled/, "a screen reader does not hear the row is stalled");
-  assert.match(await page.locator("#s-a3 .rrow").getAttribute("aria-label"), /Paused/);
-});
-
-
-
-test("Doing now shows the stalled or paused mark in place of the in-progress mark", async (t) => {
-  const page = await open(t, { pageHtml: stalledPage(STALLED) }); if (!page) return;
-  await openStatus(page);
-  // Scoped to the Doing now list: Up next draws its own li for each step, so #svNow alone matches those too.
-  const doingNow = page.locator("#svNow > div", { has: page.getByRole("heading", { name: "Doing now", exact: true }) });
-  const row = (id) => doingNow.locator(`li:has(.id:text-is("${id}"))`);
-  for (const id of ["c1", "a3", "d6"]) assert.equal(await row(id).count(), 1, `step ${id} is not in Doing now`);
-  const mark = async (id) => { assert.equal(await row(id).locator('[role="img"]').count(), 1, `step ${id} in Doing now has no state mark`); return row(id).locator('[role="img"]').getAttribute("aria-label"); };
-  assert.equal(await mark("c1"), "Stalled");
-  assert.equal(await mark("a3"), "Paused");
-  assert.equal(await row("a4").count(), 1, "step a4 is not in Doing now, so its mark is not read");
-  assert.equal(await row("a4").locator('[role="img"]').count(), 0, "a step with a live lane shows a state mark");
-});
-
-test("a doing step with a live lane reads In progress, not To do", async (t) => {
-  const page = await open(t, { pageHtml: stalledPage({ why: "", steps: [], paused: [], badPause: [], items: [], ...NO_ITEMS }) }); if (!page) return;
-  await openStatus(page);
-  assert.equal(await page.locator("#s-d6").count(), 1, "step d6 has no row in the Status list");
-  assert.match(await page.locator("#s-d6 .rrow").getAttribute("aria-label"), /In progress/, "a doing step does not read In progress");
-  assert.equal(await page.locator("#s-d6").evaluate((li) => li.classList.contains("active")), true);
-});
-
-test("zero stalled steps with the items not read: the band does not say No stalled step, and shows the items not-read line", async (t) => {
-  const page = await open(t, { pageHtml: stalledPage({ why: "", steps: [], paused: [], badPause: [], items: null, itemsWhy: "unknown (live file rows carry no lane yet)" }) }); if (!page) return;
-  await openStatus(page);
-  const text = await bandText(page);
-  assert.doesNotMatch(text, /No stalled step/, "the band says No stalled step with its items not read: " + text);
-  assert.match(text, /Waiting items/, "the band shows no waiting-items part: " + text);
-  assert.match(text, /not read/i, "the waiting-items part does not say not read: " + text);
-});
-
-test("items not read: the line says fixed words, and the build's reason sits behind a closed What the build said", async (t) => {
-  const page = await open(t, { pageHtml: stalledPage({ why: "", steps: [{ id: "c1", fix: "todo" }], paused: [], badPause: [], items: null, itemsWhy: "unknown (live file rows carry no lane yet)" }) }); if (!page) return;
-  await openStatus(page);
-  const shown = await band(page).innerText();
-  assert.doesNotMatch(shown, /live file rows carry no lane yet/, "the build's reason for the items shows inline: " + JSON.stringify(shown));
-  assert.match(shown, /not read/i, "the waiting-items line does not say not read: " + JSON.stringify(shown));
-  const why = band(page).locator("details").filter({ hasText: "live file rows carry no lane yet" });
-  assert.equal(await why.count(), 1, "the build's reason for the items is in no What the build said disclosure");
-  assert.equal(await why.evaluate((d) => d.open), false, "the items' What the build said disclosure is open");
-});
-
-test("a paused row's time sits inside a .num element", async (t) => {
-  const page = await open(t, { pageHtml: stalledPage(STALLED) }); if (!page) return;
-  await openStatus(page);
-  const fold = band(page).locator("details.pz");
-  assert.equal(await fold.count(), 1, "the band has no paused fold");
-  await fold.locator("summary").click();
-  const times = await fold.locator("li .num").allTextContents();
-  assert.ok(times.some((x) => /16:20/.test(x)), "the paused time of step a3 is not inside a .num element: " + JSON.stringify(times));
-});
-
-// In progress tells the owner that someone is working on the step. A stalled or paused step has no one working on it, so its row must read its own word.
-test("a stalled or paused row reads Stalled or Paused in its status, label and mark, never In progress", async (t) => {
-  const page = await open(t, { pageHtml: stalledPage(STALLED) }); if (!page) return;
-  await openStatus(page);
-  for (const [id, word] of [["c1", "Stalled"], ["a3", "Paused"]]) {
-    const row = page.locator(`#s-${id}`);
-    assert.equal(await row.count(), 1, `step ${id} has no row in the Status list`);
-    const status = (await row.locator(".rbody dd").first().textContent()).trim();
-    assert.equal(status, word, `the status of step ${id} reads ${status}, not ${word}`);
-    assert.doesNotMatch(await row.locator(".rrow").getAttribute("aria-label"), /In progress/, `the row label of step ${id} reads In progress`);
-    assert.doesNotMatch(await row.textContent(), /In progress/, `the row of step ${id} says In progress`);
-    assert.equal(await row.locator('[aria-label*="In progress"]').count(), 0, `a mark in the row of step ${id} is labelled In progress`);
-  }
-});
-
-// ---------------------------------------------------------------- the row tint: a stalled row takes the stalled colour, a paused row none (lane nfp-stalled-row-tint)
-// The tint and the edge are on the row's .rrow. A stalled row takes the page's own red tint, --holds mixed 14% into --surface as .dl.bad
-// draws it, and a 3px left edge in --holds. A paused row takes no tint and a 3px left edge in --muted. The in-progress row (a4, with a live
-// lane) keeps --acc-soft and --acc. A to-do row takes neither. Each expected value is computed on the row, in each scheme. Each row's mark is
-// checked first, so a red names the tint or the edge and not the label.
-// The probe helpers are copied from the roadmap test file, which does not export its own, and no shared test module holds one yet, so this file keeps a copy.
+// One row of the section, by its step id. A missing row fails here by name.
+async function wipRowOne(page, id) {
+  const row = (await wipSection(page)).locator(`li:has(button[data-go="${id}"])`);
+  assert.equal(await row.count(), 1, `step ${id} has no row in Work in progress`);
+  return row;
+}
+// The labels of the state marks in one row.
+const marksOf = (row) => row.locator('[role="img"]').evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+// The Open items row of one step: its button is labelled "id, state: title".
+async function openItemRow(page, id) {
+  const oi = page.locator('section[aria-label="Open items"]');
+  assert.equal(await oi.count(), 1, "the Status tab has no Open items section");
+  const row = oi.locator(`button.orow[aria-label^="${id}, "]`);
+  assert.equal(await row.count(), 1, `step ${id} has no row in Open items`);
+  return row;
+}
+// A computed value read through a probe on the element, so the test does not copy the page's colour.
 const probeOf = (loc, prop, value) => loc.evaluate((el, [p, v]) => {
   const s = document.createElement("span");
   s.style[p] = v;
@@ -7409,110 +7335,171 @@ const probeOf = (loc, prop, value) => loc.evaluate((el, [p, v]) => {
   return out;
 }, [prop, value]);
 const computedOf = (loc, prop) => loc.evaluate((el, p) => getComputedStyle(el)[p], prop);
-const STALLED_TINT = "color-mix(in srgb, var(--holds) 14%, var(--surface))";
-test("the row tint: a stalled row's background is the stalled tint and its left edge --holds, in light and dark", async (t) => {
-  const page = await open(t, { pageHtml: stalledPage(STALLED) }); if (!page) return;
-  await openStatus(page);
-  assert.equal(await page.locator('#s-c1 [aria-label="Stalled"]').count(), 1, "step c1 is not marked Stalled: there is no stalled row to tint");
-  const row = page.locator("#s-c1 .rrow");
-  for (const scheme of ["light", "dark"]) {
-    await page.emulateMedia({ colorScheme: scheme });
-    const bg = await computedOf(row, "backgroundColor"), wantBg = await probeOf(row, "backgroundColor", STALLED_TINT);
-    assert.equal(bg, wantBg, `in ${scheme} the stalled row's background is ${bg}, not the stalled tint ${wantBg}`);
-    const edge = await computedOf(row, "boxShadow"), wantEdge = await probeOf(row, "boxShadow", "inset 3px 0 0 var(--holds)");
-    assert.equal(edge, wantEdge, `in ${scheme} the stalled row's left edge is ${edge}, not the 3px --holds edge ${wantEdge}`);
+// The background the page's own rule declares for a selector, read from the stylesheet: a tint change moves it, and the test follows.
+const declaredFill = (page, selector) => page.evaluate((sel) => {
+  const find = (rules) => {
+    for (const r of rules) {
+      if (r.selectorText === sel) return r.style.getPropertyValue("background");
+      if (r.cssRules) { const v = find(r.cssRules); if (v) return v; }
+    }
+    return "";
+  };
+  for (const sheet of document.styleSheets) {
+    let v = "";
+    try { v = find(sheet.cssRules); } catch { continue; }  // a sheet from another origin has no readable rules
+    if (v) return v;
   }
-});
-test("the row tint: a paused row takes no tint and a 3px left edge in --muted, in light and dark", async (t) => {
-  const page = await open(t, { pageHtml: stalledPage(STALLED) }); if (!page) return;
+  return "";
+}, selector);
+
+test("a stalled step's row in Work in progress carries a Stalled mark, a paused one a Paused mark, and each says its word once", async (t) => {
+  const page = await open(t, { pageHtml: wipPage() }); if (!page) return;
   await openStatus(page);
-  assert.equal(await page.locator('#s-a3 [aria-label="Paused"]').count(), 1, "step a3 is not marked Paused: there is no paused row to clear");
-  const row = page.locator("#s-a3 .rrow");
-  for (const scheme of ["light", "dark"]) {
-    await page.emulateMedia({ colorScheme: scheme });
-    const bg = await computedOf(row, "backgroundColor"), wantBg = await probeOf(row, "backgroundColor", "transparent");
-    assert.equal(bg, wantBg, `in ${scheme} the paused row keeps a tint: its background is ${bg}, not none`);
-    const edge = await computedOf(row, "boxShadow"), wantEdge = await probeOf(row, "boxShadow", "inset 3px 0 0 var(--muted)");
-    assert.equal(edge, wantEdge, `in ${scheme} the paused row's left edge is ${edge}, not the 3px --muted edge ${wantEdge}`);
+  const stalled = await wipRowOne(page, "c1"), paused = await wipRowOne(page, "a3");
+  assert.deepEqual(await marksOf(stalled), ["Stalled"], "the stalled row does not carry exactly one Stalled mark");
+  assert.deepEqual(await marksOf(paused), ["Paused"], "the paused row does not carry exactly one Paused mark");
+  assert.doesNotMatch(await stalled.innerText(), /Stalled/, "the stalled row says its word as well as its mark");
+  assert.doesNotMatch(await paused.innerText(), /Paused/, "the paused row says its word as well as its mark");
+});
+
+test("Work in progress shows the Stalled or Paused mark in place of the in-progress mark, and a step with a live lane shows In progress", async (t) => {
+  const page = await open(t, { pageHtml: wipPage() }); if (!page) return;
+  await openStatus(page);
+  for (const [id, want] of [["c1", "Stalled"], ["a3", "Paused"], ["a4", "In progress"], ["d6", "In progress"]]) {
+    assert.deepEqual(await marksOf(await wipRowOne(page, id)), [want], `step ${id} does not carry the ${want} mark in Work in progress`);
   }
 });
 
-// The stalled fixture has no to-do step, so the to-do control adds one (t7) to it, in the same phase.
-const stalledWithTodoPage = () => {
-  const steps = stalledFixture();
-  Object.assign(steps, stepsOf([["t7", "cleanup", 7, "todo"]]));
-  return withStalled(phasePage(steps), STALLED);
-};
-// A paused title keeps the in-progress title's weight: it is read against that title, not against a literal.
-test("the row tint: a paused row's title has the in-progress title's font weight", async (t) => {
-  const page = await open(t, { pageHtml: stalledPage(STALLED) }); if (!page) return;
+test("a doing step with a live lane reads In progress in Work in progress, not To do", async (t) => {
+  const page = await open(t, { pageHtml: wipPage() }); if (!page) return;
   await openStatus(page);
-  assert.equal(await page.locator('#s-a3 [aria-label="Paused"]').count(), 1, "step a3 is not marked Paused: there is no paused title to compare");
-  assert.match(await page.locator("#s-a4 .rrow").getAttribute("aria-label"), /In progress/, "step a4 does not read In progress: there is no in-progress title to compare with");
-  const paused = await computedOf(page.locator("#s-a3 .rrow .ttl"), "fontWeight"), active = await computedOf(page.locator("#s-a4 .rrow .ttl"), "fontWeight");
-  assert.equal(paused, active, `the paused step's title is weight ${paused}, not the in-progress title's ${active}`);
+  assert.deepEqual(await marksOf(await wipRowOne(page, "d6")), ["In progress"], "a doing step with a live lane does not read In progress");
 });
-// The paused title's match with the in-progress title means something only if that title is bolder than a plain one. With both titles
-// plain, the paused match above passes, so this case fails: it is the anchor for that match.
-test("the row tint: the in-progress title is bolder than a to-do title", async (t) => {
-  const page = await open(t, { pageHtml: stalledWithTodoPage() }); if (!page) return;
+
+test("zero stalled steps with the waiting items not read: Work in progress does not say No stalled step, and marks the items not read", async (t) => {
+  const page = await open(t, { pageHtml: stalledPage({ why: "", steps: [], paused: [], badPause: [], items: null, itemsWhy: "unknown (live file rows carry no lane yet)" }) }); if (!page) return;
   await openStatus(page);
-  assert.match(await page.locator("#s-a4 .rrow").getAttribute("aria-label"), /In progress/, "step a4 does not read In progress");
-  assert.match(await page.locator("#s-t7 .rrow").getAttribute("aria-label"), /To do/, "step t7 does not read To do");
-  const active = await computedOf(page.locator("#s-a4 .rrow .ttl"), "fontWeight"), todo = await computedOf(page.locator("#s-t7 .rrow .ttl"), "fontWeight");
-  assert.ok(Number(active) > Number(todo), `the in-progress title is weight ${active}, not bolder than the to-do title's ${todo}`);
+  const section = await wipSection(page);
+  const text = (await section.innerText()).replace(/\s+/g, " ");
+  assert.doesNotMatch(text, /No stalled step/, "Work in progress says No stalled step with its items not read: " + text);
+  assert.ok((await section.locator('[aria-label="Status not known"]').count()) >= 1, "Work in progress draws no not-read mark for its waiting items");
 });
-// A paused row keeps no tint at rest, but takes the hover fill when the pointer is on it. The rule that gives it the fill is
-// .rsteps .pzd-row > .rrow:hover: it outranks the paused row's own background: none, which the plain .rrow:hover fill cannot beat.
-// The fill is read from a to-do row of the same page, hovered first, so no colour is copied from the page's CSS: a tint change moves both
-// rows and the test follows. The to-do row's fill must not read transparent, or the test would pass on a page that draws no fill at all.
-test("the row tint: a paused row takes the hover fill when the pointer is on it, in light and dark", async (t) => {
-  const page = await open(t, { pageHtml: stalledWithTodoPage() }); if (!page) return;
+
+test("items not read: the build's reason sits behind a closed What the build said, never inline in Work in progress", async (t) => {
+  const page = await open(t, { pageHtml: stalledPage({ why: "", steps: [{ id: "c1", fix: "todo" }], paused: [], badPause: [], items: null, itemsWhy: "unknown (live file rows carry no lane yet)" }) }); if (!page) return;
   await openStatus(page);
-  assert.equal(await page.locator('#s-a3 [aria-label="Paused"]').count(), 1, "step a3 is not marked Paused: there is no paused row to hover");
-  const row = page.locator("#s-a3 .rrow"), todo = page.locator("#s-t7 .rrow");
-  for (const scheme of ["light", "dark"]) {
-    await page.emulateMedia({ colorScheme: scheme });
-    await todo.hover();
-    const wantBg = await computedOf(todo, "backgroundColor");
-    assert.notEqual(wantBg, await probeOf(todo, "backgroundColor", "transparent"), `in ${scheme} the hovered to-do row's fill ${wantBg} reads as transparent here, so there is no fill to compare`);
-    await row.hover();
-    const bg = await computedOf(row, "backgroundColor");
-    assert.equal(bg, wantBg, `in ${scheme} the hovered paused row's background is ${bg}, not the to-do row's hover fill ${wantBg}`);
+  const section = await wipSection(page);
+  assert.doesNotMatch(await section.innerText(), /live file rows carry no lane yet/, "the build's reason for the items shows inline");
+  const why = section.locator("details").filter({ hasText: "live file rows carry no lane yet" });
+  assert.equal(await why.count(), 1, "the build's reason for the items is in no What the build said disclosure");
+  assert.equal(await why.evaluate((d) => d.open), false, "the items' What the build said disclosure is open");
+});
+
+test("a paused row's time in Work in progress sits inside a .num element", async (t) => {
+  const page = await open(t, { pageHtml: wipPage() }); if (!page) return;
+  await openStatus(page);
+  const times = await (await wipRowOne(page, "a3")).locator(".num").allTextContents();
+  assert.ok(times.some((x) => /16:20/.test(x)), "the paused time of step a3 is not inside a .num element: " + JSON.stringify(times));
+});
+
+// In progress tells the owner that someone is working on the step. A stalled or paused step has no one working on it, so its mark reads its own word.
+test("a stalled or paused row in Work in progress reads Stalled or Paused in its mark and label, never In progress", async (t) => {
+  const page = await open(t, { pageHtml: wipPage() }); if (!page) return;
+  await openStatus(page);
+  for (const [id, word] of [["c1", "Stalled"], ["a3", "Paused"]]) {
+    const row = await wipRowOne(page, id);
+    assert.deepEqual(await marksOf(row), [word], `the mark of step ${id} is not ${word}`);
+    assert.equal(await row.locator('[aria-label*="In progress"]').count(), 0, `a mark in the row of step ${id} is labelled In progress`);
+    assert.doesNotMatch(await row.innerText(), /In progress/, `the row of step ${id} says In progress`);
   }
 });
-// Control: a hovered to-do row takes the fill that the page's .rrow:hover rule declares, and no rule overrides it. The expected fill is read
-// from that rule's declaration, not from a row: a row compared with itself could never fail. A tint change moves the declaration and the
-// test follows. The declared fill must not read transparent, or the test would pass on a page that draws no fill at all. It stays green on a page without the paused-row hover rule.
-test("control: the row tint: a to-do row takes the hover fill when the pointer is on it, in light and dark", async (t) => {
-  const page = await open(t, { pageHtml: stalledWithTodoPage() }); if (!page) return;
+
+// The state edges (mockup: Edge and mark): a stalled row has a 3px --holds left edge, a paused row a 3px --muted one.
+test("the row edge: a stalled row in Work in progress has a 3px --holds left edge, in light and dark", async (t) => {
+  const page = await open(t, { pageHtml: wipPage() }); if (!page) return;
   await openStatus(page);
-  assert.match(await page.locator("#s-t7 .rrow").getAttribute("aria-label"), /To do/, "step t7 does not read To do");
-  const row = page.locator("#s-t7 .rrow");
-  const declared = await page.evaluate(() => {
-    const find = (rules) => {
-      for (const r of rules) {
-        if (r.selectorText === ".rrow:hover") return r.style.getPropertyValue("background");
-        if (r.cssRules) { const v = find(r.cssRules); if (v) return v; }
-      }
-      return "";
-    };
-    for (const sheet of document.styleSheets) {
-      let v = "";
-      try { v = find(sheet.cssRules); } catch { continue; }  // a sheet from another origin has no readable rules
-      if (v) return v;
-    }
-    return "";
-  });
-  assert.ok(declared, "the page has no .rrow:hover rule with a background to read the hover fill from");
+  const row = await wipRowOne(page, "c1");
+  assert.deepEqual(await marksOf(row), ["Stalled"], "step c1 is not marked Stalled: there is no stalled row to edge");
   for (const scheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: scheme });
-    const wantBg = await probeOf(row, "backgroundColor", declared);
-    assert.notEqual(wantBg, await probeOf(row, "backgroundColor", "transparent"), `in ${scheme} the .rrow:hover fill ${declared} reads as transparent here, so there is no fill to compare`);
+    const edge = await computedOf(row, "boxShadow"), want = await probeOf(row, "boxShadow", "inset 3px 0 0 var(--holds)");
+    assert.equal(edge, want, `in ${scheme} the stalled row's left edge is ${edge}, not the 3px --holds edge ${want}`);
+  }
+});
+test("the row edge: a paused row in Work in progress has a 3px --muted left edge, in light and dark", async (t) => {
+  const page = await open(t, { pageHtml: wipPage() }); if (!page) return;
+  await openStatus(page);
+  const row = await wipRowOne(page, "a3");
+  assert.deepEqual(await marksOf(row), ["Paused"], "step a3 is not marked Paused: there is no paused row to edge");
+  for (const scheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const edge = await computedOf(row, "boxShadow"), want = await probeOf(row, "boxShadow", "inset 3px 0 0 var(--muted)");
+    assert.equal(edge, want, `in ${scheme} the paused row's left edge is ${edge}, not the 3px --muted edge ${want}`);
+  }
+});
+
+// The titles: stalled and in-progress titles are bold, a paused title is plainer (mockup: the .tx weight rules).
+test("the row title: a stalled row's title is as bold as an in-progress row's, in Work in progress", async (t) => {
+  const page = await open(t, { pageHtml: wipPage() }); if (!page) return;
+  await openStatus(page);
+  const stalled = await computedOf((await wipRowOne(page, "c1")).locator("button.tx"), "fontWeight");
+  const active = await computedOf((await wipRowOne(page, "a4")).locator("button.tx"), "fontWeight");
+  assert.equal(stalled, active, `the stalled title is weight ${stalled}, not the in-progress title's ${active}`);
+});
+// The paused title's weight means something only if the in-progress title is bolder than a plain one, so this is the anchor.
+test("the row title: the in-progress title is bolder than a paused title in Work in progress", async (t) => {
+  const page = await open(t, { pageHtml: wipPage() }); if (!page) return;
+  await openStatus(page);
+  const paused = await computedOf((await wipRowOne(page, "a3")).locator("button.tx"), "fontWeight");
+  const active = await computedOf((await wipRowOne(page, "a4")).locator("button.tx"), "fontWeight");
+  assert.ok(Number(active) > Number(paused), `the in-progress title is weight ${active}, not bolder than the paused title's ${paused}`);
+});
+
+// A row has no tint (mockup: Edge and mark), so a paused row keeps its background when the pointer is on it.
+test("the row tint: a paused row keeps its background when the pointer is on it, in light and dark", async (t) => {
+  const page = await open(t, { pageHtml: wipPage() }); if (!page) return;
+  await openStatus(page);
+  const row = await wipRowOne(page, "a3");
+  for (const scheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const rest = await computedOf(row, "backgroundColor");
+    await row.hover();
+    const hovered = await computedOf(row, "backgroundColor");
+    assert.equal(hovered, rest, `in ${scheme} the hovered paused row's background is ${hovered}, not its resting ${rest}`);
+  }
+});
+
+// Control: a hovered Open items row takes the fill its own .orow:hover rule declares. The fill is read from the rule, so a tint change
+// moves the rule and the test follows. The declared fill must not read transparent, or the test would pass on a page that draws none.
+test("control: an Open items row takes the hover fill when the pointer is on it, in light and dark", async (t) => {
+  const page = await open(t, { pageHtml: wipPage(), dbExtra: { steps: { t7: dbStep("Hover to-do step", 7) } } }); if (!page) return;
+  await openStatus(page);
+  const row = await openItemRow(page, "t7");
+  const declared = await declaredFill(page, ".orow:hover");
+  assert.ok(declared, "the page has no .orow:hover rule with a background to read the hover fill from");
+  for (const scheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const want = await probeOf(row, "backgroundColor", declared);
+    assert.notEqual(want, await probeOf(row, "backgroundColor", "transparent"), `in ${scheme} the .orow:hover fill ${declared} reads as transparent here, so there is no fill to compare`);
     await row.hover();
     const bg = await computedOf(row, "backgroundColor");
-    assert.equal(bg, wantBg, `in ${scheme} the hovered to-do row's background is ${bg}, not the .rrow:hover fill ${wantBg}`);
+    assert.equal(bg, want, `in ${scheme} the hovered Open items row's background is ${bg}, not the .orow:hover fill ${want}`);
   }
+});
+
+// No row has a tint: each background is transparent or the surface, and a to-do row beside the stalled ones has no edge.
+test("no Work in progress row and no Open items row has a tint: each background is transparent or the surface, and a to-do row has no edge", async (t) => {
+  const page = await open(t, { pageHtml: wipPage(), dbExtra: { steps: { t7: dbStep("Surface to-do step", 7) } } }); if (!page) return;
+  await openStatus(page);
+  const plain = async (row, id) => {
+    const bg = await computedOf(row, "backgroundColor");
+    const ok = [await probeOf(row, "backgroundColor", "transparent"), await probeOf(row, "backgroundColor", "var(--surface)")];
+    assert.ok(ok.includes(bg), `step ${id} has background ${bg}, a tint, not transparent or the surface`);
+  };
+  for (const id of ["c1", "a3", "a4"]) await plain(await wipRowOne(page, id), id);
+  const todo = await openItemRow(page, "t7");
+  await plain(todo, "t7");
+  assert.equal(await computedOf(todo, "boxShadow"), await probeOf(todo, "boxShadow", "none"), "the to-do row has a left edge");
 });
 
 test("merged_page.py --live hands its JSON to the build as the live file", () => {
