@@ -53,11 +53,10 @@ Owner, 2026-11-18 19:03 CST: "if i say haiku it should work, there shouldnt be a
 
 ## What stays with the audit
 
-The PostToolUse audit, `start_session_audit.py` (`reasons`), is flag-only. After a `start_session` call, it flags a start for one of four reasons:
+The PostToolUse audit, `start_session_audit.py` (`reasons`), is flag-only. After a `start_session` call, it flags a start for one of three reasons:
 
 - It names no model. Session pick: the started session refuses its first prompt above Sonnet, so the caller restarts it with `model` set.
 - It is a lane start that names Opus or Fable with no owner grant.
-- Its `env` sets `CS_SESSION_ROLE`, which only `bin/claude-role` may set.
 - The calling session had not read its handoff.
 
 Its remedy tells the caller to stop the new session with the interrupt or archive tool. It never refuses.
