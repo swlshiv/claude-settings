@@ -1992,6 +1992,9 @@ def svc_never_check():
 SVC_REFUSED_NAMES = (
     "load-brake", "handoff-unread", "local_time.py", "precompact_handoff.py", "reread_check.py",
     "rm_prompt_answer.py", "guard-crash", "stall_watch.py", "feedback_guard.py", "no_such_hook.py", "no-such-rule",
+    # The handoff and pre-compact audit family, by rule id (the rule audit's emitted ids for it): never in service.
+    "compaction-audit", "handoff-checked-stamp", "handoff-item-desc", "handoff-shell-write", "handoff-sections",
+    "handoff-too-big",
 )
 
 
@@ -2004,6 +2007,8 @@ def svc_vetoed_names_check():
         lines = [line for line in out.splitlines() if line.strip()]
         if len(lines) != 1 or "in service" not in lines[0].lower():
             return False, "in service %s printed %r, want one line that says in service" % (name, out[:120])
+        if os.path.exists(svc_state_path(config, name)):
+            return False, "in service %s wrote a grant file, want none" % name
         ok, why = ov_story([("a kill after `in service %s`" % name, lambda: ov_kill(config, session, 60),
                              "deny", SVC_RULE)])
         if not ok:
@@ -2124,6 +2129,58 @@ def svc_unread_check():
     return True, "an unreadable grant file and an unknown kind each leave the refusal standing, and log in-service-unread"
 
 
+def svc_family_take_check():
+    """The handoff and pre-compact audit family never goes in service, by hook file or by rule id (decision in-service).
+    Under a grant for guard.py, a refusal of this family stays refused and ends with its offer line, while a refusal of
+    another guard rule under the same grant is still lifted. Each family refusal is made by its own real route: a Write
+    that drops a handoff section, and a call while the compaction audit is owed."""
+    config, session = ov_config("svc-family-kill"), "svc-family-kill-a"
+    note, _ = ov_svc_type(config, session, "in service guard.py")
+    if note:
+        return False, note
+    ok, why = ov_story([("a refusal that no family rule names, under the guard.py grant",
+                         lambda: ov_kill(config, session, 60), "allow", SVC_RULE)])
+    if not ok:
+        return False, why
+    offer_of = ov_home("offer")
+    if not offer_of:
+        return False, "override.offer is missing, so the offer line cannot be read from its home"
+
+    # handoff-sections: the prompt that names the required sections is installed in the config folder, as the
+    # handoff-sections case installs it (tests/guard/s38287-handoff-sections.py).
+    config, session = ov_config("svc-family-handoff"), "svc-family-handoff-a"
+    hs_install(config, hs_prompt_text())
+    note, _ = ov_svc_type(config, session, "in service guard.py")
+    if note:
+        return False, note
+    got, reason = ov_call("Write", {"file_path": slash(hs_handoff(config, session)),
+                                    "content": hs_text(omit=HS_TAIL)}, NOGIT, config, session, 60)
+    problem = ov_want(got, reason, "deny", "handoff-sections")
+    if problem:
+        return False, "a handoff-sections refusal under the guard.py grant: %s" % problem
+    if not reason.rstrip().endswith(offer_of("handoff-sections").strip()):
+        return False, "the handoff-sections refusal does not end with its offer line: %s" % reason[-120:]
+
+    # compaction-audit: after compaction the audit is owed while the flag reread_check --post-compact sets is there
+    # (precompact_handoff.audit_flag_path, the flag's text "1"). A main-session call is then refused until the audit runs.
+    config, session = ov_config("svc-family-audit"), "svc-family-audit-a"
+    flag = os.path.join(config, "state", "handoff", session + ".audit")
+    os.makedirs(os.path.dirname(flag), exist_ok=True)
+    with open(flag, "w", encoding="utf-8") as handle:
+        handle.write("1")
+    note, _ = ov_svc_type(config, session, "in service guard.py")
+    if note:
+        return False, note
+    got, reason = ov_call("Bash", {"command": "echo ovsvc"}, NOGIT, config, session, 60)
+    problem = ov_want(got, reason, "deny", "compaction-audit")
+    if problem:
+        return False, "a compaction-audit refusal under the guard.py grant: %s" % problem
+    if not reason.rstrip().endswith(offer_of("compaction-audit").strip()):
+        return False, "the compaction-audit refusal does not end with its offer line: %s" % reason[-120:]
+    return True, "under a guard.py grant, handoff-sections and compaction-audit stay refused with their offer lines; " \
+                 "a non-family refusal is lifted"
+
+
 for _label, _check in (
     ("in service: a grant lifts its rule's refusal in every session, again later, and logs an in-service line",
      svc_lift_check),
@@ -2144,6 +2201,8 @@ for _label, _check in (
      svc_off_check),
     ("in service: an unreadable grant file or an unknown kind leaves the refusal standing and logs in-service-unread",
      svc_unread_check),
+    ("in service: a guard.py grant lifts no handoff or pre-compact audit refusal, and the offer line stays last",
+     svc_family_take_check),
 ):
     FIXTURELESS_CHECKS.add(_check)
     LOG_CHECKS_EXTRA.append((_label, _check))
