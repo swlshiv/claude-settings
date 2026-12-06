@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T19:22:00-06:00",
+  "id": "ported-steps-triage-pass",
+  "title": "The ported steps get an owner, a phase and their duplicates folded",
+  "why": "The port wrote 572 steps with no lane or owner; 36 name a partly related step.",
+  "source": "Port of Dec 5, commit fb809fe8db; the script's reviews.",
+  "note": "From the reviews of tools/port_open_work.py: sheet rows in progress were written as todo (no lane liveness read; the sheet state is in each note); todo rows with no update will reach the stale row about Dec 10; some why texts are cut short; the script cannot catch every reworded duplicate. Settled gripes: Windows' four (owner-decisions lines 13, 21, 140, 184) name homes on main; the eight others' homes are not checked."
+}

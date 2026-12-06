@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-05T19:22:00-06:00",
+  "id": "sheet-readers-after-port",
+  "title": "The checks and tools that read the old sheets read the roadmap instead",
+  "why": "The open-work sheet is ported to roadmap steps; these still read the sheets.",
+  "source": "Record open-work-to-roadmap (owner ruling 18:04 CST Dec 5), PR 4386; port commit fb809fe8db.",
+  "note": "Readers named in PR 4386: lint/check_ledger.py, bin/push-ledger, hooks/guard_search_claim.py, lint/search_claims.py, lint/report_guard.py, hooks/question_form.py; also hooks/call_judge.py (triage's read) and the triage roster row in skills/project-ops/templates/roster.md. Not started."
+}
