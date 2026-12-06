@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "done",
+  "updatedAt": "2026-12-06T13:03:30-06:00",
+  "id": "resource-manager-owns-sims",
+  "title": "A Resource Manager session takes the iPhone simulator duties; the Sim Manager becomes the claude-settings coordinator",
+  "why": "Owner, 13:01 CST Dec 6 (relayed by the Sim Manager; ruling own-coordinator-local-resource-manager-sims): once roles have landed, spawn a resource manager for the sims and make the Sim Manager the coordinator.",
+  "note": "DONE 13:03 CST Dec 6. The coordinator started local_cfb9b242-2890-40cf-a028-0c2c846955d9 (Resource Manager: iPhone sims for every repo) and renamed itself; triage updated the Standing sessions roster on the roadmap branch (CLAUDE.md): Coordinator row is the local session, the old cloud coordinator session_013NEJL1gw6EdrSyvHkTUEx6 is retired from it (liveness unread, since list_sessions lists no cloud sessions), Resource Manager row added. Open: if the cloud coordinator still runs, the coordinator tells triage so the two do not clash.",
+  "source": "Coordinator message to triage, 13:02 CST Dec 6 (relayed owner words, 13:01 CST); list_sessions read 13:02 CST."
+}

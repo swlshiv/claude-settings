@@ -1,0 +1,11 @@
+{
+ "id": "own-coordinator-local-resource-manager-sims",
+ "at": "2026-12-06T13:01:00-06:00",
+ "title": "The Sim Manager becomes the claude-settings coordinator; a new Resource Manager session takes the iPhone simulator duties",
+ "ruling": "Owner, 13:01 CST Dec 6, typed in the Sim Manager's chat and relayed word for word by that session (RELAYED, not typed to triage; filed as his ruling under his standing rule that a relay quoting his words counts as his word): \"if roles have properly landed, maybe it's time to spawn a resource manager to take over ur sim responsibilites, and you c hagne urself to be claude-settings coordinator (or consultant whichever is more fitting)\". The Sim Manager picked coordinator, renamed its session \"claude-settings Coordinator - Outlook\" (local_072434c6-b316-4775-a642-90bebfd0e80a) and started \"Resource Manager: iPhone sims for every repo\" (local_cfb9b242-2890-40cf-a028-0c2c846955d9). Triage updated the Standing sessions roster in CLAUDE.md on this branch at 13:03 CST: Coordinator is the local session, the old cloud coordinator (session_013NEJL1gw6EdrSyvHkTUEx6) is retired from the row (its liveness is unread), and a Resource Manager row is added.",
+ "quote": "if roles have properly landed, maybe it's time to spawn a resource manager to take over ur sim responsibilites, and you c hagne urself to be claude-settings coordinator (or consultant whichever is more fitting)",
+ "source": "Owner, Sim Manager's chat 13:01 CST Dec 6; relayed by the Sim Manager (now the coordinator) to triage at about 13:02 CST.",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "resource-manager-owns-sims"
+}

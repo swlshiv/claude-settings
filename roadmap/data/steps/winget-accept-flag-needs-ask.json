@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T13:03:30-06:00",
+  "id": "winget-accept-flag-needs-ask",
+  "title": "A flag that accepts an installer's terms (winget --accept-source-agreements and the like) needs the owner's typed yes naming the act",
+  "why": "Windows' machine lane, mail cec7be2c9064 (12:59 CST Dec 6; its own mistake): a read-only check `winget show --id jqlang.jq --exact --accept-source-agreements` carried a flag that accepts winget's source agreements with no owner yes. The safety rules require a yes before accepting terms. No install happened.",
+  "note": "Fix (Windows'): the guard refuses, or asks about, `--accept-source-agreements` and `--accept-package-agreements` on winget, and the equivalent auto-accept flags of other installers (for example `-y` on choco or scoop installs), unless the owner's typed yes names the act. Harm it stops: Claude accepting terms for the owner by habit from installer docs. Guard or check: yes. Not started, no builder.",
+  "source": "Windows mail cec7be2c9064, 12:59 CST Dec 6 (relayed)."
+}

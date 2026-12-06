@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T13:03:30-06:00",
+  "id": "cross-repo-work-routes-to-repo-coordinator",
+  "title": "Work in a child repo goes to that repo's live coordinator, never to a session another repo's session starts there",
+  "why": "Coordinator (then the Sim Manager), 13:0x CST Dec 6: twice today it started its own sessions in child repos (home, ios-adblock and joyous pin changes, 12:34 CST) instead of handing the task to that repo's live coordinator. The owner caught it at 12:57 CST. Harm: the coordinator's lanes and records miss work done in its repo, and two sessions can edit one repo.",
+  "note": "Guard idea (the coordinator's): `start_session` with `cwd` in another repo whose roster names a live coordinator is refused, with the remedy \"send it to that coordinator\". A repo with no live coordinator (joyous) is allowed. Open points for the builder: where the roster is read (the Standing sessions section of each repo's roadmap CLAUDE.md, or live list_sessions with the repo's cwd), and how a live coordinator is told apart from a stale row. The block of the guard stops Claude's own mistake, not an attacker. Sibling of step:republish-routes-unreachable-to-repo-triage (a page the writer cannot reach goes to that repo's triage). Guard or check: yes. Not started, no builder.",
+  "source": "Coordinator message to triage, 13:0x CST Dec 6 (its own mistake, relayed)."
+}
