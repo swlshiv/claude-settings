@@ -68,7 +68,7 @@ FAMILY = "branch-worktree"
 TINY = "0.001"  # a quiet stretch of a millisecond: every checkpoint that finds one beats
 OFF = "100000"  # a quiet stretch no run reaches: the beat never fires
 WATCH_QUIET = "8"  # the watcher's limit in seconds: above the ~2 s import and registration, far below 300 s
-TIMEOUT = 900  # a bound against a hang, never an assert
+TIMEOUT = 2400 if os.name == "nt" else 900  # a bound against a hang, never an assert. On this PC alone one child run of hooks/test_guard.py on the branch-worktree family took 731 s, so Windows gets 2400 s; POSIX keeps 900 s
 CLEAN_WAIT = 10.0  # seconds for a run's holders to end once the run is down: a hang cap, never a pause
 REAL_SECTIONS = os.path.normpath(os.path.join(HERE, "..", "tests", "guard"))  # the section files the runner loads
 PY_SLEEP = [sys.executable, "-c", "import time; time.sleep(300)"]  # a holder: it ends when the test ends it
@@ -1259,10 +1259,18 @@ WINDOWS_PATH_LIMIT = 260  # MAX_PATH: a path holds 259 characters here, since Lo
 LOADER_CACHE_MARGIN = 24  # the longest guard cache path keeps this many characters under that limit (GuardLoaderCachePath)
 
 
+# Short folder names directly under the run folder. A cache path is the cache root, then the mirrored absolute path of the
+# source, then the file name, so a longer root name lengthens every cache path past WINDOWS_PATH_LIMIT. Keep them short:
+# GuardLoaderCachePath pins the margin.
+LOADER_CACHE_DIR = "c"  # the plain runs' cache root
+LOADER_HOST_DIR = "h"  # the host setting's cache root
+PROBE_STAND_DIR = "s"  # the probe's standin folder
+PROBE_CACHE_DIR = "p"  # the probe's cache root
+
+
 def loader_cache_roots():
     """The two cache roots the loader cases write under: the plain runs' and the host setting's. -> (cache, host_cache)."""
-    root = tempfile.mkdtemp(dir=RUN_FOLDER)
-    return os.path.join(root, "pyc"), os.path.join(root, "host-pyc")
+    return os.path.join(RUN_FOLDER, LOADER_CACHE_DIR), os.path.join(RUN_FOLDER, LOADER_HOST_DIR)
 
 
 def read_bytes_or_none(path):
@@ -1413,8 +1421,8 @@ class GuardLoaderCount(unittest.TestCase):
     def test_probe_counts_one_compile_per_script_start_and_one_per_module_cache_fill(self):
         # The instrument's own control: a script compiles on every start, a cached import compiles once. Green on
         # main, because the probe, not the guard, is what it checks.
-        root = tempfile.mkdtemp(dir=RUN_FOLDER)
-        stand = os.path.join(root, "stand")
+        root = tempfile.mkdtemp(dir=RUN_FOLDER)  # the log and the probe folder
+        stand = os.path.join(RUN_FOLDER, PROBE_STAND_DIR)
         os.makedirs(stand)
         module = os.path.join(stand, "standin_mod.py")
         script = os.path.join(stand, "standin_script.py")
@@ -1423,7 +1431,7 @@ class GuardLoaderCount(unittest.TestCase):
                 handle.write("VALUE = 1\n")
         log = os.path.join(root, "control.log")
         env = base_env()
-        env["PYTHONPYCACHEPREFIX"] = os.path.join(root, "pyc")
+        env["PYTHONPYCACHEPREFIX"] = os.path.join(RUN_FOLDER, PROBE_CACHE_DIR)
         env["PYTHONPATH"] = probe_folder(root)
         env["LOADER_PROBE_LOG"] = log
         importer = [sys.executable, "-c", "import sys; sys.path.insert(0, %r); import standin_mod" % stand]
