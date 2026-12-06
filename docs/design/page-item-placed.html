@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page item placement</title>
+<style>
+/* Harness only: the toolbar and frames around the drawn screen. The screen itself is page.html's own CSS. */
+:root { --h-bg: #eef0f3; --h-ink: #161b22; --h-muted: #565f6b; --h-line: #cfd5dd; --h-btn: #ffffff; --h-on: #161b22; --h-on-ink: #ffffff; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --h-bg: #0c0f13; --h-ink: #e8ecf1; --h-muted: #a3adba; --h-line: #2c3440; --h-btn: #191e26; --h-on: #e8ecf1; --h-on-ink: #11151b; color-scheme: dark; } }
+:root[data-theme="dark"] { --h-bg: #0c0f13; --h-ink: #e8ecf1; --h-muted: #a3adba; --h-line: #2c3440; --h-btn: #191e26; --h-on: #e8ecf1; --h-on-ink: #11151b; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.sample { background: #5b21b6; color: #fff; font-weight: 700; text-align: center; padding: 8px 16px; }
+.tool { display: grid; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--h-line); }
+.tool h1 { margin: 0; font-size: 17px; }
+.tool .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tool .row > span { color: var(--h-muted); font-size: 13px; min-width: 52px; }
+.tool button { min-height: 32px; padding: 4px 12px; border-radius: 8px; border: 1px solid var(--h-line); background: var(--h-btn); color: var(--h-ink); font: inherit; font-size: 13.5px; cursor: pointer; }
+.tool button[aria-pressed="true"] { background: var(--h-on); color: var(--h-on-ink); border-color: var(--h-on); }
+.tool button.hide { border-style: dashed; color: var(--h-muted); }
+.tool p { margin: 0; font-size: 13.5px; color: var(--h-muted); max-width: 90ch; overflow-wrap: anywhere; }
+#stage { padding: 16px; }
+.st[data-state] { display: none; gap: 16px; justify-items: center; }
+.st[data-state].on { display: grid; }
+.st > h2 { margin: 0; font-size: 16px; justify-self: start; }
+.st > p { margin: 0; font-size: 13.5px; color: var(--h-muted); max-width: 90ch; justify-self: start; }
+.frames { display: grid; gap: 24px; width: 100%; justify-items: center; }
+.fr { display: grid; gap: 8px; width: 100%; justify-items: center; }
+.fr > b { font-size: 13px; color: var(--h-muted); }
+.fw { overflow: hidden; border: 1px solid var(--h-line); border-radius: 8px; background: var(--h-btn); }
+.fw iframe { border: 0; display: block; transform-origin: 0 0; }
+</style>
+</head>
+<body>
+<div class="sample" id="sampleBanner">Sample. No item, reason, session name, number or time on this page is real.</div>
+<header class="tool">
+  <h1>Waiting page: an item card shows where it is placed and why (lucidity, slice 2)</h1>
+  <div class="row" id="rowS"><span>State</span>
+    <button data-s="unplaced">Not placed: both parts missing</button>
+    <button data-s="noreason">Not placed: rank with no reason</button>
+    <button data-s="placed">Placed, stands alone (pick)</button>
+    <button data-s="group">Placed in a group (pick)</button>
+    <button data-s="grouplab">Group, each member says it</button>
+    <button data-s="toprow">Reason in the top row</button>
+    <button data-s="today">Today's card</button>
+  </div>
+  <div class="row" id="rowH"><span>Hide</span>
+    <button class="hide" data-hide="grouplab">Hide "each member says it"</button>
+    <button class="hide" data-hide="toprow">Hide "reason in the top row"</button>
+    <button class="hide" data-hide="askplace">Hide "Ask to place"</button>
+  </div>
+  <div class="row" id="rowW"><span>Size</span>
+    <button data-w="all">All three</button><button data-w="390">Phone 390</button><button data-w="800">Mid 800</button><button data-w="1280">Wide 1280</button>
+  </div>
+  <div class="row" id="rowT"><span>Theme</span>
+    <button data-t="light">Light</button><button data-t="dark">Dark</button>
+    <button data-lab="1" id="labBtn">Labels on</button>
+  </div>
+  <p>Deep links: <code>#s=unplaced|noreason|placed|group|grouplab|toprow|today</code>, <code>&amp;w=all|390|800|1280</code>, <code>&amp;t=light|dark</code>, <code>&amp;lab=off</code>, <code>&amp;hide=grouplab,toprow,askplace</code>. Notes: <code>page-item-placed-notes.md</code>. Screen: <code>skills/waiting-page/page.html</code> at 943055b329 (<code>buildCard</code>, <code>bundleEl</code>), CSS rules copied word for word.</p>
+</header>
+<main id="stage">
+  <section class="st" data-state="unplaced" id="placeUnplaced"><h2>Not placed: no rank with a reason, and no group or "stands alone"</h2><p>The warning names each missing part. It does not block Send. The second card is an old item from before the guard's cutoff: it looks the same, and the guard never refused it.</p><div class="frames"></div></section>
+  <section class="st" data-state="noreason" id="placeNoReason"><h2>Not placed: a rank but no reason</h2><p>The item is in a group, so only the reason is missing. The warning names that one part.</p><div class="frames"></div></section>
+  <section class="st" data-state="placed" id="placePlaced"><h2>Placed, and stands alone (pick)</h2><p>One muted line under the title gives the rank's reason. "Stands alone" shows as words on the first such card of the page and as a shape after that, as the "Asked before" divider does.</p><div class="frames"></div></section>
+  <section class="st" data-state="group" id="placeGroup"><h2>Placed in a group (pick)</h2><p>The group head gives the group's own rank reason once. A member that shares it says nothing more. A member with its own rank shows its own reason, so you can answer it ahead of the rest.</p><div class="frames"></div></section>
+  <section class="st" data-state="grouplab" id="placeGroupLab"><h2>Placed in a group, each member says it</h2><p>Every member card carries its own reason line, "Shares this group's priority" included. Clearer per card, but the same words repeat.</p><div class="frames"></div></section>
+  <section class="st" data-state="toprow" id="placeTopRow"><h2>The reason in the top row</h2><p>The reason joins "waited" and "goes with" in the top row. Shorter card, but a long reason wraps the row.</p><div class="frames"></div></section>
+  <section class="st" data-state="today" id="placeToday"><h2>Today's card, for comparison</h2><p>No reason, no relation for an ungrouped item, and no sign when the page writer placed nothing.</p><div class="frames"></div></section>
+</main>
+
+<script type="text/plain" id="pagecss">
+/* page.html at 943055b329, rules copied word for word: lines 10-45, 48-53, 56-68, 71-77, 111-126, 133, 138-145, 192, 272-277, 308-309, 345, 381-385, 988-1001. */
+:root {
+  --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --faint: #5b6470; --line: #d9dee5; --chip: #eef1f4;
+  --holds: var(--r-holds-l, #b3261e); --on-holds: var(--r-on-holds-l, #ffffff); --due: var(--r-due-l, #8a5300); --due-soft: #fbefd9; --calm: #56606e;
+  --good: var(--r-good-l, #1d7445); --good-soft: #e0f2e7; --gold-soft: #fbf3d6; --gold-ink: #6b5000;
+  --ground: var(--r-ground-l, #f3f4f6); --hdr: var(--r-hdr-l, #4b5a6b); --on-hdr: var(--r-on-hdr-l, #ffffff);
+  --acc: var(--r-ink-l, #4b5a6b); --on-acc: #ffffff; --acc-soft: var(--r-soft-l, #eceff3);
+  --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --wm: system-ui, sans-serif; --wmw: 700; --wmls: -0.01em;
+  --r: 10px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: var(--r-holds-d, #ff8b7f); --on-holds: var(--r-on-holds-d, #11151b); --due: var(--r-due-d, #f2b55c); --due-soft: #35270f; --calm: #a3adba;
+  --good: var(--r-good-d, #6fcf98); --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: var(--r-ground-d, #11151b); --hdr: var(--r-hdr-d, #2b3440); --on-hdr: var(--r-on-hdr-d, #ffffff);
+  --acc: var(--r-ink-d, #9fb0c2); --on-acc: #11151b; --acc-soft: var(--r-soft-d, #222a35); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: var(--r-holds-d, #ff8b7f); --on-holds: var(--r-on-holds-d, #11151b); --due: var(--r-due-d, #f2b55c); --due-soft: #35270f; --calm: #a3adba;
+  --good: var(--r-good-d, #6fcf98); --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: var(--r-ground-d, #11151b); --hdr: var(--r-hdr-d, #2b3440); --on-hdr: var(--r-on-hdr-d, #ffffff);
+  --acc: var(--r-ink-d, #9fb0c2); --on-acc: #11151b; --acc-soft: var(--r-soft-d, #222a35); color-scheme: dark }
+* { box-sizing: border-box; }
+html { scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.55 var(--body); padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+button, input, textarea { font: inherit; color: inherit; }
+a { color: var(--acc); }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.in { max-width: 1160px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { text-wrap: balance; margin: 0; }
+.hdr { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 7; background: var(--hdr); color: var(--on-hdr); box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 12%, transparent); }
+.hdr .in { padding-block: 6px; min-height: 44px; display: flex; align-items: center; gap: 12px; }
+.mark { flex: none; width: 28px; height: 28px; border-radius: 7px; background: var(--on-hdr); color: var(--hdr); display: grid; place-items: center; font: 800 15px/1 var(--wm); }
+.who { min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+.who .repo { margin: 0; font: var(--wmw) 18px/1.2 var(--wm); letter-spacing: var(--wmls); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); padding-top: 10px; }
+.tabs a { padding: 8px 14px; border-radius: 8px 8px 0 0; color: var(--muted); text-decoration: none; font-weight: 600; border: 1px solid transparent; border-bottom: none; margin-bottom: -1px; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.tabs a[aria-selected="true"] { color: var(--ink); background: var(--surface); border-color: var(--line); }
+.tabs .cnt { font: 600 12px/1 var(--mono); color: var(--muted); }
+.g { display: inline-block; flex: none; width: 12px; height: 12px; }
+.g.holds { background: var(--holds); border-radius: 2px; }
+.g.due { width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 12px solid var(--due); }
+.g.calm { border: 2px solid var(--calm); border-radius: 50%; }
+.g.done { background: var(--good); border-radius: 50%; position: relative; }
+.g.done::after { content: ""; position: absolute; left: 4px; top: 1.5px; width: 3px; height: 6px; border: solid var(--surface); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.main { padding-block: 18px 40px; display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; align-items: start; }
+.rail { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 60px); display: grid; gap: 16px; align-content: start; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+.ov-prog { display: grid; gap: 8px; }
+.ov-prog .big { font: 700 15px/1.3 var(--body); }
+.ov-prog .big b { font: inherit; font-variant-numeric: normal; color: var(--acc); margin-right: 4px; }
+.ov-prog .track { height: 6px; border-radius: 99px; background: var(--chip); overflow: hidden; display: flex; }
+.ov-tier { display: grid; gap: 8px; align-items: start; padding-top: 12px; border-top: 1px solid var(--line); }
+.ov-head { display: flex; align-items: center; gap: 7px; min-height: 32px; color: var(--ink); text-decoration: none; font: 700 16px var(--body); font-variant-numeric: tabular-nums; }
+.ov-head .ct { margin-left: auto; padding-left: 8px; color: var(--muted); font-weight: 600; }
+@media (max-width: 960px) { .main { grid-template-columns: minmax(0, 1fr); } .main > .rail { position: static; padding: 12px; gap: 10px; } .ov-tier { padding-top: 8px; } }
+.list { display: grid; gap: 30px; min-width: 0; grid-column: 2; }
+@media (max-width: 960px) { .list { grid-column: 1; } }
+.tier { display: grid; gap: 12px; scroll-margin-top: 64px; }
+.tier > header { display: flex; align-items: center; }
+.tier > header h2 { font: 700 19px/1.25 var(--body); display: flex; align-items: center; gap: 10px; }
+.tier > header .ct { font: 600 13px var(--mono); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
+.empty { color: var(--muted); padding: 20px; border: 1px dashed var(--line); border-radius: 12px; background: var(--surface); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: clamp(16px, 2.4vw, 24px); display: grid; gap: 14px; align-content: start; scroll-margin-top: 64px; min-width: 0; }
+.card.holds { border-left: 6px solid var(--holds); }
+.card.due { border-left: 6px solid var(--due); }
+.top { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; font-size: 14px; color: var(--muted); }
+.top .num { font: 600 15px var(--mono); color: var(--acc); }
+.title { font: 700 clamp(19px, 2vw, 22px)/1.3 var(--body); max-width: 40ch; }
+.ctx { margin: 0; max-width: 70ch; white-space: pre-line; overflow-wrap: anywhere; }
+.bundle { display: grid; gap: 10px; padding: 12px; border: 1.5px solid color-mix(in srgb, var(--acc) 55%, var(--line)); border-radius: 16px; background: var(--acc-soft); scroll-margin-top: 64px; }
+.bundle > header { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; padding: 4px 6px 2px; align-items: start; }
+.bundle > header svg { grid-row: span 2; margin-top: 2px; color: var(--acc); }
+.bundle > header b { font-size: 16px; }
+.bundle > header p { margin: 0; font-size: 15px; max-width: 72ch; }
+.inbundle { font-weight: 600; color: var(--acc); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+.btn { min-height: 44px; padding: 8px 16px; border-radius: var(--r); border: 1.5px solid var(--acc); background: var(--acc); color: var(--on-acc); font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.btn.alt { background: transparent; color: var(--acc); }
+.btn.quiet { border-color: transparent; background: transparent; color: var(--muted); font-weight: 500; padding-inline: 10px; }
+.btn.dash { border: 1.5px dashed var(--faint); background: transparent; color: var(--muted); font-weight: 500; }
+.btn:disabled { opacity: .45; cursor: default; }
+.status.broken { padding: 9px 12px; border-radius: 8px; box-shadow: inset 0 0 0 1.5px var(--due); background: var(--due-soft); }
+.status { font-size: 14px; color: var(--due); font-weight: 600; margin: 0; }
+.checked { font: 13px var(--mono); color: var(--faint); margin: 0; }
+.bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
+.bar .in { padding-block: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.bar .st { flex: 1 1 0; font-size: 14.5px; color: var(--muted); min-width: 0; }
+.bar .st b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.tier > header { flex-wrap: wrap; gap: 2px 14px; }
+.tier > header .tsub { flex: 1 1 24ch; margin: 0; font-size: 14px; color: var(--muted); max-width: 72ch; }
+.subgrp { display: grid; gap: 12px; padding-top: 6px; min-width: 0; }
+.subhead { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 28px; margin: 0; font: 700 15px/1.3 var(--body); color: var(--ink); }
+.subhead .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subhead .ct { font: 600 12px var(--mono); color: var(--muted); }
+.subhead .rule { flex: 1 1 0; min-width: 24px; border-top: 1px solid var(--line); }
+</script>
+
+<script type="text/plain" id="newcss">
+/* ---- New for lucidity slice 2, the placement marks. The rules above are page.html's own, unchanged. ---- */
+/* Why here: one muted line under the title. The glyph carries the meaning after the first card; the words stay for a screen reader. */
+.whyhere { margin: 0; display: flex; gap: 8px; align-items: baseline; font-size: 15px; color: var(--muted); max-width: 70ch; overflow-wrap: anywhere; }
+.whyhere svg, .alone svg, .grank svg { flex: none; align-self: center; color: var(--acc); }
+.whyhere .w { font-weight: 600; color: var(--ink); }
+.top .whyhere { font-size: 14px; flex: 1 1 100%; }
+/* Stands alone: a shape and, on the first card only, the words. Muted, as "waited" is. */
+.top .alone { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+/* Not placed: dashed due edge, no fill. A broken item keeps the solid ring and fill, so the two never look alike. Never role="alert": it blocks nothing. */
+.status.unplaced { padding: 9px 12px; border-radius: 8px; border: 1.5px dashed var(--due); display: grid; gap: 6px; }
+.status.unplaced ul { margin: 0; padding-left: 20px; font-weight: 500; color: var(--ink); }
+.status.unplaced .fixrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-weight: 400; color: var(--muted); }
+/* The group's own rank: a third row in the group head, under its "why grouped" line. */
+.bundle > header .grank { grid-column: 2; margin: 0; display: flex; gap: 8px; align-items: baseline; font-size: 15px; color: var(--muted); }
+.bundle > header .grank .w { font-weight: 600; color: var(--ink); }
+.bundle > header .grank svg { grid-row: auto; margin-top: 0; }
+@media (forced-colors: active) { .status.unplaced { border-color: CanvasText; } }
+[data-new], [data-today] { position: relative; outline: 2px dashed #7c3aed; outline-offset: 3px; }
+[data-today] { outline-color: #0f766e; }
+[data-new]::after, [data-today]::after { position: absolute; z-index: 6; left: 4px; top: -11px; padding: 1px 6px; border-radius: 4px; font: 600 11px/1.4 system-ui, sans-serif; color: #fff; white-space: nowrap; pointer-events: none; max-width: calc(100% - 8px); overflow: hidden; text-overflow: ellipsis; }
+[data-new]::after { content: "New: " attr(data-new); background: #6d28d9; }
+[data-today]::after { content: "Today: " attr(data-today); background: #0f766e; }
+html.nolab [data-new], html.nolab [data-today] { outline: none; }
+html.nolab [data-new]::after, html.nolab [data-today]::after { display: none; }
+</script>
+
+<script>
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ORDER_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4"/></svg>';
+const ALONE_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 15l-2 2a3 3 0 0 1-4-4l2-2M15 9l2-2a3 3 0 0 1 4 4l-2 2M8 3v3M3 8h3M16 21v-3M21 16h-3"/></svg>';
+const LINK_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>';
+const L = (lab, kind, text) => (lab ? ` data-${kind}="${esc(text)}"` : "");
+// The reason line. first: the words "Why here:" show; after that the glyph alone, with the words for a screen reader (seenHead's pattern).
+const why = (text, first, lab, tag) => `<p class="whyhere"${L(lab, "new", tag || "why it ranks here")}>${ORDER_SVG}<span>${first ? '<span class="w">Why here:</span> ' : '<span class="sr">Why here: </span>'}${esc(text)}</span></p>`;
+const alone = (first, lab) => `<span class="alone"${L(lab, "new", "stands alone")}>${ALONE_SVG}${first ? "Stands alone" : '<span class="sr">Stands alone</span>'}</span>`;
+function unplaced(missing, lab, askOn, id) {
+  const ask = askOn ? `<span class="fixrow"${L(lab, "new", "Ask to place: fills the Ask box")}><button class="btn alt" type="button">Ask to place</button><span>Puts a request to the page writer in the Ask box. It does not send.</span></span>` : "";
+  return `<div class="status unplaced" id="${id}"${L(lab, "new", "not placed")}><span>Not placed. Its place in this list is a guess until the page writer adds:</span><ul>${missing.map((m) => `<li>${m}</li>`).join("")}</ul>${ask}</div>`;
+}
+function card(o, lab) {
+  const top = [`<span class="num">No. ${o.n}</span>`, `<span>waited ${o.waited}</span>`];
+  if (o.mates) top.push(`<span class="inbundle">goes with No. ${o.mates.join(", No. ")}</span>`);
+  if (o.alone) top.push(alone(o.aloneFirst, lab));
+  if (o.whyTop) top.push(why(o.whyTop, o.whyFirst, lab, "reason in the top row"));
+  return `<article class="card${o.tier === "due" ? " due" : ""}" id="${o.id || "item-" + o.n}"${o.today && lab ? ' data-today="card as drawn now"' : ""}><div class="top">${top.join("")}</div>
+    <h3 class="title">${esc(o.title)}</h3>${o.why ? why(o.why, o.whyFirst, lab) : ""}${o.warn || ""}<p class="ctx">${esc(o.ctx)}</p></article>`;
+}
+function bundle(g, members, lab) {
+  return `<section class="bundle" id="${g.id}" aria-label="${esc(g.title)}"${g.label && lab ? ` data-new="${esc(g.label)}"` : ""}><header>${LINK_SVG}<b>${esc(g.title)}</b><p>${esc(g.why)}</p>${g.rank ? `<p class="grank">${ORDER_SVG}<span><span class="w">Ranks as a group:</span> ${esc(g.rank)}</span></p>` : ""}</header>${members.join("")}</section>`;
+}
+const C = {
+  backup: { n: 41, waited: "2 hours", title: "Keep nightly backups for 14 days or 30?", ctx: "The backup disk is 70% full. Thirty days fits until about March." },
+  theme: { n: 38, waited: "1 day", title: "Should the status tab follow the phone's dark mode?", ctx: "Today it is always light. The rest of the page follows the phone." },
+  old: { n: 12, waited: "9 days", title: "Drop the weekly digest email?", ctx: "Nobody has opened it in a month. It was asked before placement existed." },
+  g1: { n: 44, waited: "40 minutes", title: "Name the new sync step", ctx: "Two names are on the table. The step file waits on this." },
+  g2: { n: 45, waited: "40 minutes", title: "Run the sync nightly or hourly?", ctx: "Hourly costs one more job run each hour." },
+  g3: { n: 46, waited: "35 minutes", title: "Should sync skip archived repos?", ctx: "Three archived repos hold no open work." },
+};
+const GROUP = { id: "group-sync", title: "The sync step", why: "All three shape one step, so one sitting settles it." };
+function list(s, lab) {
+  const askOn = !P.hide.includes("askplace");
+  if (s === "unplaced") return [
+    card({ ...C.backup, tier: "due", warn: unplaced(["a rank, with a one-line reason", 'a group, or "stands alone"'], lab, askOn, "placeWarn") }, lab),
+    card({ ...C.old, tier: "due", warn: unplaced(["a rank, with a one-line reason", 'a group, or "stands alone"'], false, false, "placeWarnOld") }, lab)];
+  if (s === "noreason") return [bundle(GROUP, [
+    card({ ...C.g1, tier: "due", mates: [45], warn: unplaced(["a one-line reason for its rank"], lab, askOn, "placeWarnReason") }, lab),
+    card({ ...C.g2, tier: "due", mates: [44], why: "Shares this group's priority.", whyFirst: true }, false)], lab)];
+  if (s === "placed") return [
+    card({ ...C.backup, tier: "due", id: "placedFirst", alone: true, aloneFirst: true, why: "The disk fills in about six weeks, so this goes before style work.", whyFirst: true }, lab),
+    card({ ...C.theme, tier: "due", alone: true, why: "Nothing waits on it.", whyFirst: false }, lab)];
+  if (s === "group" || s === "grouplab") {
+    const lab2 = s === "grouplab";
+    return [bundle({ ...GROUP, rank: "the step file is blocked until these are answered.", label: s === "group" ? "group's rank reason, said once" : "" }, [
+      card({ ...C.g1, tier: "due", id: "groupOwn", mates: [45, 46], why: "Ahead of its group: the step file needs only the name to start.", whyFirst: true }, lab),
+      card({ ...C.g2, tier: "due", id: lab2 ? "groupLabMember" : "item-45", mates: [44, 46], why: lab2 ? "Shares this group's priority." : "", whyFirst: false }, lab2 && lab),
+      card({ ...C.g3, tier: "due", mates: [44, 45], why: lab2 ? "Shares this group's priority." : "", whyFirst: false }, false)], lab)];
+  }
+  if (s === "toprow") return [
+    card({ ...C.backup, tier: "due", id: "topRowFirst", alone: true, aloneFirst: true, whyTop: "The disk fills in about six weeks, so this goes before style work.", whyFirst: true }, lab),
+    card({ ...C.theme, tier: "due", alone: true, whyTop: "Nothing waits on it.", whyFirst: false }, false)];
+  return [card({ ...C.backup, tier: "due", id: "todayCard", today: true }, lab), card({ ...C.theme, tier: "due" }, false)];
+}
+const COUNT = { unplaced: 2, noreason: 2, placed: 2, group: 3, grouplab: 3, toprow: 2, today: 2 };
+const KEY = "Triage's order first, then nearest deadline, then newest.";
+function screen(s, theme, lab) {
+  const n = COUNT[s];
+  return `<!doctype html><html lang="en" data-theme="${theme}" class="${lab ? "" : "nolab"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${document.getElementById("pagecss").textContent}${document.getElementById("newcss").textContent}</style></head><body>
+<header class="hdr"><div class="in"><div class="mark" aria-hidden="true">S</div><div class="who"><h1 class="repo">sample-home</h1></div></div></header>
+<nav class="in tabs" aria-label="Page"><a href="#" aria-current="page" aria-selected="true">Questions <span class="cnt">${n}</span></a><a href="#">Status</a></nav>
+<div class="in main"><nav class="rail" aria-label="Overview"><div class="ov-prog"><div class="big"><b>0</b>of ${n} sent</div><div class="track"></div></div>
+<div class="ov-tier"><a class="ov-head" href="#tier-due"><span class="g due" aria-hidden="true"></span>Upcoming<span class="ct">${n}</span></a></div></nav>
+<div class="list" id="list"><section class="tier" id="tier-due" aria-labelledby="th-due"><header><h2 id="th-due"><span class="g due" aria-hidden="true"></span>Upcoming<span class="ct">${n}</span></h2><p class="tsub">${KEY}</p></header>${list(s, lab).join("")}</section><p class="checked">Checked against main at 943055b329</p></div></div>
+<div class="bar"><div class="in"><span class="st"><b>0</b> ready. <b>${n}</b> stay open.</span><button class="btn send" type="button" disabled>Send answers</button></div></div></body></html>`;
+}
+
+/* ---------- Harness (page-none-key's) ---------- */
+const STATES = ["unplaced", "noreason", "placed", "group", "grouplab", "toprow", "today"];
+const P = { s: "placed", w: "all", t: "", lab: "on", hide: [] };
+const gone = (s) => P.hide.includes(s);
+function readHash() { new URLSearchParams(location.hash.slice(1)).forEach((v, k) => { if (k === "hide") P.hide = v.split(",").filter(Boolean); else if (k in P) P[k] = v; }); if (!STATES.includes(P.s)) P.s = "placed"; }
+function writeHash() { const q = new URLSearchParams({ s: P.s, w: P.w }); if (P.t) q.set("t", P.t); if (P.lab === "off") q.set("lab", "off"); if (P.hide.length) q.set("hide", P.hide.join(",")); history.replaceState(null, "", "#" + q); }
+const theme = () => P.t || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+const fits = [];
+function frame(host, w) {
+  const box = document.createElement("div"); box.className = "fr";
+  const cap = document.createElement("b"); cap.textContent = (w === 390 ? "Phone" : w === 800 ? "Mid" : "Wide") + " " + w + ", " + theme();
+  const wrap = document.createElement("div"); wrap.className = "fw";
+  const f = document.createElement("iframe"); f.title = "Waiting page at " + w + " wide, state " + P.s; f.style.width = w + "px";
+  wrap.append(f); box.append(cap, wrap); host.append(box);
+  const fit = () => {
+    if (!f.isConnected) return;
+    const avail = Math.min(host.clientWidth - 2, w), sc = avail / w;
+    let hgt = 900;
+    try { hgt = f.contentDocument.documentElement.scrollHeight; } catch (e) {}
+    f.style.height = hgt + "px"; f.style.transform = "scale(" + sc + ")";
+    wrap.style.width = Math.ceil(w * sc) + 2 + "px"; wrap.style.height = Math.ceil(hgt * sc) + 2 + "px";
+  };
+  f.addEventListener("load", () => { fit(); setTimeout(fit, 200); });
+  f.srcdoc = screen(P.s, theme(), P.lab !== "off");
+  fits.push(fit);
+}
+addEventListener("resize", () => fits.forEach((f) => f()));
+function render() {
+  if (gone(P.s)) P.s = STATES.find((s) => !gone(s)) || "placed";
+  writeHash();
+  fits.length = 0;
+  document.documentElement.dataset.theme = theme();
+  document.querySelectorAll("[data-s]").forEach((b) => { b.hidden = gone(b.dataset.s); b.setAttribute("aria-pressed", String(b.dataset.s === P.s)); });
+  document.querySelectorAll("[data-hide]").forEach((b) => { const on = P.hide.includes(b.dataset.hide); b.textContent = b.textContent.replace(/^(Hide|Show)/, on ? "Show" : "Hide"); b.setAttribute("aria-pressed", String(on)); });
+  document.querySelectorAll("[data-w]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.w === P.w)));
+  document.querySelectorAll("[data-t]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === theme())));
+  const lb = document.getElementById("labBtn"); lb.textContent = P.lab === "off" ? "Labels off" : "Labels on"; lb.setAttribute("aria-pressed", String(P.lab !== "off"));
+  document.querySelectorAll(".st[data-state]").forEach((sec) => { const on = sec.dataset.state === P.s; sec.classList.toggle("on", on); sec.querySelector(".frames").replaceChildren(); });
+  const host = document.querySelector(`.st[data-state="${P.s}"] .frames`);
+  (P.w === "all" ? [390, 800, 1280] : [[800, 1280].includes(Number(P.w)) ? Number(P.w) : 390]).forEach((w) => frame(host, w));
+}
+document.querySelector(".tool").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.s) P.s = b.dataset.s;
+  if (b.dataset.w) P.w = b.dataset.w;
+  if (b.dataset.t) P.t = b.dataset.t;
+  if (b.dataset.lab) P.lab = P.lab === "off" ? "on" : "off";
+  if (b.dataset.hide) { const k = b.dataset.hide; P.hide = P.hide.includes(k) ? P.hide.filter((x) => x !== k) : [...P.hide, k]; }
+  render();
+});
+addEventListener("hashchange", () => { readHash(); render(); });
+readHash(); render();
+</script>
+</body>
+</html>
