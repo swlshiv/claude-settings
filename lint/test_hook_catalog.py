@@ -2790,15 +2790,8 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(code, 0, "plain --check on a fresh concept page should exit 0, got %d (output %r)" % (code, out + err))
 
     # Read C (decision shared-savings-every-surface): a decision under docs/decisions that no concept page lists fails the check.
+    # A decision that two pages list is on a page, so the check does not name it beside the orphan.
     def test_concept_check_exits_1_and_names_a_decision_on_no_page(self):
-        root = self.decisions_store({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
-                                    {"orphan-decision": concept_decision([MERGE_BULLET])})
-        code, out = self.cli(root, "--check")
-        self.assertNotIn("is stale", out, "scope: the page is fresh, so the check fails on the decision alone (stdout %r)" % out)
-        self.assertEqual(code, 1, "--concepts --check with a decision on no page should exit 1, got %d (stdout %r)" % (code, out))
-        self.assertIn("orphan-decision", out, "--concepts --check should name the decision on no page, got %r" % out)
-
-    def test_concept_check_names_only_the_decision_on_no_page_beside_one_on_two_pages(self):
         pages = {self.FIXTURE_PAGE: concept_page(["record: shared-decision"]),
                  "docs/concepts/second-page.md": concept_page(["record: shared-decision"])}
         root = self.decisions_store(pages, {"shared-decision": concept_decision([MERGE_BULLET]),
