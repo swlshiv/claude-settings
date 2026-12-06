@@ -3,10 +3,10 @@
   "phase": "next",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-05T22:54:15-06:00",
+  "updatedAt": "2026-12-05T22:57:00-06:00",
   "id": "guard-lane-takes-no-hat-text",
   "title": "The merge guard tells a lane \"A lane takes no hat\", but a lane may now take lease/triage and write the page",
   "why": "Round 1 reviewer on PR 4408 (22:53 CST Dec 5): hooks/guard_merge.py:3113 on main says \"A lane takes no hat.\" (shown to a lane at :3153), while the record edits for the one-lease page writer say any session takes lease/triage when no triage session runs. The guard's proof at guard_merge.py:3229 already admits a lane that holds the lease, so only the text is stale.",
   "source": "Reviewer report on PR 4408, read by triage; my reading, not rechecked in code. Rests on the owner's rulings own-994-anyone-grabs-leases (22:05 CST Dec 5) and own-997-a-one-lease-page-writer (22:28 CST Dec 5, relayed).",
-  "note": "A text change in a guard message, no change of what it allows. Per own-997 the page-writer change needs no guard change, so this is wording only; the new text needs a check that it does not widen what a lane may do (the lease proof at :3229 stays the test). Triage's pick, not put to the owner: the owner's 994 words already say anyone grabs leases. Not started; wait for PR 4408 to merge so the text matches the record."
+  "note": "A text change in a guard message, no change of what it allows. Per own-997 the page-writer change needs no guard change, so this is wording only; the new text needs a check that it does not widen what a lane may do (the lease proof at :3229 stays the test). Triage's pick, not put to the owner: the owner's 994 words already say anyone grabs leases. Second place, from the record-writer on PR 4408 (22:57 CST, not rechecked): hooks/call_judge.py line 139 tells the judge a lane must not write an item; the records now say a lane may, when it holds the lease. Same fix, same step. Not started; wait for PR 4408 to merge so the text matches the record."
 }
