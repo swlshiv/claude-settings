@@ -58,13 +58,13 @@ Agents covers a spawned agent's role, brief, standing rules, tools and model. Th
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit 8d9c19ec7d814619d6e6f712aeb47e8d76bb7860
 
-Built from records commit 15ec1065fe044a301091e8ba8845ebc5cef2879d
+Built from records commit d1f8216eb479ce6df2c0df42d638ff231c8ac9ee
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-16T00:04:00-06:00: `"B"` — store own-round3-builder-sonnet, step roles-third-round-builder-sonnet
-- owner, 2026-11-15T18:18:00-06:00: `"im 10000% sure a pr already exists that rors that. u need to (abd all standing sessions frankly)) eed to first see if what they dpawn hasnt already been built somewhere before just starting it again | this guidance itself needs to be mechanized via a hook thats prob alrdy been built and if not u build it w subagents and see it thru main"` — store own-search-before-spawn, step spawn-searches-existing-builds
+- owner, 2026-11-15T18:18:00-06:00: `"im 10000% sure a pr already exists that rors that. u need to (abd all standing sessions frankly)) eed to first see if what they dpawn hasnt already been built somewhere before just starting it again | this guidance itself needs to be mechanized via a hook thats prob alrdy been built and if not u build it w subagents and see it thru main"` — store own-search-before-spawn, step spawn-searches-existing-builds — newer ruling: own-921-search-makers-only
 - owner, 2026-11-15T13:30:00-06:00: `"yeah i lean towards wanting both as both is kinda vlaid"` — store own-ids-by-harness-roster, step session-roster-at-start
 - owner, 2026-11-15T01:21:43-06:00: `"refuse a guard-marked round 1 reviewer spawn on haiku; unmarked briefs stay allowed"` — store own-spawn-model-below-role-pick, step spawn-model-below-role
 - owner, 2026-11-14T00:21:40-06:00: `"B: A brief names a slug or role only; the lane looks the id up in the roster (R22 point 3 as written)"` — store own-819-b-slug-or-role, step brief-ids-from-roster
@@ -105,8 +105,8 @@ Built from records commit 15ec1065fe044a301091e8ba8845ebc5cef2879d
 - record, 2026-11-07: A brief's claim about main carries the probe that showed it, ruling text: `` Rule `brief-claim-has-probe` in `hooks/guard.py` refuses an Agent or Task brief to a builder or a test-author that claims what main passes or refuses for an inp… `` — brief-claim-has-probe, no step
 - record, 2026-11-08: A spawn brief never orders a working-tree discard, ruling text: `` Rule `brief-destructive-git` in `hooks/guard.py` refuses an Agent, Task or Workflow spawn to a writing role whose brief orders a working-tree discard (rule `sha… `` — brief-destructive-git, no step
 - record, 2026-11-13: A brief names a slug or a role, never a session id; every session knows the right ids from the harness, ruling text: `` Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. `` — brief-ids-in-roster, no step
-- record, 2026-11-13: A lane brief is built from its step and checked against the step's rulings, ruling text: `Owner, 2026-11-13 13:37 CST (step brief-from-step, the roadmap step that builds the brief tool).` — lane-brief-from-step, no step
-- record, 2026-11-15: A build spawn names the prior work it searched, ruling text: `` Rule `spawn-searches-existing-builds` in `hooks/guard.py` refuses a build spawn whose brief has no `Prior work:` line with text after it. `` — spawn-searches-existing-builds, no step
+- record, 2026-11-13: Target scope: every agent brief is built from its step and checked against the step's rulings, ruling text: `Owner, 2026-11-13 13:37 CST (step brief-from-step, the roadmap step that builds the brief tool).` — lane-brief-from-step, no step
+- record, 2026-11-15: A build spawn names the prior work it searched, ruling text: `` Rule `spawn-searches-existing-builds` in `hooks/guard.py` refuses a build spawn whose brief has no `Prior work:` line that names something, or whose none rests … `` — spawn-searches-existing-builds, no step
 - record, 2026-11-10: A Workflow call never runs with a placeholder as its args, ruling text: `` The guard refuses a `Workflow` call whose `args` is a placeholder (rule `workflow-args-shape-check`). `` — workflow-args-shape-check, no step
 - record, 2026-11-23: An agent runs only its own read copy of a scratchpad file, and never overwrites another agent's, ruling text: `` The rule `scratchpad-owner` in `hooks/guard.py` refuses when an agent runs a scratchpad file that another agent of its session wrote, writes over it, removes it… `` — scratchpad-owner, no step
 - record, no date: An agent commits the message it wrote itself, never a file from the shared scratchpad, ruling text: `` The guard refuses a `git commit` from an agent's call when a `-F` or `--file` message file (not `-`) resolves, by real path, into any session's scratchpad. `` — scratchpad-commit-msg-owner, no step

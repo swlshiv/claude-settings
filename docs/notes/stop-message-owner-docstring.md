@@ -1,0 +1,1 @@
+- stop-message-owner-docstring: A test docstring says the Stop systemMessage reaches the agent. The code says it reaches the owner only (hooks/stall_watch.py line 1646). Decision stall-watch (docs/decisions/stall-watch.md line 148) says it reaches the model. Seen: 2026-12-01 x1

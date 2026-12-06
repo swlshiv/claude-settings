@@ -3,11 +3,15 @@
 
 Input (env): BASE_SHA, the PR's base commit. The checkout is at HEAD.
 Output: lines written to $GITHUB_OUTPUT (stdout when unset):
-  files, any                    every test either OS runs (the union), and whether it is non-empty
+  files, any                    every test the Windows or macOS job runs (their union; the Linux leg's tests are in matrix and commands_linux only), and whether it is non-empty
   files_windows, any_windows    the tests the Windows job runs
   files_macos, any_macos        the tests the macOS job runs, less the shared hooks suites (MACOS_SHARED, read for MACOS_WORDS), which are skipped with a reason
-  matrix                        {"include": [{"os", "files"}]}, one entry per OS that has tests; files is a JSON list as text
-  commands_windows, commands_macos   {path: cmd} over that OS's files. cmd is the interpreter its checks.yml run line starts
+  matrix                        {"include": [{"os", "files"}]}, one entry per Windows or macOS leg that has tests, and one per non-empty Linux shard
+                                (LINUX_SHARDS); files is a JSON list as text. A Linux entry also has "name" (`ubuntu-latest, shard 1 of 3`, which the
+                                run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text). A draft that touches
+                                GUARD_TRIGGERS adds GUARD_SHARD_COUNT more Linux entries for the whole guard suite, each also with "env"
+                                ({"GUARD_SHARD": "k/n"} as JSON text) that the Linux run step exports
+  commands_windows, commands_macos, commands_linux   {path: cmd} over that OS's files. cmd is the interpreter its checks.yml run line starts
                                 with: sh, bash, node, node --test, python, python3, powershell or pwsh (mod-tests.sh files:
                                 `node` for a mods test, `node --test` for a map skill test). Each OS names its own, so a
                                 test run as `python` on Windows and `python3` on macOS has both.
@@ -15,16 +19,17 @@ Stdout also names every touched path and what became of it, so the run log shows
 
 A touched path selects:
   a test file (patterns TEST_PATTERNS)                                       -> itself
-  dir/x.py                                                                   -> dir/test_x.py, and every tracked test_*.py (any
-                                                                               folder) that imports the module x, by `import x` or
-                                                                               `from x import ...`, even inside a function, or by a
-                                                                               loader call that hooks/mutate_guard.py
-                                                                               `_load_profile` reads (import_module, a loader path
-                                                                               that ends in x.py as a string, a constant, a join, an
-                                                                               `or` or if-else default). The
-                                                                               imports are read with `ast`, so a name in a comment
-                                                                               or a string selects nothing. A test it cannot read
-                                                                               or parse is selected: unknown is not skip.
+  any path                                                                   -> the suites hooks/mutate_guard.py `suites_for_paths`
+                                                                               picks for it, with union and without the chain that
+                                                                               `--lint-suites` adds: dir/test_x.py beside it, and each tracked
+                                                                               test_*.py that imports or loads its module, reads its
+                                                                               name in a path expression, or matches it with a glob
+                                                                               read (hooks/guard*.py, .github/workflows/checks.yml),
+                                                                               by `ast`, so a name in a comment or a string selects
+                                                                               nothing. A .py path also selects each test it cannot
+                                                                               read or parse: unknown is not skip.
+  a file the diff adds (status A)                                            -> also each suite that reads .github/scripts/ci-scope.sh
+                                                                               (`scope_readers`), which lists every file
   dir/x.sh                                                                   -> dir/test_x.sh, dir/x.test.sh
   dir/x.ps1                                                                  -> dir/x.test.ps1, dir/x-*.test.ps1
   any non-.md, non-test path under mods/<mod>/                               -> every *.test.mjs, *.test.js and check.mjs under
@@ -37,14 +42,21 @@ Each selected test then lands in one of these places, each printed with its reas
   HEAVY           the batch shards it in its own jobs; running it per lane push is a cost blow-up
                   A touched HEAVY .py suite is read with `ast` first, and the job exits 1 when it uses a POSIX_ONLY name outside a guard
                   that excludes Windows, on a line the change adds (see posix_offences). No lane run reaches a HEAVY suite on Windows, so this is its only read.
+                  A touched merge/test_merge.py is the one exception on Linux: the Linux leg lists a unit `merge/test_merge.py::<Class>` for each
+                  class the change reaches (reached_test_classes in hooks/mutate_guard.py) and runs `python3 merge/test_merge.py <Class>`. Windows and
+                  macOS keep the skip.
   NEEDS_SETUP     needs a browser or a tool this workflow does not install, or runs on one OS only
+  LINUX_NEEDS_SETUP, or a Linux job line that leads with `VAR=value`
+                  skipped on the Linux leg only, with its reason: the leg installs no Playwright, node_modules or pinned tools, and
+                  a line led by `VAR=value` would run without those variables. The full checks job runs it.
   per OS          listed for an OS when a job of checks.yml at HEAD runs on that OS and names it (see os_runs);
                   skipped on each other OS, and on both with "no CI job runs it" when no Windows or macOS job names it
 An unreadable diff (no BASE_SHA, git fails) or a checks.yml it cannot read exits 1 and writes no output
 (decision ci-unknown-is-red). A checks.yml it cannot read is a runs-on it cannot place, no jobs, a tab indent, a
 flow-style step (`- {`), a one-line `steps: [...]`, a `defaults:` block, or a run line that names a test after anything but
-an interpreter (`FOO=x node t`, `cd a && node t`) or after a chain (`&&`, `;`, `|` outside quotes: `node a.mjs && node t`).
-The exit names the line. A trailing backslash joins a line to the next. A step with `shell: powershell` or `pwsh` is read
+an interpreter (`cd a && node t`; `FOO=x node t` too, except on a Linux job, see below) or after a chain (`&&`, `;`, `|` outside quotes: `node a.mjs && node t`).
+The exit names the line. A Linux job's line may lead with `VAR=value` words before its interpreter: the leg skips that test
+with a reason, and a line with no interpreter after the words still exits 1. A trailing backslash joins a line to the next. A step with `shell: powershell` or `pwsh` is read
 with each backslash as a slash, and a trailing backtick joins its line to the next.
 """
 import ast
@@ -62,10 +74,8 @@ TEST_PATTERNS = ("*.test.mjs", "*.test.js", "test_*.mjs", "test_*.py", "test_*.s
 # The workflow whose jobs decide each OS's list. It is read from the HEAD commit, so a lane that moves a test between
 # jobs is judged by its own checks.yml.
 CI_PATH = ".github/workflows/checks.yml"
-# runs-on prefix -> the OS word the lists and log lines use. A Linux runner runs nothing here. Any other runner is
-# unknown, and exits 1.
-OS_RUNNERS = {"windows-": "windows", "macos-": "macos"}
-LINUX_RUNNERS = ("ubuntu-",)
+# runs-on prefix -> the OS word the lists and log lines use. Any other runner is unknown, and exits 1.
+OS_RUNNERS = {"windows-": "windows", "macos-": "macos", "ubuntu-": "linux"}
 # The runner scripts a run text may name in place of a test path, with the tests each phase runs and the command that
 # script runs each with (script -> {argument: ((glob, cmd), ...)}; "" is no argument). Read from
 # .github/scripts/mod-tests.sh: phase_mods runs `node <f>` on every *.test.mjs, *.test.js and check.mjs under mods/, and
@@ -79,13 +89,20 @@ RUNNER_SCRIPTS = {
     ".github/scripts/mod-tests.sh": {"mods": MODS_TESTS, "skill": SKILL_TESTS, "": MODS_TESTS + SKILL_TESTS},
 }
 
+# A draft that touches one of GUARD_TRIGGERS (ruling 106a of decision draft-until-reviewed) also runs the whole guard suite on
+# the Linux leg, as GUARD_SHARD_COUNT entries, one per GUARD_SHARD value, the way checks.yml's checks-guard jobs shard it. Windows and macOS
+# keep the HEAVY skip. Any other hooks/ change keeps today's behaviour.
+GUARD_SUITE = "hooks/test_guard.py"
+GUARD_TRIGGERS = ("hooks/guard_core.py", "hooks/guard.py", "hooks/override.py")
+GUARD_SHARD_COUNT = 4
+
 # The suites checks.yml runs in shard jobs or under a step cap of its own (glob -> reason).
 HEAVY = {
-    "hooks/test_guard.py": "heavy: runs in the batch's shard jobs (GUARD_SHARD)",
+    GUARD_SUITE: "heavy: runs in the batch's shard jobs (GUARD_SHARD)",
     "tests/guard/*": "heavy: section files of hooks/test_guard.py, which runs in the batch's shard jobs (GUARD_SHARD)",
     "merge/test_merge.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
     "janitor/test_sweep.py": "heavy: runs in the batch's checks-windows-sweep job",
-    "hooks/test_install_src.sh": "heavy: runs in the batch's shell-macos job under its own step cap",
+    "hooks/test_install_src.sh": "heavy: runs in the batch's shell-macos and shell-macos-2 jobs as two shards, under the hang stop",
 }
 
 # The POSIX-only names a HEAVY suite may use only inside a guard that excludes Windows (module -> attribute names).
@@ -99,9 +116,21 @@ NEEDS_SETUP = {
     "*/tests/page.test.mjs": "needs Playwright and Chromium; runs in checks-shoot (roadmap) or checks-waiting-page (waiting page) on Linux only",
     "skills/waiting-page/tests/test_check_designs.mjs": "needs Playwright and Chromium; runs in checks-waiting-page on Linux only",
     "lint/test_shoot.mjs": "needs Playwright and Chromium; runs in checks-shoot on Linux only",
-    "lint/test_ios_ship.sh": "needs macOS tooling (bin/ios-ship); runs in shell-macos only",
-    "lint/test_sim_test.sh": "needs macOS tooling (bin/sim-test); runs in shell-macos only",
+    "lint/test_ios_ship.sh": "needs macOS tooling (bin/ios-ship); runs in shell-macos and shell-macos-2 only",
+    "lint/test_sim_test.sh": "fakes every macOS tool but runs long; runs in the checks-rest job (shell_macos flag) on a pull request, and in shell-macos and shell-macos-2",
 }
+
+# Suites a Linux job of checks.yml runs after setup the draft Linux leg does not do (glob -> reason). The leg skips them on Linux only.
+LINUX_NEEDS_SETUP = {
+    "actions/code-check/test_action.py": "needs the pinned tools its checks job installs (pipx pins, npm ci of the code-check tools), which the draft Linux leg does not",
+    "hooks/test_mutate_replay.py": "needs `npm ci` (typescript), which its checks job runs and the draft Linux leg runs only for skills/plain-english-map files",
+    "hooks/test_mutate_js.py": "needs `npm ci` (typescript), which its checks job runs and the draft Linux leg runs only for skills/plain-english-map files",
+    "lint/test_zero_case_runs.py": "needs tsc on PATH, which its checks job sets up and the draft Linux leg does not",
+    "lint/test_check_comment_narration.py": "needs tsc on PATH, which its checks job sets up and the draft Linux leg does not",
+    "lint/test_retired_names.py": "needs the full git history (its exemption reads an old store commit); its checks job checks out fetch-depth 0 and the draft Linux leg fetch-depth 50",
+}
+# The reason for a Linux job line that leads with `VAR=value` words (the leg would run the interpreter without them).
+LINUX_ENV_PREFIX_WHY = "needs the setup its Linux job gives the line ({words}), which the draft Linux leg does not"
 
 # R61 part 4: the macOS leg of a lane runs a test only when its subject is macOS. A shared suite (one that runs the same on every
 # OS) proves nothing more on a lane push, and the batch's macOS run covers it. A hooks test is shared by default (MACOS_SHARED,
@@ -380,6 +409,74 @@ def added_lines(base, path):
     return added
 
 
+def deleted_points(base, path):
+    """The set of line numbers in the new `path` after which the change from `base` to HEAD only deletes lines (a `+c,0` hunk). In a
+    zero-context diff `c` is the line before the deletion, and 0 means the top of the file, which maps to line 1."""
+    points = set()
+    for start in re.findall(r"^@@ -\S+ \+(\d+),0 @@", git("diff", "-U0", "--no-renames", f"{base}...HEAD", "--", path), re.MULTILINE):
+        points.add(max(int(start), 1))
+    return points
+
+
+def deleted_old_lines(base, path):
+    """The set of line numbers in the OLD `path` (at the merge base of `base` and HEAD) that the change deletes or rewrites, from the
+    `-a,b` side of each zero-context hunk. Where a deletion lands in the new file depends on how git aligns the hunk, so the old side
+    is the exact record of what was removed."""
+    lines = set()
+    for start, count in re.findall(r"^@@ -(\d+)(?:,(\d+))? \+\S+ @@", git("diff", "-U0", "--no-renames", f"{base}...HEAD", "--", path),
+                                   re.MULTILINE):
+        lines.update(range(int(start), int(start) + (1 if count == "" else int(count))))
+    return lines
+
+
+def old_side_classes(reach, base, path, source):
+    """The test classes the lines the change deletes reach, read on the old file at the merge base: the names `reach` gives for the
+    old text that still exist as classes in the new `source`, as the new-side closure of those names (their new spans passed as
+    changed lines), so a subclass added or kept in the new file is reached too. The old names are not listed themselves: only
+    `reach` on the new file lists a class, so a class that lost its last test method has no unit. An old file that cannot be read or parsed (a new
+    file, say) gives no classes: the caller's `deleted_points` mapping is the fallback."""
+    r = subprocess.run(["git", "merge-base", base, "HEAD"], capture_output=True)
+    if r.returncode:
+        return set()
+    old = subprocess.run(["git", "show", f"{r.stdout.decode().strip()}:{path}"], capture_output=True)
+    if old.returncode:
+        return set()
+    try:
+        gone = deleted_old_lines(base, path)
+        kept_names = reach(old.stdout.decode("utf-8"), gone)
+        tree = ast.parse(source)
+    except (ValueError, SyntaxError):
+        return set()
+    spans = set()
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name in kept_names:
+            first = min([node.lineno] + [d.lineno for d in node.decorator_list])
+            spans.update(range(first, (node.end_lineno or node.lineno) + 1))
+    return reach(source, spans)
+
+
+# The one HEAVY suite whose touched classes the Linux leg runs, one unit `<path>::<Class>` each (reached_test_classes in the home).
+# Windows and macOS keep its HEAVY skip.
+CLASS_UNIT_SUITE = "merge/test_merge.py"
+UNIT_SEP = "::"
+
+
+def reached_units(test, base):
+    """(units, offences) for the touched suite `test`: `test::Class` for each class that the lines the change from `base` adds reach.
+    A file that cannot be read or parsed, or a home with no `reached_test_classes`, gives no units and one offence line: an unread
+    diff is red (the caller exits 1 on any offence), never an empty list."""
+    reach = getattr(home(), "reached_test_classes", None)
+    if reach is None:
+        return [], [f"{test}:1: hooks/mutate_guard.py has no reached_test_classes, so the classes the change reaches are unknown"]
+    try:
+        with open(test, "rb") as f:
+            source = f.read().decode("utf-8")
+        classes = reach(source, added_lines(base, test) | deleted_points(base, test)) | old_side_classes(reach, base, test, source)
+    except (OSError, ValueError, SyntaxError) as e:
+        return [], [f"{test}:1: cannot read which classes the change reaches ({e})"]
+    return [f"{test}{UNIT_SEP}{name}" for name in sorted(classes)], []
+
+
 def heavy_offences(test, base):
     """posix_offences() of the touched HEAVY .py suite `test`, read from the checkout, for the lines the change from `base` adds.
     An unreadable file is an offence."""
@@ -390,18 +487,16 @@ def heavy_offences(test, base):
         return [f"{test}:1: cannot read this heavy suite, so its POSIX-only calls are unread ({e})"]
 
 
-# {(root, test): (stat key, module names)}, kept while the file's size and mtime hold. A run asks about each tracked test once per
-# touched .py path, and this parses it once.
-_IMPORTS = {}
-
-# The scanner for "which module does this test load by a loader call" has one home, hooks/mutate_guard.py (`_load_profile`: import_module,
-# __import__, spec_from_file_location, SourceFileLoader, run_path, constants, joins, `or` and if-else defaults, parameters). It is
-# stdlib-only, so this script loads it by path from the checkout it sits in.
+# The selection of suites that read or load a path has one home, hooks/mutate_guard.py: `suites_for_paths` (the scan `--lint-suites`
+# runs for `bin/ci-job --lint`: imports, loader calls, path reads, glob reads and calls through an import)
+# and `scope_readers` (the suites that read the scope script, picked for each added file). It is stdlib-only, so this script
+# loads it by path from the checkout it sits in. This script adds no matcher of its own for them. It passes no `chain`: the chain a loaded
+# module imports selects 144 suites for a guard_core.py change, against 18 without it.
 _HOME = None
 
 
-def load_profile(source):
-    """`_load_profile` of hooks/mutate_guard.py for `source`: (import stems, loader basenames, read basenames)."""
+def home():
+    """The hooks/mutate_guard.py module, loaded once by path."""
     global _HOME
     if _HOME is None:
         hooks = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hooks")
@@ -409,60 +504,71 @@ def load_profile(source):
         spec = importlib.util.spec_from_file_location("mutate_guard_home", os.path.join(hooks, "mutate_guard.py"))
         _HOME = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(_HOME)
-    return _HOME._load_profile(source)
+    return _HOME
 
 
-def loaded_modules(source):
-    """The module names the test text `source` loads by a loader call or an import by name: a loader path that ends in x.py names x."""
-    stems, loads, _reads = load_profile(source)
-    return set(stems) | {base[:-3] for base in loads if base.endswith(".py")}
+def load_profile(source):
+    """`_load_profile` of hooks/mutate_guard.py for `source`: (import stems, loader basenames, read basenames)."""
+    return home()._load_profile(source)
 
 
-def imported_modules(test, root):
-    """The top-level module names the Python test `test` imports, or None when it cannot be read or parsed. `import a.b` names a,
-    `from a import b` names a, and `from . import a` names a. A loader call names its module too: `import_module("a.b")` names a,
-    and `spec_from_file_location(name, path)` names the stem of a .py path. The parser sees every import in the file, a lazy one
-    inside a function included, and no name in a comment or a string."""
-    full = os.path.join(root, *test.split("/"))
-    try:
-        info = os.stat(full)
-        key = (info.st_size, info.st_mtime_ns)
-        cached = _IMPORTS.get((root, test))
-        if cached and cached[0] == key:
-            return cached[1]
-        with open(full, "rb") as f:
-            raw = f.read()
-        tree = ast.parse(raw, filename=test)
-    except (OSError, SyntaxError, ValueError):
-        return None
-    names = loaded_modules(raw.decode("utf-8", errors="replace"))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names.update(alias.name.partition(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            if node.module:
-                names.add(node.module.partition(".")[0])
-            elif node.level:
-                names.update(alias.name.partition(".")[0] for alias in node.names)
-    _IMPORTS[(root, test)] = (key, frozenset(names))
-    return _IMPORTS[(root, test)][1]
+class in_root:
+    """Run the home's selectors with `root` as the working folder: they open each tracked path from there. A root of "." changes nothing."""
+
+    def __init__(self, root):
+        self.root = root
+        self.before = None
+
+    def __enter__(self):
+        if os.path.abspath(self.root) != os.getcwd():
+            self.before = os.getcwd()
+            os.chdir(self.root)
+
+    def __exit__(self, *exc):
+        if self.before is not None:
+            os.chdir(self.before)
 
 
-def importers(module, tracked, root):
-    """The tracked Python tests, in any folder, that import the module named `module`. A test whose imports cannot be read is
-    listed: a test the selector cannot read must not read as a test that does not import it."""
+# {(root, test): (stat key, parses)}, kept while the file's size and mtime hold.
+_PARSES = {}
+
+
+def unreadable_tests(tracked, root):
+    """The tracked Python tests that cannot be read or parsed. The home reads such a test as one with no import and no read, so it
+    lists none of them: unknown is not skip, so a change to a Python file lists each one."""
     found = set()
     for t in tracked:
-        if t.endswith(".py") and is_test(t):
-            names = imported_modules(t, root)
-            if names is None or module in names:
-                found.add(t)
+        if not (t.endswith(".py") and is_test(t)):
+            continue
+        full = os.path.join(root, *t.split("/"))
+        try:
+            info = os.stat(full)
+            key = (info.st_size, info.st_mtime_ns)
+            cached = _PARSES.get((root, t))
+            if cached and cached[0] == key:
+                parses = cached[1]
+            else:
+                with open(full, "rb") as f:
+                    ast.parse(f.read(), filename=t)
+                parses = True
+        except (OSError, SyntaxError, ValueError):
+            parses = False
+        else:
+            _PARSES[(root, t)] = (key, parses)
+        if not parses:
+            found.add(t)
     return found
 
 
-def candidates(path, tracked, root="."):
+def added_candidates(tracked, root=".", cache=None):
+    """The suites a diff that adds a file selects: each one that reads the scope script, which lists every file (`scope_readers`)."""
+    with in_root(root):
+        return home().scope_readers(tracked, os.curdir, {} if cache is None else cache)
+
+
+def candidates(path, tracked, root=".", cache=None):
     """The test files `path` selects, from the tracked paths at HEAD. `root` is the checkout the tracked paths sit in: the selector
-    reads each test's imports there, not in the current folder."""
+    reads each test there, not in the current folder. `cache` (optional) is the home's profile cache, shared across paths."""
     # A file that a HEAVY glob names is selected even when its name is no test name (a section file), so the log skips it with its reason.
     if is_test(path) or reason(path, HEAVY):
         return {path}
@@ -470,9 +576,10 @@ def candidates(path, tracked, root="."):
     directory, _, name = path.rpartition("/")
     prefix = directory + "/" if directory else ""
     stem, dot, ext = name.rpartition(".")
+    with in_root(root):
+        found |= home().suites_for_paths([path], tracked, union=True, cache={} if cache is None else cache)
     if dot and ext == "py":
-        found.add(f"{prefix}test_{stem}.py")
-        found |= importers(stem, tracked, root)
+        found |= unreadable_tests(tracked, root)
     elif dot and ext == "sh":
         found.add(f"{prefix}test_{stem}.sh")
         found.add(f"{prefix}{stem}.test.sh")
@@ -613,8 +720,6 @@ def os_of(job, runner):
     for prefix, word in OS_RUNNERS.items():
         if runner.startswith(prefix):
             return word
-    if runner.startswith(LINUX_RUNNERS):
-        return None
     fail(f"{CI_PATH} job {job} runs on {runner!r}, a runner this cannot place on an OS")
 
 
@@ -651,12 +756,18 @@ def chain_before(prefix):
     return None
 
 
-def line_command(start, text, match, join):
+ENV_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=\S*")
+
+
+def line_command(start, text, match, join, env_ok=False):
     """The command the run line that names the path `match` found starts with: a word of INTERPRETERS, or `node --test`
     for node's test runner. `start` is the line number of text's first line. The line is the logical line, so a
     trailing `join` (a backslash, or a backtick in a powershell step) joins the next line. Anything else before the
     interpreter (an env prefix, `cd a &&`, `if`, the path itself), or a chain between the interpreter and the path,
-    exits 1 naming the line: the run could not be reproduced from its command word alone."""
+    exits 1 naming the line: the run could not be reproduced from its command word alone.
+    Returns (command, env words). `env_ok` (a Linux job's lines, whose shell reads `VAR=value command`): leading `VAR=value`
+    words are read past and returned, and the command is the interpreter after them. A line with no interpreter after them
+    still exits 1. The leg would run the interpreter without those variables, so a caller skips a test whose words are not empty."""
     rows = text.split("\n")
     index = text.count("\n", 0, match.start())
     first = index
@@ -669,11 +780,15 @@ def line_command(start, text, match, join):
     if chain:
         fail(f"{CI_PATH} line {start + first} names a test after a chain ({chain!r}), so its command cannot be read from "
              f"the line's first word: {' '.join(words)!r}")
+    env = []
+    if env_ok:
+        while words and ENV_ASSIGNMENT.fullmatch(words[0]):
+            env.append(words.pop(0))
     interpreter = interpreter_word(words[0]) if words else None
     if interpreter is None:
         fail(f"{CI_PATH} line {start + first} names a test after {words[0] if words else 'nothing'!r}, not an interpreter "
              f"({', '.join(INTERPRETERS)}), so its command cannot be read: {' '.join(words)!r}")
-    return "node --test" if interpreter == "node" and words[1:2] == ["--test"] else interpreter
+    return ("node --test" if interpreter == "node" and words[1:2] == ["--test"] else interpreter), env
 
 
 def script_globs(text):
@@ -690,42 +805,68 @@ def script_globs(text):
 
 
 def os_runs():
-    """{OS word: [(line, run text, line join)]} for the Windows and macOS jobs of checks.yml at HEAD."""
+    """{OS word: [(line, run text, line join)]} for the Windows, macOS and Linux jobs of checks.yml at HEAD."""
     texts = {word: [] for word in OS_RUNNERS.values()}
     for job, (runner, runs) in ci_jobs(git("show", f"HEAD:{CI_PATH}")).items():
-        word = os_of(job, runner)
-        if word:
-            texts[word].extend(runs)
+        texts[os_of(job, runner)].extend(runs)
     return texts
 
 
-def command_for(test, runs):
-    """The command a run text of `runs` runs `test` with: the interpreter its run line starts with, or the command of
-    the runner script whose globs cover it. None when no run text names it. `runs` is [(line, run text, line join)]."""
+def command_for(test, runs, env_ok=False):
+    """(command, env words) a run text of `runs` runs `test` with: the interpreter its run line starts with, or the command of
+    the runner script whose globs cover it. (None, []) when no run text names it. `runs` is [(line, run text, line join)]."""
     for start, text, join in runs:
         found = name_match(text, test)
         if found:
-            return line_command(start, text, found, join)
+            return line_command(start, text, found, join, env_ok)
         for glob, cmd in script_globs(text):
             if fnmatch.fnmatchcase(test, glob):
-                return cmd
-    return None
+                return cmd, []
+    return None, []
+
+
+# The draft run's Linux leg runs its pick in this many shards, one job each. Suite i of the pick, sorted by path, goes to shard i mod
+# LINUX_SHARDS: the split reads only the pick, so no list of suite times can go stale. One leg ran about 70 min against the run job's
+# 60-min cap (decision ci-job-caps); raise this when a shard nears the cap, with the measured shard times in that change. Two shards
+# were not enough: run 47372062971 lost shard 2 of 2 at the cap with 43 of 45 files passed in 57.6 min, while shard 1 took 40 min. Shard 2
+# held hooks/test_mutate_ci.py (1058 s), hooks/test_refresh_whole.py (573 s) and hooks/test_checks_never_raise.py (456 s).
+LINUX_SHARDS = 3
+
+
+def linux_entries(files, commands):
+    """The matrix entries of the Linux leg: one per non-empty shard of `files`, each with its own `commands` map. A shard's name carries
+    the ubuntu token the merge tool's DRAFT_TEST_JOB reads, and its place among the shards that run."""
+    ordered = sorted(files)
+    shards = [shard for shard in (ordered[i::LINUX_SHARDS] for i in range(LINUX_SHARDS)) if shard]
+    return [{"os": "ubuntu-latest", "name": f"ubuntu-latest, shard {n} of {len(shards)}", "files": json.dumps(shard),
+             "commands": json.dumps({f: commands[f] for f in shard})}
+            for n, shard in enumerate(shards, 1)]
+
+
+def guard_entries(command):
+    """The matrix entries of the whole guard suite on Linux: one per GUARD_SHARD value, each with the shard's env as JSON text. The
+    name carries the ubuntu token the merge tool's DRAFT_TEST_JOB reads."""
+    return [{"os": "ubuntu-latest", "name": f"ubuntu-latest, guard shard {k} of {GUARD_SHARD_COUNT}", "files": json.dumps([GUARD_SUITE]),
+             "commands": json.dumps({GUARD_SUITE: command}), "env": json.dumps({"GUARD_SHARD": f"{k}/{GUARD_SHARD_COUNT}"})}
+            for k in range(1, GUARD_SHARD_COUNT + 1)]
 
 
 def flag(listed):
     return "true" if listed else "false"
 
 
-def write_outputs(windows, macos, cmds):
-    """`cmds` is {OS word: {test: command}}."""
+def write_outputs(windows, macos, cmds, linux=(), extra=()):
+    """`cmds` is {OS word: {test: command}}; a Linux list or command map left out is empty. `extra` is more Linux matrix entries."""
     files = sorted(set(windows) | set(macos))
     matrix = [{"os": name, "files": json.dumps(sorted(listed))}
               for name, listed in (("windows-latest", windows), ("macos-latest", macos)) if listed]
+    matrix += linux_entries(linux, cmds.get("linux", {})) + list(extra)
     lines = (f"files={json.dumps(files)}\nany={flag(files)}\n"
              f"files_windows={json.dumps(windows)}\nany_windows={flag(windows)}\n"
              f"files_macos={json.dumps(macos)}\nany_macos={flag(macos)}\n"
              f"matrix={json.dumps({'include': matrix})}\n"
-             f"commands_windows={json.dumps(cmds['windows'])}\ncommands_macos={json.dumps(cmds['macos'])}\n")
+             f"commands_windows={json.dumps(cmds['windows'])}\ncommands_macos={json.dumps(cmds['macos'])}\n"
+             f"commands_linux={json.dumps(cmds.get('linux', {}))}\n")
     target = os.environ.get("GITHUB_OUTPUT")
     if target:
         with open(target, "a", encoding="utf-8", newline="\n") as f:
@@ -738,39 +879,66 @@ def main():
     base = os.environ.get("BASE_SHA", "").strip()
     if not base:
         fail("BASE_SHA is not set: the diff is unknown, so no test list can be trusted")
-    touched = git("diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD").split("\0")
+    fields = git("diff", "--name-status", "--no-renames", "-z", f"{base}...HEAD").split("\0")  # status, path, status, path, ...
+    status = {fields[i + 1]: fields[i] for i in range(0, len(fields) - 1, 2) if fields[i + 1]}
     tracked = set(git("ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0")) - {""}
-    touched = sorted(p for p in touched if p and p in tracked)
+    touched = sorted(p for p in status if p in tracked)
     selected = set()
+    cache = {}  # one profile of each tracked file, for every path and for the added-file read
     for path in touched:
-        found = sorted(candidates(path, tracked))
+        found = sorted(candidates(path, tracked, cache=cache))
         print(f"touched {path} -> {', '.join(found) if found else 'no test file maps to it'}")
+        selected |= set(found)
+    added = [path for path in touched if status[path] == "A"]
+    if added:
+        found = sorted(added_candidates(tracked, cache=cache))
+        print(f"added {', '.join(added)} -> {', '.join(found) if found else 'no test file reads the scope script'}")
         selected |= set(found)
     texts = os_runs()
     lists = {word: [] for word in texts}
     cmds = {word: {} for word in texts}
-    labels = {"windows": "Windows", "macos": "macOS"}
+    labels = {"windows": "Windows", "macos": "macOS", "linux": "Linux"}
     offences = []
+    linux_skips = {}  # test -> why the Linux leg skips a test its checks.yml job runs
     for test in sorted(selected):
         why = reason(test, HEAVY) or reason(test, NEEDS_SETUP)
         if reason(test, HEAVY) and test.endswith(".py") and test in touched:
             offences += heavy_offences(test, base)
         if why:
             print(f"skip {test}: {why}")
+            if test == CLASS_UNIT_SUITE and test in touched:
+                cmd, env = command_for(test, texts["linux"], env_ok=True)
+                if cmd is None or env:
+                    print(f"skip {test} on Linux: no Linux job of {CI_PATH} runs it as a plain {' '.join(INTERPRETERS)} line")
+                units, problems = reached_units(test, base) if cmd is not None and not env else ([], [])
+                offences += problems
+                for unit in units:
+                    cmds["linux"][unit] = cmd
+                    lists["linux"].append(unit)
+                    print(f"run {unit} on linux")
             continue
         for word in texts:
-            cmd = command_for(test, texts[word])
-            if cmd is not None:
-                cmds[word][test] = cmd
+            cmd, env = command_for(test, texts[word], env_ok=word == "linux")
+            if cmd is None:
+                continue
+            if word == "linux" and (env or reason(test, LINUX_NEEDS_SETUP)):
+                linux_skips[test] = LINUX_ENV_PREFIX_WHY.format(words=" ".join(env)) if env else reason(test, LINUX_NEEDS_SETUP)
+                continue
+            cmds[word][test] = cmd
         on = [word for word in texts if word in cmds and test in cmds[word]]
+        if not on and test in linux_skips:
+            print(f"skip {test} on Linux: {linux_skips[test]}; the full checks job runs it")
+            continue
         if not on:
-            print(f"skip {test} on {' and '.join(texts)}: no CI job runs it on Windows or macOS ({CI_PATH})")
+            print(f"skip {test} on {' and '.join(texts)}: no CI job runs it on Windows, macOS or Linux ({CI_PATH})")
             continue
         shared = shared_on_macos(test)
         listed = [word for word in on if word != "macos" or not shared]
         for word in texts:
             if word in listed:
                 lists[word].append(test)
+            elif word == "linux" and test in linux_skips:
+                print(f"skip {test} on Linux: {linux_skips[test]}; the full checks job runs it")
             elif word in on:
                 del cmds[word][test]
                 print(f"skip {test} on {word}: not a macOS subject ({shared}), so a lane's macOS leg leaves it to the batch's macOS run")
@@ -778,11 +946,20 @@ def main():
                 print(f"skip {test} on {word}: {CI_PATH} runs it on no {labels[word]} job")
         if listed:
             print(f"run {test} on {' and '.join(listed)}")
+    guard = []
+    changed = [path for path in GUARD_TRIGGERS if path in touched]
+    if changed:
+        cmd, env = command_for(GUARD_SUITE, texts["linux"], env_ok=True)
+        if cmd is None or env:
+            print(f"skip {GUARD_SUITE} on Linux: no Linux job of {CI_PATH} runs it as a plain {' '.join(INTERPRETERS)} line")
+        else:
+            guard = guard_entries(cmd)
+            print(f"run {GUARD_SUITE} on linux in {len(guard)} guard shards: the change touches {', '.join(changed)}")
     if offences:
         for line in offences:
             print(f"touched-tests: {line}", file=sys.stderr)
         sys.exit(1)
-    write_outputs(lists["windows"], lists["macos"], cmds)
+    write_outputs(lists["windows"], lists["macos"], cmds, lists["linux"], guard)
 
 
 if __name__ == "__main__":

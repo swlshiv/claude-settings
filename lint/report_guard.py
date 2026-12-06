@@ -187,6 +187,7 @@ import json
 import os
 import re
 import sys
+import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
@@ -195,6 +196,7 @@ from _transcript import (  # noqa: E402
     read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
 import layout  # noqa: E402
 import _clause  # noqa: E402
+import search_claims  # noqa: E402  the Sheet check parser and search matcher (one home)
 
 HOOKS_DIR = os.path.join(HERE, "..", "hooks")
 _STAMP = re.compile(rb'^INSTALL_ID = "([^"]+)"', re.MULTILINE)
@@ -3417,7 +3419,7 @@ REVIEW_HISTORY_RE = re.compile(
 REVIEW_CLAUSE_SPLIT_RE = re.compile(r"[,;]|--")
 REVIEW_PR_RE = re.compile(r"(?<![\w&])#(\d+)\b|\bPRs?\s*#?(\d+)\b|/pull/(\d+)\b", re.I)
 REVIEW_READ_TIMEOUT = 30  # seconds for one gh read
-REVIEW_CHECK_BUDGET = 70  # seconds for the whole review check of one reply, under the Stop hook's 80 s timeout (settings.json); the question and relay checks run outside this budget
+REVIEW_CHECK_BUDGET = 70  # seconds for the whole review check of one reply, under the Stop hook's timeout, the command-hook-timeout row (settings.json); the question and relay checks run outside this budget
 REVIEW_NO_PR = (
     "Review-record guard: a line of this reply claims a review PASS but names no pull request. Name it as #<n> on that "
     "line, and give it a review record for its live head (`merge <pr> --review-record ...`, then post the record on the PR)."
@@ -3478,7 +3480,9 @@ def _gh_json(args, cwd, end):
     """The parsed JSON of one `gh api` read, or raises: a failed or unparseable read is never an answer. The read ends at REVIEW_READ_TIMEOUT or
     at `end`, the end of the whole check's budget, whichever is first."""
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
-    run = _nowindow.run(["gh", "api", *args], cwd=cwd or None, capture_output=True, text=True,
+    # By full path, as merge/merge.py's sh() starts it: Windows CreateProcess reads no PATHEXT, so a bare `gh` skips a gh.cmd shim ahead on PATH.
+    # Every argument here is a fixed REST route or flag (a PR number is an int), so a .cmd start through cmd.exe meets no & | < > ^ %.
+    run = _nowindow.run([_nowindow.resolve_program("gh"), "api", *args], cwd=cwd or None, capture_output=True, text=True,
                         timeout=min(REVIEW_READ_TIMEOUT, _time_left(end)))
     if run.returncode:
         raise RuntimeError("gh api exited %d" % run.returncode)
@@ -3654,8 +3658,8 @@ def write_marker(hook, idx, kind=""):
 # A relayed question (spec past-rulings): a coordinator puts a lane's question in its reply, under Input Needed or as
 # a prose line that ends in `?`, so neither check in hooks/call_judge.py sees it. This Stop hook checks it, SYNC, with
 # the same candidates and the same item 8 as the question judge, and one more rule: option keys (question-keys).
-# Cost: one git process and one Sonnet call (60 s) on a Stop whose reply asks something; none on any other Stop. A
-# refusal adds one guard.log line.
+# Cost: one git process and one Sonnet call (the row's time left, limits.judge_seconds_left) on a Stop whose reply asks
+# something; none on any other Stop. The call adds one judge-call guard.log line and a refusal one more.
 RELAY_RULE_REASON = owner_line("Past-ruling guard (rule past-ruling)", "%s")
 UNVETTED_REASON = owner_line(
     "Unvetted guard (rule past-ruling)",
@@ -3791,6 +3795,9 @@ def cannot_run(asked, why):
     return "" if question_form.has_unvetted(asked) else UNVETTED_REASON % why
 
 
+HOOK_STARTED = []  # [the hook's time.monotonic reading at the start of main()]: the past-ruling call waits the time left after it
+
+
 def past_ruling_problem(asked, cwd, whole=None, session=None):
     """The refusal text for asked text that a past ruling may decide, or that could not be checked, else ''.
     `whole` is the full text the question sits in (its Based on lines need not end in `?`); `asked` when none.
@@ -3811,9 +3818,12 @@ def past_ruling_problem(asked, cwd, whole=None, session=None):
               "\"item\": 8, \"reason\": \"<the listed id, the ruling's date, and what it decides, one line>\", "
               "\"questions\": [\"<label>\", ...]}."
               + question_form.candidates_block(candidates, unknown, units))
-    verdict, error = decision_watch.invoke_model(prompt, model=call_judge.PAST_RULING_MODEL,
-                                                 timeout=call_judge.PAST_RULING_TIMEOUT,
-                                                 shape=call_judge.OK_SHAPE, effort=None)
+    import limits  # the one home of the judge's time left
+    started = HOOK_STARTED[0] if HOOK_STARTED else time.monotonic()
+    verdict, error = decision_watch.invoke_model(
+        prompt, model=call_judge.PAST_RULING_MODEL,
+        timeout=limits.judge_seconds_left(call_judge.PAST_RULING_MARGIN_ROW, started),
+        shape=call_judge.OK_SHAPE, effort=None, log_as=("Stop", session))
     if error:
         return cannot_run(asked, " ".join(str(error).split()))
     if verdict.get("ok") is not False:
@@ -3831,10 +3841,10 @@ def past_ruling_problem(asked, cwd, whole=None, session=None):
     try:
         # Cost: one appended guard.log line per refusal, no new file and no process. Reader: the guard cull
         # (lint/guard_log_report.py), which weighs the false alarms of rule past-ruling. A log that cannot be
-        # written never turns the refusal into an Unvetted one.
+        # written never turns the refusal into an Unvetted one. The line's matched field holds the model call's durations.
         import guard_core
         guard_core.set_log_session(session)
-        guard_core.record("Stop", "deny", question_form.PAST_RULING_RULE, "")
+        guard_core.record("Stop", "deny", question_form.PAST_RULING_RULE, decision_watch.with_durations(verdict))
     except Exception as exc:
         print("past-ruling log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
     return RELAY_RULE_REASON % text
@@ -3915,6 +3925,7 @@ def rewrite_relay(hook):
 
 
 HOLD_TIER = "triage"
+HOLD_RULE = "session-tiers"  # glossary-ok: the decision's existing id, as HOLD_REASON cites it (its check name must stay a literal); the guard.log line carries it
 HOLD_REASON = owner_line(
     "Triage hold (decision session-tiers)",
     "the newest roadmap build prints stalled step lines for %s, and the reply does not name each one under "
@@ -4004,13 +4015,21 @@ def triage_hold(hook, records, active):
             return ""
         _hooks_on_path()
         from guard_merge import _own_role_proved
-        if not _own_role_proved(hook.get("transcript_path"), HOLD_TIER):  # glossary-ok: HOLD_TIER is the existing name
+        if not _own_role_proved(hook.get("transcript_path"), HOLD_TIER, hook.get("session_id") or "", hook.get("cwd")):  # glossary-ok: HOLD_TIER is the existing name
             return ""
         if active and _names_every(input_needed_section(last_reply(hook)), entries):
             return ""
         import override
-        if override.take(hook.get("session_id"), None, override.now()) in override.LIFTS:
+        if override.take(hook.get("session_id"), None, override.now(), HOLD_RULE) in override.LIFTS:
             return ""
+        # The hold logs its own refusal, as refuse() does, so a bare `override` typed at it binds to this rule and not
+        # to some other recent refusal. Cost: one appended guard.log line per held Stop; reader: override._recent_refusal.
+        try:
+            import guard_core
+            guard_core.set_log_session(hook.get("session_id"))
+            guard_core.record("Stop", "deny", HOLD_RULE, "")
+        except Exception as exc:
+            print("triage hold log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
         return ", ".join(entries)
     except Exception as exc:
         print("triage hold failed open: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
@@ -4047,7 +4066,118 @@ def model_line_problem(hook, records, reply):
     return MODEL_LINE_REASON % (model, " until %s at the latest" % ends_at if ends_at else "", model, why, model)
 
 
+# Search-claim check (decision search-claim-matches-search, rule search-claim-matches-search). Incident, Nov 30: three
+# `Sheet check:` lines went out before any search ran, and a "no merge queue" reached the owner after a search of two files
+# that were not the sheet. A reply line `Sheet check: <words> -> <result>` must rest on a search that ran earlier in the
+# session, whose pattern holds each word and whose path covers the open sheet (lint/search_claims.py). A reply that asks a
+# question and says "no X" of a place (the repo, the sheet, PRs, branches) must carry a Sheet check line that says none, and
+# a none "in any state" of PRs needs a PR search that lists every state.
+SEARCH_CLAIM_CHECK = "Search-claim guard"
+SEARCH_CLAIM_REASON = owner_line(
+    SEARCH_CLAIM_CHECK, "a Sheet check line or a none asked of the owner rests on no search this session over the place it names")
+SEARCH_CLAIM_CUE_RE = search_claims.CUE_RE  # the cheap first test: no match, no further read
+_SEARCH_NONE_VERBS = (r"(?:has|have|had|holds?|contains?|names?|lists?|mentions?|shows?|adds?|exists?|matche?s?|plans?|"
+                      r"builds?|defines?|records?|finds?|found|" + _clause.EXISTENTIAL_PATTERN + r")")
+SEARCH_NONE_RE = re.compile(
+    r"\b" + _SEARCH_NONE_VERBS + r"\s+(?:no|none)\b|^\W*(?:no|none)\b[^.!?\n]*?\b" + _SEARCH_NONE_VERBS + r"\b"
+    r"|\bnone\s+(?:found|exists?)\b", re.I)
+SEARCH_PLACE_RE = re.compile(
+    r"\b(?:sheet|ledger|repo|repository|PRs?|pull\s+requests?|branch(?:es)?)\b|\b(?:on|in|at|of|from)\s+(?:origin/)?main\b",
+    re.I)
+# A none arms the Sheet check demand only when it names the open sheet, the ledger or open work, or says "the repo has no".
+# A none of a branch or a PR beside a question is no claim about the sheet.
+SEARCH_ARM_RE = re.compile(
+    r"\b(?:open\s+sheet|the\s+sheet|ledger|open\s+work)\b|\bthe\s+repo(?:sitory)?\s+(?:has|have|had)\s+no\b", re.I)
+SEARCH_EVERY_STATE_RE =re.compile(r"\b(?:any|every|all)\s+states?\b", re.I)
+SEARCH_PR_RE = re.compile(r"\b(?:PRs?|pull\s+requests?)\b", re.I)
+SEARCH_NEGATED_RE = re.compile(r"\bnot\b|n['’]t\b|\bnever\b|\bcannot\b", re.I)
+SEARCH_LISTED_MAX = 5  # most lines one refusal lists
+
+
+def _search_reply_index(records):
+    """The index of the last main-session record that holds reply text, else the record count: a search counts only when
+    its call comes before it."""
+    for i in range(len(records) - 1, -1, -1):
+        rec = records[i]
+        content = (rec.get("message") or {}).get("content")
+        if (rec.get("type") == "assistant" and not rec.get("isSidechain") and isinstance(content, list)
+                and any(isinstance(b, dict) and b.get("type") == "text" and b.get("text") for b in content)):
+            return i
+    return len(records)
+
+
+def _none_sentences(rows):
+    """The sentences of `rows` (the reply's own prose) that say none of a place, outside quotes and code, and that no
+    negation, modal or condition shapes. A Sheet check line is the form itself and is skipped."""
+    found = []
+    for body in rows:
+        if search_claims.SHEET_LINE_RE.match(body):
+            continue
+        for sentence in SENTENCE_SPLIT_RE.split(body):
+            plain = QUOTED_RE.sub(" ", CODE_SPAN.sub(" ", sentence))
+            if (not sentence.rstrip("*_)\"' ").endswith("?") and SEARCH_NONE_RE.search(plain)
+                    and SEARCH_PLACE_RE.search(plain) and not SEARCH_NEGATED_RE.search(plain)
+                    and not ANSWERED_MODAL_RE.search(plain) and not ANSWERED_CONDITION_RE.search(plain)):
+                found.append(sentence.strip())
+    return found
+
+
+def search_claim_rows(text):
+    """The rows of `text` that make a claim: its own prose, outside fences and blockquotes with no report label. The one
+    row reader of the Sheet check line, for the Stop check below and for the send-time check (hooks/guard_search_claim.py)."""
+    return [body for body, ok in _read_quote(_prose_rows(text, questions=True)) if ok]
+
+
+BOX_LABEL_RE = re.compile(r"^\s*[A-Z][A-Za-z ]{0,24}(?:\([a-z ]+\))?:\s+")  # `Problem (risk): ` opens a line of a question box
+
+
+def armed_none_sentences(rows, labelled=False):
+    """The sentences of `rows` that say none of the open sheet, the ledger, open work or "the repo has no" (SEARCH_ARM_RE):
+    the nones that demand a Sheet check line. `labelled`: each row of a question box opens with a label (`Problem (risk):`)
+    that is cut first, so the sentence under it reads as a sentence. A Sheet check line keeps its label, being the form."""
+    if labelled:
+        rows = [row if search_claims.SHEET_LINE_RE.match(row) else BOX_LABEL_RE.sub("", row, count=1) for row in rows]
+    return [s for s in _none_sentences(rows) if SEARCH_ARM_RE.search(s)]
+
+
+def search_claim_problem(records, text, path):
+    """The refusal for a reply whose Sheet check line rests on no earlier search that covers the sheet, whose
+    none asked of the owner carries no Sheet check line that says none, or whose none "in any state" of PRs rests on no PR
+    search over every state; else ''. A quoted or fenced row and a blockquote with no report label claim nothing. Cost:
+    one pass over the reply, and over the records in hand for a claim; agent files are read only for a line the session's
+    own searches leave unbacked."""
+    if not SEARCH_CLAIM_CUE_RE.search(text):
+        return ""
+    rows = search_claim_rows(text)
+    claims = [c for c in (search_claims.sheet_check_claim(body) for body in rows) if c]
+    asked = any(QUESTION_MARK_RE.search(QUOTED_RE.sub("", CODE_SPAN.sub(" ", body))) for body in rows)
+    nones = _none_sentences(rows) if asked else []
+    armed = [s for s in nones if SEARCH_ARM_RE.search(s)]
+    every_state = [s for s in nones if SEARCH_EVERY_STATE_RE.search(s) and SEARCH_PR_RE.search(s)]
+    if not claims and not armed and not every_state:
+        return ""
+    found = search_claims.searches(records[:_search_reply_index(records)])
+    unbacked = [c for c in claims if not search_claims.backed(c, found)]
+    if unbacked:
+        found += search_claims.agent_searches(path)
+        unbacked = [c for c in claims if not search_claims.backed(c, found)]
+    bad = [c.line for c in unbacked]
+    if armed and not any(c.none for c in claims):
+        bad.append(armed[0])
+    if every_state and not search_claims.every_state_pr_search(claims, found):
+        bad += [s for s in every_state if s not in bad]
+    return SEARCH_CLAIM_REASON + "".join("\n- " + line for line in bad[:SEARCH_LISTED_MAX]) if bad else ""
+
+
 def main():
+    HOOK_STARTED[:] = [time.monotonic()]
+    try:
+        return _stop_hook()
+    finally:
+        HOOK_STARTED.clear()  # a later call in the same process (a test) counts from its own start
+
+
+def _stop_hook():
     try:
         hook = json.load(sys.stdin)
     except Exception:
@@ -4188,6 +4318,12 @@ def main():
         except Exception as exc:
             print("cannot-claim guard: UNKNOWN, the check did not run (%s), so the claims went unchecked."
                   % type(exc).__name__, file=sys.stderr)
+    search_claim = ""
+    try:
+        search_claim = search_claim_problem(records, text, path)
+    except Exception as exc:  # a read that could not run is UNKNOWN, never a block
+        print("search-claim guard: UNKNOWN, the check did not run (%s), so the claims went unchecked."
+              % type(exc).__name__, file=sys.stderr)
     if last_human_idx is None or not turn_landed(after):
         # An unlanded turn is judged on the question check and the Departs from check alone. An error in
         # either fails open on its own: the Departs from check never drops the question refusal.
@@ -4199,6 +4335,7 @@ def main():
         pick += relay
         pick.append(hand_off)
         pick.append(cannot)
+        pick.append(search_claim)
         pick.append(review)
         pick.append(model_line)
         try:
@@ -4253,6 +4390,8 @@ def main():
         reasons.append(hand_off)
     if cannot:
         reasons.append(cannot)
+    if search_claim:
+        reasons.append(search_claim)
     if review:
         reasons.append(review)
     if model_line:

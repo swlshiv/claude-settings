@@ -1,0 +1,1 @@
+- file-mode-flags-test-file: in file mode, `python3 lint/check_glossary.py actions/stamp/test_stamp.mjs` prints 26 FAIL lines: the path itself, and runStamp and STAMP_ names. CI reads the diff only, so no CI run goes red on them. Seen: 2026-12-04 x1

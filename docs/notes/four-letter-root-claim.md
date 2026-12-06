@@ -1,0 +1,1 @@
+- four-letter-root-claim: `lint/search_claims.py` (~:78) and decision `search-claim-matches-search` (~:33) say every root has four letters or more. That is false for short words: `root("new")` is "new". Seen: 2026-12-03 x1

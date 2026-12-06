@@ -1,0 +1,1 @@
+- merge-practices-pr-uncited: From PR 4285. Line 15 of docs/decisions/merge-practices.md (rule M3) states merge rules. Its sentence on a PASS for another head has no cite. Line 86 of docs/decisions/pr-review-record.md states the page-commit carry rule. Decision `merge-practices` holds the merge rules. Seen: 2026-12-04 x1

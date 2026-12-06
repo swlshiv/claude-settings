@@ -1,0 +1,1 @@
+- merge-rules-one-way-mode-check: On PR 4221's head (read-only merge modes from one constant), the settings.json merge rules are hand-written. The test checks them against MERGE_READ_ONLY_MODES one way only. A mode in the constant with no rule passes silently. The effect is an extra ask, not an allowed act. Seen: 2026-12-03 x1

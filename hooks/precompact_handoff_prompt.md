@@ -46,10 +46,15 @@ that report, and read the rewritten handoff whole once (that is the one re-read 
 the compaction owes none). One agent per compaction, never per Stop
 checkpoint.
 
-After that rewrite, the next Stop checks it. Keep each `#N` and `fb-` id the old handoff held,
-each token the audit lists MISSING, and each job or agent that still runs. A token the audit
-lists DONE or STALE may go. When the size limit leaves no room, summarize text, never drop a
-token.
+After that rewrite, the next Stop checks it. Keep each `#N`, `fb-`, `step:` and `lane:` id the old
+handoff held, each token the audit lists MISSING, and each job or agent that still runs. A token may
+go for three reasons only: the audit lists it DONE or STALE; GitHub shows its pull request merged or
+closed (the guard reads that when you write the handoff); or the owner-feedback inbox marks its `fb-`
+id closed. A token that none of these frees stays, even when the size limit is tight: summarize text
+around it. Name each step as `step:<slug>` and each lane as `lane:<slug>`, each with a description of
+4 or more words or a pointer (a file path, `#N` or `page:N`): the guard refuses a line that holds only
+the id. Each line needs words or a pointer of its own, or a lead-in line directly above it that ends with
+a colon and says what the line lists. For a long list, put the ids on one line with one shared description.
 
 ## 4. Rewrite the whole file
 
@@ -79,8 +84,9 @@ The handoff holds these sections, in this order:
   `assumed`. A premise about starting a lane names the helper `bin/lane-start` and holds no recipe: no
   field list and no tag list, which the helper prints.
 - Where things stand: the branch, the head commit, and the GitHub query for its open PRs and their CI state.
-- Work in flight: agents, workflow runs, and servers. Give each server its pid
-  and its port.
+- Work in flight: agents, workflow runs, lanes, steps and servers. Give each server its pid
+  and its port. Name each step as `step:<slug>` and each lane as `lane:<slug>`, with a description
+  of 4 or more words or a pointer (a file path, `#N` or `page:N`) on the same line.
 - Next steps.
 - Files and commands: the files and commands that matter.
 

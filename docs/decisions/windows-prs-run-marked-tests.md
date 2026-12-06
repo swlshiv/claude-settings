@@ -16,11 +16,11 @@ The owner's words (21:19 CST Nov 24 2026) are "a ready PR runs only Windows-mark
 
 ## What runs now
 
-- A ready pull request starts 7 Windows jobs. It started 20 before this cut. The 7 are `checks-windows`, `pointer-windows`, `checks-windows-guard`, `checks-windows-merge`, `checks-windows-rest`, `checks-windows-rest-2` and `checks-windows-sweep`.
+- A ready pull request starts 8 Windows jobs. It started 20 before this cut. The 8 are `checks-windows`, `pointer-windows`, `checks-windows-guard`, `checks-windows-merge`, `checks-windows-rest`, `checks-windows-rest-2`, `checks-windows-rest-3` and `checks-windows-sweep`.
 - On a ready pull request, base job `checks-windows-guard` runs the step "Guard fixture suite (Windows slice)", with `GUARD_TESTS=windows-slice`. It needs the scope flag `windows_guard`.
 - On a ready pull request, base job `checks-windows-merge` runs the step "Merge tool git-half fixture suite (Windows slice)", with `MERGE_TESTS=windows-slice`. It needs the scope flag `checks_windows_merge`.
 - The slice runs only the tests marked for Windows. On a schedule or a dispatch, those two jobs run their shard 1 step instead: "Guard fixture suite (shard 1 of 5)" and "Merge tool git-half fixture suite (shard 1 of 10)".
-- Six flag-gated Windows jobs run their full suite on a ready pull request when their scope flag is set, that is, when the pull request touches files they test: `pointer-windows`, `checks-windows`, `checks-windows-sweep`, `checks-windows-rest`, `checks-windows-rest-2`, and `checks-windows-merge` for its two launcher steps, "Merge launcher fixture suite" and "Merge launcher fixture suite (merge.cmd)".
+- Seven flag-gated Windows jobs run their full suite on a ready pull request when their scope flag is set, that is, when the pull request touches files they test: `pointer-windows`, `checks-windows`, `checks-windows-sweep`, `checks-windows-rest`, `checks-windows-rest-2`, `checks-windows-rest-3`, and `checks-windows-merge` for its two launcher steps, "Merge launcher fixture suite" and "Merge launcher fixture suite (merge.cmd)".
 - The 13 full shard jobs, `checks-windows-guard-2` to `-5` and `checks-windows-merge-2` to `-10`, run on the daily schedule and on manual dispatch only. They are not in the `needs` of `all-jobs-passed`. `ci-done` still needs them.
 
 ## The cost removed

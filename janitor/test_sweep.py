@@ -83,11 +83,19 @@ def make_repo(where, files, branch="main"):
                   % (where, commit.stderr.strip()))
 
 
-def give_remote(root):
-    """Push main to a bare remote, so a worktree at main's commit counts as fully pushed."""
+def give_remote(root, github=None):
+    """Push main to a bare remote, so a worktree at main's commit counts as fully pushed.
+
+    GITHUB, an (owner, name) pair, makes origin the URL `https://github.com/<owner>/<name>.git`.
+    Git then reaches the bare repository through `url.<bare>.insteadOf`, set in this repository's
+    own config, so no push leaves the machine and the raw `remote.origin.url` still names GitHub."""
     remote = root.rstrip("/\\") + "-origin.git"
     run_vcs(os.path.dirname(remote), "init", "-q", "--bare", remote)
-    run_vcs(root, "remote", "add", "origin", remote)
+    url = remote if github is None else "https://github.com/%s/%s.git" % github
+    run_vcs(root, "remote", "add", "origin", url)
+    if github is not None:
+        mapped = run_vcs(root, "config", "url.%s.insteadOf" % remote, url)
+        require(mapped.returncode == 0, "insteadOf for %r failed: %s" % (url, mapped.stderr.strip()))
     pushed = run_vcs(root, "push", "-q", "origin", "main")
     if pushed.returncode != 0:
         sys.exit("fixture setup failed: push in %r failed: %s" % (root, pushed.stderr.strip()))
@@ -573,12 +581,12 @@ def temp_dead_pid():
     return child.pid
 
 
-def temp_make_link(link, target, junction=False):
-    """A symlink at LINK to the folder TARGET, or with JUNCTION a Windows junction. Returns None on
-    success, else the reason no such link could be made here."""
+def temp_make_link(link, target, junction=False, directory=True):
+    """A symlink at LINK to TARGET, a folder unless DIRECTORY is false, or with JUNCTION a Windows junction (a
+    folder only). Returns None on success, else the reason no such link could be made here."""
     if not junction:
         try:
-            os.symlink(target, link, target_is_directory=True)
+            os.symlink(target, link, target_is_directory=directory)
             return None
         except OSError as exc:
             return "os.symlink failed: %s" % exc
@@ -3342,6 +3350,7 @@ class SameRunBranchCutTests(unittest.TestCase):
 
     def test_a_kept_worktree_keeps_its_branch_held(self):
         root, wt = self._repo("kept", dirty=True)
+        write(os.path.join(wt, ".no-archive"), "")  # a full run archives a dirty tree; this keep holds it
         result = self._sweep(root, True)
         self.assertEqual(self._branch(result)["reason"], "checked-out")
         self.assertTrue(os.path.isdir(wt))
@@ -3351,7 +3360,8 @@ class SameRunBranchCutTests(unittest.TestCase):
         root, wt = self._repo("twice")
         other = os.path.join(ROOT, "cut-twice-wt2")
         run_vcs(root, "worktree", "add", "-q", "--force", other, "lane-cut")
-        write(os.path.join(other, "new.txt"), "dirty\n")  # this one is kept
+        write(os.path.join(other, "new.txt"), "dirty\n")
+        write(os.path.join(other, ".no-archive"), "")  # this one is kept: a full run archives a dirty tree
         result = self._sweep(root, False)
         self.assertEqual(self._branch(result)["reason"], "checked-out")
 
@@ -9885,12 +9895,13 @@ def _aimed_at(path, argv, cwd):
 
 
 class AgentWorktreeReapTests(unittest.TestCase):
-    """The end-of-session sweep (`sweep.py --confirm`, no --attended, as session_end_sweep.py
-    runs it) removes a finished agent's worktree, IN ADDITION to what the unattended rulings
+    """The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the run these
+    cases make) removes a finished agent's worktree, IN ADDITION to what the unattended rulings
     remove (merged and idle 1 hour, or pushed and idle 24 hours, on any path). Those stay: no
     case here forbids one of their removals. The agent rule removes a tree only when ALL hold:
-    its path is `<repo>/.claude/worktrees/agent-*` (a branch or a detached HEAD); it is clean
-    (no uncommitted, no untracked file); no process has a cwd inside it; its last change is 4
+    its path is `<repo>/.claude/worktrees/agent-*` (a branch or a detached HEAD); it is clean, or
+    dirty and archived to `archive/<branch>` first (a full run with no deadline; a `.no-archive`
+    file, a secret or token shape, or another keep holds it); no process has a cwd inside it; its last change is 4
     hours old or more; its HEAD commit is reachable from a remote-tracking ref. The sweep never
     runs code a repository supplies: a `reap:worktrees` script in its package.json is ignored, and
     npm is never run. A read that fails keeps the tree. A tree that should go below is pushed and not merged, which the
@@ -10070,9 +10081,13 @@ class AgentWorktreeReapTests(unittest.TestCase):
         ctl = self.agent("ctl")
         write(os.path.join(dirty, "f.txt"), "edited, not committed\n")
         write(os.path.join(untracked, "scratch.txt"), "new, not added\n")
+        for tree in (dirty, untracked):  # a full run archives a dirty tree; the `.no-archive` keep holds it
+            write(os.path.join(tree, ".no-archive"), "")
         out = self.run_sweep(5)
         self.assertKept(dirty, out)
         self.assertKept(untracked, out)
+        self.assertIn(".no-archive file in the tree root", self.lines_about(out, "agent-d1"))
+        self.assertIn(".no-archive file in the tree root", self.lines_about(out, "agent-d2"))
         self.assertRemoved(ctl, out)
 
     # ---- (e) a process inside
@@ -12028,10 +12043,13 @@ class FastSweepNoRemoteBaseTests(unittest.TestCase):
 # merge's removal. Git collapses a folder whose every file is ignored to one `!! folder/` line, which hides the
 # name inside it. So each folder a case names holds one tracked file (`IGNORED_KEPT_TRACKED`, committed to main),
 # and each name is ignored by an exact pattern. The setup proves git lists each expected `!!` entry before any
-# verdict is read.
+# verdict is read. A folder link whose target lies outside the tree is throwaway whatever its name: the link is only
+# a pointer, and its target is not the tree's to keep. A real folder, and a link whose target lies inside the tree,
+# are judged by name.
 
 THROWAWAY_FILES = ("DerivedData/out.bin", "node_modules/pkg/index.js", "__pycache__/mod.pyc", ".env.local")
-IGNORED_KEPT_TRACKED = {"local/keep.txt": "tracked\n", "build-notes/keep.txt": "tracked\n", ".claude/keep.txt": "tracked\n"}
+IGNORED_KEPT_TRACKED = {"local/keep.txt": "tracked\n", "build-notes/keep.txt": "tracked\n", ".claude/keep.txt": "tracked\n",
+                        "harness/keep.txt": "tracked\n", "shared/images/keep.txt": "tracked\n"}
 # One tree per case: label -> (files the tree holds, the `!!` entries git must list for them). Each entry is also
 # the exact ignore pattern, so the entry text is the one home for both.
 IGNORED_KEPT_TREES = {
@@ -12059,7 +12077,44 @@ IGNORED_KEPT_TREES = {
     "env_cap_local": ({".env.Local": "x\n"}, [".env.Local"]),
     "env_production": ({".env.production": "x\n"}, [".env.production"]),
     "env_dev_local": ({".env.development.local": "x\n"}, [".env.development.local"]),
+    # A folder link, ignored by its exact name with no trailing slash (git reads a link as a file, so `node_modules/`
+    # would not match it). `link_symlink` and `link_junction` carry a throwaway name and point outside the tree.
+    # `link_owner` is `harness/images` pointing outside the tree: throwaway by its target, so the tree is removed.
+    # `link_inside` is the same name pointing inside the tree: judged by name, so the tree is kept. `link_inside_pkg`
+    # is a link named as a package pointing inside the tree: judged by name, so the tree is removed.
+    # `link_dangling` is `harness/images` pointing at a folder that does not exist: its target lies outside, so removed.
+    # `link_file` is `harness/images` pointing at a file outside the tree: removed. `link_parent` is `harness/images`
+    # pointing at the tree's own parent folder: removed, and the parent is left whole.
+    # `link_inside_case` is `harness/images` pointing at the tree spelled in another letter case: judged by name, so
+    # the tree is kept. Only a case-insensitive file system has that spelling; elsewhere the case is skipped.
+    "link_symlink": ({}, ["node_modules"]),
+    "link_junction": ({}, ["node_modules"]),
+    "link_owner": ({}, ["harness/images"]),
+    "link_inside": ({}, ["harness/images"]),
+    "link_inside_pkg": ({}, ["node_modules"]),
+    "link_dangling": ({}, ["harness/images"]),
+    "link_file": ({}, ["harness/images"]),
+    "link_parent": ({}, ["harness/images"]),
+    "link_inside_case": ({}, ["harness/images"]),
 }
+# The link each `link_*` tree holds: label -> (path in the tree, a Windows junction instead of a symlink, where its
+# target is). `outside`: a folder under ROOT, outside every tree, that holds `LINK_TARGET_FILES`. `file`: a file under
+# ROOT that holds `LINK_TARGET_TEXT`. `parent`: the tree's own parent, ROOT, which holds `LINK_TARGET_TEXT` in a
+# sentinel file. `inside`: a tracked folder of the tree itself. `inside_case`: the same folder, the tree's name in
+# another letter case. `missing`: a path that does not exist, so the link dangles.
+IGNORED_KEPT_LINKS = {
+    "link_symlink": ("node_modules", False, "outside"),
+    "link_junction": ("node_modules", True, "outside"),
+    "link_owner": (os.path.join("harness", "images"), False, "outside"),
+    "link_inside": (os.path.join("harness", "images"), False, "inside"),
+    "link_inside_pkg": ("node_modules", False, "inside"),
+    "link_dangling": (os.path.join("harness", "images"), False, "missing"),
+    "link_file": (os.path.join("harness", "images"), False, "file"),
+    "link_parent": (os.path.join("harness", "images"), False, "parent"),
+    "link_inside_case": (os.path.join("harness", "images"), False, "inside_case"),
+}
+LINK_TARGET_FILES = {"keep.txt": "not ours\n", "deep/more.txt": "not ours either\n"}
+LINK_TARGET_TEXT = "not ours\n"
 
 
 def _exclude_ignored(where, *patterns):
@@ -12092,23 +12147,89 @@ class _IgnoredKeptRun:
         for rel in THROWAWAY_FILES:
             write(os.path.join(cls.throwaway, rel), "x\n")
         cls.control = _add_tree(cls.root, "control")
-        cls.trees = {}
+        cls.trees, cls.link_targets, cls.link_skips = {}, {}, {}
         for label, (files, _entries) in IGNORED_KEPT_TREES.items():
             cls.trees[label] = _add_tree(cls.root, label)
             for rel in files:
                 write(os.path.join(cls.trees[label], rel), "x\n")
+            if label in IGNORED_KEPT_LINKS:
+                cls.link_skips[label] = cls._make_link(label)
         for tree in (cls.backup, cls.throwaway, cls.control, *cls.trees.values()):
             require(sweep.git_reads.porcelain(tree) == [], "fixture: %s is not clean" % tree)
         for tree in (cls.backup, cls.throwaway):
             require(any(line.startswith("!! ") for line in sweep.git_reads.porcelain(tree, ignored=True)),
                     "fixture: %s holds no git-ignored entry" % tree)
         for label, (_files, entries) in IGNORED_KEPT_TREES.items():
+            if cls.link_skips.get(label):
+                continue  # this platform made no link here: the case skips and says why
             listed = sweep.git_reads.porcelain(cls.trees[label], ignored=True)
             for entry in entries:
-                require(("!! " + entry) in listed,
+                # Git lists a link as a file, `!! node_modules`. Git for Windows may read a junction as a folder,
+                # `!! node_modules/`. Either way the setup holds, so the case reaches its own assert.
+                shown = (entry, entry + "/") if label in IGNORED_KEPT_LINKS else (entry,)
+                require(any(("!! " + name) in listed for name in shown),
                         "fixture: the %s tree does not list !! %s: %r" % (label, entry, listed))
         cls.preview_refused, cls.preview_results, _calls = _run_main(cls.root, cls.FLAGS, cls.HOURS)
-        cls.confirm_refused, _results, _calls = _run_main(cls.root, cls.FLAGS + ["--confirm"], cls.HOURS)
+        cls.confirm_refused, _results, cls.confirm_calls = _run_main(cls.root, cls.FLAGS + ["--confirm"], cls.HOURS)
+
+    @classmethod
+    def _make_link(cls, label):
+        """Put the ignored folder link of the tree LABEL in place, pointing where its IGNORED_KEPT_LINKS kind says.
+        None when it is made, else why this platform cannot make it. `temp_make_link` returns that reason, so no setup
+        exit fires for a Windows machine without symlink rights. Once made, the link is checked to be the kind its
+        case names (a link, and inside or outside the tree, or dangling), so a verdict is never read off the wrong
+        shape. `sweep.is_link` reads a junction too, which `os.path.islink` does not on Windows."""
+        rel, junction, kind = IGNORED_KEPT_LINKS[label]
+        tree = cls.trees[label]
+        link = os.path.join(tree, rel)
+        directory, witness = True, None  # witness: the file a file or parent target must still hold
+        if kind == "outside":
+            target = os.path.join(ROOT, "ik-%s-%s-target" % (cls.LABEL, label))
+            for name, text in LINK_TARGET_FILES.items():
+                write(os.path.join(target, *name.split("/")), text)
+        elif kind == "file":
+            target = os.path.join(ROOT, "ik-%s-%s-target.txt" % (cls.LABEL, label))
+            write(target, LINK_TARGET_TEXT)
+            directory, witness = False, target
+        elif kind == "parent":
+            target = ROOT
+            witness = os.path.join(ROOT, "ik-%s-%s-sentinel.txt" % (cls.LABEL, label))
+            write(witness, LINK_TARGET_TEXT)
+        elif kind == "inside":
+            target = os.path.join(tree, "shared", "images")
+        elif kind == "inside_case":
+            # The tree's own name with its letters swapped: the same folder on a case-insensitive file system.
+            parent_dir, base = os.path.split(tree)
+            target = os.path.join(parent_dir, base.swapcase(), "shared", "images")
+            if not os.path.isdir(target):
+                return "the file system is case-sensitive: no other letter case of the tree's name exists"
+        else:
+            target = os.path.join(ROOT, "ik-%s-%s-missing" % (cls.LABEL, label))
+        reason = temp_make_link(link, target, junction=junction, directory=directory)
+        if reason is None:
+            require(sweep.is_link(link), "fixture: %r is not a link after it was made" % link)
+            points_inside = os.path.realpath(link).startswith(os.path.realpath(tree) + os.sep)
+            if kind in ("outside", "file", "parent"):
+                require(not points_inside, "fixture: the %s link points inside its tree" % label)
+                cls.link_targets[label] = witness or target
+            elif kind == "inside":
+                require(points_inside, "fixture: the %s link points outside its tree" % label)
+            elif kind == "inside_case":
+                # Judged on the spelling the link records, not its resolved path: Windows resolves a link to the
+                # on-disk letter case, so the resolved path reads the same as the tree. The recorded spelling must
+                # differ from the tree's, or the case tests nothing, and the same folder must still lie inside the
+                # tree once case is ignored.
+                recorded = os.readlink(link)
+                for prefix in ("\\\\?\\", "\\??\\"):  # Windows may add a namespace prefix to a link's target
+                    if recorded.startswith(prefix):
+                        recorded = recorded[len(prefix):]
+                require(recorded != os.path.join(tree, "shared", "images"),
+                        "fixture: the %s link is spelled like its tree" % label)
+                require(recorded.casefold().startswith(tree.casefold() + os.sep),
+                        "fixture: the %s link does not point inside its tree in another case" % label)
+            else:
+                require(not os.path.exists(link), "fixture: the %s link does not dangle" % label)
+        return reason
 
     def preview_rows(self):
         """The preview's worktree decision rows, by path."""
@@ -12134,13 +12255,55 @@ class _IgnoredKeptRun:
         self.assertIsNone(self.confirm_refused, REFUSED % self.confirm_refused)
         self.assertTrue(os.path.isdir(self.trees[label]), "the confirm run removed the %s tree" % label)
 
-    def assert_removed(self, label):
-        """The preview removes the tree LABEL, and the confirm run takes it off disk."""
+    def assert_reap_verdict(self, label):
+        """The preview judges the tree LABEL a reap, and the confirm run was not refused."""
         row = self.verdict(label)
         self.assertEqual(row["action"], "reap", "the %s tree is %s, want reap: %s"
                          % (label, row["action"], row["reason"]))
         self.assertIsNone(self.confirm_refused, REFUSED % self.confirm_refused)
+
+    def assert_removed(self, label):
+        """The preview removes the tree LABEL, and the confirm run takes it off disk."""
+        self.assert_reap_verdict(label)
         self.assertFalse(os.path.exists(self.trees[label]), "the confirm run kept the %s tree" % label)
+
+    def need_link(self, label):
+        """Skip the case when this platform could not make the link of the tree LABEL (a Windows machine with no
+        symlink rights, a junction off Windows). The reason is the one `temp_make_link` gave."""
+        if self.link_skips.get(label):
+            self.skipTest("no link in the %s tree: %s" % (label, self.link_skips[label]))
+
+    def assert_link_target_intact(self, label):
+        """The link of the tree LABEL left its target whole, and a removal unlinks a link and never walks through it.
+        A folder target still holds exactly `LINK_TARGET_FILES`. A file target, or the sentinel file in a parent
+        target, still holds `LINK_TARGET_TEXT`."""
+        target = self.link_targets[label]
+        if IGNORED_KEPT_LINKS[label][2] in ("file", "parent"):
+            self.assertTrue(os.path.isfile(target), "the removal deleted the link's target file %s" % target)
+            with open(target, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), LINK_TARGET_TEXT, "the link's target file no longer holds its text")
+            return
+        self.assertTrue(os.path.isdir(target), "the removal deleted the link's target folder %s" % target)
+        found = {}
+        for dirpath, _dirs, names in os.walk(target):
+            for name in names:
+                with open(os.path.join(dirpath, name), encoding="utf-8") as handle:
+                    found[os.path.relpath(os.path.join(dirpath, name), target).replace(os.sep, "/")] = handle.read()
+        self.assertEqual(found, LINK_TARGET_FILES, "the link's target no longer holds the files it was given")
+
+    def assert_removed_leaves_link_target(self, label):
+        """The sweep removes the tree LABEL with one `git worktree remove`, and the folder its link pointed at keeps
+        every file. The removal is proved first: a tree that was never removed leaves its target whole too."""
+        self.need_link(label)
+        self.assert_removed(label)
+        self.assert_one_git_removal(label)
+        self.assert_link_target_intact(label)
+
+    def assert_one_git_removal(self, label):
+        """The confirm run started exactly one `git worktree remove` for the tree LABEL."""
+        removals = _removals_of(self.confirm_calls, self.trees[label])
+        self.assertEqual(len(removals), 1, "the confirm run removed the %s tree with %d `git worktree remove` "
+                         "calls, want 1: %r" % (label, len(removals), removals))
 
 
 class IgnoredKeptUnattendedTests(_IgnoredKeptRun, unittest.TestCase):
@@ -12248,6 +12411,63 @@ class IgnoredKeptUnattendedTests(_IgnoredKeptRun, unittest.TestCase):
 
     def test_an_env_development_local_file_is_removed(self):
         self.assert_removed("env_dev_local")
+
+    @unittest.skipIf(os.name == "nt", "Windows has its own link cases below: a symlink there needs a privilege")
+    def test_a_removed_tree_holding_an_ignored_symlink_to_a_folder_leaves_its_target_intact(self):
+        self.assert_removed_leaves_link_target("link_symlink")
+
+    @unittest.skipUnless(os.name == "nt", "a Windows directory symlink; POSIX has the symlink case above")
+    def test_on_windows_a_removed_tree_holding_an_ignored_directory_symlink_leaves_its_target_intact(self):
+        self.assert_removed_leaves_link_target("link_symlink")
+
+    @unittest.skipUnless(os.name == "nt", "a junction is a Windows folder link")
+    def test_on_windows_a_removed_tree_holding_an_ignored_junction_leaves_its_target_intact(self):
+        # Git for Windows neither follows nor removes a junction: the one `git worktree remove` (no --force) leaves
+        # the tree folder holding only `node_modules`, and the target whole. That leftover is
+        # step:sweep-unlinks-junction-husk: the sweep should unlink the junction itself, never
+        # through it, and then remove the tree. When it does, the folder-is-gone assert below goes red and this case
+        # re-points to `assert_removed`. The target assert never changes.
+        self.need_link("link_junction")
+        tree = self.trees["link_junction"]
+        self.assert_reap_verdict("link_junction")
+        self.assert_one_git_removal("link_junction")
+        self.assertTrue(os.path.isdir(tree), "the tree folder is gone: the sweep now removes a junction tree, so "
+                        "re-point this case to removed (step:sweep-unlinks-junction-husk)")
+        self.assertEqual(os.listdir(tree), ["node_modules"], "the leftover tree folder holds more than the junction")
+        self.assertTrue(sweep.is_link(os.path.join(tree, "node_modules")),
+                        "the leftover node_modules is no junction: the removal changed it")
+        self.assert_link_target_intact("link_junction")
+
+    def test_a_tree_holding_an_ignored_link_to_an_outside_path_is_removed_and_its_target_intact(self):
+        # A link whose target lies outside the tree is throwaway by its target, whatever its name, and needs no
+        # buildDirs name. The link is unlinked, never walked through. Three shapes: a folder, a file, and the tree's
+        # own parent, which holds the rest of the run.
+        for label in ("link_owner", "link_file", "link_parent"):
+            with self.subTest(link=label):
+                self.assert_removed_leaves_link_target(label)
+
+    def test_a_tree_holding_a_dangling_folder_link_to_an_outside_path_is_removed(self):
+        # The target does not exist, but it lies outside the tree, so the link is throwaway like any outside link.
+        self.need_link("link_dangling")
+        self.assert_removed("link_dangling")
+        self.assert_one_git_removal("link_dangling")
+
+    def test_a_folder_link_pointing_inside_the_tree_is_judged_by_its_name_and_kept(self):
+        # A link whose target lies inside the tree is not throwaway by its target, so its name decides,
+        # as it does for a real folder (a real ignored folder kept by name is covered by the agent-end
+        # cases for `build/` and `local/`).
+        self.need_link("link_inside")
+        self.assert_kept("link_inside", "harness/images")
+
+    def test_a_folder_link_inside_the_tree_spelled_in_another_letter_case_is_judged_by_its_name_and_kept(self):
+        # The target names the tree's own folder with its letters swapped. It is inside the tree, so the name decides.
+        # A prefix test on the spelling would call it outside and throw the tree away.
+        self.need_link("link_inside_case")
+        self.assert_kept("link_inside_case", "harness/images")
+
+    def test_a_folder_link_pointing_inside_the_tree_named_as_a_package_is_removed(self):
+        self.need_link("link_inside_pkg")
+        self.assert_removed("link_inside_pkg")
 
 
 class IgnoredKeptFastTests(IgnoredKeptUnattendedTests):
@@ -13032,6 +13252,873 @@ class DraftIdlePassTests(unittest.TestCase):
         self.assertEqual(preview.calls, [], "a preview started the merge tool: %s" % preview.calls)
         self.assertIn("WOULD run merge --draft-idle in %s" % github, out.getvalue(),
                       "a preview did not print WOULD run for the github root: " + out.getvalue())
+
+
+# ----------------------------------------------------------- the dirty-tree archive
+#
+# A dirty worktree the sweep would otherwise remove is archived first: its branch plus one commit of
+# its dirty state goes to `archive/<branch>` on that tree's own origin, the sweep reads the remote ref
+# back, and only a match lets the tree go. Every origin archives: public, internal, unknown, or not on
+# GitHub at all. The sweep never reads an origin's visibility, so `gh` is never called. A tree is kept
+# when it carries a `.no-archive` file, a secret-named file, a token shape, or an untracked file over
+# the scan limit, and a repository whose `.claude/janitor.json` sets `noArchive` keeps all its dirty
+# trees. A retired `archiveDirtyPublic` key is ignored.
+#
+# Each run holds a clean twin that the same run must remove, which proves the sweep reached the
+# repository. The fake `gh` writes its argv to `gh-calls.log` before it answers, so a read of
+# visibility shows up as a logged call.
+
+DTA_OWNER = "janitor-fixture"
+DTA_GH_STUB = '''import json, os, sys
+shim = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(shim, "gh-calls.log"), "a", encoding="utf-8") as log:
+    log.write(" ".join(sys.argv[1:]) + "\\n")
+with open(os.path.join(shim, "visibility.json"), encoding="utf-8") as handle:
+    answers = json.load(handle)
+argv = sys.argv[1:]
+slug = None
+if len(argv) >= 2 and argv[0] == "api" and argv[1].lstrip("/").startswith("repos/"):
+    slug = argv[1].lstrip("/")[len("repos/"):]
+visibility = answers.get(slug) if slug else None
+if visibility is None:
+    sys.stderr.write("gh: Not Found (fixture)\\n")
+    sys.exit(1)
+if "--jq" in argv or "-q" in argv:
+    print(visibility)
+else:
+    print(json.dumps({"visibility": visibility}))
+'''
+DTA_SECRET_NAMES = (("env", ".env"), ("envlocal", ".env.local"), ("rsa", "id_rsa"),
+                    ("pem", "server.pem"), ("creds", "credentials.json"))
+# The wider list: credential stores, keys, cloud and infra state. names_secret_file must read each one.
+DTA_SECRET_NAMES_WIDE = (("netrc", ".netrc"), ("pypirc", ".pypirc"), ("git-credentials", ".git-credentials"),
+                         ("p12", "cert.p12"), ("pfx", "cert.pfx"), ("jks", "trust.jks"),
+                         ("keystore", "release.keystore"), ("key", "server.key"), ("kubeconfig", "kubeconfig"),
+                         ("service-account", "service-account.json"),
+                         ("service-account-glob", "gcp-service-account-prod.json"),
+                         ("id-ed25519", "id_ed25519"), ("id-ecdsa", "id_ecdsa"), ("id-dsa", "id_dsa"),
+                         ("tfstate", "terraform.tfstate"))
+
+
+@unittest.skipIf(
+    os.name == "nt",
+    "Windows CreateProcess resolves a list-form call without the PATH shim, so the real gh would answer "
+    "(see decisions/list-form-subprocess-ignores-a-path-shim-on-windows.md).",
+)
+class DirtyTreeArchiveTests(unittest.TestCase):
+    def setUp(self):
+        self.base = tempfile.mkdtemp(prefix="dta-", dir=ROOT)  # short: Windows path length
+        self.restore_log = os.path.join(self.base, "restore.log")
+        self.run_log = os.path.join(self.base, "runs.jsonl")
+        self.shim = os.path.join(self.base, "shim")
+        os.makedirs(self.shim)
+        self.visibility = {}
+        self.session_files = []
+        stub = os.path.join(self.shim, "gh_stub.py")
+        write(stub, DTA_GH_STUB)
+        gh = os.path.join(self.shim, "gh")
+        write(gh, '#!/bin/sh\nexec "%s" "%s" "$@"\n' % (sys.executable, stub))
+        os.chmod(gh, 0o755)
+        self.publish_table()
+
+    def tearDown(self):
+        for path in self.session_files:
+            with contextlib.suppress(OSError):
+                os.remove(path)
+
+    # ---- fixtures
+
+    def publish_table(self):
+        write(os.path.join(self.shim, "visibility.json"), json.dumps(self.visibility))
+
+    def sweep_path(self):
+        """The PATH a sweep runs under: the fake gh first, then the caller's PATH."""
+        return self.shim + os.pathsep + os.environ.get("PATH", "")
+
+    def gh_calls(self):
+        """Each fake-gh call this case made, one argv line a call; [] when gh was never called."""
+        path = os.path.join(self.shim, "gh-calls.log")
+        if not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as handle:
+            return handle.read().splitlines()
+
+    def repo(self, name, visibility="private", github=True, extra=None):
+        """A repository whose main is pushed to its origin. VISIBILITY is what the fake gh answers
+        for its GitHub name; None leaves that name with no answer. GITHUB False gives a local origin.
+        EXTRA, a dict of more files, is committed to main beside the base files."""
+        root = os.path.join(self.base, name)
+        files = {"f.txt": "base\n", ".gitignore": "__pycache__/\nignored.log\n"}
+        files.update(extra or {})
+        make_repo(root, files)
+        give_remote(root, github=(DTA_OWNER, name) if github else None)
+        if visibility is not None and github:
+            self.visibility[DTA_OWNER + "/" + name] = visibility
+            self.publish_table()
+        return root
+
+    def tree(self, repo, name):
+        """A clean linked worktree at main's commit, on branch lane-<name>."""
+        path = os.path.join(self.base, "wt-" + name)  # apart from the repo folder of the same name
+        made = run_vcs(repo, "worktree", "add", "-q", path, "-b", "lane-" + name)
+        require(made.returncode == 0, "worktree add %r failed: %s" % (path, made.stderr.strip()))
+        return path
+
+    def twin(self, repo, name):
+        return self.tree(repo, name + "-twin")
+
+    def dirty(self, path):
+        """The common dirty state: an edited tracked file and an untracked file."""
+        write(os.path.join(path, "f.txt"), "edited\n")
+        write(os.path.join(path, "new.txt"), "uncommitted\n")
+
+    def live_session(self, name, path):
+        session_id = "dta-live-" + name
+        self.session_files.append(os.path.join(CFG, "sessions", session_id + ".json"))
+        write_session(session_id, os.getpid(), this_process_start_ms(), path)
+
+    def bare_hook(self, repo, hook, branch, body):
+        """Install HOOK in REPO's bare origin. It runs BODY only for refs/heads/archive/<branch>."""
+        path = os.path.join(self.bare(repo), "hooks", hook)
+        write(path, "#!/bin/sh\nwhile read old new name; do\n"
+                    "  if [ \"$name\" = \"refs/heads/archive/%s\" ]; then\n    %s\n  fi\n"
+                    "done\nexit 0\n" % (branch, body))
+        os.chmod(path, 0o755)
+
+    # ---- the run
+
+    def sweep(self, roots, confirm=True):
+        """One sweep over ROOTS, the synthetic clock five hours on (the idle rule reads it), the fake gh
+        first on PATH, and the GitHub environment names stripped. Returns the report text."""
+        out = io.StringIO()
+        real = time.time
+        report = sweep.print_sweep_report
+
+        def tee(*args, **kwargs):  # the report's `out=sys.stdout` default is bound at import
+            kwargs["out"] = out
+            return report(*args, **kwargs)
+
+        flags = ["--confirm"] if confirm else []
+        env = {"PATH": self.sweep_path(),
+               "JANITOR_RUN_LOG": self.run_log, "GIT_TERMINAL_PROMPT": "0"}
+        with mock.patch.dict(os.environ, env), _machine_quiet(), _process_table({}), \
+                mock.patch("time.time", lambda: real() + 5 * 3600), \
+                mock.patch.object(sweep, "print_sweep_report", tee), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            for key in ("GH_REPO", "GH_HOST", "GH_TOKEN"):
+                os.environ.pop(key, None)
+            sweep.main([*roots, *flags, "--restore-log", self.restore_log])
+        return out.getvalue()
+
+    # ---- reads of the fixture's own origin (a bare repository it made)
+
+    def bare(self, repo):
+        return repo.rstrip("/\\") + "-origin.git"
+
+    def git_ignored(self, path, rel):
+        """True when git ignores REL in PATH. A case requires it, so its file is the ignored kind it names."""
+        return run_vcs(path, "check-ignore", "-q", rel).returncode == 0
+
+    def head(self, path):
+        return run_vcs(path, "rev-parse", "HEAD").stdout.strip()
+
+    def archive_sha(self, repo, branch):
+        """The sha of origin's archive/<branch>, or None when that ref is absent."""
+        got = run_vcs(self.bare(repo), "rev-parse", "-q", "--verify", "refs/heads/archive/" + branch)
+        return got.stdout.strip() if got.returncode == 0 else None
+
+    def archived(self, repo, branch, path):
+        """The text of PATH in origin's archive/<branch>, or None when it is not there."""
+        got = run_vcs(self.bare(repo), "show", "refs/heads/archive/%s:%s" % (branch, path))
+        return got.stdout if got.returncode == 0 else None
+
+    def archive_files(self, repo, branch):
+        got = run_vcs(self.bare(repo), "ls-tree", "-r", "--name-only", "refs/heads/archive/" + branch)
+        return sorted(got.stdout.split()) if got.returncode == 0 else None
+
+    def archive_parent(self, repo, branch):
+        got = run_vcs(self.bare(repo), "rev-parse", "-q", "--verify", "refs/heads/archive/%s^" % branch)
+        return got.stdout.strip() if got.returncode == 0 else None
+
+    def archive_refs(self, repo):
+        """The short name of every archive/ ref origin holds, sorted: `lane-c2` for archive/lane-c2."""
+        got = run_vcs(self.bare(repo), "for-each-ref", "--format=%(refname)", "refs/heads/archive/")
+        require(got.returncode == 0, "for-each-ref in the fixture origin failed: %s" % got.stderr.strip())
+        return sorted(name.split("refs/heads/archive/", 1)[1] for name in got.stdout.split() if name)
+
+    def archive_diff(self, repo, branch, tip):
+        """The name-status lines between TIP and origin's archive/<branch>, or None."""
+        got = run_vcs(self.bare(repo), "diff-tree", "-r", "--name-status", tip,
+                      "refs/heads/archive/" + branch)
+        if got.returncode != 0:
+            return None
+        return {line for line in got.stdout.splitlines() if line.strip()}
+
+    def row(self, report, path):
+        """The report's worktree line for PATH, or None."""
+        for line in report.splitlines():
+            if any(_norm_path(token) == _norm_path(path) for token in line.split()):
+                return line
+        return None
+
+    def build_output(self, path):
+        """Un-ignored build output in PATH: a DerivedData folder and a .build folder, neither in .gitignore.
+        The require proves the folders are untracked and not ignored, so a global ignore cannot pass the case."""
+        build = ("DerivedData/Build/app.o", ".build/debug/out.bin")
+        for rel in build:
+            write(os.path.join(path, rel), "build output\n")
+        listed = run_vcs(path, "ls-files", "--others", "--exclude-standard").stdout.split()
+        require(all(rel in listed for rel in build), "build output is ignored or not written: %r" % listed)
+
+    def report_section(self, report, repo):
+        """The report's lines for REPO, from its heading to the next heading, or ''."""
+        name = os.path.basename(repo)
+        lines, inside = [], False
+        for line in report.splitlines():
+            if line.startswith("== "):
+                inside = name in line
+            if inside:
+                lines.append(line)
+        return "\n".join(lines)
+
+    # ---- shared checks
+
+    def expect_kept(self, path, repo, branch, why):
+        self.assertTrue(os.path.isdir(path), "%s: the dirty tree was removed, not kept" % why)
+        self.assertIsNone(self.archive_sha(repo, branch), "%s: a push reached archive/%s" % (why, branch))
+
+    def expect_archived(self, path, repo, branch, why):
+        self.assertIsNotNone(self.archive_sha(repo, branch), "%s: origin has no archive/%s" % (why, branch))
+        self.assertFalse(os.path.isdir(path), "%s: the tree was kept, not archived then removed" % why)
+
+    def secret_named_trees(self, repo, prefix, names, text="value\n"):
+        """One tree per (label, filename) in NAMES, each holding FILENAME with TEXT, untracked. The require
+        proves git lists the file as untracked and not ignored, so a global ignore cannot pass the case.
+        Returns the (label, filename, path) rows that assert_secret_trees_kept reads."""
+        rows = []
+        for label, filename in names:
+            path = self.tree(repo, "%s-%s" % (prefix, label))
+            write(os.path.join(path, filename), text)
+            listed = run_vcs(path, "ls-files", "--others", "--exclude-standard").stdout.split()
+            require(filename in listed, "%s is ignored or not written in %r: %r" % (filename, path, listed))
+            rows.append((label, filename, path))
+        return rows
+
+    def assert_secret_trees_kept(self, rows, repo, prefix):
+        for label, filename, path in rows:
+            with self.subTest(file=filename):
+                self.expect_kept(path, repo, "lane-%s-%s" % (prefix, label),
+                                 "untracked secret-named file %s" % filename)
+
+    def stage_then_disk(self, path, name, staged_text, disk_text):
+        """Stage STAGED_TEXT for NAME, then write DISK_TEXT over it: the index and the disk now differ.
+        Returns the staged blob's sha, read from the index."""
+        write(os.path.join(path, name), staged_text)
+        added = run_vcs(path, "add", "--", name)
+        require(added.returncode == 0, "git add %r failed: %s" % (name, added.stderr.strip()))
+        write(os.path.join(path, name), disk_text)
+        return run_vcs(path, "rev-parse", ":" + name).stdout.strip()
+
+    def reachable_in_archives(self, repo, sha):
+        """True when origin's objects of every archive/ ref hold the blob SHA."""
+        for name in self.archive_refs(repo):
+            listed = run_vcs(self.bare(repo), "rev-list", "--objects", "refs/heads/archive/" + name)
+            require(listed.returncode == 0, "rev-list of archive/%s failed: %s" % (name, listed.stderr.strip()))
+            if sha in listed.stdout.split():
+                return True
+        return False
+
+    def assertTwinRemoved(self, twin):
+        self.assertFalse(os.path.isdir(twin), "the clean twin %s survived: the sweep never reached its repository"
+                         % twin)
+
+    # ---- the cases
+
+    def test_1_dirty_private_tree_is_archived_then_removed(self):
+        repo = self.repo("c1")
+        tree = self.tree(repo, "c1")
+        write(os.path.join(tree, "__pycache__", "x.pyc"), "bytecode\n")  # throwaway: PACKAGE_DIRS keeps no tree
+        require(self.git_ignored(tree, "__pycache__/x.pyc"), "__pycache__/x.pyc is not git-ignored in %r" % tree)
+        self.dirty(tree)
+        tip = self.head(tree)
+        twin = self.twin(repo, "c1")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_archived(tree, repo, "lane-c1", "edited tracked file and untracked file, private origin")
+        self.assertEqual(self.archived(repo, "lane-c1", "f.txt"), "edited\n",
+                         "archive/lane-c1 does not hold the edited tracked file")
+        self.assertEqual(self.archived(repo, "lane-c1", "new.txt"), "uncommitted\n",
+                         "archive/lane-c1 does not hold the untracked file")
+        self.assertNotIn("__pycache__/x.pyc", self.archive_files(repo, "lane-c1") or [],
+                         "archive/lane-c1 holds a gitignored file")
+        self.assertEqual(self.archive_parent(repo, "lane-c1"), tip,
+                         "archive/lane-c1 is not the branch plus one commit")
+
+    def test_2a_every_file_deleted_in_the_index_is_recorded_as_a_delete(self):
+        repo = self.repo("c2a")
+        tree = self.tree(repo, "c2a")
+        tip = self.head(tree)
+        twin = self.twin(repo, "c2a")
+        index = run_vcs(tree, "rm", "-r", "-q", "--cached", ".")
+        require(index.returncode == 0, "git rm --cached failed: %s" % index.stderr.strip())
+        for name in ("f.txt", ".gitignore"):
+            os.remove(os.path.join(tree, name))  # gone from disk too: the staged delete is the whole change
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_archived(tree, repo, "lane-c2a", "every file deleted in the index")
+        self.assertEqual(self.archive_files(repo, "lane-c2a"), [],
+                         "archive/lane-c2a still holds files the index deleted")
+        self.assertEqual(self.archive_diff(repo, "lane-c2a", tip), {"D\tf.txt", "D\t.gitignore"},
+                         "the archive commit does not record the deletes")
+
+    def test_2b_index_only_delete_keeps_the_on_disk_files_in_the_archive(self):
+        repo = self.repo("c2b")
+        tree = self.tree(repo, "c2b")
+        self.dirty(tree)
+        twin = self.twin(repo, "c2b")
+        index = run_vcs(tree, "rm", "-r", "-q", "--cached", ".")  # the files stay on disk, untracked now
+        require(index.returncode == 0, "git rm --cached failed: %s" % index.stderr.strip())
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_archived(tree, repo, "lane-c2b", "every file deleted in the index, files on disk")
+        self.assertEqual(self.archived(repo, "lane-c2b", "f.txt"), "edited\n",
+                         "archive/lane-c2b lost the edited file that was on disk")
+        self.assertEqual(self.archived(repo, "lane-c2b", "new.txt"), "uncommitted\n",
+                         "archive/lane-c2b lost the untracked file that was on disk")
+
+    def test_2c_worktree_only_delete_is_recorded_as_a_delete(self):
+        repo = self.repo("c2c")
+        tree = self.tree(repo, "c2c")
+        tip = self.head(tree)
+        twin = self.twin(repo, "c2c")
+        os.remove(os.path.join(tree, "f.txt"))  # a delete the index has not staged
+        write(os.path.join(tree, "new.txt"), "uncommitted\n")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_archived(tree, repo, "lane-c2c", "worktree-only delete")
+        self.assertEqual(self.archive_diff(repo, "lane-c2c", tip), {"D\tf.txt", "A\tnew.txt"},
+                         "the archive commit does not record the delete and the new file")
+
+    def test_3_live_session_keeps_the_tree_and_pushes_nothing(self):
+        repo = self.repo("c3")
+        keep = self.tree(repo, "c3")
+        self.dirty(keep)
+        self.live_session("c3", keep)
+        twin = self.twin(repo, "c3")
+        control = self.tree(repo, "c3-ctl")
+        self.dirty(control)
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_kept(keep, repo, "lane-c3", "live session")
+        self.expect_archived(control, repo, "lane-c3-ctl", "control: dirty private tree, no session")
+
+    def test_4_lock_keeps_the_tree_and_pushes_nothing(self):
+        repo = self.repo("c4")
+        keep = self.tree(repo, "c4")
+        self.dirty(keep)
+        locked = run_vcs(repo, "worktree", "lock", keep, "--reason", "held by lane-c4")
+        require(locked.returncode == 0, "worktree lock failed: %s" % locked.stderr.strip())
+        twin = self.twin(repo, "c4")
+        control = self.tree(repo, "c4-ctl")
+        self.dirty(control)
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_kept(keep, repo, "lane-c4", "locked worktree")
+        self.expect_archived(control, repo, "lane-c4-ctl", "control: dirty private tree, unlocked")
+
+    def test_5_failed_push_keeps_the_tree_and_its_row_says_the_push_failed(self):
+        repo = self.repo("c5")
+        keep = self.tree(repo, "c5")
+        self.dirty(keep)
+        twin = self.twin(repo, "c5")
+        control = self.tree(repo, "c5-ctl")
+        self.dirty(control)
+        self.bare_hook(repo, "pre-receive", "lane-c5", "echo 'refused by fixture' >&2; exit 1")
+        out = self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        line = self.row(out, keep) or ""
+        self.assertTrue("push" in line.lower() and "fail" in line.lower(),
+                        "the row for the kept tree does not say the push failed: %r" % line)
+        self.expect_kept(keep, repo, "lane-c5", "refused push")
+        self.expect_archived(control, repo, "lane-c5-ctl", "control: push to its own name lands")
+
+    def test_6_failed_remote_read_back_keeps_the_tree(self):
+        repo = self.repo("c6")
+        keep = self.tree(repo, "c6")
+        self.dirty(keep)
+        twin = self.twin(repo, "c6")
+        control = self.tree(repo, "c6-ctl")
+        self.dirty(control)
+        # After the push, origin's archive/lane-c6 moves to main: the read-back no longer matches.
+        self.bare_hook(repo, "post-receive", "lane-c6", 'git update-ref "$name" refs/heads/main')
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.assertTrue(os.path.isdir(keep), "the read-back did not match, yet the tree was removed")
+        self.expect_archived(control, repo, "lane-c6-ctl", "control: read-back matches")
+
+    def test_7a_each_secret_named_untracked_file_keeps_its_tree(self):
+        repo = self.repo("c7a")
+        twin = self.twin(repo, "c7a")
+        control = self.tree(repo, "c7a-ctl")
+        self.dirty(control)
+        kept = self.secret_named_trees(repo, "c7a", DTA_SECRET_NAMES)
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.assert_secret_trees_kept(kept, repo, "c7a")
+        self.expect_archived(control, repo, "lane-c7a-ctl", "control: dirty private tree, no secret name")
+
+    def test_7b_env_example_alone_archives_its_tree(self):
+        repo = self.repo("c7b")
+        tree = self.tree(repo, "c7b")
+        write(os.path.join(tree, ".env.example"), "EXAMPLE=1\n")
+        twin = self.twin(repo, "c7b")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_archived(tree, repo, "lane-c7b", ".env.example alone")
+        self.assertEqual(self.archived(repo, "lane-c7b", ".env.example"), "EXAMPLE=1\n",
+                         "archive/lane-c7b does not hold .env.example")
+
+    def test_8_token_shaped_tracked_diff_keeps_its_tree(self):
+        repo = self.repo("c8")
+        twin = self.twin(repo, "c8")
+        control = self.tree(repo, "c8-ctl")
+        self.dirty(control)
+        shapes = (("github-token", "token = ghp_" + "Ab3" * 12 + "\n"),
+                  ("private-key", "-----BEGIN PRIVATE KEY-----\n"))
+        kept = []
+        for label, body in shapes:
+            path = self.tree(repo, "c8-" + label)
+            write(os.path.join(path, "f.txt"), body)
+            kept.append((label, path))
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        for label, path in kept:
+            with self.subTest(shape=label):
+                self.expect_kept(path, repo, "lane-c8-" + label, "tracked diff holds a %s shape" % label)
+        self.expect_archived(control, repo, "lane-c8-ctl", "control: dirty private tree, no token shape")
+
+    def test_9_no_archive_file_in_the_tree_root_keeps_its_tree(self):
+        repo = self.repo("c9")
+        keep = self.tree(repo, "c9")
+        self.dirty(keep)
+        write(os.path.join(keep, ".no-archive"), "")
+        twin = self.twin(repo, "c9")
+        control = self.tree(repo, "c9-ctl")
+        self.dirty(control)
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_kept(keep, repo, "lane-c9", ".no-archive file")
+        self.expect_archived(control, repo, "lane-c9-ctl", "control: dirty private tree, no .no-archive")
+
+    def test_10_no_archive_in_one_repo_keeps_only_that_repos_trees(self):
+        off = self.repo("c10-off")
+        on = self.repo("c10-on")
+        write(os.path.join(off, ".claude", "janitor.json"), '{"noArchive": true}\n')
+        keep = self.tree(off, "c10-off")
+        self.dirty(keep)
+        twin = self.twin(off, "c10-off")
+        control = self.tree(on, "c10-on")
+        self.dirty(control)
+        self.sweep([off, on])
+        self.assertTwinRemoved(twin)
+        self.expect_kept(keep, off, "lane-c10-off", "noArchive in this repository")
+        self.expect_archived(control, on, "lane-c10-on", "control: a repository without noArchive")
+
+    def test_11a_public_origin_archives_then_removes_its_tree(self):
+        pub = self.repo("c11-pub", visibility="public")
+        tree = self.tree(pub, "c11-pub")
+        self.dirty(tree)
+        twin = self.twin(pub, "c11-pub")
+        priv = self.repo("c11-priv")
+        control = self.tree(priv, "c11-priv")
+        self.dirty(control)
+        self.sweep([pub, priv])
+        self.assertTwinRemoved(twin)
+        self.expect_archived(tree, pub, "lane-c11-pub", "public origin, no opt-out key")
+        self.expect_archived(control, priv, "lane-c11-priv", "control: private origin")
+
+    def test_11b_public_origin_with_retired_archive_dirty_public_true_archives(self):
+        pub = self.repo("c11b", visibility="public")
+        write(os.path.join(pub, ".claude", "janitor.json"), '{"archiveDirtyPublic": true}\n')
+        tree = self.tree(pub, "c11b")
+        self.dirty(tree)
+        twin = self.twin(pub, "c11b")
+        self.sweep([pub])
+        self.assertTwinRemoved(twin)
+        self.expect_archived(tree, pub, "lane-c11b", "public origin, retired archiveDirtyPublic true is ignored")
+
+    def test_12_unknown_and_internal_visibility_archive_their_trees(self):
+        unknown = self.repo("c12-unk", visibility=None)
+        tree_unknown = self.tree(unknown, "c12-unk")
+        self.dirty(tree_unknown)
+        twin = self.twin(unknown, "c12-unk")
+        internal = self.repo("c12-int", visibility="internal")
+        tree_internal = self.tree(internal, "c12-int")
+        self.dirty(tree_internal)
+        priv = self.repo("c12-priv")
+        control = self.tree(priv, "c12-priv")
+        self.dirty(control)
+        self.sweep([unknown, internal, priv])
+        self.assertTwinRemoved(twin)
+        self.expect_archived(tree_unknown, unknown, "lane-c12-unk", "no visibility answer from gh, none is read")
+        self.expect_archived(tree_internal, internal, "lane-c12-int", "internal origin")
+        self.expect_archived(control, priv, "lane-c12-priv", "control: private origin")
+
+    def test_13_taken_archive_name_lands_at_suffix_one(self):
+        repo = self.repo("c13")
+        tree = self.tree(repo, "c13")
+        self.dirty(tree)
+        twin = self.twin(repo, "c13")
+        # Another commit already holds archive/lane-c13 on origin.
+        clone = os.path.join(self.base, "c13-clone")
+        cloned = run_vcs(self.base, "clone", "-q", self.bare(repo), clone)
+        require(cloned.returncode == 0, "clone of the fixture origin failed: %s" % cloned.stderr.strip())
+        checked = run_vcs(clone, "checkout", "-q", "-B", "scratch", "origin/main")
+        require(checked.returncode == 0, "checkout in the clone failed: %s" % checked.stderr.strip())
+        write(os.path.join(clone, "other.txt"), "someone else's\n")
+        run_vcs(clone, "add", "-A")
+        committed = run_vcs(clone, *IDENT, "commit", "-q", "-m", "other")
+        require(committed.returncode == 0, "commit in the clone failed: %s" % committed.stderr.strip())
+        pushed = run_vcs(clone, "push", "-q", "origin", "HEAD:refs/heads/archive/lane-c13")
+        require(pushed.returncode == 0, "push of the taken archive name failed: %s" % pushed.stderr.strip())
+        before = self.archive_sha(repo, "lane-c13")
+        require(before is not None, "the taken archive/lane-c13 is not on origin")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.assertIsNotNone(self.archive_sha(repo, "lane-c13-1"),
+                             "a taken archive/lane-c13 did not land at archive/lane-c13-1")
+        self.assertEqual(self.archived(repo, "lane-c13-1", "new.txt"), "uncommitted\n",
+                         "archive/lane-c13-1 does not hold the dirty state")
+        self.assertEqual(self.archive_sha(repo, "lane-c13"), before,
+                         "the taken archive/lane-c13 was overwritten")
+        self.assertFalse(os.path.isdir(tree), "the dirty tree was kept, not archived then removed")
+
+    def test_14_preview_pushes_nothing_and_removes_nothing(self):
+        repo = self.repo("c14")
+        tree = self.tree(repo, "c14")
+        self.dirty(tree)
+        twin = self.twin(repo, "c14")
+        out = self.sweep([repo], confirm=False)
+        self.assertIsNotNone(self.row(out, twin), "the preview never reached the clean twin: %r" % out)
+        self.assertIsNotNone(self.row(out, tree), "the preview never reached the dirty tree: %r" % out)
+        self.assertTrue(os.path.isdir(twin), "the preview removed the clean twin")
+        self.assertTrue(os.path.isdir(tree), "the preview removed the dirty tree")
+        self.assertIsNone(self.archive_sha(repo, "lane-c14"), "the preview pushed an archive")
+
+    def test_15_unignored_build_folders_stay_out_of_the_archive_commit(self):
+        repo = self.repo("c15")
+        tree = self.tree(repo, "c15")
+        self.dirty(tree)
+        self.build_output(tree)
+        twin = self.twin(repo, "c15")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_archived(tree, repo, "lane-c15", "dirty tree beside un-ignored build folders")
+        self.assertEqual(self.archive_files(repo, "lane-c15"), [".gitignore", "f.txt", "new.txt"],
+                         "archive/lane-c15 holds build output, or lost a dirty file")
+
+    def test_16_a_tree_whose_only_dirt_is_build_output_is_removed_with_no_push(self):
+        repo = self.repo("c16")
+        tree = self.tree(repo, "c16")
+        self.build_output(tree)
+        twin = self.twin(repo, "c16")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.assertFalse(os.path.isdir(tree), "a tree whose only dirt is build output was kept")
+        self.assertEqual(self.archive_refs(repo), [], "a push reached origin for build output alone")
+
+    def test_17_token_shape_in_an_untracked_file_under_a_plain_name_keeps_its_tree(self):
+        repo = self.repo("c17")
+        keep = self.tree(repo, "c17")
+        self.dirty(keep)
+        write(os.path.join(keep, "notes.txt"), "token = ghp_" + "Ab3" * 12 + "\n")
+        twin = self.twin(repo, "c17")
+        control = self.tree(repo, "c17-ctl")
+        self.dirty(control)
+        write(os.path.join(control, "notes.txt"), "plain notes\n")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_kept(keep, repo, "lane-c17", "token shape in untracked notes.txt")
+        self.expect_archived(control, repo, "lane-c17-ctl", "control: untracked notes.txt with no token")
+
+    def test_18_a_submodule_or_a_nested_repo_keeps_its_tree(self):
+        repo = self.repo("c18")
+        twin = self.twin(repo, "c18")
+        control = self.tree(repo, "c18-ctl")
+        self.dirty(control)
+        sub = self.tree(repo, "c18-sub")
+        self.dirty(sub)
+        staged = run_vcs(sub, "update-index", "--add", "--cacheinfo", "160000,%s,vendor/sub" % self.head(sub))
+        require(staged.returncode == 0, "update-index for a gitlink failed: %s" % staged.stderr.strip())
+        nest = self.tree(repo, "c18-nest")
+        self.dirty(nest)
+        make_repo(os.path.join(nest, "vendor", "lib"), {"x.txt": "nested\n"})
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_archived(control, repo, "lane-c18-ctl", "control: dirty private tree, no submodule or nested repo")
+        for label, path, branch in (("submodule", sub, "lane-c18-sub"), ("nested repo", nest, "lane-c18-nest")):
+            with self.subTest(shape=label):
+                self.expect_kept(path, repo, branch, "dirty tree holding a %s" % label)
+
+    def test_19_a_non_boolean_noArchive_refuses_its_repo(self):
+        bad_no = self.repo("c19-no")
+        write(os.path.join(bad_no, ".claude", "janitor.json"), '{"noArchive": "true"}\n')
+        keep_no = self.tree(bad_no, "c19-no")
+        self.dirty(keep_no)
+        twin_no = self.twin(bad_no, "c19-no")
+        good = self.repo("c19-ok")
+        control = self.tree(good, "c19-ok")
+        self.dirty(control)
+        twin_ok = self.twin(good, "c19-ok")
+        out = self.sweep([bad_no, good])
+        self.assertTwinRemoved(twin_ok)
+        self.expect_archived(control, good, "lane-c19-ok", "control: a repository with no opt-out key")
+        for repo, twin, path, label in ((bad_no, twin_no, keep_no, "noArchive"),):
+            with self.subTest(key=label):
+                section = self.report_section(out, repo)
+                self.assertIn("REFUSED: unreadable-optout", section,
+                              "a bad %s did not refuse its repository" % label)
+                self.assertTrue(os.path.isdir(twin), "a bad %s let the sweep reach the repository: its twin "
+                                "was removed" % label)
+                self.assertTrue(os.path.isdir(path), "a bad %s let the dirty tree be removed" % label)
+                self.assertEqual(self.archive_refs(repo), [], "a bad %s let a push reach origin" % label)
+
+    def test_20_a_detached_head_keeps_its_tree(self):
+        repo = self.repo("c20")
+        keep = self.tree(repo, "c20")
+        detached = run_vcs(keep, "checkout", "-q", "--detach")
+        require(detached.returncode == 0, "detach of the worktree failed: %s" % detached.stderr.strip())
+        self.dirty(keep)
+        twin = self.twin(repo, "c20")
+        control = self.tree(repo, "c20-ctl")
+        self.dirty(control)
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.assertTrue(os.path.isdir(keep), "a detached-HEAD tree was removed")
+        self.expect_archived(control, repo, "lane-c20-ctl", "control: dirty private tree on a branch")
+        self.assertEqual(self.archive_refs(repo), ["lane-c20-ctl"],
+                         "a detached-HEAD tree reached origin, or an archive was named for no branch")
+
+    def test_21a_staged_blob_survives_when_the_worktree_is_back_at_head(self):
+        repo = self.repo("c21a")
+        twin = self.twin(repo, "c21a")
+        control = self.tree(repo, "c21a-ctl")
+        self.dirty(control)
+        reverted = self.tree(repo, "c21a-reverted")
+        blob_reverted = self.stage_then_disk(reverted, "f.txt", "staged-reverted\n", "base\n")
+        edited = self.tree(repo, "c21a-edited")
+        blob_edited = self.stage_then_disk(edited, "f.txt", "staged-edited\n", "disk-edited\n")
+        for path, head_dirty in ((reverted, False), (edited, True)):  # scope: the index is staged, the disk is as named
+            cached = run_vcs(path, "diff", "--cached", "--name-only").stdout.split()
+            require(cached == ["f.txt"], "the index does not hold the staged f.txt in %r: %r" % (path, cached))
+            against_head = run_vcs(path, "diff", "HEAD", "--name-only").stdout.split()
+            require(against_head == (["f.txt"] if head_dirty else []),
+                    "the disk does not match its case in %r: %r" % (path, against_head))
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_archived(control, repo, "lane-c21a-ctl", "control: dirty private tree, no staged change")
+        for label, path, blob in (("worktree back at HEAD", reverted, blob_reverted),
+                                  ("worktree edited on disk", edited, blob_edited)):
+            with self.subTest(case=label):
+                if os.path.isdir(path):
+                    continue  # kept: the index, with the staged blob, stays on disk
+                self.assertTrue(self.reachable_in_archives(repo, blob),
+                                "the tree was removed and no archive/ ref holds its staged blob")
+
+    def test_21b_token_after_a_plus_plus_prefix_keeps_its_tree(self):
+        repo = self.repo("c21b")
+        token = "ghp_" + "Ab3" * 12
+        keep = self.tree(repo, "c21b-plus")
+        write(os.path.join(keep, "f.txt"), "++token = " + token + "\n")
+        diff = run_vcs(keep, "diff", "HEAD", "-U0", "--no-color", "--", "f.txt").stdout.splitlines()
+        require(any(line.startswith("+++") and token in line for line in diff),
+                "git's diff has no +++ line that holds the token: %r" % diff)
+        plain = self.tree(repo, "c21b-plain")
+        write(os.path.join(plain, "f.txt"), "token = " + token + "\n")
+        twin = self.twin(repo, "c21b")
+        control = self.tree(repo, "c21b-ctl")
+        self.dirty(control)
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_kept(plain, repo, "lane-c21b-plain", "control: the same token on a line without the ++ prefix")
+        self.expect_kept(keep, repo, "lane-c21b-plus", "token on a changed line that starts with ++")
+        self.expect_archived(control, repo, "lane-c21b-ctl", "control: dirty private tree, no token")
+
+    def test_21c_token_added_to_a_tracked_binary_file_keeps_its_tree(self):
+        repo = self.repo("c21c", extra={"bin.dat": "\x00base\n"})
+        token = "ghp_" + "Ab3" * 12
+        keep = self.tree(repo, "c21c")
+        write(os.path.join(keep, "bin.dat"), "\x00base\n" + "token = " + token + "\n")
+        numstat = run_vcs(keep, "diff", "HEAD", "--numstat", "--", "bin.dat").stdout.split()
+        require(numstat[:2] == ["-", "-"], "git does not read bin.dat as binary: %r" % numstat)
+        twin = self.twin(repo, "c21c")
+        control = self.tree(repo, "c21c-ctl")
+        write(os.path.join(control, "bin.dat"), "\x00base\n" + "plain edit\n")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_kept(keep, repo, "lane-c21c", "token added to a tracked binary file")
+        self.expect_archived(control, repo, "lane-c21c-ctl", "control: a tracked binary file with no token")
+
+    def test_22_each_widened_secret_name_keeps_its_tree(self):
+        repo = self.repo("c22")
+        twin = self.twin(repo, "c22")
+        control = self.tree(repo, "c22-ctl")
+        self.dirty(control)
+        kept = self.secret_named_trees(repo, "c22", DTA_SECRET_NAMES_WIDE)
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.assert_secret_trees_kept(kept, repo, "c22")
+        self.expect_archived(control, repo, "lane-c22-ctl", "control: dirty private tree, no secret name")
+
+    def test_22b_netrc_with_a_password_line_keeps_its_tree(self):
+        repo = self.repo("c22b")
+        twin = self.twin(repo, "c22b")
+        control = self.tree(repo, "c22b-ctl")
+        self.dirty(control)
+        kept = self.secret_named_trees(repo, "c22b", (("password", ".netrc"),),
+                                       text="machine example.com login me password value\n")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.assert_secret_trees_kept(kept, repo, "c22b")
+        self.expect_archived(control, repo, "lane-c22b-ctl", "control: dirty private tree, no secret name")
+
+    def test_23_file_written_after_the_judge_keeps_its_tree(self):
+        repo = self.repo("c23")
+        keep = self.tree(repo, "c23")
+        self.dirty(keep)
+        twin = self.twin(repo, "c23")
+        control = self.tree(repo, "c23-ctl")
+        self.dirty(control)
+        real_archive = sweep.archive_dirty_tree
+
+        def archive_then_write(root, path, decision):
+            """The real archive step, then a file lands in the tree: after the judge, before the remove."""
+            done = real_archive(root, path, decision)
+            if done and os.path.basename(path) == os.path.basename(keep):
+                write(os.path.join(path, "late.txt"), "written after the judge\n")
+            return done
+
+        with mock.patch.object(sweep, "archive_dirty_tree", archive_then_write):
+            self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.assertTrue(os.path.isdir(keep), "a file written after the judge was removed with its tree")
+        self.expect_archived(control, repo, "lane-c23-ctl", "control: dirty private tree, nothing written late")
+
+    # ---- one behaviour for every origin: the keeps stay, and visibility is never read
+
+    def test_24_public_origin_token_shape_keeps_its_tree_with_no_push(self):
+        pub = self.repo("c24-pub", visibility="public")
+        keep = self.tree(pub, "c24-pub")
+        write(os.path.join(keep, "f.txt"), "token = ghp_" + "Ab3" * 12 + "\n")
+        twin = self.twin(pub, "c24-pub")
+        out = self.sweep([pub])
+        self.assertTwinRemoved(twin)
+        self.expect_kept(keep, pub, "lane-c24-pub", "public origin, token shape in the tracked diff")
+        self.assertEqual(self.archive_refs(pub), [], "a push reached origin for a token-shaped tree on a public origin")
+        line = self.row(out, keep) or ""
+        self.assertIn("shape in file f.txt", line, "the kept row does not name the token shape: %r" % line)
+
+    def test_25_public_origin_secret_named_file_keeps_its_tree(self):
+        pub = self.repo("c25-pub", visibility="public")
+        twin = self.twin(pub, "c25-pub")
+        kept = self.secret_named_trees(pub, "c25", DTA_SECRET_NAMES)
+        out = self.sweep([pub])
+        self.assertTwinRemoved(twin)
+        self.assert_secret_trees_kept(kept, pub, "c25")
+        self.assertEqual(self.archive_refs(pub), [], "a push reached origin for a secret-named file on a public origin")
+        for label, filename, path in kept:
+            with self.subTest(file=filename):
+                line = self.row(out, path) or ""
+                self.assertIn("secret-named file %s" % filename, line,
+                              "the kept row does not name the secret file: %r" % line)
+
+    def test_26_non_github_origin_archives_then_removes_its_tree(self):
+        local = self.repo("c26-local", github=False)
+        tree = self.tree(local, "c26-local")
+        self.dirty(tree)
+        twin = self.twin(local, "c26-local")
+        self.sweep([local])
+        self.assertTwinRemoved(twin)
+        self.expect_archived(tree, local, "lane-c26-local", "non-GitHub origin, a local bare repository")
+
+    def test_27_the_dirty_archive_never_calls_gh(self):
+        pub = self.repo("c27-pub", visibility="public")
+        tree = self.tree(pub, "c27-pub")
+        self.dirty(tree)
+        twin = self.twin(pub, "c27-pub")
+        priv = self.repo("c27-priv")
+        other = self.tree(priv, "c27-priv")
+        self.dirty(other)
+        resolved = shutil.which("gh", path=self.sweep_path())
+        self.assertEqual(resolved, os.path.join(self.shim, "gh"),
+                         "scope: under the sweep's PATH, gh does not resolve to the fake: %r" % resolved)
+        self.sweep([pub, priv])
+        self.assertTwinRemoved(twin)
+        self.assertEqual(self.gh_calls(), [], "the sweep called gh, so it read an origin's visibility: %r"
+                         % self.gh_calls())
+        self.expect_archived(tree, pub, "lane-c27-pub", "public origin, gh never called")
+        self.expect_archived(other, priv, "lane-c27-priv", "control: private origin, gh never called")
+
+    def test_28_retired_archive_dirty_public_is_ignored_and_the_tree_archives(self):
+        """A public origin whose janitor.json still holds the retired key archives its tree. The key is
+        false (the old default that kept it) or a non-boolean, and neither refuses the repository."""
+        cases = (("false", "false"), ("odd", "1"))
+        rows = []
+        for label, value in cases:
+            repo = self.repo("c28-" + label, visibility="public")
+            write(os.path.join(repo, ".claude", "janitor.json"), '{"archiveDirtyPublic": %s}\n' % value)
+            tree = self.tree(repo, "c28-" + label)
+            self.dirty(tree)
+            rows.append((label, repo, tree, self.twin(repo, "c28-" + label)))
+        out = self.sweep([repo for _, repo, _, _ in rows])
+        for label, repo, tree, twin in rows:
+            with self.subTest(value=label):
+                self.assertNotIn("REFUSED", self.report_section(out, repo),
+                                 "a retired archiveDirtyPublic %s refused its repository" % label)
+                self.assertTwinRemoved(twin)
+                self.expect_archived(tree, repo, "lane-c28-" + label,
+                                     "retired archiveDirtyPublic %s is ignored" % label)
+
+    def test_29_public_origin_untracked_file_over_the_scan_limit_keeps_its_tree(self):
+        pub = self.repo("c29-pub", visibility="public")
+        keep = self.tree(pub, "c29-pub")
+        self.dirty(keep)
+        write(os.path.join(keep, "big.bin"), "x" * (sweep.ARCHIVE_SCAN_FILE_BYTES + 1))
+        twin = self.twin(pub, "c29-pub")
+        out = self.sweep([pub])
+        self.assertTwinRemoved(twin)
+        self.expect_kept(keep, pub, "lane-c29-pub", "public origin, untracked file over the scan limit")
+        self.assertEqual(self.archive_refs(pub), [], "a push reached origin for an oversized file on a public origin")
+        line = self.row(out, keep) or ""
+        self.assertIn("was not scanned", line, "the kept row does not name the unscanned file: %r" % line)
+
+    def test_30_dirty_tree_holding_a_non_throwaway_ignored_file_is_kept_and_pushes_nothing(self):
+        """Main's keep for a git-ignored entry outside the throwaway set (decision `when-a-worktree-may-be-removed`):
+        a dirty tree holding `ignored.log` is KEPT with `ignored-kept` naming that entry, and no archive/ ref is
+        pushed for it. The control is a dirty tree whose only ignored file is throwaway build output, so the run
+        did judge the dirty trees and the keep is the ignored file's doing."""
+        repo = self.repo("c30")
+        keep = self.tree(repo, "c30")
+        write(os.path.join(keep, "ignored.log"), "matched by .gitignore\n")
+        require(self.git_ignored(keep, "ignored.log"), "ignored.log is not git-ignored in %r" % keep)
+        self.dirty(keep)
+        twin = self.twin(repo, "c30")
+        control = self.tree(repo, "c30-ctl")
+        write(os.path.join(control, "__pycache__", "x.pyc"), "bytecode\n")
+        require(self.git_ignored(control, "__pycache__/x.pyc"), "__pycache__/x.pyc is not git-ignored in %r" % control)
+        self.dirty(control)
+        out = self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        with self.subTest(arm="kept: dirty tree holding a non-throwaway ignored file"):
+            self.assertTrue(os.path.isdir(keep), "the dirty tree was removed, not kept")
+            self.assertIsNone(self.archive_sha(repo, "lane-c30"), "a push reached archive/lane-c30")
+            line = self.row(out, keep) or ""
+            self.assertRegex(line, r"ignored-kept: ignored\.log\s*$",
+                             "the kept row does not read ignored-kept and name ignored.log: %r" % line)
+        with self.subTest(control="dirty tree whose only ignored file is throwaway is archived"):
+            self.expect_archived(control, repo, "lane-c30-ctl", "control: dirty tree, only __pycache__ output ignored")
+        self.assertEqual(self.archive_refs(repo), ["lane-c30-ctl"],
+                         "archive/ holds a ref the kept tree pushed: %r" % self.archive_refs(repo))
 
 
 # ------------------------------------- Xcode DerivedData folders (janitor/sweep.py, full mode)

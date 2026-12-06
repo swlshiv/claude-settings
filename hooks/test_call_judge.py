@@ -72,6 +72,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -86,6 +87,8 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 sys.path.insert(0, os.path.join(REPO, "tests"))
 import lift_line  # noqa: E402  the one reader of the lift line (tests/lift_line.py)
+import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
+import mutate_shared  # noqa: E402  the one copier of the hook family (hooks/mutate_shared.py guard_tree)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
 ROOT = _test_temp.run_folder()
 atexit.register(shutil.rmtree, ROOT, ignore_errors=True)
@@ -96,8 +99,10 @@ SID_A, SID_B = "ses00001", "ses00002"
 ALLOW = '{"ok": true}'
 FLAG = '{"ok": false, "reason": "roles-brief-contents: name the files and the check that proves it done."}'
 FUTURE, PAST = "2099-01-01T00:00:00+00:00", "2000-01-01T00:00:00+00:00"
-TIMED = {"kind": "timed", "until": FUTURE}
-ONCE = {"kind": "once", "until": FUTURE, "id": "0" * 32}
+# A grant is (kind, until) or (kind, until, rule). write_pass hands it to override._write_override, the one home of the
+# file's shape, so no fixture holds a hand-built copy of that shape.
+TIMED = ("timed", FUTURE)  # a blanket timed override: `override 15m`
+ONCE = ("once", FUTURE)  # a blanket one-act override: a bare `override` with no refusal in the log for it to bind
 MARK = "BRIEFMARK-7d2e"
 AGENT_MODEL, QUESTION_MODEL = "claude-sonnet-5-5", "claude-opus-5-5"
 # The waiting page of a fixture repo. lint/layout.py reads it from .claude/layout-extras.json, key
@@ -130,9 +135,11 @@ def git(repo, *args):
                           capture_output=True, text=True, env=GIT_ENV, check=True)
 
 
-def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL, visibility=None):
+def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL, visibility=None, notes=None, todo=None):
     """`page` is the repo's waiting-page url. None writes no page key: a repo with no page, which layout reads as unknown.
     `visibility` is "public" or "private", or None for no visibility key (layout reads that as unknown).
+    `notes` maps a slug to the one line of docs/notes/<slug>.md, and `todo` is the text of docs/todo.md. Both default to
+    nothing, so a repo made without them holds neither store.
     A name is cached, so a second call must name the same page and visibility: a different one would silently get the
     first repo."""
     if name in REPOS:
@@ -179,6 +186,19 @@ def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL, visib
         git(repo, "add", "roadmap")
         git(repo, "commit", "-q", "-m", "step notes")
         git(repo, "checkout", "-q", "-")
+    if notes or todo:
+        if notes:
+            folder = os.path.join(repo, "docs", "notes")
+            os.makedirs(folder, exist_ok=True)
+            for slug, line in notes.items():
+                with open(os.path.join(folder, slug + ".md"), "w", encoding="utf-8") as f:
+                    f.write("- %s: %s\n" % (slug, line))
+        if todo:
+            os.makedirs(os.path.join(repo, "docs"), exist_ok=True)
+            with open(os.path.join(repo, "docs", "todo.md"), "w", encoding="utf-8") as f:
+                f.write(todo)
+        git(repo, "add", "docs")
+        git(repo, "commit", "-q", "-m", "note and todo records")
     REPOS[name] = repo
     return repo
 
@@ -249,7 +269,8 @@ def _fake_run(argv, **kwargs):
         f.write(json.dumps({"argv": list(argv), "prompt": prompt}) + "\n")
     if os.environ.get("CJ_MODEL_FAIL"):
         return subprocess.CompletedProcess(argv, 1, stdout="", stderr="stub model failure")
-    return subprocess.CompletedProcess(argv, 0, stdout=json.dumps({"result": os.environ["CJ_ANSWER"]}), stderr="")
+    envelope = dict(json.loads(os.environ.get("CJ_DURATIONS") or "{}"), result=os.environ["CJ_ANSWER"])
+    return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(envelope), stderr="")
 
 
 _real_popen = subprocess.Popen
@@ -326,14 +347,27 @@ def detail(r):
         r.code, r.out[:200], r.err[-200:], len(r.calls), r.git, r.loaded, r.imports, r.log[-200:])
 
 
-def write_pass(cfg, session, body):
+def bound_once(rule):  # a bare `override` typed after a refusal of `rule`: the scoped one-act grant that binds it
+    return ("once", FUTURE, rule)
+
+
+def write_pass(cfg, session, grant):
+    """The owner's grant, written by override._write_override. A str is a file body written as it stands: a corrupt file,
+    which no writer makes, so no writer can stand for it."""
     folder = os.path.join(cfg, "state", "override")
-    os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, session + ".json"), "w", encoding="utf-8") as f:
-        f.write(body if isinstance(body, str) else json.dumps(body))
+    path = os.path.join(folder, session + ".json")
+    if isinstance(grant, str):
+        os.makedirs(folder, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(grant)
+        return
+    if override is None:
+        raise RuntimeError("hooks/override.py does not import, so no grant file can be written")
+    kind, until, *rule = grant
+    override._write_override(session, path, kind, datetime.fromisoformat(until), *rule)
 
 
-def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None):
+def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None, hook=None):
     RUNS[0] += 1
     base = os.path.join(ROOT, "run-%03d" % RUNS[0])
     cfg = os.path.join(base, "config")
@@ -345,12 +379,33 @@ def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None):
         write_pass(cfg, *pass_)
     env = {k: v for k, v in os.environ.items() if not k.startswith("CJ_")}
     env.update({"CLAUDE_CONFIG_DIR": cfg, "PYTHONPATH": STUB_DIR, "CJ_LOADED_DIR": base,
-                "CJ_RECORD": os.path.join(base, "calls.jsonl"), "CJ_ANSWER": answer})
+                "CJ_RECORD": os.path.join(base, "calls.jsonl"), "CJ_ANSWER": answer,
+                "CJ_DURATIONS": json.dumps(cost_probe.ENVELOPE_DURATIONS)})  # the envelope a model call returns (ruling 86e)
     if model_fail:
         env["CJ_MODEL_FAIL"] = "1"
-    proc = subprocess.run([sys.executable, HOOK], input=stdin_text, capture_output=True, text=True,
+    proc = subprocess.run([sys.executable, hook or HOOK], input=stdin_text, capture_output=True, text=True,
                           encoding="utf-8", errors="replace", env=env, timeout=120)
     return Run(proc, base)
+
+
+def limits_broken_hook(kind):
+    """The call judge in a copy of the hook family whose limits file cannot be read, and the copy's path. Kind "import" takes
+    hooks/limits.py out, kind "json" writes hooks/limits.json as text that is not JSON. The repo's files are never touched."""
+    root = os.path.join(tempfile.mkdtemp(dir=ROOT), "root")  # hooks/ and lint/ side by side, as the hook reads them
+    tree = os.path.join(root, "hooks")
+    mutate_shared.guard_tree(tree)
+    shutil.copytree(os.path.join(REPO, "lint"), os.path.join(root, "lint"),
+                    ignore=shutil.ignore_patterns("__pycache__", "test_*"))
+    if kind == "import":
+        os.remove(os.path.join(tree, "limits.py"))
+    else:
+        with open(os.path.join(tree, "limits.json"), "w", encoding="utf-8") as handle:
+            handle.write("{ not json")
+    return os.path.join(tree, "call_judge.py")
+
+
+def refused_as_unvetted(r):
+    return r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and "Unvetted:" in r.reason()
 
 
 def spawn_input(kind="Explore", model="haiku", session=SID_A, agent=None, brief=None):
@@ -390,11 +445,13 @@ def good_box(goal=GOAL_LINE, problem=PROBLEM_LINE, based=BASED_LINES, options=No
                            "options": options or good_options()}]}
 
 
-def question_input(session=SID_A, agent=None, box=None, cwd=PAGE_REPO):
+def question_input(session=SID_A, agent=None, box=None, cwd=PAGE_REPO, transcript=None):
     payload = {"session_id": session, "tool_name": "AskUserQuestion", "tool_input": box or good_box(),
                "cwd": cwd}
     if agent:
         payload["agent_id"] = agent
+    if transcript:
+        payload["transcript_path"] = transcript  # the session's transcript, which the search-claim check reads
     return json.dumps(payload)
 
 
@@ -509,6 +566,9 @@ def case_agent_refusal():
           and d.get("permissionDecision") == "deny" and "name the files" in r.reason(), detail(r))
     check("agent: the deny names rule spawn-judge and logs one deny line",
           "spawn-judge" in r.reason() and r.log.count("\tdeny\tspawn-judge\t") == 1, detail(r))
+    deny = [line.split("\t") for line in r.log.split("\n") if "\tdeny\tspawn-judge\t" in line]
+    check("agent: the spawn-judge deny line's matched field opens with the envelope's durations (ruling 86e)",
+          len(deny) == 1 and len(deny[0]) >= 5 and deny[0][4].startswith(cost_probe.LINE_DURATIONS), detail(r))
     check("agent: one model call, claude-sonnet-5-5, no effort", len(r.calls) == 1
           and model_of(r.calls[0]["argv"]) == AGENT_MODEL and "--effort" not in r.calls[0]["argv"], detail(r))
     prompt = r.calls[0]["prompt"] if r.calls else ""
@@ -544,10 +604,11 @@ def case_agent_override():
     agent_call = spawn_input("builder", model="sonnet", agent="a1")
     for label, inp, pass_, lifted in (
         ("timed override", flagged, (SID_A, TIMED), True),
-        ("one-act override", flagged, (SID_A, ONCE), True),
+        ("one-act override", flagged, (SID_A, bound_once("spawn-judge")), True),
         ("timed override, an agent's call", agent_call, (SID_A, TIMED), True),
-        ("one-act override, an agent's call", agent_call, (SID_A, ONCE), False),
-        ("an ended override", flagged, (SID_A, dict(TIMED, until=PAST)), False),
+        ("one-act override, an agent's call", agent_call, (SID_A, bound_once("spawn-judge")), True),
+        ("one blanket one-act override, an agent's call", agent_call, (SID_A, ONCE), False),
+        ("an ended override", flagged, (SID_A, ("timed", PAST)), False),
         ("another session's override", flagged, (SID_B, TIMED), False),
         ("a corrupt override file", flagged, (SID_A, "{not json"), False),
         ("no override", flagged, None, False),
@@ -653,8 +714,9 @@ def case_question():
           and r.reason().rstrip().endswith(override.offer("question-judge").strip()), r.reason()[-160:])
     for label, inp, pass_, lifted in (
         ("timed override", question_input(), (SID_A, TIMED), True),
-        ("one-act override", question_input(), (SID_A, ONCE), True),
-        ("one-act override, an agent's call", question_input(agent="a1"), (SID_A, ONCE), False),
+        ("one-act override", question_input(), (SID_A, bound_once("question-judge")), True),
+        ("one-act override, an agent's call", question_input(agent="a1"), (SID_A, bound_once("question-judge")), True),
+        ("one blanket one-act override, an agent's call", question_input(agent="a1"), (SID_A, ONCE), False),
         ("no override", question_input(), None, False),
     ):
         r = run_hook(inp, answer=FLAG, pass_=pass_)
@@ -666,6 +728,106 @@ def case_question():
                   r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny", detail(r))
     r = run_hook(question_input(), answer=ALLOW)
     check("question: an ok answer is empty stdout", r.code == 0 and r.out == "" and len(r.calls) == 1, detail(r))
+
+
+# ------------------------------------------------------------------ the question box: a none is backed by the tool
+#
+# A "none" in a question to the owner is checked on the question box too (owner, 15:03 CST Dec 2, 2026, ruling 53a; the box
+# runs through this judge, not guard.py). The judge answers ok in every case here, so a refusal can only come from the check
+# that reads the session transcript. A refusal names the rule search-claim-matches-search.
+SC_BOX_RULE = "search-claim-matches-search"
+SC_BOX_PROBLEM_NONE = "Problem (risk): The repo has no merge queue, so the change needs your word."
+SC_BOX_LINE_NONE = "Sheet check: merge queue -> none"
+# The box keeps its Problem line, which the question form reads in order; the Sheet check line sits under it.
+SC_BOX_PROBLEM_SHEET = "Problem (risk): the change needs your word about the queue.\n" + SC_BOX_LINE_NONE
+SC_BOX_INCIDENT = "Problem (risk): No inbox cleanup item found on the open sheet."
+SC_BOX_SHEET = "ledger/claude-settings-open-work.md"
+
+
+def sc_box_transcript(name, results):
+    """A session transcript file of `name`: the user's ask, then one Bash call per (command, result, error) of `results`."""
+    records = [{"type": "user", "message": {"role": "user", "content": "check the sheet"}}]
+    for index, (command, text, error) in enumerate(results):
+        use = "sc%d" % index
+        records.append({"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": use, "name": "Bash", "input": {"command": command}}]}})
+        records.append({"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": use, "content": text, "is_error": error}]}})
+    path = os.path.join(ROOT, name + ".jsonl")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(json.dumps(r) for r in records) + "\n")
+    return path
+
+
+SC_BOX_UNSEARCHED = sc_box_transcript("sc-box-unsearched", [("git status --short", "", False)])
+SC_BOX_ZERO = sc_box_transcript("sc-box-zero", [('bin/item-search "merge queue"',
+                                                 "0 hits in %s for merge queue" % SC_BOX_SHEET, False)])
+SC_BOX_THREE = sc_box_transcript("sc-box-three", [('bin/item-search "merge queue"',
+                                                   "%s:75: merge queue reader\n%s:331: merge queue trial\n"
+                                                   "%s:336: merge queue owner\n3 hits in %s for merge queue"
+                                                   % (SC_BOX_SHEET, SC_BOX_SHEET, SC_BOX_SHEET, SC_BOX_SHEET), False)])
+SC_BOX_GREP_NONE = sc_box_transcript("sc-box-grep-none", [("git show origin/ledger/sim-manager:%s | grep -n prune"
+                                                          % SC_BOX_SHEET, "Exit code 1", True)])
+
+
+def sc_box_refused(r):
+    """True when the run refused the box on the search-claim rule."""
+    d = r.deny() or {}
+    return d.get("permissionDecision") == "deny" and SC_BOX_RULE in r.reason()
+
+
+def case_question_box_prose_none_with_no_search_is_refused():
+    # Catches: a none of the repo asked in a box, with no search of the sheet and no Sheet check line.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_NONE), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
+    check("question box: a prose none of the repo with no search is refused on the search-claim rule", sc_box_refused(r),
+          detail(r))
+
+
+def case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed():
+    # Control: the box's Sheet check none, backed by the tool's 0 hits line over the sheet, passes.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET), transcript=SC_BOX_ZERO), answer=ALLOW)
+    check("question box: a Sheet check none backed by item-search 0 hits over the sheet is allowed",
+          r.code == 0 and not (r.deny() or {}), detail(r))
+
+
+def case_question_box_sheet_check_none_with_no_search_is_refused():
+    # Catches: a Sheet check none in a box with no search before it.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
+    check("question box: a Sheet check none with no search before it is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
+
+
+F9_BOX_PROSE_NONE = "Problem (risk): the open sheet has no rollback item for lanes.\n" + SC_BOX_LINE_NONE
+
+
+def case_question_box_prose_none_beside_a_backed_sheet_check_none_is_refused():
+    # Catches: a box whose Sheet check none is backed, with a prose none of the open sheet under the Problem line. The
+    # backed Sheet check clears its own line only. The prose none still reads as unbacked, so the box is refused on it.
+    r = run_hook(question_input(box=good_box(problem=F9_BOX_PROSE_NONE), transcript=SC_BOX_ZERO), answer=ALLOW)
+    check("question box: a prose none of the open sheet beside a backed Sheet check none is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
+
+
+def case_question_box_grep_exit_1_backs_no_none():
+    # Catches: the Dec 2 incident's search (a plain grep of prune that exited 1) backing a none in a box.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET.replace("merge queue", "prune")),
+                                transcript=SC_BOX_GREP_NONE), answer=ALLOW)
+    check("question box: a none backed by a plain grep that exited 1 is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
+
+
+def case_question_box_three_hits_back_no_none():
+    # Catches: a none in a box while the tool printed three hits for the word.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET), transcript=SC_BOX_THREE), answer=ALLOW)
+    check("question box: a none with three hits printed by item-search is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
+
+
+def case_question_box_incident_none_naming_the_sheet_is_refused():
+    # Catches: the incident's own sentence, naming the open sheet, asked in a box with no search of it.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_INCIDENT), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
+    check("question box: the incident's none naming the open sheet is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
 
 
 def case_question_departs():
@@ -788,8 +950,9 @@ def case_page_override():
     flagged, agent_call = page_input("set", good_page_item()), page_input("set", good_page_item(), agent="a1")
     for label, inp, pass_, lifted in (
         ("timed override", flagged, (SID_A, TIMED), True),
-        ("one-act override", flagged, (SID_A, ONCE), True),
-        ("one-act override, an agent's call", agent_call, (SID_A, ONCE), False),
+        ("one-act override", flagged, (SID_A, bound_once("question-judge")), True),
+        ("one-act override, an agent's call", agent_call, (SID_A, bound_once("question-judge")), True),
+        ("one blanket one-act override, an agent's call", agent_call, (SID_A, ONCE), False),
         ("no override", flagged, None, False),
     ):
         r = run_hook(inp, answer=PAGE_FLAG, pass_=pass_)
@@ -1523,7 +1686,10 @@ def case_settings_row():
     matcher = set((entry.get("matcher") or "").split("|"))
     check("settings: its matcher is Agent, AskUserQuestion and ArtifactData",
           matcher == {"Agent", "AskUserQuestion", "ArtifactData"}, entry.get("matcher"))
-    check("settings: its timeout exceeds the longest model call (60 s)", hook.get("timeout", 0) > 60, hook)
+    # Ruling 86e: every judge hook takes the command-hook-timeout row, the app's 600 s (the spawn and question judges
+    # share the one hook). The fail-closed question call inside it keeps its own 60 s, pinned by CostTests.
+    row = limits.limit("command-hook-timeout")
+    check("settings: its timeout is the command-hook-timeout row (%r s)" % row, hook.get("timeout") == row, hook)
     empty = os.path.join(ROOT, "empty-config")
     os.makedirs(empty, exist_ok=True)
     proc = subprocess.run(["sh", "-c", hook["command"]], input="{}", capture_output=True, text=True,
@@ -1716,6 +1882,12 @@ def case_unvetted_marker():
     r = run_hook(question_input(box=marked, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True)
     check("unvetted box: the same question with an Unvetted: line passes after one model attempt, the check always runs",
           r.code == 0 and r.out == "" and len(r.calls) == 1 and "\tdeny\t" not in r.log, detail(r))
+    # A limits file that cannot be read leaves the judge no time it can answer in: the question is refused as Unvetted too.
+    for kind in ("import", "json"):
+        r = run_hook(question_input(box=box, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True,
+                     hook=limits_broken_hook(kind))
+        check("unvetted box: a limits file that cannot be read (%s) still refuses the question as Unvetted" % kind,
+              refused_as_unvetted(r), detail(r))
 
 
 def case_unvetted_page_marker():
@@ -1728,6 +1900,12 @@ def case_unvetted_page_marker():
     r = run_hook(page_input("set", marked, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True)
     check("unvetted page: the same item with an Unvetted: line in context passes after one model attempt",
           r.code == 0 and r.out == "" and len(r.calls) == 1 and "\tdeny\t" not in r.log, detail(r))
+    # A limits file that cannot be read leaves the page reviewer no time it can answer in: the write is refused as Unvetted too.
+    for kind in ("import", "json"):
+        r = run_hook(page_input("set", item, cwd=DECISIONS_REPO), answer=ALLOW, model_fail=True,
+                     hook=limits_broken_hook(kind))
+        check("unvetted page: a limits file that cannot be read (%s) still refuses the item write as Unvetted" % kind,
+              refused_as_unvetted(r), detail(r))
 
 
 def case_unvetted_not_for_closed_items():
@@ -1756,6 +1934,10 @@ def case_unshown_id_takes_the_unvetted_path():
     check("unshown id: a refusal citing an id not shown takes the Unvetted path, not a plain refusal",
           r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and "Unvetted:" in r.reason(),
           detail(r))
+    # The model's verdict is the cause, so its durations open the deny line's matched field (ruling 86e).
+    deny = [line.split("\t") for line in r.log.split("\n") if "\tdeny\t" in line]
+    check("unshown id: the bogus-cite deny line's matched field opens with the envelope's durations (ruling 86e)",
+          len(deny) == 1 and len(deny[0]) >= 5 and deny[0][4].startswith(cost_probe.LINE_DURATIONS), detail(r))
 
 
 def case_marker_does_not_skip_the_check():
@@ -2167,9 +2349,29 @@ class CostTests(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.folder, ignore_errors=True)
 
-    def fire(self, stdin_text, answers=None):
+    def fire(self, stdin_text, answers=None, env=None):
         folder = tempfile.mkdtemp(dir=self.folder)
-        return cost_probe.run_hook(HOOK, stdin_text, folder, answers)
+        return cost_probe.run_hook(HOOK, stdin_text, folder, answers, env=env)
+
+    def clocked(self, stdin_text, step):
+        """One judged call on a synthetic clock that starts at 1000 s and moves `step` s per child start (cost_probe)."""
+        return self.fire(stdin_text, [[json.loads(ALLOW), None]], env={"COST_CLOCK": "1000", "COST_CLOCK_STEP": str(step)})
+
+    def assert_time_left(self, fast, slow, margin_id):
+        """A judged call waits the command-hook-timeout row less its margin row less the time spent before the call. Two
+        runs with different time spent show the limit falls by exactly that difference; that check reads no margin row. The
+        margin row then gives the exact limit at no time spent."""
+        self.assertEqual((len(fast["models"]), len(slow["models"])), (1, 1),
+                         "one judged call per run; got %r, %r" % (fast["models"], slow["models"]))
+        spent_fast, spent_slow = fast["models"][0]["now"] - 1000.0, slow["models"][0]["now"] - 1000.0
+        self.assertGreater(spent_slow, spent_fast, "no child start before the call, so the clock never moved: the case is vacuous")
+        self.assertEqual(fast["models"][0]["timeout"] - slow["models"][0]["timeout"], spent_slow - spent_fast,
+                         "the call waits %r s after %r s spent and %r s after %r s spent: a fixed limit, not the time left"
+                         % (fast["models"][0]["timeout"], spent_fast, slow["models"][0]["timeout"], spent_slow))
+        margin = limits.limit(margin_id)
+        self.assertEqual(fast["models"][0]["timeout"], limits.limit(limits.COMMAND_HOOK_ROW) - margin - spent_fast,
+                         "the call waits %r s, want the 600 s row less the margin %r s (%s) less the time spent %r s"
+                         % (fast["models"][0]["timeout"], margin, margin_id, spent_fast))
 
     def test_a_tool_this_hook_does_not_judge_starts_nothing(self):
         run = self.fire(json.dumps({"session_id": SID_A, "tool_name": "Bash", "tool_input": {"command": "ls"}}))
@@ -2184,26 +2386,54 @@ class CostTests(unittest.TestCase):
         spawn = {"session_id": SID_A, "cwd": CI_REPO, "tool_name": "Agent",
                  "tool_input": {"subagent_type": "builder", "model": "sonnet", "description": "build",
                                 "prompt": "Build the parser."}}
-        run = self.fire(json.dumps(spawn), [[json.loads(ALLOW), None]])
+        run = self.clocked(json.dumps(spawn), 0)  # the call ends before the row: the row less judge-margin-spawn-check (ruling 92)
         self.assertEqual((run["code"], len(run["models"])), (0, 1), "one spawn, one model call; got %r" % run["models"])
+        row = limits.limit("command-hook-timeout")
+        self.assertLess(run["models"][0]["timeout"], row,
+                        "the spawn call waits %r s, the whole command-hook-timeout row, so the app's cut can come first"
+                        % run["models"][0]["timeout"])
+        self.assertIn("judge-margin-spawn-check", [found["id"] for found in limits.rows()],
+                      "limits.json has no row judge-margin-spawn-check for the spawn check's margin")
+        margin, spent = limits.limit("judge-margin-spawn-check"), run["models"][0]["now"] - 1000.0
+        self.assertEqual(run["models"][0]["timeout"], row - margin - spent,
+                         "the spawn call waits %r s, want the row %r s less the margin %r s less the time spent %r s"
+                         % (run["models"][0]["timeout"], row, margin, spent))
         self.assertEqual(run["children"], [], "an Agent spawn starts no child, so no git read; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "an allowed spawn writes no file; got %r" % run["files"])
+        # Pick 94b: the spawn check is a judge call like the others, so its one judge-call line is written after the verdict,
+        # labelled by its tool (Agent), decision noted, rule judge-call, with the session of the spawn.
+        self.assertEqual(run["files"], ["guard.log"], "an allowed spawn writes its judge-call line and no other file; got %r"
+                         % run["files"])
+        self.assertEqual(len(run["log"]), 1, "one spawn, one judge-call line (pick 94b); got %r" % run["log"])
+        parts = run["log"][0].split("\t") if run["log"] else []
+        self.assertEqual((parts[1:4] if len(parts) == 6 else None), ["Agent", "noted", "judge-call"],
+                         "the spawn's line names the Agent tool, decision noted, rule judge-call; got %r" % run["log"])
+        self.assertEqual(parts[5:6], [SID_A], "the spawn's line carries the spawn's session; got %r" % run["log"])
 
     def test_a_judged_page_write_costs_one_model_call_and_two_git_reads(self):
         item = good_page_item(title="Raise the CI milestone job cap?", context=CI_PAGE_CONTEXT, options=CI_PAGE_OPTIONS)
-        run = self.fire(page_input("set", item, doc_id="c133", cwd=CI_REPO), [[json.loads(ALLOW), None]])
+        stdin_text = page_input("set", item, doc_id="c133", cwd=CI_REPO)
+        run = self.clocked(stdin_text, 0)
         self.assertEqual(len(run["models"]), 1, "one judged write, one model call; got %r" % run["models"])
         self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
                          "the two children are the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "an allow writes no file")
+        self.assertEqual(run["files"], ["guard.log"], "an allow writes its judge-call line only; got %r" % run["files"])
+        self.assertEqual([line.split("\t")[3] for line in run["log"]], ["judge-call"],
+                         "one judged write, one judge-call line (pick 94b); got %r" % run["log"])
+        # The page write is fail-closed too (an Unvetted refusal on a timeout), so it waits the question row's time left.
+        self.assert_time_left(run, self.clocked(stdin_text, 10), "judge-margin-question")
 
     def test_a_judged_question_costs_one_model_call_and_two_git_reads(self):
         box = good_box(goal=CI_GOAL, problem=CI_PROBLEM, based=CI_BASED, options=CI_CHAT_OPTIONS)
-        run = self.fire(question_input(box=box, cwd=CI_REPO), [[json.loads(ALLOW), None]])
+        stdin_text = question_input(box=box, cwd=CI_REPO)
+        run = self.clocked(stdin_text, 0)
         self.assertEqual(len(run["models"]), 1, "one judged question, one model call; got %r" % run["models"])
+        # The question call is fail-closed (an Unvetted refusal on a timeout): it waits the question row's time left.
+        self.assert_time_left(run, self.clocked(stdin_text, 10), "judge-margin-question")
         self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
                          "the two children are the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "an allowed question writes no file; got %r" % run["files"])
+        self.assertEqual(run["files"], ["guard.log"], "an allowed question writes its judge-call line only; got %r" % run["files"])
+        self.assertEqual([line.split("\t")[3] for line in run["log"]], ["judge-call"],
+                         "one judged question, one judge-call line (pick 94b); got %r" % run["log"])
 
     def test_a_refused_page_write_adds_the_guard_log_line_and_no_other_file(self):
         item = good_page_item(title="Raise the CI milestone job cap?", context=CI_PAGE_CONTEXT, options=CI_PAGE_OPTIONS)
@@ -2213,6 +2443,9 @@ class CostTests(unittest.TestCase):
                          "a refused write reads the ruled store and the roadmap as an allow does: two git children; got %r"
                          % run["children"])
         self.assertEqual(run["files"], ["guard.log"], "a refusal writes the guard log only; got %r" % run["files"])
+        # Pick 94b: a refused call writes two lines, its judge-call line (decision noted, after the verdict) and the refusal (deny).
+        self.assertEqual(sorted(line.split("\t")[2] for line in run["log"]), ["deny", "noted"],
+                         "a refused call writes its refusal and one judge-call line (pick 94b); got %r" % run["log"])
 
     def test_the_model_ask_and_scope_cost_one_call_each_and_fit_the_local_time_row(self):
         import call_judge
@@ -2229,11 +2462,22 @@ class CostTests(unittest.TestCase):
         self.assertEqual(roles, ["Explore"])
         self.assertEqual(len(scope.kwargs), 1, "the scope read makes one call")
         self.assertEqual(scope.kwargs[0]["timeout"], call_judge.OPUS_SCOPE_TIMEOUT)
+        # Pick 1: the typed-prompt hook's three calls name no log, so they write no judge-call line (the green control).
+        self.assertFalse(any("log_as" in kwargs for kwargs in ask.kwargs + scope.kwargs),
+                         "the local_time calls pass no log_as: pick 1 keeps their judge-call lines out")
         self.assertEqual((started.argvs, more.argvs), ([], []), "neither read starts a child")
         row = cost_probe.settings_timeout("local_time.py", "UserPromptSubmit")
         self.assertIsNotNone(row, "settings.json has a UserPromptSubmit row for local_time.py")
         self.assertLess(call_judge.OPUS_ASK_TIMEOUT + call_judge.OPUS_SCOPE_TIMEOUT, row,
                         "the two reads, back to back, end before the row's hook timeout")
+
+    def test_the_local_time_asks_keep_their_twenty_and_eight_seconds(self):
+        # Control (pick 93a). The typed-prompt hook keeps its 30 s row, so its two asks keep their inner limits. The question
+        # and page calls moved to their row's time left: test_a_judged_question_costs_one_model_call_and_two_git_reads and
+        # test_a_judged_page_write_costs_one_model_call_and_two_git_reads hold that.
+        import call_judge
+        self.assertEqual((call_judge.OPUS_ASK_TIMEOUT, call_judge.OPUS_SCOPE_TIMEOUT), (20, 8),
+                         "the local_time asks keep their 20 s and 8 s")
 
 
 # ------------------------------------------------------------------ the judge's words never reach a refusal (debt judge-dash-order-passes)
@@ -2431,7 +2675,12 @@ def case_past_ruling_cite_of_a_record_cut_from_the_block_is_bogus():
 def main():
     for case in (case_agent_refusal, case_spawn_prompt_bars_a_lane_waiting_page_write, case_agent_override, case_explore_row_is_vetoed,
                  case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,
-                 case_question_departs, case_page_fixture_passes_the_form, case_page_reject_and_accept,
+                 case_question_departs, case_question_box_prose_none_with_no_search_is_refused,
+                 case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed,
+                 case_question_box_sheet_check_none_with_no_search_is_refused, case_question_box_grep_exit_1_backs_no_none,
+                 case_question_box_prose_none_beside_a_backed_sheet_check_none_is_refused,
+                 case_question_box_three_hits_back_no_none, case_question_box_incident_none_naming_the_sheet_is_refused,
+                 case_page_fixture_passes_the_form, case_page_reject_and_accept,
                  case_page_no_model_call, case_page_batch_one_call, case_page_override,
                  case_page_model_failure_fails_open, case_page_str_replace_judged,
                  case_page_task_item_judged, case_page_task_exempt_from_decision_items, case_page_steps_judged,

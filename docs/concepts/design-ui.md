@@ -25,7 +25,7 @@ Design-ui covers screens, mockups, designers, and design review. A member belong
 <!-- concept-rulings:begin -->
 Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 
-Built from records commit 091e08cfaff554025d02ba06234cf501bc81f3e3
+Built from records commit 690a3eb1d54eaf12fd208f59a86ef08f6e80bd2c
 
 - owner, 2026-11-13T18:24:00-06:00: `"a"` — store own-776-a-design-reviewer-lines, step model-layout-to-table
 - owner, 2026-11-13T14:01:00-06:00: `"for design reviewer move it to sonnet high"` — store own-756-design-reviewer-sonnet, step model-layout-to-table
@@ -40,6 +40,6 @@ Built from records commit 091e08cfaff554025d02ba06234cf501bc81f3e3
 - record, 2026-11-02: A mockup that a waiting item or a roadmap step names lives in the design folder, ruling text: `Git is each artifact's home (owner ruling fb-1458-1, 2026-11-02 14:58 CST, option A).` — mockup-home, no step
 - record, 2026-10-26: A blind design brief is built from a template, ruling text: `Owner, 2026-10-26 22:58 CDT, on the mailaudit Duo mockups: "not a single one of them tried to break the mold".` — blind-briefs-use-a-template, no step
 - record, 2026-10-17: One shared command takes every repo's screenshots, ruling text: `Owner, 2026-10-17: build one screenshot script in this repo.` — shoot-is-one-shared-command, no step
-- record, no date: A test browser never asks for the owner's keychain, ruling text: `Two parts.` — render-browser-no-keychain, no step
+- record, 2026-12-02: A test browser never asks for the owner's keychain, ruling text: `Two parts.` — render-browser-no-keychain, no step
 - record, 2026-11-01: A design picture is checked when the item is written, ruling text: `An item write whose picture the page would refuse, or would draw as a thin strip, is refused at write, with the page's own sentence.` — page-item-design, no step
 <!-- concept-rulings:end -->

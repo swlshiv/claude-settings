@@ -13,29 +13,44 @@
 # Before its own boot it counts every booted device, owner-booted too. At the cap it boots nothing, runs no tests,
 # names the booted devices and exits 1: the guard sees only the command word, not the boot inside this tool. A simctl
 # list that fails exits 1 with no boot.
-# Lock: one lock per Mac, the folder ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/state/sim-test.lock with the holder's pid in
-# a file named pid. One atomic mkdir takes it before any simctl call. It is held for the whole run, the reuse path
-# and a hold too, and removed on every exit, INT and TERM too. A live holder: one stderr line names its pid, the lock is
-# read again every SIM_TEST_POLL s (default 2), for at most SIM_TEST_LOCK_WAIT s (default 300); then exit 1 naming the
-# pid, with no boot and no xcodebuild. The lock wait, the sim lease wait and the compile slot wait share one budget,
-# SIM_TEST_WAIT_TOTAL s (default 540, inside one 600 s call): each waits for the smaller of its own limit and what is left. A dead holder: the folder is renamed to a name unique to this run (one rename
-# wins), removed, and the mkdir retried. A lock folder with no pid file counts as held for 60 s, then as dead. A reused
-# pid reads as a live holder.
-# Lease: the own-boot path only. After the lock and the cap check and before `simctl boot`, it runs
-# `sim-lease take --device <role> --udid --pid $$` (bin/sim-lease, beside this script). That is the one Mac-wide queue
-# and load limit for phone simulators. A refusal exits 1 with no boot and no xcodebuild. A no-op take (prints none: CI,
-# or not macOS) boots and runs nothing, prints one stderr line saying no lease, and exits 1. The lease is given back
-# after the shutdown and before the lock is freed, on every exit, INT and TERM too. The take runs in the background and
-# this tool waits on it, so INT and TERM act at once. After the grant it reads the booted list again, under the lock, and
-# reruns the reuse and cap checks before the boot: a simulator a dead holder left booted is reused (the lease
-# goes back) or refused. A boot that fails shuts nothing down; a TERM during the boot still records, then shuts it down.
+# Lock: one lock per device, the folder ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/state/sim-test.lock.<UDID> with the holder's pid in
+# a file named pid (decision sim-test-is-the-one-boot-path, ruling 1). One atomic mkdir takes it. A run takes the lock of the
+# device it tests on, once it knows the device, and holds it for the whole run (the reuse path and a hold too); it is
+# removed on every exit, INT and TERM too. Two runs on two devices run at once; two runs on one device take turns.
+# Pick: the run lists the booted devices of its role and takes the first one whose lock is free (reuse, then a second
+# list under the lock confirms it is still booted). A device whose lock a live run holds is skipped. When every booted
+# device of the role is held and the cap leaves room, it asks `sim-lease take --wait 0` for another device, passing each
+# held device as --avoid so the lease names a free one (the lease grants the second Duo only while the load is comfortable;
+# the load check and the slot table live in bin/sim-lease, not here). Not granted,
+# or no room: it waits for the held device's lock instead. With no booted device of the role it takes a lease (below),
+# takes the lock of the granted device and boots it. A wait: one stderr line names the holder pid, the lock is read
+# again every SIM_TEST_POLL s (default 2), for at most SIM_TEST_LOCK_WAIT s (default 300); then exit 1 naming the pid,
+# with no boot and no xcodebuild. The lock wait, the sim lease wait and the compile slot wait share one budget,
+# SIM_TEST_WAIT_TOTAL s (default 540, inside one 600 s call): each waits for the smaller of its own limit and what is left.
+# A dead holder: the folder is renamed to a name unique to this run (one rename wins), removed, and the mkdir retried. A
+# lock folder with no pid file counts as held for 60 s, then as dead. A reused pid reads as a live holder.
+# Lease: the own-boot path only. Before `simctl boot` it runs `sim-lease take --device <role> --udid --pid $$`
+# (bin/sim-lease, beside this script). That is the one Mac-wide queue and load limit for phone simulators. A refusal exits
+# 1 with no boot and no xcodebuild. A no-op take (prints none: CI, or not macOS) boots and runs nothing, prints one stderr
+# line saying no lease, and exits 1. The lease is given back after the shutdown and before the lock is freed, on every
+# exit, INT and TERM too. The take runs in the background and this tool waits on it, so INT and TERM act at once; its
+# output goes to state/sim-test.take.<pid>. After the grant it takes the cap lock (below), lists the booted devices again,
+# reruns the reuse and cap checks, then takes the granted device's lock (a held one: the lease goes back and the run waits
+# for it) before the boot: a simulator a dead holder left booted is reused (the lease goes back) or refused. A boot that fails shuts nothing down; a
+# TERM during the boot still records, then shuts it down.
+# Cap lock: the cap is exact once the device lists as Booted when `simctl boot` returns (unmeasured on hardware). After the grant and before that second list, a run takes the machine-wide lock
+# folder state/sim-test.cap (same pid file, same dead-holder takeover as a device lock). It holds it through the list, the
+# cap check, the device's lock and `simctl boot`, and frees it as soon as that boot returns, so the next run's list counts
+# this device. A run that cannot take it in SIM_TEST_LOCK_WAIT s (the shared budget) exits 1 naming the holder pid, with no
+# boot and no xcodebuild. A reuse before the lease and a lease wait take no cap lock; a reuse or refusal after the grant holds it briefly. It is never held across the tests: runs on
+# two devices still overlap.
 # On its own boot it deletes the PosterBoard store (`data/Library/Application Support/PRBPosterExtensionDataStore`) of the
 # leased device, which this run has not booted, before the boot (ruling 10 of decision sim-test-is-the-one-boot-path). The
 # devices root is $HOME/Library/Developer/CoreSimulator/Devices; SIM_TEST_DEVICES_DIR overrides it. It never does so on
 # the reuse path or any refusal path.
 # Hold (--hold, no xcodebuild): takes the lock and a device as above, prints `sim-test: holding <UDID> as pid <PID> for
-# <S>s` on stdout, and exports SIM_TEST_UDID. --for S is the length: default 300, max 900 (the lock is held for all of
-# it, ruling 1 of decision sim-test-is-the-one-boot-path). With `-- CMD`, CMD runs as its child; the exit code is CMD's,
+# <S>s` on stdout, and exports SIM_TEST_UDID. --for S is the length: default 300, max 900 (the device's lock is held for
+# all of it, ruling 1 of decision sim-test-is-the-one-boot-path). With `-- CMD`, CMD runs as its child; the exit code is CMD's,
 # or 124 when S passes first. With no CMD it waits for S (exit 0) or INT, TERM, HUP (exit 130); a session runs that in
 # the background so its MCP launch can use the device the live lease of this pid holds. The crash watch runs for the
 # whole hold. It cleans up as a test run does.
@@ -58,17 +73,31 @@
 # AppIntentsLiveEntityService stay on. The whole step is one background child that this tool polls once a second, for at
 # most SIM_TEST_NOISE_WAIT s (default 90); on expiry it stops the child and goes on to xcodebuild. INT and TERM stop the
 # child at once. Best effort: a failed bootstatus or spawn, or an expiry, changes no exit code, prints nothing and
-# stops no loop. A missing list file is a silent no-op. The reuse path runs no step.
+# stops no loop. A missing list file makes no disable call. The reuse path runs no disable call.
+# The reuse and hold paths run the same bootstatus on the run's UDID (a reused phone may still be booting), inside the same
+# bounded child, before the pref step; no disable call follows it.
+# Pref step (sim-keys-up-pref-check): on the own-boot, reuse and hold paths, before xcodebuild or CMD, after the noise step
+# on an own boot, it runs `xcrun simctl spawn UDID defaults read com.apple.keyboard.preferences AutomaticMinimizationEnabled`
+# on the run's UDID, so on-screen keys come up in keys-up UI tests. Unless the answer is 0 (false), it runs one `defaults
+# write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool false` on that UDID; a failed or empty read writes
+# too. It shares the noise step's one background child, poll loop and SIM_TEST_NOISE_WAIT bound. Best effort: a failed or
+# hanging call, or an expiry, changes no exit code and prints nothing; xcodebuild still runs. A refusal makes no such call.
+# It never writes a plist on disk, the host's defaults or ConnectHardwareKeyboard (measured 02:01 CST Dec 4: the host key
+# has no effect, and a spawn write takes effect on a booted phone with no reboot).
 # Cost per run: child processes xcrun, sed, grep, head, mkdir, cat, rm and rmdir; after its own boot only, python3
 # (hooks/sim_boot_record.py --record: one simctl list and two ps, one line appended to sim-boots.jsonl); mv and find on a
-# takeover; one sleep per poll; one grep per new SpringBoard report; and xcodebuild. An own boot adds two sim-lease
-# processes (take, give), one more simctl list and one more rm (the PosterBoard store; no file written); one xcrun
-# bootstatus and one xcrun spawn per label of the list on an own boot, writing nothing, with one sleep per second while
-# that step runs, for at most SIM_TEST_NOISE_WAIT s, and one pgrep if it is stopped; a waiting take costs one sysctl and
-# one ps per poll there, and writes leases.json (see the header of sim-lease). One folder listing per poll while the
-# child runs (a waiting run also reads
-# the lock every poll). A hold adds no process: its polls cost the same, for at most 900 s, with the lock held. It writes
-# no file beyond the lock folder's pid file and, during an own-boot take, take.out (the take's output); no log.
+# takeover; one sleep per poll; one grep per new SpringBoard report; and xcodebuild. A reuse run lists the booted devices
+# twice (before and under the device's lock). An own boot adds two sim-lease processes (take, give), one more simctl list
+# and one more rm (the PosterBoard store; no file written); one xcrun bootstatus and one xcrun spawn per label of the
+# list on an own boot, writing nothing, with one sleep per second while that step runs, for at most SIM_TEST_NOISE_WAIT s,
+# and one pgrep if it is stopped; every path adds one xcrun spawn read of the pref, and one spawn write unless it reads
+# false, in that same child (a reuse run and a hold run start the child too, with one sleep per second while it runs);
+# a waiting take costs one sysctl and one ps per poll there, and writes leases.json (see
+# the header of sim-lease). A run whose every booted device of its role is in use adds one `sim-lease take --wait 0` (one
+# python3, one sysctl, one ps per lease, writes leases.json) before it waits. One folder listing per poll while the child
+# runs (a waiting run also reads the held lock every poll). A hold adds no process: its polls cost the same, for at most
+# 900 s, with the device's lock held. It writes no file beyond the lock folders' pid files (the device's, and the cap lock's during an own boot) and, during a take, the take's
+# output file state/sim-test.take.<pid>, removed on exit; no log.
 # It adds `-collect-test-diagnostics never` unless the caller sets that flag: a failed test then starts no simctl diagnose.
 # The exit code is otherwise xcodebuild's.
 # macOS only. It runs under /bin/bash 3.2.
@@ -81,7 +110,11 @@ waits_end=$((SECONDS + WAIT_TOTAL)) # the end of the one budget the lock, the si
 WINDOW=${SIM_TEST_WINDOW:-30}
 CRASH_DIR=${SIM_TEST_CRASH_DIR:-$HOME/Library/Logs/DiagnosticReports}
 STATE_DIR=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/state
-LOCK=$STATE_DIR/sim-test.lock
+LOCK_PREFIX=$STATE_DIR/sim-test.lock # one lock folder per device: $LOCK_PREFIX.<UDID>
+TAKE_OUT=$STATE_DIR/sim-test.take.$$ # the output of this run's lease take
+LOCK=                                # the lock folder this run holds, while have_lock is set
+CAP_LOCK_DIR=$STATE_DIR/sim-test.cap # the machine-wide cap lock folder (not matched by $LOCK_PREFIX.*)
+CAP_LOCK=                            # the cap lock folder this run holds, while have_cap is set
 # This script's real folder, links followed, so a sibling it calls later is of the install it started in (decision install-hooks-whole).
 self=$0
 while [ -L "$self" ]; do
@@ -125,6 +158,7 @@ fi
 booted_by_me= # the UDID this run booted
 have_lease=
 have_lock=
+have_cap=
 child=
 
 # stop_child: TERM the child, wait up to 10 s for it, then KILL it. During the noise step it also TERMs the child's own
@@ -150,14 +184,12 @@ record_boot() {
   python3 "$self_dir/../hooks/sim_boot_record.py" --record "$booted_by_me" >/dev/null 2>&1 || true
 }
 
-# noise_off: wait for the device this run booted to finish booting, then disable each label of bin/sim-noise-services on
-# it. Every label is tried; a failed bootstatus or spawn, or a missing list file, is silent and changes nothing. The
-# caller runs it as a background child and waits, so INT and TERM act at once (see stop_child).
+# noise_off: disable each label of bin/sim-noise-services on the device this run booted. Every label is tried; a failed
+# spawn, or a missing list file, is silent and changes nothing. Own boot only; pre_run_step waits for the boot first.
 noise_off() {
   local label list
   list="$self_dir/sim-noise-services"
   [ -f "$list" ] || return 0
-  xcrun simctl bootstatus "$booted_by_me" >/dev/null 2>&1 </dev/null || true
   while IFS= read -r label || [ -n "$label" ]; do
     label=${label#"${label%%[![:space:]]*}"}
     label=${label%%[[:space:]]*}
@@ -167,54 +199,132 @@ noise_off() {
   return 0
 }
 
-# Order: stop the child, shut down my simulator, then free the lock, so no run sees the lock free while a simulator of
+# keys_pref: make sure the keyboard does not auto-minimize on the run's device, so on-screen keys come up in keys-up UI
+# tests. It reads the pref through spawn and writes false unless the read says 0; a failed or empty read writes too. The
+# write goes through spawn, never to the plist on disk: cfprefsd on a booted phone can overwrite a host-side write.
+# Silent; a failure changes nothing. exec makes the xcrun the step child's own child, so stop_child reaches it.
+keys_pref() {
+  local v
+  v=$(exec xcrun simctl spawn "$udid" defaults read com.apple.keyboard.preferences AutomaticMinimizationEnabled 2>/dev/null </dev/null) || v=
+  [ "$v" = 0 ] && return 0
+  xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool false >/dev/null 2>&1 </dev/null || true
+  return 0
+}
+
+# pre_run_step: the background child that runs before xcodebuild or the hold's CMD. It waits for the run's device with
+# bootstatus on every path (a reused phone may still be booting), then on an own boot runs noise_off; then keys_pref.
+# The caller polls it, bounded by NOISE_WAIT.
+pre_run_step() {
+  xcrun simctl bootstatus "$udid" >/dev/null 2>&1 </dev/null || true
+  if [ -n "$own_boot" ]; then
+    noise_off
+  fi
+  keys_pref
+  return 0
+}
+
+# drop_lock: free the lock this run holds, if any.
+drop_lock() {
+  [ -n "$have_lock" ] || return 0
+  rm -f "$LOCK/pid"
+  rmdir "$LOCK" 2>/dev/null
+  have_lock=
+  LOCK=
+}
+
+# drop_cap: free the cap lock this run holds, if any.
+drop_cap() {
+  [ -n "$have_cap" ] || return 0
+  rm -f "$CAP_LOCK/pid"
+  rmdir "$CAP_LOCK" 2>/dev/null
+  have_cap=
+  CAP_LOCK=
+}
+
+# Order: stop the child, shut down my simulator, then free the locks, so no run sees the lock free while a simulator of
 # mine is still booted. Later signals are ignored so the cleanup finishes.
 cleanup() {
   trap '' INT TERM HUP QUIT
   if [ -n "$child" ] && kill -0 "$child" 2>/dev/null; then stop_child; fi
   if [ -n "$booted_by_me" ]; then record_boot; xcrun simctl shutdown "$booted_by_me"; fi
   [ -n "$have_lease" ] && "$self_dir/sim-lease" give --pid $$
-  if [ -n "$have_lock" ]; then rm -f "$LOCK/pid" "$LOCK/take.out"; rmdir "$LOCK" 2>/dev/null; fi
+  drop_cap
+  drop_lock
+  rm -f "$TAKE_OUT"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP QUIT
 
-# take_over DEADPID: rename the lock folder to a name unique to this run. Only one rename wins. The winner removes it.
-# If the renamed folder held another pid (a new holder took the lock after the check), it is put back. DEADPID is empty
+# take_over LOCKDIR DEADPID: rename the lock folder to a name unique to this run. Only one rename wins. The winner removes
+# it. If the renamed folder held another pid (a new holder took the lock after the check), it is put back. DEADPID is empty
 # for a lock folder with no pid file. Returns 1 only when the rename failed and the lock is still there: the caller
 # then waits as for a live holder, so a rename that always fails cannot spin past SIM_TEST_LOCK_WAIT.
 takeover_n=0
 take_over() {
-  local dead="$LOCK.dead.$$.$takeover_n" seen
+  local dead="$1.dead.$$.$takeover_n" seen
   takeover_n=$((takeover_n + 1))
-  if ! mv "$LOCK" "$dead" 2>/dev/null; then [ -e "$LOCK" ] && return 1; return 0; fi
+  if ! mv "$1" "$dead" 2>/dev/null; then [ -e "$1" ] && return 1; return 0; fi
   seen=$(cat "$dead/pid" 2>/dev/null)
-  if [ "$seen" != "$1" ]; then mv "$dead" "$LOCK" 2>/dev/null; return 0; fi
-  rm -f "$dead/pid" "$dead/take.out"
+  if [ "$seen" != "$2" ]; then mv "$dead" "$1" 2>/dev/null; return 0; fi
+  rm -f "$dead/pid"
   rmdir "$dead"
 }
 
-acquire_lock() {
-  local start=$SECONDS told='' pid wait_s
-  wait_s=$(wait_left "$LOCK_WAIT")
-  mkdir -p "$STATE_DIR" || exit 1
+# try_dir DIR KIND: one try at the lock folder DIR. KIND cap records the hold in CAP_LOCK and have_cap, any other in LOCK and
+# have_lock; each is set before the pid file is written, so a signal between the two still frees the folder. Returns 0 with
+# the lock held, or 1 with held_pid set to the live holder's pid ("unknown" for a lock folder with no pid file yet). A dead
+# holder's lock is taken over and tried again.
+held_pid=
+try_dir() {
+  local dir=$1 pid
   while :; do
-    if mkdir "$LOCK" 2>/dev/null; then
-      have_lock=1
-      echo $$ > "$LOCK/pid"
+    if mkdir "$dir" 2>/dev/null; then
+      if [ "$2" = cap ]; then CAP_LOCK=$dir; have_cap=1; else LOCK=$dir; have_lock=1; fi
+      echo $$ > "$dir/pid"
       return 0
     fi
-    pid=$(cat "$LOCK/pid" 2>/dev/null)
+    pid=$(cat "$dir/pid" 2>/dev/null)
     if [ -n "$pid" ]; then
-      kill -0 "$pid" 2>/dev/null || { take_over "$pid" && continue; }
-    elif [ -n "$(find "$LOCK" -prune -mmin +1 2>/dev/null)" ]; then
-      take_over "" && continue
+      kill -0 "$pid" 2>/dev/null || { take_over "$dir" "$pid" && continue; }
+    elif [ -n "$(find "$dir" -prune -mmin +1 2>/dev/null)" ]; then
+      take_over "$dir" "" && continue
     fi
+    held_pid=${pid:-unknown}
+    return 1
+  done
+}
+# try_lock UDID: one try at UDID's device lock (LOCK, have_lock set on success).
+try_lock() { try_dir "$LOCK_PREFIX.$1" lock; }
+
+# take_cap: take the cap lock, waiting at most SIM_TEST_LOCK_WAIT s (what is left of the shared budget, when less). At the
+# limit it exits 1, booting nothing.
+take_cap() {
+  local told='' wait_s start=$SECONDS
+  wait_s=$(wait_left "$LOCK_WAIT")
+  while :; do
+    try_dir "$CAP_LOCK_DIR" cap && return 0
     if [ $((SECONDS - start)) -ge "$wait_s" ]; then
-      echo "sim-test: the lock is still held by pid ${pid:-unknown} after ${wait_s}s; booted nothing, ran no tests." >&2
+      echo "sim-test: the cap lock is still held by pid $held_pid after ${wait_s}s; booted nothing, ran no tests." >&2
       exit 1
     fi
-    [ -z "$told" ] && echo "sim-test: waiting for the lock held by pid ${pid:-unknown} (up to ${wait_s}s)." >&2
+    [ -z "$told" ] && echo "sim-test: waiting for the cap lock held by pid $held_pid (up to ${wait_s}s)." >&2
+    told=1
+    sleep "$POLL"
+  done
+}
+
+# wait_free UDID: wait until no live run holds UDID's lock, for at most SIM_TEST_LOCK_WAIT s (what is left of the shared
+# budget, when less). It keeps no lock: the caller lists the devices again. At the limit it exits 1, booting nothing.
+wait_free() {
+  local told='' wait_s start=$SECONDS
+  wait_s=$(wait_left "$LOCK_WAIT")
+  while :; do
+    if try_lock "$1"; then drop_lock; return 0; fi
+    if [ $((SECONDS - start)) -ge "$wait_s" ]; then
+      echo "sim-test: the lock is still held by pid $held_pid after ${wait_s}s; booted nothing, ran no tests." >&2
+      exit 1
+    fi
+    [ -z "$told" ] && echo "sim-test: waiting for the lock held by pid $held_pid (up to ${wait_s}s)." >&2
     told=1
     sleep "$POLL"
   done
@@ -226,75 +336,165 @@ list_reports() {
   for f in "$CRASH_DIR"/SpringBoard*; do [ -e "$f" ] && printf '%s\n' "${f##*/}"; done
 }
 
-acquire_lock
+mkdir -p "$STATE_DIR" || exit 1
 
-# scan: read the booted devices under the lock. Sets udid to the booted device of this role (reuse), else empty. Exits 1,
-# booting nothing, when the list cannot be read or at the cap with no reuse.
+# scan: read the booted devices. Sets booted (one "name (UDID)" per line), count, and cands: the UDIDs of the booted
+# devices of this role, one per line. Exits 1, booting nothing, when the list cannot be read.
 udid_of() { sed -n 's/^.* (\([0-9A-F-]\{36\}\))$/\1/p'; }
 scan() {
-  local listing duo_line pro_line mine count
+  local listing
   listing=$(xcrun simctl list devices booted) || { echo "sim-test: simctl list failed; booted nothing, ran nothing." >&2; exit 1; }
   booted=$(printf '%s\n' "$listing" | sed -n 's/^ *\(.*\) (\([0-9A-F-]\{36\}\)) (Booted).*/\1 (\2)/p')
-  duo_line=$(printf '%s\n' "$booted" | grep 'iPhone Duo' | head -1)
-  pro_line=$(printf '%s\n' "$booted" | grep iPhone | grep -v Duo | head -1)
-  if [ "$role" = duo ]; then mine=$duo_line; else mine=$pro_line; fi
-  udid=$(printf '%s\n' "$mine" | udid_of)
-  [ -n "$udid" ] && return 0
-  count=$(printf '%s\n' "$booted" | grep -c .)
-  if [ "$count" -ge "$CAP" ]; then
-    echo "sim-test: $count simulators are already booted, the cap is $CAP:" >&2
-    printf '%s\n' "$booted" | sed 's/^/  /' >&2
-    echo "sim-test: use one, or ask the owner to stop one." >&2
-    exit 1
+  if [ "$role" = duo ]; then
+    cands=$(printf '%s\n' "$booted" | grep 'iPhone Duo' | udid_of)
+  else
+    cands=$(printf '%s\n' "$booted" | grep iPhone | grep -v Duo | udid_of)
   fi
+  count=$(printf '%s\n' "$booted" | grep -c .)
 }
-
-scan
-if [ -z "$udid" ]; then
+# in_cands UDID: UDID is a booted device of this role (as the last scan read it).
+in_cands() {
+  case "
+$cands
+" in *"
+$1
+"*) return 0 ;; esac
+  return 1
+}
+# refuse_cap: at the cap with nothing to reuse. Exits 1, booting nothing.
+refuse_cap() {
+  echo "sim-test: $count simulators are already booted, the cap is $CAP:" >&2
+  printf '%s\n' "$booted" | sed 's/^/  /' >&2
+  echo "sim-test: use one, or ask the owner to stop one." >&2
+  exit 1
+}
+# claim: lock the first booted device of this role whose lock is free; udid is then that device. blocked is the first one
+# whose lock a live run holds, and busy lists every one of them (the take passes each as --avoid).
+claim() {
+  local u
+  udid=
+  blocked=
+  busy=
+  for u in $cands; do
+    if try_lock "$u"; then udid=$u; return 0; fi
+    [ -z "$blocked" ] && blocked=$u
+    busy="$busy $u"
+  done
+  return 0
+}
+# take_lease WAIT QUIET: `sim-lease take` for this role, waiting WAIT s. It runs in the background and this shell waits on
+# it, so a TERM or INT runs the trap at once, not when the take returns (up to SIM_LEASE_WAIT). The cleanup stops the take
+# as the child. Sets granted to the UDID. A refusal exits 1, or, with QUIET set, returns 1 and prints nothing (the caller
+# waits on a lock instead). A no-op take (CI, or not macOS) exits 1 either way.
+take_lease() {
+  local avoid=() u
   have_lease=1 # set first: an INT or TERM during the take still gives the place back
-  # The take runs in the background and this shell waits on it, so a TERM or INT runs the trap at once, not when the
-  # take returns (up to SIM_LEASE_WAIT). The cleanup stops the take as the child. Its output goes to a file in the lock.
-  "$self_dir/sim-lease" take --device "$role" --udid --pid $$ --wait "$(wait_left "${SIM_LEASE_WAIT:-300}")" > "$LOCK/take.out" &
+  for u in $busy; do avoid+=(--avoid "$u"); done # a device a live run holds: the lease names another
+  if [ -n "$2" ]; then
+    "$self_dir/sim-lease" take --device "$role" --udid --pid $$ --wait "$1" ${avoid[@]+"${avoid[@]}"} > "$TAKE_OUT" 2>/dev/null &
+  else
+    "$self_dir/sim-lease" take --device "$role" --udid --pid $$ --wait "$1" ${avoid[@]+"${avoid[@]}"} > "$TAKE_OUT" &
+  fi
   child=$!
   wait "$child"; rc=$?
   child=
-  [ "$rc" -eq 0 ] || exit 1
-  granted=$(cat "$LOCK/take.out")
+  if [ "$rc" -ne 0 ]; then
+    [ -n "$2" ] || exit 1
+    have_lease=
+    return 1
+  fi
+  granted=$(cat "$TAKE_OUT")
   if [ -z "$granted" ] || [ "$granted" = none ]; then
     echo "sim-test: no lease was taken (CI, or not macOS), so no simulator is booted. Booted nothing, ran nothing." >&2
     exit 1
   fi
-  # The wait may have been long: a holder that died can have left its simulator booted. Judge the reuse and
-  # cap checks again under the lock before the boot. A device that is now reusable is used, and the lease goes back.
+  return 0
+}
+
+udid=
+blocked=
+busy=
+own_boot=
+while [ -z "$udid" ]; do
   scan
+  claim
+  if [ -n "$udid" ]; then
+    # The list above may be stale: a holder that shut its device down and freed the lock since. List again under the lock.
+    scan
+    in_cands "$udid" && break
+    drop_lock
+    udid=
+    continue
+  fi
+  if [ -n "$cands" ]; then
+    # Every booted device of this role is in use by another run. With room under the cap, try for a second device with no
+    # wait: the lease grants it only while the load is comfortable. Otherwise wait for the one in use.
+    if [ "$count" -ge "$CAP" ] || ! take_lease 0 quiet; then
+      wait_free "$blocked"
+      continue
+    fi
+  else
+    [ "$count" -ge "$CAP" ] && refuse_cap
+    take_lease "$(wait_left "${SIM_LEASE_WAIT:-300}")"
+  fi
+  # Granted. The wait may have been long: a holder that died, or the owner, can have left a simulator of this role booted.
+  # Judge the reuse and cap checks again before the boot, under the cap lock: no other run lists the devices between this
+  # list and the end of this run's boot, so the count it judges includes any boot that was in flight. A booted device
+  # whose lock is free is used, and the lease goes back: the loop lists and locks it again.
+  take_cap
+  scan
+  claim
   if [ -n "$udid" ]; then
     "$self_dir/sim-lease" give --pid $$
     have_lease=
-  else
-    udid=$granted
-    # PosterBoard keeps a home-screen snapshot per fold or launch and never frees them (41 GB in 10 days seen on a Duo).
-    # The store is rebuilt on boot, so it goes before this run boots the device.
-    # rm -rf removes a symlink at the LAST path component (the store itself) and does not follow it; a symlinked parent
-    # folder is followed.
-    rm -rf "${SIM_TEST_DEVICES_DIR:-$HOME/Library/Developer/CoreSimulator/Devices}/$udid/data/Library/Application Support/PRBPosterExtensionDataStore"
-    # Marked before the boot: a TERM during the boot runs its trap only after the boot returns, and must still shut this
-    # device down. A failed boot clears the mark, so a device that was already booted is never shut down.
-    booted_by_me=$udid
-    xcrun simctl boot "$udid" || { booted_by_me=; exit 1; }
-    record_boot
-    noise_step=1
-    noise_off &
-    child=$!
-    noise_end=$((SECONDS + NOISE_WAIT))
-    while kill -0 "$child" 2>/dev/null; do
-      if [ "$SECONDS" -ge "$noise_end" ]; then stop_child; break; fi
-      sleep 1
-    done
-    wait "$child" 2>/dev/null
-    child=
-    noise_step=
+    drop_lock
+    drop_cap
+    udid=
+    continue
   fi
+  if [ -n "$cands" ] && [ "$count" -ge "$CAP" ]; then # every booted device of this role is in use, and no room for a second
+    "$self_dir/sim-lease" give --pid $$
+    have_lease=
+    drop_cap
+    wait_free "$blocked"
+    continue
+  fi
+  [ "$count" -ge "$CAP" ] && refuse_cap
+  # The granted device's lock: a held one means a run still on it, or finishing; the lease goes back.
+  if ! try_lock "$granted"; then
+    "$self_dir/sim-lease" give --pid $$
+    have_lease=
+    drop_cap
+    wait_free "$granted"
+    continue
+  fi
+  udid=$granted
+  own_boot=1
+done
+if [ -n "$own_boot" ]; then
+  # PosterBoard keeps a home-screen snapshot per fold or launch and never frees them (41 GB in 10 days seen on a Duo).
+  # The store is rebuilt on boot, so it goes before this run boots the device.
+  # rm -rf removes a symlink at the LAST path component (the store itself) and does not follow it; a symlinked parent
+  # folder is followed.
+  rm -rf "${SIM_TEST_DEVICES_DIR:-$HOME/Library/Developer/CoreSimulator/Devices}/$udid/data/Library/Application Support/PRBPosterExtensionDataStore"
+  # Marked before the boot: a TERM during the boot runs its trap only after the boot returns, and must still shut this
+  # device down. A failed boot clears the mark, so a device that was already booted is never shut down.
+  booted_by_me=$udid
+  xcrun simctl boot "$udid" || { booted_by_me=; exit 1; }
+  drop_cap # the device is booted and its lock is held: the next run's list counts it
+  record_boot
 fi
+noise_step=1
+pre_run_step &
+child=$!
+noise_end=$((SECONDS + NOISE_WAIT))
+while kill -0 "$child" 2>/dev/null; do
+  if [ "$SECONDS" -ge "$noise_end" ]; then stop_child; break; fi
+  sleep 1
+done
+wait "$child" 2>/dev/null
+child=
+noise_step=
 echo "sim-test: using $udid"
 diag=(-collect-test-diagnostics never)
 for arg in "$@"; do [ "$arg" = -collect-test-diagnostics ] && diag=(); done

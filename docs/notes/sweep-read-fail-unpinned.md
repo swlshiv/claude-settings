@@ -1,0 +1,1 @@
+- sweep-read-fail-unpinned: From PR 4277. No case in hooks/test_decision_watch.py makes limits.json or the temp-root listing fail. So a mutant of the `except` in `_sweep_stale_isolation` (hooks/decision_watch.py) that re-raises passes. Seen: 2026-12-04 x1

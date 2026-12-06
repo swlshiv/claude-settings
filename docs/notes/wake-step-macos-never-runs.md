@@ -1,0 +1,1 @@
+- wake-step-macos-never-runs: On main, the wake step's `if: failure() && github.event_name == 'pull_request'` on shell-macos, shell-macos-2, checks-macos, checks-macos-b and checks-macos-sweep never runs, because each job-level `if:` excludes pull_request. A lint requires the step on each job, so it stays. Seen: 2026-12-03 x1

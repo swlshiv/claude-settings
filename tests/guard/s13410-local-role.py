@@ -19,12 +19,13 @@ def lt_role(session, role, repo=LT_REPO):
     return json.dumps({"session": session, "role": role, "repo": repo})
 
 
-def lt_config(name, files):
-    """A config directory for one case: its state/session-roles folder holds `files` ({file name: text}). Built on first use."""
+def lt_config(name, files, sub=os.path.join("state", "session-roles")):
+    """A config directory for one case: its `sub` folder (state/session-roles by default) holds `files` ({file name: text}).
+    Built on first use. A merge role file is written to `state` (merge/merge.py role_path)."""
     path = os.path.join(ROOT, "lt-cfg-" + name)
 
     def build():
-        folder = os.path.join(path, "state", "session-roles")
+        folder = os.path.join(path, sub)
         os.makedirs(folder, exist_ok=True)
         for fname, text in files.items():
             with open(os.path.join(folder, fname), "w", encoding="utf-8") as handle:
@@ -49,6 +50,65 @@ LT_FOLDER = os.path.join(LT_TRIAGE, "state", "session-roles")
 LT_PUSH = VCS + " push origin roadmap"
 LT_LACKS = ("origin roadmap", "HEAD:roadmap")
 
+# The triage-lease fixtures (rule roadmap-one-writer, decision lease). Each lease state is built with hooks/lease.py, the one
+# home of a lease record, in a clone whose origin is a local bare repo of this run, so no read leaves this machine. The bare
+# sits at <run>/lt-origin-<state>/o/r.git: the guard names the clone's repo from that path, o/r, the repo the role files name.
+# The local-tier push cases below read their lease from the `free` clone.
+LT_HOOKS = os.path.dirname(GUARD)
+LT_LEASE_NAME = "triage"
+LT_LEASE_AGENT = "a1b2c3d4e5f607189"  # an agent's id: 17 hex characters, as its hook payload carries it
+LT_REMEDY = ("lease take",)
+
+
+def lt_lease():
+    """hooks/lease.py, the one home of a lease record, imported where a state or a case that names it is built."""
+    if LT_HOOKS not in sys.path:
+        sys.path.insert(0, LT_HOOKS)
+    import lease as lease_home
+    return lease_home
+
+
+LT_CLOUD_HOLDER = lt_lease().holder_id(ROLE_ENV)  # the cloud id cse_ROLEOWN01 as a lease holder: session_ROLEOWN01
+
+
+def lt_lease_clone(name, holder=None, given=False, missing=False, lease=LT_LEASE_NAME, repo="r", lifted=False):
+    """A checkout of this run named `name`, with origin set to its own bare repo at <run>/lt-origin-<name>/o/<repo>.git. The bare
+    holds lease `lease` (lease/triage by default) taken by `holder`, then given back when `given` or lifted when `lifted`, or no
+    ref when `holder` is None. `missing` sets an origin path that is not there, so the lease read fails. `repo` names the bare, so a
+    lease can sit in another repo's checkout. The state `held-self` also gets an agent worktree, the way an agent of the holder runs."""
+    clone = os.path.join(ROOT, "lt-lease-" + name)
+    bare = os.path.join(ROOT, "lt-origin-" + name, "o", repo + ".git")
+    origin = os.path.join(ROOT, "lt-no-such-remote.git") if missing else bare
+    agent = os.path.join(clone, ".claude", "worktrees", "agent-" + LT_LEASE_AGENT)
+
+    def build():
+        if not missing:
+            os.makedirs(bare, exist_ok=True)
+            run_vcs(bare, "init", "-q", "--bare")
+        make_repo(clone, {"README.md": "triage lease fixture\n"})
+        run_vcs(clone, "remote", "add", "origin", origin)
+        if holder:
+            home = lt_lease()
+            home.take(clone, "origin", lease, holder)
+            if given:
+                home.give(clone, "origin", lease, holder)
+            if lifted:
+                home.lift(clone, "origin", lease)
+        if name == "held-self":
+            run_vcs(clone, "worktree", "add", "-q", "-b", "worktree-agent-" + LT_LEASE_AGENT, agent)
+    paths = [clone, agent] if name == "held-self" else [clone]
+    lazy_fixture(paths, build)
+    return clone
+
+
+LT_HELD_SELF = lt_lease_clone("held-self", holder=LT_SID)
+LT_HELD_OTHER = lt_lease_clone("held-other", holder=LT_OTHER)
+LT_FREE = lt_lease_clone("free")
+LT_GIVEN = lt_lease_clone("given", holder=LT_SID, given=True)
+LT_MISSING = lt_lease_clone("missing", missing=True)
+LT_HELD_CLOUD = lt_lease_clone("held-cloud", holder=LT_CLOUD_HOLDER)
+LT_AGENT_WT = os.path.join(LT_HELD_SELF, ".claude", "worktrees", "agent-" + LT_LEASE_AGENT)
+
 
 # RED. Cause: the old guard reads no role file for a local session, so a local triage push to roadmap is refused.
 # The hook's session_id names the file. The Bash env CLAUDE_CODE_SESSION_ID is set to the same id, as in a usual local session.
@@ -58,7 +118,7 @@ add("local-tier: a triage file for this session and repo lets a local push to ro
 
 # CONTROL, green on the old code: with no hook session_id, no file is read, so a guess about who is asking reads nothing.
 add("local-tier: a triage file is not read when neither the hook id nor the env id is set", "deny", rule=RECORD_RULE,
-    tool="Bash", command=LT_PUSH, cwd=PUSHSSH, config=LT_TRIAGE, env={"CLAUDE_CODE_SESSION_ID": None}, lacks=LT_LACKS,
+    tool="Bash", command=LT_PUSH, cwd=LT_FREE, config=LT_TRIAGE, env={"CLAUDE_CODE_SESSION_ID": None}, lacks=LT_LACKS,
     windows=True)
 # The guard reads the role file the hook's session_id names, not one the env id names, so a differing env id does not refuse this push.
 add("local-tier: a triage file for the hook's session id lets a roadmap push through when the env id differs", "allow",
@@ -66,28 +126,28 @@ add("local-tier: a triage file for the hook's session id lets a roadmap push thr
     config=LT_TRIAGE, silent=True, windows=True)
 # A role file named for the env id alone is not this session's, so the push stays refused.
 add("local-tier: a triage file for the env id alone does not prove a roadmap push for the hook's session", "deny", rule=RECORD_RULE,
-    tool="Bash", command=LT_PUSH, cwd=PUSHSSH, session=LT_SID, env={"CLAUDE_CODE_SESSION_ID": LT_OTHER},
+    tool="Bash", command=LT_PUSH, cwd=LT_FREE, session=LT_SID, env={"CLAUDE_CODE_SESSION_ID": LT_OTHER},
     config=LT_OTHERENV, lacks=LT_LACKS, windows=True)
 
 # CONTROLS, green on the old code. Each is a refusal the old guard already gives, which the build must keep.
 add("local-tier: a local push to roadmap with no role file is refused", "deny", rule=RECORD_RULE,
-    tool="Bash", command=LT_PUSH, cwd=PUSHSSH, session=LT_SID, config=LT_EMPTY, lacks=LT_LACKS, windows=True)
+    tool="Bash", command=LT_PUSH, cwd=LT_FREE, session=LT_SID, config=LT_EMPTY, lacks=LT_LACKS, windows=True)
 add("local-tier: a lane's role file does not prove triage, the push is refused", "deny", rule=RECORD_RULE,
-    tool="Bash", command=LT_PUSH, cwd=PUSHSSH, session=LT_SID, config=LT_LANE, lacks=LT_LACKS)
+    tool="Bash", command=LT_PUSH, cwd=LT_FREE, session=LT_SID, config=LT_LANE, lacks=LT_LACKS)
 add("local-tier: a coordinator's role file does not prove triage, the push is refused", "deny", rule=RECORD_RULE,
-    tool="Bash", command=LT_PUSH, cwd=PUSHSSH, session=LT_SID, config=LT_COORD, lacks=LT_LACKS)
+    tool="Bash", command=LT_PUSH, cwd=LT_FREE, session=LT_SID, config=LT_COORD, lacks=LT_LACKS)
 add("local-tier: a batch runner's role file does not prove triage, the push is refused", "deny", rule=RECORD_RULE,
-    tool="Bash", command=LT_PUSH, cwd=PUSHSSH, session=LT_SID, config=LT_BATCH, lacks=LT_LACKS)
+    tool="Bash", command=LT_PUSH, cwd=LT_FREE, session=LT_SID, config=LT_BATCH, lacks=LT_LACKS)
 add("local-tier: a role file that names another session is refused, the push stays refused", "deny", rule=RECORD_RULE,
-    tool="Bash", command=LT_PUSH, cwd=PUSHSSH, session=LT_SID, config=LT_OTHERID, lacks=LT_LACKS)
+    tool="Bash", command=LT_PUSH, cwd=LT_FREE, session=LT_SID, config=LT_OTHERID, lacks=LT_LACKS)
 add("local-tier: a role file that is bad JSON is refused, the push stays refused", "deny", rule=RECORD_RULE,
-    tool="Bash", command=LT_PUSH, cwd=PUSHSSH, session=LT_SID, config=LT_BADJSON, lacks=LT_LACKS)
+    tool="Bash", command=LT_PUSH, cwd=LT_FREE, session=LT_SID, config=LT_BADJSON, lacks=LT_LACKS)
 add("local-tier: a triage file for another repo is refused, the push stays refused", "deny", rule=RECORD_RULE,
-    tool="Bash", command=LT_PUSH, cwd=PUSHSSH, session=LT_SID, config=LT_WRONGREPO, lacks=LT_LACKS)
+    tool="Bash", command=LT_PUSH, cwd=LT_FREE, session=LT_SID, config=LT_WRONGREPO, lacks=LT_LACKS)
 add("local-tier: a session id that fails the id shape is refused, even with a file of that id", "deny", rule=RECORD_RULE,
-    tool="Bash", command=LT_PUSH, cwd=PUSHSSH, session="ltbad", config=LT_BADSID, lacks=LT_LACKS)
+    tool="Bash", command=LT_PUSH, cwd=LT_FREE, session="ltbad", config=LT_BADSID, lacks=LT_LACKS)
 add("local-tier: a /clear's new session id gets no stale role from the old id's file", "deny", rule=RECORD_RULE,
-    tool="Bash", command=LT_PUSH, cwd=PUSHSSH, session=LT_NEW, config=LT_CLEAR, lacks=LT_LACKS)
+    tool="Bash", command=LT_PUSH, cwd=LT_FREE, session=LT_NEW, config=LT_CLEAR, lacks=LT_LACKS)
 
 # frozen-path refuses each form below: the role folder is a frozen path, so Claude's own write into it is refused.
 add("local-tier: a Write of a role file by Claude is refused", "deny", rule="frozen-path", tool="Write", cwd=PUSHSSH,
@@ -435,5 +495,343 @@ record_refuse("a cloud coordinator's push through a command-substitution folder 
 sh("roadmap-one-writer folder: a cloud coordinator's push to lane/foo through an assigned folder is allowed",
    "W=" + slash(PUSHFEAT) + "; " + VCS + " -C $W push origin lane/foo", "allow", silent=True,
    transcript=role_path("coordinator"), env=CLOUD_FOLDER_ENV, cwd=PUSHFEAT)
+
+# =========================================================================== the triage lease (rule roadmap-one-writer)
+#
+# Decision session-tiers: the triage hat is held per repo by one holder, and the holder's own agents work under it.
+# Decision lease: the holder is the lease `lease/triage` on the checkout's remote. A push to the record branch is allowed
+# when that lease holds the hook payload's session id (guard_merge._own_role_proved, through lease.holds). No role file and
+# no triage tag is needed for that proof. Each lease state below is built with hooks/lease.py, the one home of a lease record,
+# in a clone whose origin is a local bare repo of this run (see the fixtures above the local-tier cases).
+# The refusal cases below name `lease take` in their text: the remedy must carry it.
+
+# RED. Cause: the old guard reads no lease, so the holder's push with no role file is refused under roadmap-one-writer.
+add("triage-lease: a session that holds lease/triage pushes to roadmap with no role file, and is allowed", "allow",
+    tool="Bash", command=LT_PUSH, cwd=LT_HELD_SELF, session=LT_SID, env={"CLAUDE_CODE_SESSION_ID": LT_SID},
+    config=LT_EMPTY, silent=True)
+# RED on the text. Cause: the verdict (deny, roadmap-one-writer) already holds on origin/main, but its remedy names no `lease take`
+# and no `lease show triage`, the two steps that send the session to the hat and to its holder.
+add("triage-lease: a push when another session holds lease/triage is refused, and the refusal names lease take and lease show", "deny",
+    rule=RECORD_RULE, tool="Bash", command=LT_PUSH, cwd=LT_HELD_OTHER, session=LT_SID, config=LT_EMPTY,
+    carries=LT_REMEDY + ("lease show triage",), lacks=LT_LACKS)
+# A session with no role tag is told the full step to take the hat, `lease take triage`. This is the control for the lane
+# refusal in s40806, which names no hat to take.
+add("triage-lease: a push when lease/triage is free is refused, and the refusal names lease take", "deny",
+    rule=RECORD_RULE, tool="Bash", command=LT_PUSH, cwd=LT_FREE, session=LT_SID, config=LT_EMPTY,
+    carries=LT_REMEDY + ("lease take triage",), lacks=LT_LACKS)
+# RED on the text. Cause: the lease was given back, so it reads as free. origin/main refuses it, and its remedy names no `lease take`.
+add("triage-lease: a push after the holder gives lease/triage back is refused, and the refusal names lease take", "deny",
+    rule=RECORD_RULE, tool="Bash", command=LT_PUSH, cwd=LT_GIVEN, session=LT_SID, config=LT_EMPTY,
+    carries=LT_REMEDY, lacks=LT_LACKS)
+# RED on the text. Cause: the lease cannot be read (its origin is a path that is not there), so the verdict is a refusal, and the
+# remedy names no `lease take`. A failed read is never a pass.
+add("triage-lease: a push when the lease cannot be read is refused, and the refusal names lease take", "deny",
+    rule=RECORD_RULE, tool="Bash", command=LT_PUSH, cwd=LT_MISSING, session=LT_SID, config=LT_EMPTY,
+    carries=LT_REMEDY, lacks=LT_LACKS)
+# The lease is held under the env id, LT_OTHER, and the hook payload's id is LT_SID. The proof reads the payload's id, so a
+# lease held under the env id alone does not prove the push, and the push is refused.
+add("triage-lease: a lease held under the env id alone does not prove a push whose hook id differs, and it is refused", "deny",
+    rule=RECORD_RULE, tool="Bash", command=LT_PUSH, cwd=LT_HELD_OTHER, session=LT_SID, env={"CLAUDE_CODE_SESSION_ID": LT_OTHER},
+    config=LT_EMPTY)
+# An agent of the holder proves the push through the holder's lease. Its payload carries the holder's session id and an
+# agent_id (decision session-tiers; guard_checkout.py).
+add("triage-lease: an agent of the holder pushes to roadmap from its own worktree, and is allowed", "allow",
+    tool="Bash", command=LT_PUSH, cwd=LT_AGENT_WT, session=LT_SID, agent_id=LT_LEASE_AGENT, config=LT_EMPTY, silent=True)
+# The same agent under another session's id is not the holder's agent, so it is refused.
+add("triage-lease: an agent whose session is not the holder is refused a push to roadmap", "deny",
+    rule=RECORD_RULE, tool="Bash", command=LT_PUSH, cwd=LT_AGENT_WT, session=LT_OTHER, agent_id=LT_LEASE_AGENT, config=LT_EMPTY)
+# RED. Cause: the old guard reads no lease for a cloud session with no triage tag, so its push is refused. The cloud holder's id
+# is the one lease.holder_id gives for its cloud id (LT_CLOUD_HOLDER); the hook payload's id is taken to equal it (unmeasured on cloud).
+sh("triage-lease: a cloud session that holds lease/triage with no triage tag pushes to roadmap, and is allowed", LT_PUSH, "allow",
+   silent=True, transcript=LANE_TRANSCRIPT, env=ROLE_ENV, session=LT_CLOUD_HOLDER, cwd=LT_HELD_CLOUD)
+# RED. Cause: a set_session_tags call after the triage record voids that record (tagged_after), and _own_role_proved then falls
+# through to the lease, which holds, so the push is allowed. Tags set after the record are no proof, lease held or not.
+sh("triage-lease: a cloud session that holds lease/triage, whose tags were set after its triage record, is refused a push to roadmap",
+   LT_PUSH, "deny", rule=RECORD_RULE, lacks=LT_LACKS, transcript=role_path("triage-then-tags"), env=ROLE_ENV,
+   session=LT_CLOUD_HOLDER, cwd=LT_HELD_CLOUD)
+
+# =========================================================================== the role lease proves the cloud merge role (decision lease)
+#
+# Decision lease and decision session-tiers: in a cloud session, a role lease proves the merge role its role names where a
+# cs-build tag proves it today. lease/batch-runner proves `merge --role batch-runner` and a cloud `merge <pr> --confirm`;
+# a coordinator, triage, consultant or batch-runner lease proves `--role standing`. The tag stays a second proof. The lease
+# is read only in a cloud session (guard_core.is_cloud), at the checkout the call acts in: the hook's cwd for `--role`, the
+# target of -C or --repo-dir for `--confirm`. A lease another session holds, a free, given-back or lifted lease, and an
+# unreadable remote each prove nothing. Each RED case below is refused on origin/main, where no cs-build tag and no cs-repo
+# tag proves the call.
+HAT_CLOUD_ENV = dict(ROLE_ENV, CLAUDE_CODE_REMOTE="true")  # s29942's CLOUD_ENV, built here because s29942 loads after this section
+HAT_BATCH = "batch-runner"  # the hat whose lease proves the batch merge
+HAT_STANDING = "coordinator"  # a standing hat's lease: STANDING_HOLDERS names it
+HAT_RUNNER_CMD = MERGE_SHIM + " --role batch-runner"
+HAT_STANDING_CMD = MERGE_SHIM + " --role standing"
+HAT_CONFIRM = MERGE_SHIM + " 12 --confirm --head " + LT_HEAD
+HAT_CONFIRM_RULE = "merge-confirm-repo"
+HAT_NO_RECORD = role_path("no-record")  # no get_session result: a lease-only cloud session
+HAT_RUNNER_TAG = role_path("runner")  # a batch runner whose own record carries cs-build:batch-runner and cs-repo:o/r
+HAT_LANE = role_path("lane")  # a lane whose own record carries cs-build:lane and cs-repo:o/r
+HAT_TAGS_AFTER = role_path("untagged-then-tags")  # a record that names cs-repo:o/r, then a set_session_tags call on the own session
+HAT_TAGS_ONLY = role_path("tags-no-record")  # a set_session_tags call on the own session, and no get_session record before it
+HAT_RUNNER_A = role_path("repo-runner-o-a")  # a batch runner whose record names cs-repo:o/a only
+# The merge tool's record of a cloud role: `session` is the raw CLAUDE_CODE_REMOTE_SESSION_ID value (merge/merge.py write_merge_role).
+HAT_ROLE_FILE = lt_config("recorded", {"merge-role.json": json.dumps({"session": ROLE_ENV["CLAUDE_CODE_REMOTE_SESSION_ID"],
+                                                                      "role": HAT_BATCH})}, sub="state")
+HB_HELD = lt_lease_clone("bat-held-cloud", holder=LT_CLOUD_HOLDER, lease=HAT_BATCH)  # held by this cloud session
+HB_OTHER = lt_lease_clone("bat-held-other", holder=ROLE_OTHER, lease=HAT_BATCH)  # held by another session
+HB_FREE = lt_lease_clone("bat-free", lease=HAT_BATCH)
+HB_GIVEN = lt_lease_clone("bat-given", holder=LT_CLOUD_HOLDER, given=True, lease=HAT_BATCH)
+HB_LIFTED = lt_lease_clone("bat-lifted", holder=LT_CLOUD_HOLDER, lifted=True, lease=HAT_BATCH)
+HB_MISSING = lt_lease_clone("bat-missing", missing=True, lease=HAT_BATCH)
+HB_OTHER_REPO = lt_lease_clone("bat-held-in-x", holder=LT_CLOUD_HOLDER, lease=HAT_BATCH, repo="x")  # the lease sits in repo o/x
+HS_HELD = lt_lease_clone("stand-held-cloud", holder=LT_CLOUD_HOLDER, lease=HAT_STANDING)
+STAND_LEASE_OTHER = lt_lease_clone("stand-held-other", holder=ROLE_OTHER, lease=HAT_STANDING)
+HS_GIVEN = lt_lease_clone("stand-given", holder=LT_CLOUD_HOLDER, given=True, lease=HAT_STANDING)
+HS_LIFTED = lt_lease_clone("stand-lifted", holder=LT_CLOUD_HOLDER, lifted=True, lease=HAT_STANDING)
+
+
+def hat_case(name, expected, command, cwd, rule=None, transcript=HAT_NO_RECORD, env=HAT_CLOUD_ENV, session=LT_CLOUD_HOLDER, **kw):
+    """One merge call judged in `cwd`. A deny names `rule`, and its reason never names `lease take` or `--role`: that is the
+    forbidden act's remedy (rule git-remedy-never-names-target)."""
+    refused = expected == "deny"
+    sh("hat-lease: " + name, command, expected, rule=rule if refused else None, cwd=cwd, session=session, transcript=transcript,
+       env=env, lacks=("lease take", "--role") if refused else (), silent=not refused, **kw)
+
+
+# RED. Cause: the merge-role proof reads the cs-build tag only, so a cloud holder of lease/batch-runner with no tag is refused.
+hat_case("a cloud holder of lease/batch-runner runs merge --role batch-runner with no tag, and is allowed", "allow",
+         HAT_RUNNER_CMD, HB_HELD)
+# RED. Cause: the standing proof reads the cs-build tags only, so a cloud holder of lease/coordinator with no tag is refused.
+hat_case("a cloud holder of lease/coordinator runs merge --role standing with no tag, and is allowed", "allow",
+         HAT_STANDING_CMD, HS_HELD)
+# RED. Cause: the standing arm reads the STANDING_HOLDERS leases only, so a batch-runner lease this session holds proves nothing for
+# the standing role. Any role lease proves a standing session (ruling 96b, 09:26 CST, Dec 4, 2026).
+hat_case("a cloud holder of lease/batch-runner runs merge --role standing with no tag, and is allowed", "allow",
+         HAT_STANDING_CMD, HB_HELD)
+# RED. Cause: the confirm needs a cs-repo tag that names the checkout, and this session has no record to read one from.
+hat_case("a cloud holder of lease/batch-runner confirms in its own checkout with no cs-repo tag, and is allowed", "allow",
+         HAT_CONFIRM, HB_HELD)
+# RED. Cause: the confirm judges the checkout that -C names, which holds the lease, and the hook's cwd is a free checkout.
+hat_case("a cloud holder of lease/batch-runner confirms with -C into its held checkout, and is allowed", "allow",
+         MERGE_SHIM + " -C '" + HB_HELD + "' 12 --confirm --head " + LT_HEAD, HB_FREE)
+# RED. Ruling 104b (22:33 CST, Dec 4, 2026) accepts this until part 3: a lane-tagged holder is proved like any other holder,
+# and the tag proof is removed in part 3. The record names this hole. Cause: the lane's record has no cs-build:batch-runner.
+hat_case("a lane-tagged cloud session that holds lease/batch-runner runs merge --role batch-runner, and is allowed (ruling 104b)",
+         "allow", HAT_RUNNER_CMD, HB_HELD, transcript=HAT_LANE)
+
+# REFUSED on both. A lease proves nothing when another session holds it, or it is free, given back, lifted or unreadable.
+hat_case("merge --role batch-runner is refused when another session holds lease/batch-runner", "deny",
+         HAT_RUNNER_CMD, HB_OTHER, rule=ROLE_RULE)
+hat_case("merge --role batch-runner is refused when lease/batch-runner is free", "deny", HAT_RUNNER_CMD, HB_FREE, rule=ROLE_RULE)
+hat_case("merge --role batch-runner is refused after the holder gives lease/batch-runner back", "deny",
+         HAT_RUNNER_CMD, HB_GIVEN, rule=ROLE_RULE)
+hat_case("merge --role batch-runner is refused after lease/batch-runner is lifted", "deny", HAT_RUNNER_CMD, HB_LIFTED, rule=ROLE_RULE)
+hat_case("merge --role batch-runner is refused when lease/batch-runner cannot be read", "deny",
+         HAT_RUNNER_CMD, HB_MISSING, rule=ROLE_RULE)
+# A non-matching hat proves nothing for the batch merge: this session holds lease/triage in o/r, not lease/batch-runner.
+hat_case("merge --role batch-runner is refused to a session that holds only lease/triage", "deny",
+         HAT_RUNNER_CMD, LT_HELD_CLOUD, rule=ROLE_RULE)
+hat_case("merge --role standing is refused when another session holds lease/coordinator", "deny",
+         HAT_STANDING_CMD, STAND_LEASE_OTHER, rule=ROLE_RULE)
+# A standing holder's lease given back or lifted proves nothing: the record is released, so no holder is named in it.
+hat_case("merge --role standing is refused after the coordinator lease is given back", "deny",
+         HAT_STANDING_CMD, HS_GIVEN, rule=ROLE_RULE)
+hat_case("merge --role standing is refused after the coordinator lease is lifted", "deny",
+         HAT_STANDING_CMD, HS_LIFTED, rule=ROLE_RULE)
+# The standing read fails closed: a remote that cannot be read proves no lease, as for the batch role.
+hat_case("merge --role standing is refused when the remote cannot be read", "deny", HAT_STANDING_CMD, HB_MISSING, rule=ROLE_RULE)
+# A set_session_tags call after the record voids the record, so a lease this session holds does not revive it.
+hat_case("merge --role batch-runner is refused after a set_session_tags call, with the lease held", "deny",
+         HAT_RUNNER_CMD, HB_HELD, rule=ROLE_RULE, transcript=HAT_TAGS_AFTER)
+# A tag call with no get_session record before it: the tags sit on no record, so the lease alone must not prove the role.
+hat_case("merge --role batch-runner is refused to a session tagged with no record, with the lease held", "deny",
+         HAT_RUNNER_CMD, HB_HELD, rule=ROLE_RULE, transcript=HAT_TAGS_ONLY)
+hat_case("merge 12 --confirm is refused to a session tagged with no record, with the lease held", "deny",
+         HAT_CONFIRM, HB_HELD, rule=HAT_CONFIRM_RULE, transcript=HAT_TAGS_ONLY)
+# A local session is judged by its own role file. The remote id alone does not make it a cloud session, so no lease is read.
+hat_case("a local session with the remote id set is refused merge --role batch-runner, with the lease held", "deny",
+         HAT_RUNNER_CMD, HB_HELD, rule=ROLE_RULE, env=ROLE_ENV)
+hat_case("merge 12 --confirm is refused when another session holds lease/batch-runner", "deny",
+         HAT_CONFIRM, HB_OTHER, rule=HAT_CONFIRM_RULE)
+hat_case("merge 12 --confirm is refused when lease/batch-runner is free", "deny", HAT_CONFIRM, HB_FREE, rule=HAT_CONFIRM_RULE)
+hat_case("merge 12 --confirm is refused when lease/batch-runner cannot be read", "deny",
+         HAT_CONFIRM, HB_MISSING, rule=HAT_CONFIRM_RULE)
+# Revoke: the merge tool's role file names batch-runner, so the guard reads the lease again at confirm.
+# A give-back or a lift refuses that confirm, though the file says batch-runner.
+hat_case("a cloud session that recorded batch-runner, then gave lease/batch-runner back, is refused merge 12 --confirm", "deny",
+         HAT_CONFIRM, HB_GIVEN, rule=HAT_CONFIRM_RULE, config=HAT_ROLE_FILE)
+hat_case("a cloud session that recorded batch-runner, then had lease/batch-runner lifted, is refused merge 12 --confirm", "deny",
+         HAT_CONFIRM, HB_LIFTED, rule=HAT_CONFIRM_RULE, config=HAT_ROLE_FILE)
+# The lease sits in repo o/x, the call acts in free o/r through -C. Judged at the hook's cwd, the held lease would prove it.
+hat_case("merge 12 --confirm -C a free checkout is refused when the lease sits in another repo's checkout", "deny",
+         MERGE_SHIM + " -C '" + HB_FREE + "' 12 --confirm --head " + LT_HEAD, HB_OTHER_REPO, rule=HAT_CONFIRM_RULE)
+hat_case("merge 12 --confirm is refused after a set_session_tags call, with the lease held", "deny",
+         HAT_CONFIRM, HB_HELD, rule=HAT_CONFIRM_RULE, transcript=HAT_TAGS_AFTER)
+hat_case("a local session with the remote id and CS_SESSION_ROLE is refused merge 12 --confirm, with the lease held", "deny",
+         HAT_CONFIRM, HB_HELD, rule=HAT_CONFIRM_RULE, env=dict(ROLE_ENV, CS_SESSION_ROLE="batch-runner"), config=LT_EMPTY)
+# A batch-runner confirm reads lease/batch-runner only. A build that reads any role lease in
+# the checkout would allow this: the session holds lease/triage in o/r, and its tag proves batch-runner in o/a only.
+hat_case("a batch runner whose tag names o/a is refused a confirm in o/r, where it holds only lease/triage", "deny",
+         HAT_CONFIRM, LT_HELD_CLOUD, rule=HAT_CONFIRM_RULE, transcript=HAT_RUNNER_A)
+
+# CONTROLS, allowed by the tag proof alone. A tag still proves the role with no lease, or with another session's lease.
+hat_case("a cloud batch runner whose tag proves the role is allowed with no lease", "allow", HAT_RUNNER_CMD, HB_FREE,
+         transcript=HAT_RUNNER_TAG)
+hat_case("a cloud batch runner whose tag proves the role is allowed with another session's lease", "allow", HAT_RUNNER_CMD,
+         HB_OTHER, transcript=HAT_RUNNER_TAG)
+hat_case("a cloud batch runner whose cs-repo tag names the checkout is allowed to confirm with no lease", "allow",
+         HAT_CONFIRM, HB_FREE, transcript=HAT_RUNNER_TAG)
+
+# =========================================================================== the lease read's git starts (decision lease)
+#
+# hooks/lease.py states the cost of one lease read: at most 4 git starts on git 2.41 or newer (ls-remote, the fetch and its
+# one retry, and the log), and none when the role file or the tag already proves triage. Every git start of a lease read
+# goes through lease._git. The probe wraps that one seam in the guard's own process, runs the guard there and counts. It
+# counts the git starts of the whole push too, which the case reports and does not bound.
+LT_COST_LABEL = ("triage-lease cost: a holder's push starts at most 4 lease git processes with no tag and no role file, "
+                 "and none when a role file or a tag proves triage")
+LT_COST_BOUND = 4  # hooks/lease.py: ls-remote, the fetch and its one retry, and the log
+LT_COST_PROBE = r'''
+import json, os, runpy, subprocess, sys
+hooks, guard = sys.argv[1], sys.argv[2]
+sys.path.insert(0, hooks)
+import lease
+lease_starts, push_starts = [], []
+real_git, real_popen = lease._git, subprocess.Popen
+
+
+def counted_git(repo, args, timeout, input=None):
+    lease_starts.append(list(args))
+    return real_git(repo, args, timeout, input=input)
+
+
+class CountingPopen(real_popen):
+    def __init__(self, args, *rest, **kwargs):
+        argv = args if isinstance(args, (list, tuple)) else [args]
+        if os.path.basename(str(argv[0])).lower() in ("git", "git.exe"):
+            push_starts.append([str(part) for part in argv])
+        real_popen.__init__(self, args, *rest, **kwargs)
+
+
+lease._git = counted_git
+subprocess.Popen = CountingPopen
+sys.argv = [guard]
+code = 0
+try:
+    runpy.run_path(guard, run_name="__main__")
+except SystemExit as done:
+    code = done.code
+finally:
+    sys.stderr.write("LEASE_COST " + json.dumps({"lease": lease_starts, "push": push_starts}) + "\n")
+sys.exit(code)
+'''
+
+
+def _lt_git_version():
+    """The (major, minor) of the git this run calls, read from `git --version`."""
+    text = subprocess.run([VCS, "--version"], capture_output=True, text=True).stdout
+    found = re.search(r"(\d+)\.(\d+)", text)
+    return (int(found.group(1)), int(found.group(2))) if found else (0, 0)
+
+
+def lt_cost_run(cwd, session, config, env, transcript, command=LT_PUSH):
+    """One call (`command`, default a push to roadmap), judged by the guard under the probe in its own process. -> (decision, reason,
+    lease starts, push starts), or None when the probe printed no count."""
+    for path in (cwd, config, transcript):
+        if path:
+            materialize(path)
+    run_env = dict(os.environ)
+    for name in ("CLAUDE_CODE_SESSION_ID", "CS_SESSION_ROLE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_REMOTE",
+                 "CLAUDE_PROJECT_DIR", "CLAUDE_SCRATCHPAD_BASE"):
+        run_env.pop(name, None)
+    run_env.update(CLAUDE_CONFIG_DIR=config, CLAUDE_GUARD_ROOT_PID=str(os.getpid()), PYTHONDONTWRITEBYTECODE="1")
+    for name, value in (env or {}).items():
+        if value is None:
+            run_env.pop(name, None)
+        else:
+            run_env[name] = value
+    body = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd, "session_id": session}
+    if transcript:
+        body["transcript_path"] = transcript
+    run = subprocess.run([sys.executable, "-c", LT_COST_PROBE, LT_HOOKS, GUARD], input=json.dumps(body),
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", env=run_env, timeout=120)
+    counts = None
+    for line in run.stderr.splitlines():
+        if line.startswith("LEASE_COST "):
+            counts = json.loads(line[len("LEASE_COST "):])
+    if counts is None:
+        return None
+    decision, reason = read_decision(run.stdout)
+    return decision, reason, counts["lease"], counts["push"]
+
+
+def lt_cost_rows(scenarios):
+    """Run each scenario (label, cwd, session, config, env, transcript, bound, command). Each call must be allowed. Its lease git
+    starts are none when bound is 0, else at least one ls-remote and at most bound. -> (ok, note)."""
+    notes = []
+    for label, cwd, session, config, env, transcript, bound, command in scenarios:
+        got = lt_cost_run(cwd, session, config, env, transcript, command)
+        if got is None:
+            return False, "%s: the probe printed no count" % label
+        decision, reason, lease_starts, push_starts = got
+        if decision != "allow":
+            return False, "%s: the call was %s, want allow: %s" % (label, decision, reason[:120])
+        if bound == 0 and lease_starts:
+            return False, "%s: the lease made %d git starts, want none" % (label, len(lease_starts))
+        if bound and not any(argv[:1] == ["ls-remote"] for argv in lease_starts):
+            return False, "%s: the lease was not read, so the call was proved some other way" % label
+        if bound and len(lease_starts) > bound:
+            return False, "%s: the lease read made %d git starts, want at most %d" % (label, len(lease_starts), bound)
+        notes.append("%s: %d lease, %d on the call" % (label, len(lease_starts), len(push_starts)))
+    return True, "; ".join(notes)
+
+
+def lt_cost_check():
+    """The lease read's git starts on a holder's push. A holder with no tag and no role file starts at most LT_COST_BOUND,
+    and the lease is read at all, so a zero count is not a push proved some other way. A push that the role file or the tag
+    already proves starts no lease git process. Each push is allowed, so each count comes from an allowed push."""
+    if _lt_git_version() < (2, 41):
+        return SKIP, "git older than 2.41: the lease read's bound is stated for 2.41 or newer"
+    local = {"CLAUDE_CODE_SESSION_ID": LT_SID}
+    scenarios = (
+        ("no tag and no role file, local holder", LT_HELD_SELF, LT_SID, LT_EMPTY, local, None, LT_COST_BOUND),
+        ("no tag and no role file, cloud holder", LT_HELD_CLOUD, LT_CLOUD_HOLDER, LT_EMPTY, ROLE_ENV, LANE_TRANSCRIPT,
+         LT_COST_BOUND),
+        ("role file proves triage", LT_HELD_SELF, LT_SID, LT_TRIAGE, local, None, 0),
+        ("tag proves triage", LT_HELD_CLOUD, LT_CLOUD_HOLDER, LT_EMPTY, ROLE_ENV, TRIAGE_TRANSCRIPT, 0),
+    )
+    return lt_cost_rows(tuple(row + (LT_PUSH,) for row in scenarios))
+
+
+LOG_FAMILY[LT_COST_LABEL] = FAMILY
+# LOG_CHECKS is first built in section 33355 and LOG_CHECKS_EXTRA in section 21304, both after this section, so a check
+# here cannot join either. SKIP_ROWS is read once, after every section loads, and joins LOG_CHECKS: this check joins there.
+SKIP_ROWS.append((LT_COST_LABEL, lt_cost_check))
+FIXTURELESS_CHECKS.add(lt_cost_check)  # it builds only the clones it reads, through materialize
+
+# The role lease's git starts (decision lease), modelled on lt_cost_check: a cloud holder of lease/batch-runner with no tag starts
+# at most LT_COST_BOUND lease git processes on `--role batch-runner` and on a `--confirm`, and a cs-build or cs-repo tag that
+# proves the call starts none. Each call is allowed, so each count comes from an allowed call.
+HAT_COST_LABEL = ("hat-lease cost: a cloud holder of lease/batch-runner starts at most 4 lease git processes on `--role batch-runner` "
+                  "and on `--confirm`, and a tag that proves the call starts none")
+
+
+def hat_cost_check():
+    """The role lease's git starts on a cloud batch-runner call. See HAT_COST_LABEL."""
+    if _lt_git_version() < (2, 41):
+        return SKIP, "git older than 2.41: the lease read's bound is stated for 2.41 or newer"
+    return lt_cost_rows((
+        ("--role batch-runner, lease held, no tag", HB_HELD, LT_CLOUD_HOLDER, LT_EMPTY, HAT_CLOUD_ENV, HAT_NO_RECORD,
+         LT_COST_BOUND, HAT_RUNNER_CMD),
+        ("--confirm, lease held, no cs-repo tag", HB_HELD, LT_CLOUD_HOLDER, LT_EMPTY, HAT_CLOUD_ENV, HAT_NO_RECORD,
+         LT_COST_BOUND, HAT_CONFIRM),
+        ("--role batch-runner, tag proves it", HB_HELD, LT_CLOUD_HOLDER, LT_EMPTY, HAT_CLOUD_ENV, HAT_RUNNER_TAG, 0,
+         HAT_RUNNER_CMD),
+        ("--confirm, cs-repo tag proves it", HB_HELD, LT_CLOUD_HOLDER, LT_EMPTY, HAT_CLOUD_ENV, HAT_RUNNER_TAG, 0,
+         HAT_CONFIRM),
+    ))
+
+
+LOG_FAMILY[HAT_COST_LABEL] = FAMILY
+SKIP_ROWS.append((HAT_COST_LABEL, hat_cost_check))
+FIXTURELESS_CHECKS.add(hat_cost_check)  # it builds only the clones it reads, through materialize
 
 FAMILY = _LT_PREV_FAMILY

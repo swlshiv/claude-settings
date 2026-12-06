@@ -1,0 +1,1 @@
+- unreadable-store-untested: No test covers an unreadable store in `search_stores` (`lint/search_claims.py`, ~:678). The case should print `unreadable: <path>` and leave that store off the stores line. Decision `search-claim-matches-search` governs the search. Seen: 2026-12-03 x1

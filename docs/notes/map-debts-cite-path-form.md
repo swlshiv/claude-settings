@@ -1,0 +1,1 @@
+- map-debts-cite-path-form: PR 4229 (merged): a path cite on a Debts line becomes `docs/debts/<nnn>-x.md`, not the bare stem. MAP10 fails either way. Seen: 2026-12-03 x1

@@ -1,0 +1,1 @@
+- compile-queue-win-one-slot: the Windows one-slot test case in hooks/test_lease.py gets one slot only by setting COMPILE_QUEUE_CPUS=1, so it does not prove the slot count a Windows host with COMPILE_SLOTS set would get. Seen: 2026-12-03 x1

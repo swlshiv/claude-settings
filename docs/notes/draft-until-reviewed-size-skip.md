@@ -1,0 +1,1 @@
+- draft-until-reviewed-size-skip: docs/decisions/draft-until-reviewed.md line 28 is marked unbacked only because the prose judge on PR 4132 skipped hooks/mutate_guard.py for size. Its suites_for_paths, scope_readers, chain and 144-versus-18 claims hold on main. The 2962-path probe count is in no probe output file on main. Seen: 2026-12-02 x1

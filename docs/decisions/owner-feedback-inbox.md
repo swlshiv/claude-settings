@@ -82,7 +82,20 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   nothing on `stop_hook_active`, so it cannot loop, but it still counts that turn's messages and
   judges repeats (the Repeats bullet). When the session's
   folder is in no git repo, or the layout cannot be read, it checks no ruling or task home and says so
-  in one line.
+  in one line. Cost: the homes of one Stop (ruling, task and closed note) take, per repo, at most 3 git
+  starts for a Stop whose reads all complete, however many items, plus one `git rev-parse` per distinct folder an
+  absolute home names. The Stop's root reads (one per folder, up to 2) come first. A `git cat-file` reads every home on
+  `refs/heads/main` and `refs/remotes/origin/main` at once (a `step:<slug>` reads the record branch ref,
+  `override.STEP_REF`). Only the homes that miss there cost a `git for-each-ref` and a `git cat-file` over every
+  ref, shared by all misses; its time limit grows with the misses, up to `ruling_home.SLOW_BATCH_TIMEOUT_CAP`. A process keeps
+  each answer a successful read gave; a failed read keeps nothing. When a repo's read fails (a timeout or a
+  missing git), the Stop remembers it: each home of that repo that needs a git answer stands the check down
+  with no further git start, as main's per-item reads did. A home of the wrong form is still reported. The verdict differs from main in two cases. A failed fast read falls to the slow path,
+  where main read False. A read that runs past its time limit, while main's one-path reads would each have fit (about 10 misses under load), stands that repo's missed homes down: they pass with a system message, where main would report them. The earlier cost
+  grew with the item count, and the all-refs `cat-file` took about 3 s over 3,745 refs: 155 kills of the 60 s
+  Stop hook in 6 hours on Dec 3, 2026. The proof is a count of starts, not a clock (`CostTests` in
+  `hooks/test_feedback_inbox.py`; the absolute-home, two-root and timeout bounds are in `HomeReadTests`).
+  A step path's fast read uses the record-branch ref only. Reading main too on the fast path was declined: it saves only a slow-path read (cost only, same verdict).
 - **Pages.** `page` (the owner's ruling answers waiting-page item n): the home is `page:<n>`. The guard
   checks each open one, in every block that holds one, burst or not. A `[closed]` one is never checked.
   It blocks until the transcript shows a send after the owner's message. The send is a send_message or
@@ -119,6 +132,18 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   exists (unmeasured). No file written, no process started. Risk kind: likely risk (owner-named gap, 2026-11-01).
   Landed 2026-11-01. Known gap: the guard cannot tell the send went to that repo's triage, only that it
   names the repo.
+  A `paused:` field holds the item with no send. It goes after the home, in this form:
+  `paused: owner <YYYY-MM-DD> <HH:MM> <zone>, "<ruling words>"`. The comma after `owner` is optional. The date
+  and the time may come in either order, with the zone right after the time (`owner, 11:08 CST 2026-11-25, "approved"`).
+  The zone is `CST`, `CDT`, `UTC` or an offset `+HH:MM` or `-HH:MM` (hours 00 to 14, minutes 00 to 59). The date and
+  time must parse. The quote needs one character that is neither blank nor a quote mark.
+  Only `owner` decides: a session writes the item, so a pause by any other person would let it clear itself.
+  Any other `paused:` is ignored, an empty one, a malformed one, or one placed before the `->`. The item still
+  blocks, and the reason says the pause was ignored and points here for the accepted form. A valid pause does not rescue
+  a malformed home. A paused item stays open. Ruling: owner, 11:08 CST 2026-11-25, Q14 E1 (A4.12), "approved"
+  (decision owner-feedback-inbox). It protects: an owner who paused an item is not nagged, and a session is
+  not pushed to send what he held. Out of scope: guessing a triage target, since main has no triage picker.
+  Departs from: stalled-steps' paused set (owner, coordinator or triage) — a repo item's pause counts only from owner
 - **Page filing.** In a repo with a waiting page, an open `page` item whose send is proved also needs its
   number filed. The guard reads the waiting copy, the `items/` folder of the waiting export on
   `origin/<record branch>`, as of the last fetch. It fetches nothing. A read-back also proves the filing:
@@ -139,8 +164,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   glossary to keep up. It runs in the Stop guard, on every Stop including `stop_hook_active`. New
   items are well-formed, open items whose ids the turn state's `judged` list lacks; a state file
   from before the key counts the items already there as judged. One call per Stop covers all of
-  them, through `decision_watch.invoke_model` (`claude-haiku-5-5`, 45 s, no effort; the Stop hook's
-  timeout is 60 s). Candidates are cut to 300 characters each, at most 400, roadmap first. Each
+  them, through `decision_watch.invoke_model` (`claude-haiku-5-5`, no effort; the Stop hook's
+  timeout is the `command-hook-timeout` row, 600 s, by ruling 86e, owner, 01:38 CST Dec 4, 2026: "86e approved and we follow up later". The call's limit is that row less `judge-margin-repeat-check` (90 s) and less the time since the Stop started (decision `outsider-fixed-numbers`; the margin is generous under the owner's grant, question 109, 2026-12-05 00:28 CST, and its 90 s is the Sim Manager's number, not ruling 92). A timeout leaves a note that repeats were not checked (the app's own cut leaves none), so the call ends before the app's cut. Candidates are cut to 300 characters each, at most 400, roadmap first. Each
   source has its own share, so one cannot crowd out the rest: 200 roadmap steps, 100 backlog lines,
   100 inbox blocks. Within a source the share keeps the front: roadmap steps not marked done come
   first, todo and notes lines go newest (last) line first, and inbox blocks newest first. They are: steps at `refs/remotes/origin/roadmap` (one `git grep`,
@@ -175,9 +200,9 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   some branch, read by `ruling_home.value_resolves`), `page:<n>`, or `not-a-grant`. `noted` and
   `process-only` are no home for a closed note. A closed question homed to `answered` is never checked. Risk kind: likely risk. F88
   (a closed item with no step, record or answer behind it) is the related incident, not a measured one.
-  Landed 2026-11-02. Cost: for each closed note homed to a file or a step, `git rev-parse`, `git for-each-ref` and
-  `git cat-file`, inside the Stop process. No file written. When the folder is in no repo, the check
+  Landed 2026-11-02. Cost: the home reads of the guard bullet above, inside the Stop process. No file written. When the folder is in no repo, the check
   passes and a systemMessage names the closed note homes.
+- **The audit hold defers the block.** While the compaction-audit hold reads held (`reread_check.audit_held`), the Stop prints the reasons as a systemMessage that says it defers them and blocks nothing, because the hold refuses the Edits and sends that would file the items (owner, 11:26 CST Dec 1, 2026, on "The better route: during the hold, the Stop check prints a reminder and does not block. No guard opens at all. The cost is that items get filed up to 20 minutes later.": "yes thats fine approved"). The burst set stays in the turns file, so the first Stop after the hold opens blocks. Cost: at most one flag-file read per Stop, and a transcript read only while the flag reads sent.
 - **No silent loss.** A malformed item line is a block reason, never a crash. If capture cannot write a
   message, the hook tells the session, so it jots the message by hand.
 - **Compaction.** The compact hook lists open item ids.

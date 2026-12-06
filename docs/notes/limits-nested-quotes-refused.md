@@ -1,0 +1,1 @@
+- limits-nested-quotes-refused: From PR #4207's fix verifier, F7 [Nit] other: hooks/limits.py:30. A passage with nested straight double quotes is refused when no 3-word span avoids the inner quote. Probe: `"He said "stop now" to me"` is refused. Remedy: quote a different span or use single quotes inside. Seen: 2026-12-03 x1

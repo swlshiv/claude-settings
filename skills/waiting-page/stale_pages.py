@@ -610,7 +610,7 @@ def ask_gh(argv):
     gh = os.environ.get("WAITING_PAGE_GH") or "gh"
     try:
         import _nowindow  # the one home of a no-window child start, as read_origin_main
-        done = _nowindow.run([gh] + argv, capture_output=True, text=True, timeout=GIT_TIMEOUT, stdin=subprocess.DEVNULL)
+        done = _nowindow.run([_nowindow.resolve_program(gh)] + argv, capture_output=True, text=True, timeout=GIT_TIMEOUT, stdin=subprocess.DEVNULL)
     except (ImportError, OSError, subprocess.SubprocessError) as err:
         raise ValueError("gh did not run (%s)" % type(err).__name__)
     if done.returncode != 0:

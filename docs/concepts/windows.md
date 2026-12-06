@@ -24,12 +24,12 @@ Windows covers Windows support, its shells, and its console windows. A ruling be
 <!-- concept-rulings:begin -->
 Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 
-Built from records commit 9978171a214281d7cf5433a472aa8bdbaaf835b7
+Built from records commit 446a9ccfee19b7789452b039d2653df6a30de1e3
 
 - owner, 2026-11-12T15:55:00-06:00: `"for q1: c seems best but im worried a lot of tests may have been windows but never knew to tag that way? A for sure, B seems good too."` — store r62, step ci-linux-windows-once
 - owner, 2026-11-08T00:38:00-06:00: `` "Windows writes no line (coordinator ruling, 2026-11-08 00:38 CST): when `uname -s` starts with MINGW, MSYS or CYGWIN, the hook writes nothing. Git Bash always has /tmp, and the incident was a cloud Linux container." `` — store session-start-tmpdir-no-windows, step notes-fix-guard-2
 - record, 2026-10-19: Helper programs start with no window, ruling text: `Owner, 2026-10-19 16:20 CDT: helper programs that hooks, mods and tools start use the "no window" option.` — spawns-use-no-window, no step
-- record, no date: A bare "bash" on Windows can resolve to the WSL stub, not Git Bash, ruling text: `` Python code on Windows never hands `subprocess.run` a bare `"bash"` or `"gh"`. `` — bare-bash-on-windows-can-resolve-to-the-wsl-stub, no step
+- record, no date: A bare "bash" on Windows can resolve to the WSL stub, not Git Bash, ruling text: `` Python code on Windows finds `bash` and `gh` by full path before it starts either, through `resolve_program()`. `` — bare-bash-on-windows-can-resolve-to-the-wsl-stub, no step
 - record, no date: A list-form subprocess call ignores a PATH shim on Windows, ruling text: `A blind-command fixture cannot shadow a real executable for a list-form subprocess call on Windows.` — list-form-subprocess-ignores-a-path-shim-on-windows, no step
 - record, 2026-10-21: install.sh stays off Windows, install.ps1 is the Windows installer, ruling text: `` `install.sh` does nothing on Windows. `` — install-sh-stays-off-windows, no step
 - record, 2026-10-21: Shell scripts check out with LF line endings, ruling text: `` Owner, 2026-10-21: `.gitattributes` forces LF on checkout for every file under `bin/` and `githooks/`, every `*.sh`, and `skills/impeccable/scripts/impeccable`.… `` — shell-scripts-check-out-lf, no step

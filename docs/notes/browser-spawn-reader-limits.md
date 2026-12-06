@@ -1,0 +1,1 @@
+- browser-spawn-reader-limits: PR 4187's spawn reader misses import aliases and Edge; the chromedriver wording in decision render-browser-no-keychain is wrong (it is refused); _statement_end has no length cap (a pathological file took 128 s); a word-by-word read refuses a path that names chromium for a build script. Seen: 2026-12-02 x1

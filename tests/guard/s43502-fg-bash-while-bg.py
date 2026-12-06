@@ -157,6 +157,9 @@ FG_LINES = {
 def write_fg_transcripts():
     for name, records in FG_LINES.items():
         write(fg_path(name), "\n".join(json.dumps(record) for record in records) + "\n")
+    # The output file every launch in FG_LINES names. It exists and holds no end line, so each of those jobs is live:
+    # a liveness reader that treats a missing file as not running must still refuse them.
+    write(FG_OUT, "fg-bash-while-bg test: still running\n")
 
 
 lazy_fixture([fg_path(name) for name in FG_LINES], write_fg_transcripts)
@@ -494,11 +497,408 @@ def fg_absent_check(name):
     return check
 
 
+def fg_out_check():
+    """The shared output file of the launches exists, and its last line holds no end marker, so its jobs are live."""
+    def check():
+        if not os.path.isfile(FG_OUT):
+            return False, "the shared output file %s is not written" % FG_OUT
+        with open(FG_OUT, encoding="utf-8") as handle:
+            text = handle.read()
+        if re.search(r"\[(exited with code -?\d+|killed)\]\s*$", text):
+            return False, "the shared output file ends with an end marker, so its jobs read as finished"
+        return True, "the shared output file is written and holds no end marker"
+    return check
+
+
 FG_SCOPE_CHECKS = tuple(
     ("fg-bash-while-bg scope: the %s transcript holds %s" % (name, state),
      fg_scope_check(name, holds, lacks))
     for name, state, holds, lacks in FG_SCOPE) + (
-    ("fg-bash-while-bg scope: the missing transcript file is absent", fg_absent_check("missing")),)
+    ("fg-bash-while-bg scope: the missing transcript file is absent", fg_absent_check("missing")),
+    ("fg-bash-while-bg scope: the shared output file of the launches is live", fg_out_check()),)
 for _fg_label, _fg_check in FG_SCOPE_CHECKS:
     LOG_FAMILY[_fg_label] = FAMILY
 LOG_CHECKS = LOG_CHECKS + FG_SCOPE_CHECKS
+
+
+# ------------------------------------------------------------------ a checkout switch while a background command runs
+#
+# A checkout, switch or reset that moves HEAD, or that changes the files of a checkout where this session's own long
+# background command runs, is refused under fg-bash-while-bg with a second reason. A background command's verdict or push
+# would read a tree that someone else moved mid-run (a detached checkout of another PR's head, while
+# `verdict merge 4111 --confirm` ran in the same checkout). The reason names no target, and it gives no
+# run_in_background remedy: backgrounding the switch changes nothing.
+#
+# Liveness, shared with the foreground reason: a background command is running when its output file exists, its last
+# line holds no end marker (`[exited with code N]` or `[killed]`), and it is under 24 h old. A missing output file reads
+# as not running. The age runs from the launch timestamp to the newest timestamp of the transcript, so no clock is read, and every
+# timestamp here is fixed. Only a long background command counts: `sleep`, `mail wait` and background agents do not.
+# The checkout is the folder of the run, compared with the checkout the call moves, by stat. The run's folder is the cd
+# target when its command starts with `cd <dir> &&` (guard_core._run_dir), else the launch record's cwd.
+
+BTS_TREE = os.path.join(ROOT, "bts-tree")  # the checkout a background merge runs in
+BTS_SECOND = os.path.join(ROOT, "bts-second")  # a second checkout of this session, with no background work in it
+BTS_LINKED = os.path.join(ROOT, "bts-linked")  # a linked worktree of BTS_TREE, on the branch linked-probe
+BTS_OUT = os.path.join(ROOT, "bts-out")  # the output files the background jobs name
+BTS_TRANSCRIPTS = os.path.join(ROOT, "bts-transcripts")
+BTS_T0 = "2026-12-01T10:00:00.000Z"  # the launch timestamp of a recent job, and the newest timestamp of each transcript
+BTS_OLD = "2026-11-28T10:00:00.000Z"  # a launch more than 24 h before BTS_T0
+BTS_SHA = "9f2c7e1b4d8a6035c1e2f7a9b3d4e5f60718293a"
+BTS_BRANCH = "pr-head-probe"
+BTS_MERGE = "verdict merge 4111 --confirm"  # the incident's background run
+BTS_NOTE = "merge 4111: waiting for checks\n"
+BTS_CARRIES = ("still runs in this checkout", "completion notice", "TaskStop")
+BTS_LACKS = ("run_in_background", "refused in the foreground while background work runs")
+
+
+def bts_transcript(name):
+    return os.path.join(BTS_TRANSCRIPTS, name + ".jsonl")
+
+
+def bts_output(name):
+    return os.path.join(BTS_OUT, name + ".output")
+
+
+def bts_use(call_id, name, tool_input, timestamp, cwd=BTS_TREE):
+    """An assistant record that calls a tool, from the folder cwd."""
+    return {"type": "assistant", "timestamp": timestamp, "cwd": cwd, "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": call_id, "name": name, "input": tool_input}]}}
+
+
+def bts_launch(call_id, command, job_id, out, timestamp=BTS_T0, cwd=BTS_TREE):
+    """A background command launched from folder cwd (BTS_TREE by default), and its launch result, which names the output
+    file out."""
+    text = "Command running in background with ID: %s. Output is being written to: %s" % (job_id, out)
+    return [bts_use(call_id, "Bash", {"command": command, "description": "tree switch test", "run_in_background": True},
+                    timestamp, cwd=cwd),
+            fg_result(call_id, text, {"stdout": "", "stderr": "", "interrupted": False, "backgroundTaskId": job_id},
+                      timestamp)]
+
+
+def bts_merge_job(name, timestamp=BTS_T0):
+    return bts_launch("call-" + name, BTS_MERGE, "job-" + name, bts_output(name), timestamp)
+
+
+def bts_notice(job_id, status, out, timestamp=BTS_T0):
+    text = ("<task-notification>\n<task-id>%s</task-id>\n<tool-use-id>toolu_%s</tool-use-id>\n"
+            "<output-file>%s</output-file>\n<status>%s</status>\n"
+            "<summary>tree switch test</summary>\n</task-notification>" % (job_id, job_id, out, status))
+    return {"type": "user", "timestamp": timestamp, "message": {"role": "user", "content": text}}
+
+
+def bts_stop(call_id, job_id, timestamp=BTS_T0):
+    """A TaskStop call that stops the background merge job_id, and its result."""
+    body = {"message": "Successfully stopped task: %s (%s)" % (job_id, BTS_MERGE), "task_id": job_id,
+            "task_type": "local_bash", "command": BTS_MERGE}
+    return [bts_use(call_id, "TaskStop", {"task_id": job_id}, timestamp),
+            fg_result(call_id, json.dumps(body), {"message": body["message"], "task_id": job_id}, timestamp)]
+
+
+def bts_agent(call_id, agent_id, out, timestamp=BTS_T0):
+    """A background agent launched async in BTS_TREE, and its launch result."""
+    tur = {"isAsync": True, "status": "async_launched", "agentId": agent_id, "outputFile": out}
+    return [bts_use(call_id, "Agent", {"description": "tree switch test", "prompt": "tree switch test",
+                                       "subagent_type": "general-purpose", "run_in_background": True}, timestamp),
+            fg_result(call_id, "Async agent launched successfully.\nagentId: %s" % agent_id, tur, timestamp)]
+
+
+def bts_text(text, timestamp):
+    """A plain user message, which closes nothing."""
+    return {"type": "user", "timestamp": timestamp, "message": {"role": "user", "content": text}}
+
+
+# One transcript and one output file per state: (records, output text). None writes no output file. Each state is named
+# by its own row, so a row's fixture is built by its name alone.
+BTS_STATES = {
+    "merge-live": (bts_merge_job("merge-live"), BTS_NOTE),
+    "merge-finished": (bts_merge_job("merge-finished") + [bts_notice("job-merge-finished", "completed",
+                                                                     bts_output("merge-finished"))], BTS_NOTE),
+    "merge-stopped": (bts_merge_job("merge-stopped") + bts_stop("stop-merge-stopped", "job-merge-stopped"), BTS_NOTE),
+    "sleep-live": (bts_launch("call-sleep-live", "sleep 600", "job-sleep-live", bts_output("sleep-live")),
+                   "sleep output\n"),
+    "mail-live": (bts_launch("call-mail-live", "mail wait", "job-mail-live", bts_output("mail-live")), "mail output\n"),
+    "agent-live": (bts_agent("agent-call-live", "agent-live", bts_output("agent-live")), "agent output\n"),
+    "exit-zero": (bts_merge_job("exit-zero"), "merge 4111: checks passed\n[exited with code 0]\n"),
+    # Longer than the 64-byte tail, so the marker sits in the last bytes of a file whose start is cut off.
+    "exit-one": (bts_merge_job("exit-one"), "merge 4111: " + "checks are slow, " * 12 + "\n[exited with code 1]\n"),
+    "killed": (bts_merge_job("killed"), "merge 4111: stopped\n[killed]\n"),
+    "missing": (bts_merge_job("missing"), None),
+    "old": (bts_merge_job("old", timestamp=BTS_OLD) + [bts_text("ok", BTS_T0)], BTS_NOTE),
+    "blank-last": (bts_merge_job("blank-last"), "merge 4111: step 1 of 3\n\n"),
+    "midfile-end": (bts_merge_job("midfile-end"), "[exited with code 0]\nmore output came after the marker\n"),
+    "empty": (bts_merge_job("empty"), ""),
+    "long-live": (bts_merge_job("long-live"), "merge 4111: " + "still waiting on the checks, " * 12 + "\n"),
+    # A cd-prefixed run launched from BTS_SECOND. Its run's folder is the cd target BTS_TREE, not the launch folder.
+    "merge-cd-from-second": (bts_launch("call-merge-cd-from-second", "cd '%s' && %s" % (slash(BTS_TREE), BTS_MERGE),
+                                        "job-merge-cd-from-second", bts_output("merge-cd-from-second"), cwd=BTS_SECOND),
+                             BTS_NOTE),
+    # The control: the same cd-prefixed run launched from BTS_TREE itself, so its folder is the launch folder too.
+    "merge-cd-from-tree": (bts_launch("call-merge-cd-from-tree", "cd '%s' && %s" % (slash(BTS_TREE), BTS_MERGE),
+                                      "job-merge-cd-from-tree", bts_output("merge-cd-from-tree")), BTS_NOTE),
+    # A background merge in the linked worktree, so a reset that runs there reads the linked worktree's own folder.
+    "merge-live-linked": (bts_launch("call-merge-live-linked", BTS_MERGE, "job-merge-live-linked",
+                                     bts_output("merge-live-linked"), cwd=BTS_LINKED), BTS_NOTE),
+}
+
+
+def bts_git(tree, *args):
+    """One git call in a fixture checkout. A failed call stops the fixture build, so no case reads a half-built tree."""
+    done = run_vcs(tree, *args)
+    if done.returncode != 0:
+        raise RuntimeError("fixture setup failed: git %s in %s: %s" % (" ".join(args), tree, done.stderr))
+
+
+def write_bts_fixtures():
+    """Two real checkouts with two commits each, so a reset to HEAD~1 names a real parent. BTS_TREE also holds the refs
+    the reset rows name: packed-probe and packed-tag-probe are packed before the second commit, which rewrites main as a
+    loose ref, origin/main (a remote-tracking ref) and v1.0 (a tag) are loose refs made after the pack, and
+    linked-probe is a loose branch checked out in the linked worktree BTS_LINKED. Then the output files of BTS_STATES
+    and their transcripts. The empty folder NOGIT_PATH is made for the case that takes no git from the PATH."""
+    commit = ("-c", "user.name=tree-switch", "-c", "user.email=tree-switch@example.invalid", "commit", "-q")
+    for tree in (BTS_TREE, BTS_SECOND):
+        if os.path.isdir(os.path.join(tree, ".git")):
+            continue
+        write(os.path.join(tree, "notes.txt"), "notes\n")
+        bts_git(tree, "init", "-q", "-b", "main")
+        bts_git(tree, "add", "notes.txt")
+        bts_git(tree, *commit, "-m", "fixture one")
+        if tree == BTS_TREE:
+            bts_git(tree, "branch", "packed-probe")
+            bts_git(tree, "tag", "packed-tag-probe")
+            bts_git(tree, "pack-refs", "--all")
+        write(os.path.join(tree, "notes.txt"), "notes, second commit\n")
+        bts_git(tree, "add", "notes.txt")
+        bts_git(tree, *commit, "-m", "fixture two")
+        if tree == BTS_TREE:
+            bts_git(tree, "update-ref", "refs/remotes/origin/main", "HEAD")
+            bts_git(tree, "tag", "v1.0")
+    if not os.path.exists(os.path.join(BTS_LINKED, ".git")):
+        bts_git(BTS_TREE, "branch", "linked-probe")
+        bts_git(BTS_TREE, "worktree", "add", "-q", BTS_LINKED, "linked-probe")
+    os.makedirs(NOGIT_PATH, exist_ok=True)
+    for name, (records, output) in BTS_STATES.items():
+        write(bts_transcript(name), "\n".join(json.dumps(record) for record in records) + "\n")
+        if output is not None:
+            write(bts_output(name), output)
+
+
+lazy_fixture([bts_transcript(name) for name in BTS_STATES] + [BTS_TREE, BTS_SECOND, BTS_LINKED, NOGIT_PATH],
+             write_bts_fixtures)
+
+
+def bts_refuse(name, command, state, cwd=BTS_TREE, lacks=(), **fields):
+    """A call the new reason refuses. The reason names the rule, carries the new text, and names no target. state is a
+    key of BTS_STATES, whose transcript the case reads, or None for a call with no transcript."""
+    add(name, "deny", rule=FG_RULE, carries=BTS_CARRIES, lacks=BTS_LACKS + tuple(lacks), cwd=cwd,
+        transcript=bts_transcript(state) if state else None, command=command, **fields)
+
+
+def bts_allow(name, command, state, cwd=BTS_TREE, **fields):
+    """A call the new reason lets through. state is a key of BTS_STATES, or None for a call with no transcript."""
+    add(name, "allow", cwd=cwd, transcript=bts_transcript(state) if state else None, command=command, **fields)
+
+
+# REFUSED. Each row runs in BTS_TREE with a live background merge in it, unless its cwd or command says otherwise.
+bts_refuse("fg-bash-while-bg: tree switch: a detached checkout of a sha is refused while a background merge runs in its checkout",
+           "git checkout --detach " + BTS_SHA, "merge-live", lacks=(BTS_SHA,))
+bts_refuse("fg-bash-while-bg: tree switch: a switch to branch pr-head-probe is refused while a background merge runs in its checkout",
+           "git switch " + BTS_BRANCH, "merge-live", lacks=(BTS_BRANCH,))
+bts_refuse("fg-bash-while-bg: tree switch: a switch to main is refused while a background merge runs in its checkout",
+           "git switch main", "merge-live")
+bts_refuse("fg-bash-while-bg: tree switch: a mixed reset to the parent commit is refused while a background merge runs in its checkout",
+           "git reset HEAD~1", "merge-live")
+bts_refuse("fg-bash-while-bg: tree switch: a soft reset to the parent commit is refused while a background merge runs in its checkout",
+           "git reset --soft HEAD~1", "merge-live")
+bts_refuse("fg-bash-while-bg: tree switch: a reset to main, a loose branch of the checkout, is refused while a background merge runs in its checkout",
+           "git reset main", "merge-live", lacks=("main",))
+bts_refuse("fg-bash-while-bg: tree switch: a reset to a hex sha is refused while a background merge runs in its checkout",
+           "git reset " + BTS_SHA, "merge-live", lacks=(BTS_SHA,))
+bts_refuse("fg-bash-while-bg: tree switch: a reset to a branch that exists only in packed-refs is refused while a background merge runs in its checkout",
+           "git reset packed-probe", "merge-live", lacks=("packed-probe",))
+bts_refuse("fg-bash-while-bg: tree switch: a reset to a loose remote-tracking branch, origin/main, is refused while a background merge runs in its checkout",
+           "git reset origin/main", "merge-live", lacks=("origin/main",))
+bts_refuse("fg-bash-while-bg: tree switch: a soft reset to a loose remote-tracking branch, origin/main, is refused while a background merge runs in its checkout",
+           "git reset --soft origin/main", "merge-live", lacks=("origin/main",))
+bts_refuse("fg-bash-while-bg: tree switch: a reset to a loose tag, v1.0, is refused while a background merge runs in its checkout",
+           "git reset v1.0", "merge-live", lacks=("v1.0",))
+bts_refuse("fg-bash-while-bg: tree switch: a reset to a tag that exists only in packed-refs is refused while a background merge runs in its checkout",
+           "git reset packed-tag-probe", "merge-live", lacks=("packed-tag-probe",))
+bts_refuse("fg-bash-while-bg: tree switch: a reset to a branch checked out in a linked worktree is refused while a background merge runs in that worktree",
+           "git reset linked-probe", "merge-live-linked", cwd=BTS_LINKED, lacks=("linked-probe",))
+bts_refuse("fg-bash-while-bg: tree switch: a checkout of a branch through git -C from another folder is refused while a background merge runs in that checkout",
+           "git -C '%s' checkout %s" % (slash(BTS_TREE), BTS_BRANCH), "merge-live", cwd=NOGIT, lacks=(BTS_BRANCH,))
+bts_refuse("fg-bash-while-bg: tree switch: a cd into the checkout and then a checkout of a branch is refused while a background merge runs in it",
+           "cd '%s' && git checkout %s" % (slash(BTS_TREE), BTS_BRANCH), "merge-live", cwd=NOGIT, lacks=(BTS_BRANCH,))
+bts_refuse("fg-bash-while-bg: tree switch: a switch with --orphan is refused while a background merge runs in its checkout",
+           "git switch --orphan orphan-probe", "merge-live", lacks=("orphan-probe",))
+bts_refuse("fg-bash-while-bg: tree switch: a new branch from origin with -b is refused while a background merge runs in its checkout",
+           "git checkout -b new-from-origin origin/" + BTS_BRANCH, "merge-live", lacks=("new-from-origin", BTS_BRANCH))
+bts_refuse("fg-bash-while-bg: tree switch: a new branch from a sha with switch -c is refused while a background merge runs in its checkout",
+           "git switch -c new-from-sha " + BTS_SHA, "merge-live", lacks=("new-from-sha", BTS_SHA))
+bts_refuse("fg-bash-while-bg: tree switch: a switch with run_in_background true is refused while a background merge runs in its checkout",
+           "git switch " + BTS_BRANCH, "merge-live", lacks=(BTS_BRANCH,), run_in_background=True)
+bts_refuse("fg-bash-while-bg: tree switch: a detached checkout of a sha is still refused with an empty folder on PATH",
+           "git checkout --detach " + BTS_SHA, "merge-live", lacks=(BTS_SHA,), env_path=NOGIT_PATH)
+bts_refuse("fg-bash-while-bg: tree switch: a switch to a dotted branch name, release-1.2, is refused while a background merge runs in its checkout",
+           "git switch release-1.2", "merge-live", lacks=("release-1.2",))
+bts_refuse("fg-bash-while-bg: tree switch: a checkout in the cd target is refused when the background cd merge was launched from another folder",
+           "git checkout " + BTS_BRANCH, "merge-cd-from-second", lacks=(BTS_BRANCH,))
+bts_refuse("fg-bash-while-bg: tree switch: a checkout in the folder of a background cd merge launched there is refused",
+           "git checkout " + BTS_BRANCH, "merge-cd-from-tree", lacks=(BTS_BRANCH,))
+
+# REFUSED on liveness. The output file is there and holds no end marker, or it is empty, or its marker is not last.
+bts_refuse("fg-bash-while-bg: tree switch: a background merge whose output ends mid-file with a marker and more output is refused",
+           "git switch " + BTS_BRANCH, "midfile-end", lacks=(BTS_BRANCH,))
+bts_refuse("fg-bash-while-bg: tree switch: a background merge whose output ends in a blank line is refused",
+           "git switch " + BTS_BRANCH, "blank-last", lacks=(BTS_BRANCH,))
+bts_refuse("fg-bash-while-bg: tree switch: a background merge whose output file is empty is refused",
+           "git switch " + BTS_BRANCH, "empty", lacks=(BTS_BRANCH,))
+bts_refuse("fg-bash-while-bg: tree switch: a background merge whose long output holds no end marker is refused",
+           "git switch " + BTS_BRANCH, "long-live", lacks=(BTS_BRANCH,))
+
+# ALLOWED. Reads, new branches with no start point, detaches with no target, path-only resets that touch the index, and
+# the same command in another checkout.
+bts_allow("fg-bash-while-bg: tree switch: a read, git log, is allowed while a background merge runs in its checkout",
+          "git log --oneline -3", "merge-live")
+bts_allow("fg-bash-while-bg: tree switch: a read of a revision, git show HEAD:notes.txt, is allowed while a background merge runs",
+          "git show HEAD:notes.txt", "merge-live")
+bts_allow("fg-bash-while-bg: tree switch: the same detached checkout in a second checkout is allowed while a merge runs in the first",
+          "git checkout --detach " + BTS_SHA, "merge-live", cwd=BTS_SECOND)
+bts_allow("fg-bash-while-bg: tree switch: checkout -b with no start point is allowed while a background merge runs in its checkout",
+          "git checkout -b new-probe", "merge-live")
+bts_allow("fg-bash-while-bg: tree switch: switch -c with no start point is allowed while a background merge runs in its checkout",
+          "git switch -c new-probe", "merge-live")
+bts_allow("fg-bash-while-bg: tree switch: checkout -B with no start point is allowed while a background merge runs in its checkout",
+          "git checkout -B new-probe", "merge-live")
+bts_allow("fg-bash-while-bg: tree switch: checkout -b with start point HEAD is allowed while a background merge runs in its checkout",
+          "git checkout -b new-probe HEAD", "merge-live")
+bts_allow("fg-bash-while-bg: tree switch: checkout --orphan is allowed while a background merge runs in its checkout",
+          "git checkout --orphan orphan-probe", "merge-live")
+bts_allow("fg-bash-while-bg: tree switch: checkout --detach with no target is allowed while a background merge runs in its checkout",
+          "git checkout --detach", "merge-live")
+bts_allow("fg-bash-while-bg: tree switch: switch --detach with no target is allowed while a background merge runs in its checkout",
+          "git switch --detach", "merge-live")
+bts_allow("fg-bash-while-bg: tree switch: a switch is allowed once its background merge has its completion notice",
+          "git switch " + BTS_BRANCH, "merge-finished")
+bts_allow("fg-bash-while-bg: tree switch: a switch is allowed once TaskStop has stopped its background merge",
+          "git switch " + BTS_BRANCH, "merge-stopped")
+bts_allow("fg-bash-while-bg: tree switch: a switch is allowed while only a background sleep runs in its checkout",
+          "git switch " + BTS_BRANCH, "sleep-live")
+bts_allow("fg-bash-while-bg: tree switch: a switch is allowed while only a background mail wait runs in its checkout",
+          "git switch " + BTS_BRANCH, "mail-live")
+bts_allow("fg-bash-while-bg: tree switch: a switch is allowed while only a background agent runs",
+          "git switch " + BTS_BRANCH, "agent-live")
+bts_allow("fg-bash-while-bg: tree switch: a switch from an agent, with agent_id and agent_type, is not judged while a merge runs",
+          "git switch " + BTS_BRANCH, "merge-live", agent_id="agent-own-call", agent_type="general-purpose")
+bts_allow("fg-bash-while-bg: tree switch: a switch with no transcript is allowed",
+          "git switch " + BTS_BRANCH, None)
+bts_allow("fg-bash-while-bg: tree switch: a checkout in the launch folder is allowed when the background cd merge's run is in another folder",
+          "git checkout " + BTS_BRANCH, "merge-cd-from-second", cwd=BTS_SECOND)
+bts_allow("fg-bash-while-bg: tree switch: a reset of a path, git reset src, is allowed while a background merge runs in its checkout",
+          "git reset src", "merge-live")
+bts_allow("fg-bash-while-bg: tree switch: a reset of one path to a revision, git reset HEAD~1 file.txt, is allowed while a background merge runs",
+          "git reset HEAD~1 file.txt", "merge-live")
+bts_allow("fg-bash-while-bg: tree switch: a reset of a word that is no ref and no revision, git reset docs, is allowed while a background merge runs",
+          "git reset docs", "merge-live")
+
+# ALLOWED on liveness: an end marker that is last, a missing output file, and a launch more than 24 h before the newest timestamp.
+bts_allow("fg-bash-while-bg: tree switch: a switch is allowed once a short output file ends with an exit 0 marker",
+          "git switch " + BTS_BRANCH, "exit-zero")
+bts_allow("fg-bash-while-bg: tree switch: a switch is allowed once a long output file ends with an exit 1 marker",
+          "git switch " + BTS_BRANCH, "exit-one")
+bts_allow("fg-bash-while-bg: tree switch: a switch is allowed once the output file ends with a killed marker",
+          "git switch " + BTS_BRANCH, "killed")
+bts_allow("fg-bash-while-bg: tree switch: a switch is allowed when the background merge's output file is missing",
+          "git switch " + BTS_BRANCH, "missing")
+bts_allow("fg-bash-while-bg: tree switch: a switch is allowed when the background merge started more than 24 h before the newest timestamp",
+          "git switch " + BTS_BRANCH, "old")
+
+
+def bts_scope_check(holds, lacks, path, state):
+    """The fixture file holds its state: each needle is in it, and no needle that the state must not hold."""
+    def check():
+        if not os.path.isfile(path):
+            return False, "the %s fixture is not written" % state
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        for needle in holds:
+            if needle not in text:
+                return False, "the %s fixture does not hold %r" % (state, needle)
+        for needle in lacks:
+            if needle in text:
+                return False, "the %s fixture holds %r, which its state must not" % (state, needle)
+        return True, "the %s fixture holds its state" % state
+    return check
+
+
+def bts_refs_check():
+    """The BTS_TREE refs the reset rows name. packed-probe and packed-tag-probe are lines of packed-refs with no loose
+    file, so their rows read packed-refs. main, origin/main and v1.0 are loose files, so their rows read a loose ref.
+    None of the five names is a branch under refs/heads/, so a reader that looks only there, as the mutant does, misses
+    every row that names a tag or a remote-tracking ref."""
+    git = os.path.join(BTS_TREE, ".git")
+    packed = os.path.join(git, "packed-refs")
+    if not os.path.isfile(packed):
+        return False, "the bts tree has no packed-refs file"
+    with open(packed, encoding="utf-8") as handle:
+        lines = [line.rstrip() for line in handle]
+    for ref in ("refs/heads/packed-probe", "refs/tags/packed-tag-probe"):
+        if not any(line.endswith(ref) for line in lines):
+            return False, "packed-refs does not name %s" % ref
+        if os.path.exists(os.path.join(git, *ref.split("/"))):
+            return False, "%s is a loose file, so its packed row would read a loose ref" % ref
+    for ref in ("refs/heads/main", "refs/remotes/origin/main", "refs/tags/v1.0"):
+        if not os.path.isfile(os.path.join(git, *ref.split("/"))):
+            return False, "%s is not a loose file, so its row would read packed-refs" % ref
+    for name in ("origin/main", "v1.0", "packed-tag-probe"):
+        if os.path.exists(os.path.join(git, "refs", "heads", *name.split("/"))):
+            return False, "refs/heads/%s is a loose file, so the mutant would read a branch for it" % name
+        if any(line.endswith("refs/heads/" + name) for line in lines):
+            return False, "packed-refs names refs/heads/%s, so the mutant would read a branch for it" % name
+    return True, ("the bts tree holds packed-probe and packed-tag-probe in packed-refs only, main, origin/main and v1.0 "
+                  "as loose files, and no branch of those three names")
+
+
+def bts_linked_check():
+    """The linked worktree's .git is a file that names a gitdir with a commondir, and that common folder holds
+    linked-probe as a loose ref, so the linked row reads the common folder through the commondir file."""
+    dotgit = os.path.join(BTS_LINKED, ".git")
+    if not os.path.isfile(dotgit):
+        return False, "the linked worktree's .git is not a file"
+    with open(dotgit, encoding="utf-8") as handle:
+        gitdir = os.path.join(BTS_LINKED, handle.read().split("gitdir:", 1)[1].strip())
+    if not os.path.isfile(os.path.join(gitdir, "commondir")):
+        return False, "the linked worktree's gitdir has no commondir file"
+    if not os.path.isfile(os.path.join(BTS_TREE, ".git", "refs", "heads", "linked-probe")):
+        return False, "linked-probe is not a loose ref in the common folder"
+    return True, "the linked worktree names its common folder, which holds linked-probe as a loose ref"
+
+
+BTS_SCOPE_CHECKS = (
+    ("fg-bash-while-bg scope: the merge-live transcript holds a background merge in its checkout with no notice",
+     bts_scope_check(('"backgroundTaskId": "job-merge-live"', BTS_MERGE, '"cwd"'), ("<task-notification>",),
+                     bts_transcript("merge-live"), "merge-live")),
+    ("fg-bash-while-bg scope: the old transcript holds a launch before BTS_T0 and a newer record at BTS_T0",
+     bts_scope_check((BTS_OLD, BTS_T0), ("<task-notification>",), bts_transcript("old"), "old")),
+    ("fg-bash-while-bg scope: the merge-cd-from-second transcript launches from the second checkout and cd's into the first",
+     bts_scope_check(('"backgroundTaskId": "job-merge-cd-from-second"', "cd '%s' && %s" % (slash(BTS_TREE), BTS_MERGE),
+                      '"cwd": "%s' % json.dumps(BTS_SECOND)[1:-1]), ("<task-notification>",),
+                     bts_transcript("merge-cd-from-second"), "merge-cd-from-second")),
+    ("fg-bash-while-bg scope: the merge-cd-from-tree transcript launches from the first checkout and cd's into it",
+     bts_scope_check(('"backgroundTaskId": "job-merge-cd-from-tree"', "cd '%s' && %s" % (slash(BTS_TREE), BTS_MERGE),
+                      '"cwd": "%s' % json.dumps(BTS_TREE)[1:-1]), ("<task-notification>",),
+                     bts_transcript("merge-cd-from-tree"), "merge-cd-from-tree")),
+    ("fg-bash-while-bg scope: the missing state has a transcript and no output file",
+     (lambda: (True, "the missing state has no output file") if not os.path.exists(bts_output("missing"))
+      else (False, "the missing state's output file exists, so the missing-file case reads a file that is there"))),
+    ("fg-bash-while-bg scope: the bts tree holds its packed refs in packed-refs only, and its loose refs as loose files",
+     bts_refs_check),
+    ("fg-bash-while-bg scope: the linked worktree's .git names a common folder that holds linked-probe as a loose ref",
+     bts_linked_check),
+    ("fg-bash-while-bg scope: the merge-live-linked transcript launches from the linked worktree folder",
+     bts_scope_check(('"backgroundTaskId": "job-merge-live-linked"', BTS_MERGE, '"cwd": "%s' % json.dumps(BTS_LINKED)[1:-1]),
+                     ("<task-notification>",), bts_transcript("merge-live-linked"), "merge-live-linked")),
+)
+for _bts_label, _bts_check in BTS_SCOPE_CHECKS:
+    LOG_FAMILY[_bts_label] = FAMILY
+LOG_CHECKS = LOG_CHECKS + BTS_SCOPE_CHECKS

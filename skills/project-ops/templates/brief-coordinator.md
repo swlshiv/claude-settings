@@ -7,7 +7,7 @@ request and says the pick in one line before it starts. It tags itself `cs-repo:
 ## Task
 
 Run the build of {{repo}}. Start triage and the batch runner together, as a trio, before any lane. Then start each
-lane in roadmap order, with its brief, effort `medium`, `model` set to the lane row of decision
+lane in roadmap order, with its brief, effort `high`, `model` set to the lane row of decision
 `agent-model-cap`, and the tags `cs-repo`, `cs-build:lane`, `cs-step` and `cs-topic`. Keep lane state, write each lane
 brief and talk with the owner.
 
@@ -37,5 +37,5 @@ build (skill `roadmap`) exits 0, with no `stalled step` or `ready over limit` li
 
 ## Report cap
 
-Time: `~/.claude/bin/now-central --full`. Cap {{cap}} lines; 25 when none is named. Labels in order: Done,
+Time: `~/.claude/bin/now-central --full`. Report succinct and kept to the big rocks; the brief that starts you may name a size. Labels in order: Done,
 Deviations, Input Needed, Next. Each Done line is BUILT, RECORDED or OTHER. BUILT and RECORDED carry a PR or commit.

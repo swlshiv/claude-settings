@@ -1,0 +1,1 @@
+- nondebt-push-refusal-debt-cite: PR 4239 (records page pushed before the debt-retire check), cite fix review F1 (Nit): send() in merge/merge.py passes the debt-close cite to its push. send() also runs for a PR that closes no debt, so a refused push there prints the debt-close cite. It prints only on a refused push and refuses nothing. Seen: 2026-12-03 x1

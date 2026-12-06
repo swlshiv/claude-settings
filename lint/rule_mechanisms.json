@@ -104,7 +104,7 @@
     "roles-brief-contents": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Judged by the Agent prompt hook (model claude-sonnet-5-5, in settings.json); it moves to a mechanism after the hook makes a real catch."
+        "reason": "Judged by hooks/call_judge.py, a command hook on the Agent matcher that asks a model (claude-sonnet-5-5), for builder, reviewer and test-author briefs only. It passes a non-Explore brief under 60 words without judging it. Decision lane-brief-from-step covers every role's brief; record-writer, designer, design reviewer, refuter, Plan and Explore briefs have no brief-contents check. It moves to a mechanism after the hook makes a real catch."
       }
     },
     "roles-third-round-steps-up": {
@@ -424,8 +424,8 @@
     },
     "building-never-drop-item-silently": {
       "mechanism": {
-        "kind": "unmechanized",
-        "reason": "No check compares a task's item list against a reply to catch a silently dropped item."
+        "kind": "judgment",
+        "reason": "Round 1 review flags each step of the brief's plan or pick that the diff and the brief leave out without saying so (agents/reviewer.md, Dropped steps). No code check can see a step missing from a brief, since the pick it came from is not in the spawn call."
       }
     },
     "building-one-home-per-capability": {
@@ -477,6 +477,12 @@
       "mechanism": {
         "kind": "unmechanized",
         "reason": "Partly checked: lint/stale_cites.py (in the ste-lint CI step) refuses a Markdown line that names a file or a Python module-level name the same PR removed. A claim wrong in meaning is judged only by hooks/prose_judge.py, inside a decisions folder."
+      }
+    },
+    "speak-rule-reads-one-way": {
+      "mechanism": {
+        "kind": "judgment",
+        "reason": "Whether a rule sentence names its scope on a first read is a reading of meaning. No parsed structure shows a reader widening it."
       }
     },
     "output-write-in-ste": {

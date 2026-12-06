@@ -231,7 +231,7 @@ class FakeClock:
         return types.SimpleNamespace(monotonic=self.monotonic, time=lambda: self.now, sleep=lambda s: None)
 
     def run(self, args, **kw):
-        if os.path.basename(args[0]) not in ("gh", "gh.exe"):
+        if os.path.normcase(os.path.basename(args[0])) not in ("gh", "gh.exe"):
             return self.real_run(args, **kw)
         self.gh_calls.append(list(args))
         timeout = kw.get("timeout")

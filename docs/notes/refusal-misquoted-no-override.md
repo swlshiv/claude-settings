@@ -1,0 +1,1 @@
+- refusal-misquoted-no-override: A session told the owner "no override lifts" about an other-checkout refusal without re-reading the refusal, which offers `override`. No check is practical. The remedy is to quote the refusal's own last line. Decision: owner-override (the owner's typed override). Seen: 2026-12-03 x1

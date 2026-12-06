@@ -36,7 +36,10 @@ passing lint exits 0 with the drift on stderr, a failing lint still exits 1, and
 with `pin note` on its line, and that line holds the drift line's marker and its whole text. Without --lint (`--step`, as merge's ready checks run it), a drifted pin still FAILs.
 Also asserts that every temp file and folder the step makes (its mktemp calls, logged by a shim) is gone when it exits, on
 each way it ends: lint pass and fail, the no-file returns, the unknown read, scope all's audit, and a set -e failure."""
-import ast, atexit, contextlib, json, os, re, shlex, shutil, subprocess, sys, tempfile, time, uuid
+import atexit, contextlib, errno, json, os, re, shlex, shutil, subprocess, sys, tempfile, time, uuid
+
+# A diagnostic print of a non-ASCII name crashed on a cp1252 console (Windows). Print UTF-8, escape what it cannot show.
+sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "lint"))
@@ -97,7 +100,8 @@ def git(cwd, *a):
 def write(work, name, content, mode="w"):
     path = os.path.join(work, name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, mode, newline="\n") as f:
+    # UTF-8 on every OS: the step reads fixtures as UTF-8. A locale encoding (cp1252 on Windows) wrote é as a lone 0xE9.
+    with open(path, mode, encoding="utf-8", newline="\n") as f:
         f.write(content)
 
 
@@ -138,7 +142,9 @@ def run_step(d, work, env, action_dir=HERE):
     path = os.path.join(d, "step.sh")
     with open(path, "w", newline="\n") as f:
         f.write(step_script(action_dir))
-    p = subprocess.run([BASH, path.replace("\\", "/")], cwd=work, env=env, capture_output=True, text=True)
+    # The step prints its file names as the bytes git holds, which need not be UTF-8: decode with surrogateescape so they survive.
+    p = subprocess.run([BASH, path.replace("\\", "/")], cwd=work, env=env, capture_output=True, encoding="utf-8",
+                       errors="surrogateescape")
     return p.returncode, p.stdout + p.stderr
 
 
@@ -305,7 +311,7 @@ def run_command(work, extra=None, sub=None):
     env = {k: v for k, v in os.environ.items() if k not in STEP_ENV}
     env.update(extra or {})
     p = subprocess.run([sys.executable, CMD, "main"], cwd=os.path.join(work, sub) if sub else work, env=env,
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
     return p.returncode, p.stdout + p.stderr
 
 
@@ -681,7 +687,7 @@ def edit_ignored(work):
 
 
 def git_read(cwd, *a):
-    return subprocess.run(["git", "-C", cwd, *a], capture_output=True, text=True).stdout
+    return subprocess.run(["git", "-C", cwd, *a], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
 
 
 def uncommitted_run(change, base=UNCOMMITTED_BASE):
@@ -835,6 +841,93 @@ check("non-ASCII untracked: exits 0 with PASS on a clean sentence", rc == 0 and 
 names, rc, out = untracked_run("clean-note.md", "# Clean\n\nShort line.\n")
 check("ASCII untracked control: clean-note.md is listed, exits 0 and PASSes",
       "clean-note.md" in parts(out)["files"] and rc == 0 and "ste-lint: PASS" in out, out)
+
+
+# A tracked file whose name holds a 0xE9 byte, which is not UTF-8 (a Latin-1 "é"). The changed-line map read such a name with
+# errors="replace", so it became U+FFFD, never matched the name the linter reported, and an in-hunk error went report-only:
+# the step passed. The name must round-trip: the in-hunk STE013 fails the step, and the ::error line keeps the name's bytes.
+# On POSIX a str with a lone surrogate (U+DCE9) encodes to the raw byte. Windows cannot run this case: NTFS names are UTF-16,
+# Python refuses the raw byte in a bytes path, and bash hands the linter U+00E9 in place of the byte, so the file is never found.
+# APFS refuses the raw byte outright (errno 92, Illegal byte sequence). latin1_name_refusal probes each file system, so the case
+# skips with the reason where the name cannot be held, and runs wherever it can.
+LATIN1_NAME = "caf\udce9.md"
+LATIN1_BYTES = b"caf\xe9.md"
+
+
+def latin1_change(work):
+    write(work, LATIN1_NAME, "# C\n\n" + BAD + "\n", "w")
+    git(work, "add", "."); git(work, "commit", "-qm", "latin-1 name")
+
+
+def make_file(path):
+    open(path, "w").close()
+
+
+def latin1_name_refusal(make=make_file):
+    """Why this file system does not keep the 0xE9 name, or None when it does. The probe makes the raw bytes in a scratch folder
+    under the run folder, lists them back, and asks bash to find the name, since the step's argv comes through bash. `make` writes
+    the file; a test passes its own to inject an error. Only a name refusal is a reason: an OSError with another errno, or a
+    ValueError that is not a codec error, raises."""
+    with scratch("latin1-probe") as d:
+        try:
+            # os.path.join decodes bytes as UTF-8 on Windows, so it raises on the 0xE9 byte before make runs. Join by hand.
+            make(os.fsencode(d) + os.fsencode(os.sep) + LATIN1_BYTES)
+            names = os.listdir(os.fsencode(d))
+        except OSError as e:
+            if e.errno != errno.EILSEQ:
+                raise
+            return "the file system refuses the 0xE9 name (errno %s, %s)" % (e.errno, e.strerror)
+        except UnicodeError as e:
+            return "the path codec refuses the 0xE9 name (%s)" % type(e).__name__
+        if names != [LATIN1_BYTES]:
+            return "the file system lists the name back as %r" % (names,)
+        try:
+            found = subprocess.run([BASH, "-c", 'test -f "$1"', "probe", os.path.join(d, LATIN1_NAME)],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+        except UnicodeError as e:
+            return "the path codec refuses the name as a bash argument (%s)" % type(e).__name__
+        return None if found else "bash does not find the name"
+
+
+def raising(err):
+    def make(path):
+        raise err
+    return make
+
+
+# The probe's filter, injected: another OSError and a non-codec ValueError raise, an EILSEQ and a codec error are reasons.
+try:
+    latin1_name_refusal(raising(OSError(errno.EACCES, "Permission denied")))
+    got = "no error"
+except OSError as e:
+    got = e.errno
+check("latin-1 probe: a permission error (EACCES) raises, never a skip", got == errno.EACCES, str(got))
+reason = latin1_name_refusal(raising(OSError(errno.EILSEQ, "Illegal byte sequence")))
+check("latin-1 probe: EILSEQ is a reason that names the file system",
+      reason is not None and reason.startswith("the file system refuses"), str(reason))
+reason = latin1_name_refusal(raising(UnicodeEncodeError("utf-8", "x", 0, 1, "surrogates not allowed")))
+check("latin-1 probe: a path codec error is a reason that names the path codec",
+      reason is not None and reason.startswith("the path codec refuses"), str(reason))
+try:
+    latin1_name_refusal(raising(ValueError("embedded null byte")))
+    got = "no error"
+except ValueError as e:
+    got = str(e)
+check("latin-1 probe: a ValueError that is not a codec error raises, never a skip", got == "embedded null byte", got)
+
+
+refusal = latin1_name_refusal()
+if refusal and sys.platform.startswith("linux"):
+    # Linux CI is the proof of this case: a refusal there fails the check, since a skip would hide the one run that proves it.
+    check("latin-1 name: Linux holds the 0xE9 name, so the case must run here", False, refusal)
+elif refusal:
+    print("skip - latin-1 name: %s; the Linux CI run is the proof" % refusal)
+else:
+    rc, out = run("changed", base=BASE_FILES, change=latin1_change)
+    check("latin-1 name: exit 1 on the in-hunk STE013 in the 0xE9-named file", rc == 1, out)
+    check("latin-1 name: the verdict is ste-lint: FAIL", "ste-lint: FAIL" in out, out)
+    check("latin-1 name: the ::error line keeps the name's 0xE9 byte",
+          "::error file=%s,line=3::STE013 " % LATIN1_NAME in out, out)
 
 
 # A name with a space. git ends the `+++ b/` header of such a name with a tab, so the changed-line map read a name with
@@ -1196,36 +1289,15 @@ for scope in ("all", "changed"):
 # The pin check. A scratch claude-settings clone holds the command, its imports and LINT_FILES, so the
 # command's ROOT is that clone. History: A, then C changes the lint, then D changes only README.md (HEAD).
 # E, off D on a side branch, changes the lint again: a pin this copy does not hold.
-src = open(CMD, encoding="utf-8").read()
-m = re.search(r"^LINT_FILES = (\([^)]*\))", src, re.M)
-check("the command names the files the step runs (LINT_FILES)", bool(m), "")
-LINT_FILES = ast.literal_eval(m.group(1)) if m else ()
+import pin_files  # noqa: E402  the one home of the pinned set: LINT_ENTRIES and LINT_HAND read from the command's source (hooks/pin_files.py)
+try:
+    LINT_FILES, read_err = tuple(pin_files.from_source(CMD, ROOT)), ""
+except (OSError, SyntaxError, ValueError) as e:
+    LINT_FILES, read_err = (), repr(e)
+check("the command names the files the step runs (LINT_FILES)", bool(LINT_FILES), read_err)
 # The linter's imports, followed at any depth through lint/ and hooks/ (the folders its sys.path reaches).
 # The pin check hashes only LINT_FILES, so every file these imports reach must be listed there.
-IMPORT_DIRS = ("lint", "hooks")
-
-
-def repo_imports(rel):
-    """The lint/ and hooks/ files that the module at `rel` imports, as repo-relative paths."""
-    tree = ast.parse(open(os.path.join(ROOT, rel), encoding="utf-8").read())
-    mods = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-    mods |= {n.module.split(".")[0] for n in ast.walk(tree)
-             if isinstance(n, ast.ImportFrom) and n.module and not n.level}
-    return sorted("%s/%s.py" % (d, m) for m in mods for d in IMPORT_DIRS
-                  if os.path.exists(os.path.join(ROOT, d, m + ".py")))
-
-
-def import_closure(entry):
-    seen, todo = set(), [entry]
-    while todo:
-        rel = todo.pop()
-        if rel not in seen:
-            seen.add(rel)
-            todo.extend(repo_imports(rel))
-    return seen
-
-
-reached = set().union(*(import_closure(e) for e in ("lint/ste_lint.py", "lint/layout.py")))
+reached = pin_files.import_closure(ROOT, ("lint/ste_lint.py", "lint/layout.py"))
 for rel in sorted(reached):
     check("LINT_FILES holds %s, which the linter imports" % rel, rel in LINT_FILES,
           "%s is imported by the linter (lint/ and hooks/ at any depth), and LINT_FILES in bin/ste-changed omits it" % rel)
@@ -1413,6 +1485,7 @@ def ci_job_case(change, pin="A", step=False, home=None, knob=True):
             env.pop("XDG_CACHE_HOME", None)
             env.pop("CI_JOB_NO_CACHE", None)
             env["HOME"] = home
+            env["LOCALAPPDATA"] = os.path.join(home, ".cache")  # bin/ci-job reads LOCALAPPDATA on Windows: keep its cache here too
         if knob:  # the suite's env: the rerun cache stays out of the real pass folder, in every case
             env["CI_JOB_NO_CACHE"] = "1"
         else:  # the control: the knob unset, so the rerun cache saves

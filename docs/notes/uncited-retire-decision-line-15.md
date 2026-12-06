@@ -1,0 +1,1 @@
+- uncited-retire-decision-line-15: PR 4239 (records page pushed before the debt-retire check), prose judge: line 15 of the debt-retire decision (docs/decisions/debt-close-runs-retire.md) is unbacked. It describes push-before-ready-check and Retire-run behavior and cites no text that backs it. Seen: 2026-12-03 x1

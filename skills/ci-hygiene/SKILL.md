@@ -20,7 +20,7 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    each time: CPU use, and what else ran. A time taken under load does not compare with one taken
    on a quiet machine.
 2. **Check what exists.** Read the current workflow and the log before you build a speedup. The
-   CI step may already run in parallel, or be cached.
+   CI step may already run in parallel, or be cached. A `container:` or `services:` key on a Linux job earns its pull only by the container-pays test in decision `ci-container-earns-its-pull`.
 3. **Run slow checks only on their inputs.** Run a slow check after a change to the files it reads.
    Detect the change with `git diff` against the base commit. Add a nightly full run and a manual
    trigger. If detection cannot read the diff, run the check. That fails safe. A check that cannot
@@ -32,6 +32,16 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    run replaces it. Give each default-branch run its own group. Put the PR draft state in the group,
    as `snippets.md`, section 4 shows. A draft run skips every job (step 11), so it must never cancel
    a ready run. Runners with a low concurrency cap, such as hosted macOS, queue first.
+   A workflow whose `pull_request` types include `labeled` or `unlabeled` keeps label runs out of the
+   push group. This applies to a workflow-level group with `cancel-in-progress: true`. Key label runs
+   (`labeled` and `unlabeled`) on `github.run_id`, so each has a group of its own. Key every other event
+   on the ref, so a push still cancels the older run. Or leave both actions out of that workflow's
+   `pull_request` types. Do not put the event action in the key: `opened` and `synchronize` would then
+   split into different groups, and a push would not cancel the opened run. GitHub's group rules, such
+   as a new queued run replacing the pending one, are at
+   https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/control-the-concurrency-of-workflows-and-jobs.
+   That page does not say whether a run that skips every job joins its group. The draft-run rule above
+   assumes that it does. That assumption is unmeasured.
 5. **Cap each job's time.** Caps are generous on purpose, as a stopgap, until the repo's
    time-pinned tests are gone. Decision `ci-job-caps` (each job's cap)
    holds the rule, the table and how to measure again. A new job's provisional cap
@@ -55,10 +65,11 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    `action-pins-follow-sessions`). `bin/ste-changed` reads those pins. It prints drift. A direct run exits 3; lane lint shows it as a note. The
    session then moves the pin in a lane of its own. No bot and no schedule moves it. That tool reads
    only the `ste-lint` and `zizmor` pins. Other claude-settings pins can drift unseen.
-   Other pins keep full-SHA pinning. Which bot, if any, bumps them is set per repo.
+   Other pins keep full-SHA pinning, except `all-jobs-passed`, which pins `@stable`. Which bot, if
+any, bumps them is set per repo.
 8. **Batch lanes.** Degen and home switch to the per-lane flow on stable now (ruling `own-degen-home-switch-now`, degen and home switch now). Every repo except degen and home waits for the drain, and the batch rules below stay live there until the cutover (decision `all-repos-switch-together`).
 
-   Per-lane flow (in use in degen and home; target, not live elsewhere): each PR merges alone through the merge tool, on its own green run and the review its risk needs, or joins a batch by the situation (rule `git-integration-branch-merge`; decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling). Joining a batch after the cutover is decided by the batch verdict, not a count: `combine_train.batch_verdict` folds a backlog when k lane lints cost more minutes than one batch lint plus the clash rate times one rebuild, on measures read from the closed integration PRs, and any unknown measure goes alone (decision `session-tiers`, 'Merge alone or combine', design item 2; owner 15:27 CST Nov 25: no fixed count triggers a batch). Each lane PR goes ready after its last review, and again after any return to draft. It merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup or a local lane-lint PASS or the green rollup of the head under this tool's own heal commits (decision `merge-needs-current-base`; decision `draft-until-reviewed`, owner ruling 2026-11-20 13:06 CST). After a merge, main's run skips when a passing PR run proved the tree (rule `roles-each-layer-proves-once`). A breaking merge is one after which main's newest finished run is red. Its revert PR is an ordinary lane PR, with no flag on a known red (decision `no-merge-onto-red-main`). A PR may merge onto a red main (owner ruling Q5 v, 2026-11-20 10:42 CST): the red becomes the top lane at once, by revert or fix, and the merge tool prints main's red checks and failing tests on each merge. A revert merged with its tree proven reads main green, so the red line stops (owner ruling `own-823-b-revert-merge-lifts-red`, 2026-11-14 15:04 CST).
+   Per-lane flow (in use in degen and home; target, not live elsewhere): each PR merges alone through the merge tool, on its own green run and the review its risk needs, or joins a batch by the situation (rule `git-integration-branch-merge`; decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling). Joining a batch after the cutover is decided by the batch verdict, not a count: `combine_train.batch_verdict` folds a backlog when k lane lints cost more minutes than one batch lint plus the clash rate times one rebuild, on measures read from the closed integration PRs, and any unknown measure goes alone (decision `session-tiers`, 'Merge alone or combine', design item 2; owner 15:27 CST Nov 25: no fixed count triggers a batch). Each lane PR goes ready after its last review, and again after any return to draft. It merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup or a local lane-lint PASS or the green rollup of the head under this tool's own heal commits (decision `merge-needs-current-base`; decision `draft-until-reviewed`, owner ruling 2026-11-20 13:06 CST). Lint first by default where the lint is likely to finish before CI, and only while the 5-minute load is under 4 per CPU (decision `draft-until-reviewed`, ruling Q2, when a lane PR goes ready; owner, 12:44 CST Dec 1, 2026: "correct"). After a merge, main's run skips when a passing PR run proved the tree (rule `roles-each-layer-proves-once`). A breaking merge is one after which main's newest finished run is red. Its revert PR is an ordinary lane PR, with no flag on a known red (decision `no-merge-onto-red-main`). A PR may merge onto a red main (owner ruling Q5 v, 2026-11-20 10:42 CST): the red becomes the top lane at once, by revert or fix, and the merge tool prints main's red checks and failing tests on each merge. A revert merged with its tree proven reads main green, so the red line stops (owner ruling `own-823-b-revert-merge-lifts-red`, 2026-11-14 15:04 CST).
 
    Until the cutover, every repo except degen and home combines lanes into one integration branch and one integration PR when the situation calls for it (decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling). A batch runs one
    CI run (rule `git-integration-branch-merge`, one CI run per batch). Only the integration PR goes
@@ -165,7 +176,7 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    `--ready` step's own merge of main stays (ruling `own-840-a-ready-merges-main-skip-page-commits`).
    Until the cutover, every repo except degen and home batches across sessions too (`git-integration-branch-merge`).
 9. **Wait without loops.** Wait for the CI-wake notice that follows `gh pr ready`. A push starts no
-   notice. Run `merge <pr> --ready` first. When it exits 0 with the line "stays a draft (", in cloud mark ready by MCP `update_pull_request` `draft: false` (route
+   notice. Where the lane lint is likely to finish before CI, wait on its PASS rather than on CI (decision `draft-until-reviewed`, ruling Q2; owner, 12:44 CST Dec 1, 2026: "correct"). Run `merge <pr> --ready` first. When it exits 0 with the line "stays a draft (", in cloud mark ready by MCP `update_pull_request` `draft: false` (route
    pr-ready-mcp-cloud). Never mark before `--ready` has run. After the draft run of the pushed head shows, mark ready, then run `merge <pr> --confirm`. The tool's printed hint gives those last two steps (decision `records-index-at-merge`). The same CI-wake notice is meant to follow (decision `ci-wait-reads-run-status`; unmeasured in cloud), so
    also wait on the PR subscription and a check-in. Never run `gh run watch`. One watch made 131 API calls in one minute (decision
    `ci-wait-reads-run-status`, CI waits read the run status). Never poll with a sleep loop. Repeated
@@ -186,12 +197,13 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
     needs no check. A PR goes ready after its last review, and again after any return to draft (step 8): a lane PR in the per-lane flow, the integration PR in a batch.
     A workflow that also has `on: push` for all branches still runs on a draft branch.
     `gh pr create --draft` then `gh pr ready` fires two runs. Keep the draft state in the concurrency
-    group (step 4). Otherwise the skipped draft run cancels an in-progress ready run.
+    group (step 4). Otherwise the skipped draft run cancels an in-progress ready run. A label run
+    is the same case: keep a label run out of the main run's group (step 4).
     Run `merge <pr> --ready` first. When it exits 0 with the line "stays a draft (", mark ready by hand (`gh pr ready`, or in cloud MCP `update_pull_request`) and only after the draft run shows in `gh run list`. A ready sent seconds after the
     PR opens can give both runs `draft=false`. One then cancels the other. Its cancelled check runs
     can stop the merge, even for an admin (PR 381, Sonnet prompt judges).
     After `gh pr ready`, a run of only skipped jobs proves nothing. Wait for a run on the head that
-    ran, or dispatch one. See `snippets.md`, section 5b. Never mark ready in the same second as the
+    ran, or start a manual run. See `snippets.md`, section 5b. Never mark ready in the same second as the
     create. The merge tool refuses an all-skipped head. Incidents: PR 352 (per-file checkout in a
     worktree) and PR 360 (rm rules beside a redirect).
 12. **Cheap checks first.** Give each expensive job `needs:` the cheap static job. A red static check
@@ -220,7 +232,7 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
 18. **Profile before you refactor test setup.** Compare setup time to test-body time. If the saving is
     under 20%, stop.
 19. **Run one scope job first.** Make it a cheap Linux job named `scope`. Every other job needs it.
-    A scope skip sits on the CI step that runs the suite or lint. The three macOS jobs carry their
+    A scope skip sits on the CI step that runs the suite or lint. The five macOS jobs carry their
     event guard (daily and dispatch only) and the flag in a job-level `if:`, because a step-level skip still starts a runner and bills its setup
     minutes (step 13), macOS most. Decision `same-check-kinds` (every repo runs the same check kinds)
     and decision `main-branch-protection` (the branch protection on main) hold the rule. The rollup fails a
@@ -242,6 +254,11 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
     A direct push, an admin merge, a tree mismatch and any read error run everything. A schedule or
     dispatch run never skips. A suite a narrowed PR run left out is not run on main until a later change touches it. Decision
     `push-skip-on-proven-tree` (a push skips on a proven tree). See `snippets.md`, section 20.
+21. **Check out the head tree only, unless a step reads history.** A job takes `fetch-depth: 0` only
+    when one of its steps reads history or another branch (a base diff, `merge-base`, `git log`,
+    a ref such as `origin/main`; a suite that skips its rows on a shallow clone counts, since it stays green), and a comment above its checkout names that reader. Every other
+    job keeps the default depth, which fetches one commit. Full history costs 27 to 62 s per job here, and the repo has
+    thousands of branches. Decision `ci-checkout-cut` (checkout depth follows the reader).
 
 ## Public repos
 
@@ -284,7 +301,8 @@ CI claims in README or docs go stale too. See the `fresh-prose` skill.
 
 Each template has one home: a composite action under `actions/<name>/`, or a plain file (decision
 `opt-in-ci-templates-composite`, opt-in templates are composite actions). Adopt an action with
-`uses: swlshiv/claude-settings/actions/<name>@<full-sha>`, or copy the file. Each line below
+`uses: swlshiv/claude-settings/actions/<name>@<full-sha>`, or copy the file. The exception is
+`all-jobs-passed`, which pins `@stable` (decision `all-jobs-passed-pins-stable`). Each line below
 gives the action's purpose from its `action.yml`.
 
 The seven opt-in templates of that decision:
@@ -350,7 +368,8 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
    run? Read the block. Compare it with `snippets.md`, section 4.
 7. Does every job set `timeout-minutes`? Run `grep -c "^    runs-on:"` and
    `grep -c "^    timeout-minutes:"` on each workflow file. The two counts must match.
-8. Is every `uses:` pinned by a full 40-character SHA, except same-repo `$/` actions? Run
+8. Is every `uses:` pinned by a full 40-character SHA, except same-repo `$/` actions and
+   `all-jobs-passed` (`@stable`, decision `all-jobs-passed-pins-stable`)? Run
    `grep -n "uses:" .github/workflows/*.yml` and read each line. A local `./` call is a finding under
    zizmor 1.30.0 or later (step 7).
 9. Does every `actions/checkout` set `persist-credentials: false`? Run
@@ -377,3 +396,6 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     is a yes. A `version:` in another step is not the zizmor pin. A step
     that runs the shared action (`actions/zizmor@<sha>` or `$/actions/zizmor`) is also a yes: its
     `run.sh` holds the pin. No version and no shared action is a no.
+16. Does each `fetch-depth: 0` name the step that reads history? Run
+    `grep -n -B4 "fetch-depth: 0" .github/workflows/*.yml`. A checkout with no reader named is a no
+    (step 21).

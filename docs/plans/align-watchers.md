@@ -97,7 +97,7 @@ small, M medium, L large).
 - **Process scans.** One process scan per session end, not two (inferred from the map; unchecked). Q4 (decided) keeps the machine-wide scan in the daily job.
 - **Agent-end reap.** One record for the reap and its payload log. The process tiers keep their own record,
   `unattended-sweep-stops-proven-orphans`.
-- **Load definitions.** The guard reads memory and disk. `sim-lease` reads `vm.loadavg`. Q6 is open. Owner items 304 and 309 picked one shared definition, memory and disk only (rulings `load-def-shared-304a` and `load-def-memory-disk-309a`). `hooks/guard_load.py` is not on main.
+- **Load definitions.** The guard reads memory and disk, and on darwin the CPU too (owner B1 a, 2026-12-03 18:02 CST, supersedes `load-def-memory-disk-309a` on darwin; decision `machine-load-brake`). `sim-lease` reads `vm.loadavg`. Q6 is open. Owner items 304 and 309 picked one shared definition, memory and disk only (rulings `load-def-shared-304a` and `load-def-memory-disk-309a`). `hooks/guard_load.py` is not on main.
 
 ## 4. Deletes
 
@@ -143,7 +143,7 @@ Lane 1 needs no answer. A lane that waits on a question says so in its report.
 
 **Q5. Logs with no reader. Decided** by ruling `watchers-log-reader-249b` (Cockpit item 249, pick b: "Name a reader for each"). The answer time is not on record. Each log gets a named reader in its record, and none is deleted. `hooks/daily_note.py` reads the agent-end payload log and the launchd error log. Keep `guard.log`, with a rotating cap.
 
-**Q6. Load definition. Open.** Owner items 304 and 309 picked a: "One shared definition" (ruling `load-def-shared-304a`, 2026-11-06 15:24 CST) and "Memory and disk only" (ruling `load-def-memory-disk-309a`, 2026-11-06 15:45 CST). Ruling `sims-load-brake-only` (2026-11-12 21:59 CST) does not supersede 309a as written. Its supersedes field names only the 2026-11-02 ruling on the 18 Pro. 309a says the later ruling "may supersede parts", and `sims-load-brake-only` does not list 309a in its supersedes field. Partial supersession is unresolved, so 309a stays open. `sim-lease` already states its own definition.
+**Q6. Load definition. Open.** The line "Memory and disk only" (309a) is superseded on darwin by owner B1 a, 2026-12-03 18:02 CST (decision `machine-load-brake`). Owner items 304 and 309 picked a: "One shared definition" (ruling `load-def-shared-304a`, 2026-11-06 15:24 CST) and "Memory and disk only" (ruling `load-def-memory-disk-309a`, 2026-11-06 15:45 CST). Ruling `sims-load-brake-only` (2026-11-12 21:59 CST) does not supersede 309a as written. Its supersedes field names only the 2026-11-02 ruling on the 18 Pro. 309a says the later ruling "may supersede parts", and `sims-load-brake-only` does not list 309a in its supersedes field. Partial supersession is unresolved, so 309a stays open. `sim-lease` already states its own definition.
 
 **Q7. Repo reaper. Decided and done.** The rule says the sweep never runs code a repository supplies.
 Decision uniform-over-variants (a shared tool never grows a per-repo exception; owner, 2026-10-27 12:51

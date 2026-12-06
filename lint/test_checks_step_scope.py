@@ -17,7 +17,7 @@ Pinned here:
   7. each doc step (DOC_STEPS) carries the scope condition of its doc groups, one constant per group set, and the .md names
      its entry names are under a doc flag its `if:` reads (ALLOWED names aside).
   8. a docs-only change runs exactly the doc steps that list its group, or `any`, with no other step's change.
-  9. the five long steps the hang stop wraps (HangStopWrap): each runs its command through bin/verdict, sets its hang seconds and its
+  9. the six long steps the hang stop wraps (HangStopWrap): each runs its command through bin/verdict, sets its hang seconds and its
      full-log switch to 1, drops its step cap and keeps its job cap; the six short caps, the Windows jobs and the mutation jobs stay as
      they are.
   10. each mutation shard job (MutateVerdictCache) keeps its saved verdicts across a rerun of the same run: a restore step before
@@ -51,7 +51,7 @@ from test_windows_split import (  # noqa: E402  the one home of the `if:` evalua
     SCOPE_DOC_SKILLS_DECISIONS, SCOPE_DOC_SKILLS_OTHER, doc_scope_condition, drop_condition, eval_if, job_if_without_records, keep_running_off,
     run_lines, suite_names, unwrap, LINUX_SUITES, RECORDS_ONLY_CONDITION)
 from test_windows_split import PUSH_RULING, top_level_conjuncts, top_level_disjuncts, yaml_scalar  # noqa: E402  the one home of the splitters, the scalar reader and the ruling
-from test_windows_split import INSTALL_CMD, INSTALL_SHARD_VAR, MACOS_GUARD, MACOS_SLICE_ENV, VERDICT_FULL_LOG_VAR, VERDICT_RUN, all_jobs, windows_jobs  # noqa: E402  the five steps' commands and env, the verdict prefix, the job readers
+from test_windows_split import INSTALL_CMD, INSTALL_SHARD_VAR, MACOS_GUARD, MACOS_SLICE_ENV, VERDICT_FULL_LOG_VAR, VERDICT_RUN, all_jobs, windows_jobs  # noqa: E402  the six steps' commands and env, the verdict prefix, the job readers
 from test_windows_split import MUTATE_JOBS  # noqa: E402  the three mutation shard jobs, in shard order (shard i/3 runs in job i)
 from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
 
@@ -94,6 +94,7 @@ NO_MD = [
     'Waiting export check suite',
     'Page link check suite',
     'Git mailbox suite',
+    'Compile queue CPU log suite',
     'No-window helper fixture suite',
     'Tree export symlink fixture suite',
     'Auto-mode allow entry suite',
@@ -112,6 +113,8 @@ NO_MD = [
     'Stop-hook route row falsifier suite',
     'Stop-hook hand-off cite suite',
     'Stop-hook model line suite',
+    'Stop-hook sheet check suite',
+    'Item search tool suite',
     'Clause parser suite',
     'Stop-hook landing fixture suite',
     'Ruling home fixture suite',
@@ -126,6 +129,8 @@ NO_MD = [
     'Verdict runner fixture suite',
     'Wait-pid helper fixture suite',
     'Wait-until helper fixture suite',
+    'Hook-cap-test classify fixture suite',
+    'Hook text helper fixture suite',
     'Outline helper fixture suite',
     'sim-lease fixture suite',
     'Fixture copy helper suite',
@@ -135,6 +140,7 @@ NO_MD = [
     'Scope detector fixture suite',
     'install.sh shard pins',
     'Touched-test selector fixture suite',
+    'Mutation names check fixture suite',
     'Mutation report-mode fixture suite',
     'Hook platform exit fixture suite',
     'Hook dup-name fixture suite',
@@ -265,7 +271,10 @@ DOC_STEPS = {
     'Compliance probes fixture suite': ("any",),
     'Now-central helper fixture suite': ("any",),
     'Python 3.9 floor fixture suite': ("any",),
-    'Silent undo fixture suite': ("any",),
+    'Silent undo fixture suite (shard 1 of 4)': ("any",),
+    'Silent undo fixture suite (shard 2 of 4)': ("any",),
+    'Silent undo fixture suite (shard 3 of 4)': ("any",),
+    'Silent undo fixture suite (shard 4 of 4)': ("any",),
     'Question form fixture suite': ("any",),
     'Agent and skill model floor': ("any",),
     'Agent and skill model floor fixture suite': ("any",),
@@ -382,6 +391,7 @@ MAIN_STEPS = [
     'Daily note fixture suite',
     'Git mailbox suite',
     'Git mailbox wait suite',
+    'Compile queue CPU log suite',
     'No-window helper fixture suite',
     'Tree export symlink fixture suite',
     'Auto-mode allow entry suite',
@@ -405,6 +415,8 @@ MAIN_STEPS = [
     'Stop-hook route row falsifier suite',
     'Stop-hook hand-off cite suite',
     'Stop-hook model line suite',
+    'Stop-hook sheet check suite',
+    'Item search tool suite',
     'Clause parser suite',
     'Stop-hook cannot-claim suite',
     'Stop-hook landing fixture suite',
@@ -428,6 +440,8 @@ MAIN_STEPS = [
     'Verdict runner fixture suite',
     'Wait-pid helper fixture suite',
     'Wait-until helper fixture suite',
+    'Hook-cap-test classify fixture suite',
+    'Hook text helper fixture suite',
     'Outline helper fixture suite',
     'Now-central helper fixture suite',
     'sim-lease fixture suite',
@@ -441,6 +455,7 @@ MAIN_STEPS = [
     'Scope detector fixture suite',
     'install.sh shard pins',
     'Touched-test selector fixture suite',
+    'Mutation names check fixture suite',
     'Nightly skip fixture suite',
     'rm shim fixture suite',
     'Mutation verdict fixture suite',
@@ -505,10 +520,14 @@ MAIN_STEPS = [
     'Retired names, one word per meaning',
     'project-ops skill scaffold suite',
     'ios-apps skill starter suite',
+    'sim-test fixture suite',
     'Mod version bump',
     'Ruling kind fixture suite',
     'Ruling kind check',
-    'Silent undo fixture suite',
+    'Silent undo fixture suite (shard 1 of 4)',
+    'Silent undo fixture suite (shard 2 of 4)',
+    'Silent undo fixture suite (shard 3 of 4)',
+    'Silent undo fixture suite (shard 4 of 4)',
     'Debt retire fixture suite',
     'Silent undo check',
     'Comment narration fixture suite',
@@ -546,7 +565,7 @@ MAIN_STEPS = [
 # turns the guard red; so does a listed name the file no longer names.
 ALLOWED = {
     "hooks/test_agent_brief.py": (["debts/notes.md", "docs/debts/notes.md"], "the old notes file names the brief is compared against, in its text and in a temp cwd; neither file is opened"),
-    "hooks/test_call_judge.py": (["README.md", "docs/design/last-answer-notes.md"], "README.md is written into a temp repo; the other name is in comments"),
+    "hooks/test_call_judge.py": (["README.md", "docs/design/last-answer-notes.md", "docs/todo.md"], "README.md and docs/todo.md are written into a temp repo; the other name is in comments"),
     "hooks/test_decision_watch.py": (["CLAUDE.md", "decisions/reply-judge-samples-never-refuses.md"], "CLAUDE.md is written into temp repos; the record name is in a comment"),
     "hooks/test_feedback_inbox.py": ([".claude/CLAUDE.md", "CLAUDE.md", "README.md", "docs/debts/notes.md", "docs/notes/README.md", "docs/todo.md"], "fixture repos track or write these names in temp dirs; docs/notes/README.md is written into a temp repo, and the suite never reads the root copy; the frozen notes file is named by the case that checks the home judge refuses it"),
     "hooks/test_prose_judge.py": (["README.md", "decisions/test-strategy-reset.md"], "a hook payload's file path and edit text"),
@@ -554,10 +573,11 @@ ALLOWED = {
     "hooks/test_session_start.py": ([".claude/CLAUDE.md", "CLAUDE.md"], "written into temp config and checkout dirs"),
     "hooks/test_page_link_check.py": (["README.md"], "the shared fixture writes it into a temp repo; it is never read"),
     "hooks/test_waiting_export.py": (["README.md"], "a fixture tool result line"),
+    "lint/test_report_guard_sheet_check.py": (["GLOSSARY.md", "docs/decisions/guard-guards-mistakes-only.md"], "paths inside fixture search calls in transcript records; neither file is opened"),
     "lint/check_python_floor.py": (["README.md"], "named in the module docstring; the check does not open it"),
     "hooks/test_sendmessage_state.py": (["CLAUDE.md", "README.md"], "written into a temp CLAUDE_CONFIG_DIR and a temp repo"),
     "skills/project-ops/tests/test_scaffold.py": (["CLAUDE.md"], "written into temp folders; the scaffold's own file list names it"),
-    "lint/test_all_jobs_passed.py": (["README.md"], "a changed path handed to the scope detector as a fixture; the file is never read"),
+    "lint/test_all_jobs_passed.py": (["CLAUDE.md", "README.md"], "a changed path handed to the scope detector as a fixture; the file is never read"),
     "lint/test_ci_scope.py": ([
         "README.md", "reference/copies-and-accounts.md", "reference/repo-pages.md", "skills/ci-hygiene/SKILL.md",
         "CLAUDE.md", ".claude/CLAUDE.md", "AGENTS.md", "GLOSSARY.md", "output-styles/shiv-stylisms.md", "skills/waiting-page/SKILL.md",
@@ -566,12 +586,15 @@ ALLOWED = {
         "skills/waiting-page/reference/republish.md", "skills/waiting-page/reference/routing-and-sessions.md",
         "tests/fixture/docs/map/core.md", "tests/fixture/docs/map/traces/home.md", "docs/records.md",
         "agents/builder.md", "docs/decisions/agent-model-cap.md", "docs/decisions/session-tiers.md", "skills/impeccable/SKILL.md",
+        "hooks/precompact_handoff_prompt.md",
     ], "paths that run() commits into temp git repos, the doc-group cases' rule and glossary paths and the guard-inputs cases' three modified .md files included; the records-only skip "
-       "fixtures name the generated page as the one file a records push changes; the file reads no tracked .md at run time"),
+       "fixtures name the generated page as the one file a records push changes; the file reads no tracked .md at run time; the sim-suite data-file list and its fixture "
+       "name hooks/precompact_handoff_prompt.md, asserted by name, never read"),
     "lint/test_find_copies.py": ([
         ".github/pull_request_template.md", "reference/document.md", "skills/impeccable/SKILL.md",
         "skills/impeccable/reference/document.md", "skills/plain-english-map/SKILL.md",
     ], "written into the temp tree by make_parent"),
+    "lint/test_item_search.py": (["docs/todo.md"], "fixture repo files written into temp repos, and the expected output lines; the suite never reads the repo's docs/todo.md"),
     "lint/test_notes_union_merge.py": (["docs/catalog.md", "docs/debts/notes.md", "docs/records.md"], "merge fixtures in temp repos"),
     "lint/test_report_guard_stalled.py": (["skills/roadmap/SKILL.md"], "a command in a fixture transcript"),
     "lint/test_ruled_store.py": (["README.md"], "a fixture file in make_repo"),
@@ -1558,13 +1581,14 @@ class SuiteStepsTakeTheRecordsOnlySkip(unittest.TestCase):
                                   "%s / %r runs a suite and its if: %r has no records-only skip" % (job, name, cond))
 
 
-# The five long CI steps the hang stop wraps (decision hang-stop; lane hang-stop-five-step-wrap): (job, step name, the command the
+# The six long CI steps the hang stop wraps (decision hang-stop; lane hang-stop-five-step-wrap): (job, step name, the command the
 # step runs today, the env it keeps). The wrap keeps each command and each env value, so no shard or slice is lost.
 HANG_WRAP = (
     ("checks-install-checkout", "install.sh checkout-detection suite (shard 1 of 3)", INSTALL_CMD, {INSTALL_SHARD_VAR: "1/3"}),
     ("checks-install-checkout-2", "install.sh checkout-detection suite (shard 2 of 3)", INSTALL_CMD, {INSTALL_SHARD_VAR: "2/3"}),
     ("checks-install-checkout-3", "install.sh checkout-detection suite (shard 3 of 3)", INSTALL_CMD, {INSTALL_SHARD_VAR: "3/3"}),
-    ("shell-macos", "install.sh checkout-detection suite", INSTALL_CMD, {}),
+    ("shell-macos", "install.sh checkout-detection suite (shard 1 of 2)", INSTALL_CMD, {INSTALL_SHARD_VAR: "1/2"}),
+    ("shell-macos-2", "install.sh checkout-detection suite (shard 2 of 2)", INSTALL_CMD, {INSTALL_SHARD_VAR: "2/2"}),
     ("checks-macos", "Guard fixture suite (macOS slice)", MACOS_GUARD, MACOS_SLICE_ENV),
 )
 # The three Linux push steps set the hang stop to 600 s (decision hang-stop, N); the two macOS steps to a floor of 300 s.
@@ -1587,7 +1611,7 @@ def hang_step(text, job, name):
 
 
 class HangStopWrap(unittest.TestCase):
-    """The five long CI steps run through bin/verdict, with VERDICT_HANG_SECONDS and VERDICT_FULL_LOG (1) on the step, no step cap, and the
+    """The six long CI steps run through bin/verdict, with VERDICT_HANG_SECONDS and VERDICT_FULL_LOG (1) on the step, no step cap, and the
     job cap kept as the net (decision hang-stop; decision ci-job-caps). The step parser reads the step keys. A job-level key is read by the one-line match
     lint/test_windows_split.py uses for a job's timeout-minutes, since the step parser has no job-level reader."""
 
@@ -1633,7 +1657,7 @@ class HangStopWrap(unittest.TestCase):
                 self.assertEqual(yaml_scalar(got), "1", "%s: step %r VERDICT_FULL_LOG is %r, want 1" % (job, name, got))
 
     def test_no_other_step_sets_the_full_log_switch(self):
-        # Control, green on the old workflow: the steps that set the switch are a subset of the five, and no other line sets it. A job-level
+        # Control, green on the old workflow: the steps that set the switch are a subset of the six, and no other line sets it. A job-level
         # env would reach every step of its job, and it is no step's env, so the line count catches it.
         found = set()
         for job in all_jobs(self.text):
@@ -1641,7 +1665,7 @@ class HangStopWrap(unittest.TestCase):
                 if VERDICT_FULL_LOG_VAR in ws.step_env(st):
                     found.add((job, identity(st)))
         wrapped = {(job, name) for job, name, _, _ in HANG_WRAP}
-        self.assertLessEqual(found, wrapped, "steps outside the five set VERDICT_FULL_LOG: %s" % sorted(found - wrapped))
+        self.assertLessEqual(found, wrapped, "steps outside the six set VERDICT_FULL_LOG: %s" % sorted(found - wrapped))
         set_lines = [line for line in self.text.splitlines() if re.match(r"\s*%s:" % VERDICT_FULL_LOG_VAR, line)]
         self.assertEqual(len(set_lines), len(found), "VERDICT_FULL_LOG is set on %d lines but on %d steps: a job or top-level env sets it"
                          % (len(set_lines), len(found)))
@@ -1659,14 +1683,14 @@ class HangStopWrap(unittest.TestCase):
                 self.assertRegex(ws.job_block(self.text, job) or "", r"(?m)^    timeout-minutes:[ \t]*\d+",
                                  "%s has no job-level timeout-minutes, the net under the hang stop (decision ci-job-caps)" % job)
 
-    def test_exactly_the_five_steps_run_through_verdict(self):
+    def test_exactly_the_six_steps_run_through_verdict(self):
         routed = set()
         for job in all_jobs(self.text):
             for st in ws.step_blocks(ws.job_block(self.text, job) or ""):
                 if ws.drop_comment(ws.run_body(st) or "").strip().startswith(VERDICT_RUN):
                     routed.add((job, identity(st)))
         self.assertEqual(routed, {(job, name) for job, name, _, _ in HANG_WRAP},
-                         "the steps that run through bin/verdict are not the five (decision hang-stop)")
+                         "the steps that run through bin/verdict are not the six (decision hang-stop)")
 
     def test_six_short_step_caps_keep_their_timeouts(self):
         for job, name, want in HANG_SHORT_CAPS:
@@ -1680,7 +1704,8 @@ class HangStopWrap(unittest.TestCase):
             with self.subTest(job=job):
                 for st in ws.step_blocks(ws.job_block(self.text, job) or ""):
                     self.assertNotIn("VERDICT_HANG_SECONDS", ws.step_env(st),
-                                     "%s: step %r sets VERDICT_HANG_SECONDS; no stop on Windows (decision hang-stop)" % (job, identity(st)))
+                                     "%s: step %r sets VERDICT_HANG_SECONDS; the stop works on Windows, and a Windows CI "
+                                     "step keeps its job cap (decision hang-stop)" % (job, identity(st)))
 
     def test_no_mutation_step_runs_through_verdict_or_sets_the_hang_stop(self):
         for job in MUTATION_JOBS:

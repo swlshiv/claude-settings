@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
-# cheap-lints [base]: run the repo's ready checks (merge.readyChecks in .github/stamp.json) on this checkout, the same steps
-# `merge <pr> --ready` runs before a draft goes ready, so a builder or test-author finds a dated comment, a bad STE line, a long record
-# slug or a glossary name in seconds, not after a lane lint of 8 to 40 minutes. It is no hand-off proof: `merge --lane-lint` stays that.
+# cheap-lints [base] | cheap-lints --diff <base>: run the repo's ready checks on this checkout, the same steps `merge <pr> --ready` runs before a
+# draft goes ready, so a dated comment, a bad STE line, a long record slug or a glossary name shows before the lane lint, not after it.
+# The full run (`cheap-lints [base]`, every merge.readyChecks row) takes minutes, not seconds. `--diff <base>` runs only merge.readyDiffChecks,
+# the rows that go red from the change's own lines, through the same pre_ready_rows path (decision lanes-run-no-full-ci-job). Pass the base the PR
+# targets: a stacked PR's base is not main.
+# It is no hand-off proof: `merge --lane-lint` stays that.
 # base: main (default) or origin/main. Add new files to git first: the comment narration check reads the tracked working-tree diff from the
 # merge base of origin/<base>, so an untracked file is not read; STE lint also reads untracked files.
 # Run it from the repo being changed, not from claude-settings.
-# The list is the repo's own: this file names no check. It calls merge.pre_ready_rows, the one home of the per-job grouping, the
-# bin/ci-job run (--pinned, one run per job) and the verdict per check, as merge/combine_train.py does. It prints no line that the
+# The list is the repo's own: this file names no check, and no number in this file decides which rows `--diff` runs.
+# It calls merge.pre_ready_rows, the one home of the per-job grouping, the bin/ci-job run (--pinned, one run per job) and the verdict per check, as merge/combine_train.py does. It prints no line that the
 # merge guard reads as a ready run (merge.READY_PASS_FMT).
 # PR_BODY: the PR description. Set, the records step (merge.RECORDS_STEP) runs with it and its verdict counts. Not set, that step is not run:
 # one `not run NAME: ...` line, no pass, no fail, no unknown, no weight on the exit code.
-# Output: one `pass|fail|unknown NAME` line per check, then one summary line. Exit 0 all pass, 1 any fail, 2 any unknown. A read that
+# Output: one `pass|fail|unknown NAME` line per check, then one summary line. Exit 0: no fail, no unknown, and at least one pass. A `skip` row (CI's scope job
+# skipping a step for this diff) counts with the passes, as the ready pass counts it (decision lanes-run-no-full-ci-job); a run of only skips exits 2.
+# Exit 1: any fail. Exit 2: any unknown. A read that
 # cannot run (no checkout, a copy with no hooks/, a bad call, no readyChecks declared) prints `unknown cheap-lints: <why>` and exits 2,
 # never 1: no list is no proof, never a pass. Report an exit 2 as unknown.
 # A check that FAILs also reads the base, the merge base of HEAD and origin/<base> (merge.base_read_phrases), not the base's tip: its row says `(passes on <sha9>: this change broke it)`, `(also fails on <sha9>)`
@@ -18,9 +23,10 @@
 # Cost: one bin/ci-job run per job of the list (one process per check), one ci-job log; no push, no timer. Only a failing check adds a temporary
 # worktree of the merge base and one git merge-base, and one more ci-job run of that check; a passing check adds none.
 # Windows: bin\cheap-lints.cmd. Checkout: this file's clone, else the one the global CLAUDE.md names (as bin/ste-changed).
-import json, os, re, sys
+import json, os, re, subprocess, sys
 
 MERGE = os.path.join("merge", "merge.py")
+DIFF_KEY = "readyDiffChecks"  # the stamp.json merge key `--diff` reads: the rows that go red from the change's own lines
 
 
 def find_root():
@@ -36,9 +42,38 @@ def find_root():
     return pointed if pointed and os.path.isfile(os.path.join(pointed, MERGE)) else None
 
 
+def print_owed_lines(_nowindow, root, top, base):
+    """Under the records step's not-run line, print the `Rules checked: <record> - no change` lines the change owes, as the lines mode of
+    lint/compliance_probes.py reads them (its probe_lines is the one reader). Informational: it changes no verdict and no exit code, and a
+    base that cannot be read prints one note, never a failure. The probe prints UTF-8, so the dash reaches a Windows pipe whole."""
+    probes = os.path.join(root, "lint", "compliance_probes.py")
+    try:
+        done = _nowindow.run([sys.executable, probes, "lines", top, "--base", "origin/" + base], capture_output=True, encoding="utf-8",
+                             errors="replace", timeout=120)
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        print("not read owed Rules checked lines: %s" % type(e).__name__)
+        return
+    if done.returncode != 0:
+        print("not read owed Rules checked lines: origin/%s cannot be read" % base)
+        return
+    owed = [line for line in done.stdout.splitlines() if line.startswith("Rules checked:")]
+    if owed:
+        import guard_core  # noqa: E402  the one home of a UTF-8 stdout (hooks/guard_core.py)
+        guard_core._force_utf8_streams()
+        print(chr(10).join(owed))
+
+
 def main(argv):
+    diff = False
+    flag, glued, value = (argv[0] if argv else "").partition("=")
+    if flag == "--diff":  # the narrow set: the base is the flag's value, never a default
+        rest = [value] if glued else argv[1:]
+        if len(rest) != 1 or not rest[0] or rest[0].startswith("-") or len(argv) > (1 if glued else 2):
+            print("unknown cheap-lints: usage: cheap-lints --diff <base>, the base the PR targets")
+            return 2
+        diff, argv = True, rest
     if len(argv) > 1:
-        print("unknown cheap-lints: usage: cheap-lints [base]")
+        print("unknown cheap-lints: usage: cheap-lints [base] | cheap-lints --diff <base>")
         return 2
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
     try:
@@ -53,12 +88,13 @@ def main(argv):
         return 2
     try:
         with open(os.path.join(top, ".github", "stamp.json"), encoding="utf-8") as f:
-            checks = json.load(f).get("merge", {}).get("readyChecks")
+            cfg = json.load(f)
+            checks = cfg.get("merge", {}).get(DIFF_KEY if diff else "readyChecks")
     except (OSError, ValueError, AttributeError) as e:
         print("unknown cheap-lints: .github/stamp.json cannot be read: %s" % e)
         return 2
     if not checks:
-        print("unknown cheap-lints: no merge.readyChecks declared, so nothing ran")
+        print("unknown cheap-lints: no merge.%s declared, so nothing ran" % (DIFF_KEY if diff else "readyChecks"))
         return 2
     root = find_root()
     if not root:
@@ -71,17 +107,27 @@ def main(argv):
     except ImportError as e:
         print("unknown cheap-lints: the merge tool cannot be loaded: %s" % e)
         return 2
+    if diff:  # a malformed row list is refused by the merge tool's own shape check, never read as rows
+        try:
+            merge.parse_config(top, cfg, "HEAD", "this checkout", merge.DEFAULT_CONFIG, "", fill=False, caps=False)
+        except merge.Stop as e:
+            print("unknown cheap-lints: %s" % " ".join(str(e).split()))
+            return 2
     body = os.environ.get("PR_BODY")
     if body is None:  # the records step reads the PR body; with none it cannot judge, and the merge tool's ready step (which has the body) is the gate for it
         kept = [c for c in checks if (merge.READY_JOB_PREFIX.match(c).group(2) if merge.READY_JOB_PREFIX.match(c) else c) != merge.RECORDS_STEP]
         if len(kept) != len(checks):
             print("not run %s: no PR body (PR_BODY is not set); merge --ready runs it with the body" % merge.RECORDS_STEP)
+            print_owed_lines(_nowindow, root, top, base)
         checks = kept
+    if not checks:  # every named row was scoped out: a run of zero rows proves nothing, so it is unknown, never "0 of 0 pass"
+        print("unknown cheap-lints: no row left to run after the scoped-out steps, so nothing ran")
+        return 2
     rows, (state, lines, log) = merge.pre_ready_rows(top, 0, base, checks, None, body)
-    bad = [r for r in rows if r[0] != "pass"]
+    bad = [r for r in rows if r[0] not in ("pass", "skip")]  # a skip is the scope skip: a pass, as run_ready_checks reads it
     if bad:
         print("\n".join(log))  # each row above names its failing check; the log holds the detail
-    print("cheap-lints: %d of %d checks pass against origin/%s%s" % (len(rows) - len(bad), len(rows), base,
+    print("cheap-lints%s: %d of %d checks pass against origin/%s%s" % (" --diff" if diff else "", len(rows) - len(bad), len(rows), base,
           "" if not bad else "; " + ", ".join("%s %s" % (v, n) for v, n, _ in bad)))
     return 1 if state == "fail" or any(v == "fail" for v, _, _ in bad) else 2 if bad or state != "pass" else 0
 

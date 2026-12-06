@@ -56,7 +56,7 @@ lane_cost_check("lane-repo-tag: a lane create_session starts one git process, to
                                 "tags": OWN_LANE_TAGS, "model": "sonnet", "source_url": LANE_SOURCE_URL}}, 1, "allow")
 lane_cost_check("lane-repo-tag: a non-lane create_session starts no git process",
                 {"tool_name": LANE_TOOL, "session_id": "lane-cost-triage", "cwd": LANE_REPO,
-                 "tool_input": {"prompt": "/effort medium", "tags": ["cs-build:triage"]}}, 0, "allow")
+                 "tool_input": {"prompt": "/effort high", "tags": ["cs-build:triage"]}}, 0, "allow")
 lane_cost_check("lane-repo-tag: a Read call starts no git process",
                 {"tool_name": "Read", "session_id": "lane-cost-read", "cwd": LANE_REPO,
                  "tool_input": {"file_path": os.path.join(LANE_REPO, "README.md")}}, 0, "allow")
@@ -66,7 +66,7 @@ lane_cost_check("lane-repo-tag: a Read call starts no git process",
 # starts from (`source_url`). A lane call with no model, or no source_url, or either as an empty or blank string or as
 # a value that is not text (null, a number, a list), is denied.
 # A lane call with both passes. A call with no lane tag is never judged by this rule. Each lane case below carries
-# the grant line, effort medium and the origin repo tag, so the other lane rules pass it and only this rule decides it.
+# the grant line, effort high and the origin repo tag, so the other lane rules pass it and only this rule decides it.
 add("lane-start-settings: lane tag with no model is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS, source_url=LANE_SOURCE_URL)
 add("lane-start-settings: lane tag with no source_url is denied", "deny", "lane-start-settings",
@@ -217,7 +217,7 @@ add("floor lane: a lane tag given as one string on haiku gets the lane remedy", 
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags="cs-build:lane",
     model="haiku", source_url=LANE_SOURCE_URL, carries="model sonnet", lacks=LANE_FLOOR_LACKS)
 add("floor lane: a lane start on the remedy's inputs, model sonnet, source_url, the repo tag, the grant line and "
-    "effort medium, is allowed", "allow", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
+    "effort high, is allowed", "allow", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
     model="sonnet", source_url=LANE_SOURCE_URL)
 # Controls: the no-model remedy holds wherever no lane is. These pass on the old code and must keep passing.
 for _name, _call in (
@@ -513,16 +513,16 @@ def guard_merge_read_timeout():
 
 def merge_hang_timeout_case():
     """A `gh` that never answers must still end in a deny, and that deny must not depend on the
-    hook's 60s budget being outlived first.
+    hook's timeout being outlived first.
 
     The "denies as unknown" half holds on every OS: THAT is the subject (git-wait-for-required-
     checks), and this is pinned everywhere.
 
-    The wall-time half -- the read must finish well inside the 60s hook budget -- is bounded in two
+    The wall-time half -- the read must finish well inside the guard hook's timeout -- is bounded in two
     parts. The read ends within MERGE_READ_TIMEOUT (read from the guard under test) plus
     HANG_MARGIN_S, so a read that outlives its own budget fails. And that budget plus its margin
     stays under HANG_CEILING_S, on every OS, so a bound that follows the constant cannot bless a
-    budget that nears the hook's 60s. The first part is asserted on POSIX only. On
+    budget that nears the hook's timeout. The first part is asserted on POSIX only. On
     Windows, GHHANG is a `.cmd` fake, and subprocess.run's kill on timeout only reaches the
     cmd.exe it directly spawned, never the
     ping it wraps for the wait -- Windows hands that ping an inherited duplicate of the real
@@ -538,8 +538,8 @@ def merge_hang_timeout_case():
     if budget is None:
         return False, "MERGE_READ_TIMEOUT cannot be read as a number from the guard_merge.py beside the guard under test"
     bound = budget + HANG_MARGIN_S
-    if bound > HANG_CEILING_S:   # no run: a read budget this long is not inside the hook's 60s, whatever the fake does
-        return False, ("MERGE_READ_TIMEOUT %gs plus %gs of margin is over %gs: a hung gh could outlive the hook's 60s budget"
+    if bound > HANG_CEILING_S:   # no run: a read budget this long is not inside the hook's timeout, whatever the fake does
+        return False, ("MERGE_READ_TIMEOUT %gs plus %gs of margin is over %gs: a hung gh could outlive the hook's timeout"
                        % (budget, HANG_MARGIN_S, HANG_CEILING_S))
     started = time.time()
     got, reason = decide({
@@ -862,10 +862,12 @@ def process_start_ms_repeated_hour_cst_case():
 
 
 def _fake_kernel32(open_process_result, get_last_error=0, get_process_times_ok=True,
-                    creation_high=0, creation_low=0):
+                    creation_high=0, creation_low=0, exit_code=259, exit_code_ok=True):
     """A stand-in for `ctypes.windll.kernel32`, built the same way `make_blind_git` stands in
     for a real `git`: the real target (Windows) is unavailable on this machine, so the CALL
-    SURFACE is stubbed instead, which still drives the Windows arm's own branching logic."""
+    SURFACE is stubbed instead, which still drives the Windows arm's own branching logic.
+    `exit_code` is what GetExitCodeProcess reports: 259 (STILL_ACTIVE) for a live process.
+    `exit_code_ok=False` makes that call fail."""
     closed = []
 
     class Kernel32:
@@ -882,6 +884,14 @@ def _fake_kernel32(open_process_result, get_last_error=0, get_process_times_ok=T
             ptr.contents.dwLowDateTime = creation_low
             return 1
 
+        def GetExitCodeProcess(self, handle, code_ref):
+            if not exit_code_ok:
+                return 0
+            import ctypes
+            ptr = ctypes.cast(code_ref, ctypes.POINTER(ctypes.c_ulong))
+            ptr.contents.value = exit_code
+            return 1
+
         def CloseHandle(self, handle):
             closed.append(handle)
             return 1
@@ -892,62 +902,94 @@ def _fake_kernel32(open_process_result, get_last_error=0, get_process_times_ok=T
     return Windll(), closed, (lambda: get_last_error)
 
 
+def _filetime_of_epoch_ms_1():
+    """(high, low) dwords of the FILETIME for epoch millisecond 1: 10,000 100ns ticks past the 1601-01-01 UTC epoch a
+    FILETIME counts from."""
+    ticks = 11644473600000 * 10000 + 10000
+    return (ticks >> 32) & 0xFFFFFFFF, ticks & 0xFFFFFFFF
+
+
+def _windows_start_answer(guard, open_result, error, times_ok=True, high=0, low=0, exit_code=259, exit_code_ok=True):
+    """`guard._process_start_ms_windows(4321)` on a stubbed `ctypes.windll` and GetLastError -> (its answer, the handles
+    CloseHandle got). `guard` is the caller's module, so a sentinel the caller compares is the same object."""
+    import ctypes
+
+    fake_windll, closed, get_last_error = _fake_kernel32(
+        open_result, error, times_ok, high, low, exit_code, exit_code_ok)
+    real_windll = getattr(ctypes, "windll", None)
+    real_get_last_error = getattr(ctypes, "GetLastError", None)
+    ctypes.windll = fake_windll
+    ctypes.GetLastError = get_last_error
+    try:
+        return guard._process_start_ms_windows(4321), closed
+    finally:
+        if real_windll is None:
+            del ctypes.windll
+        else:
+            ctypes.windll = real_windll
+        if real_get_last_error is None:
+            del ctypes.GetLastError
+        else:
+            ctypes.GetLastError = real_get_last_error
+
+
 def process_start_ms_windows_case():
     """Drive `_process_start_ms_windows`'s own branches with a stubbed `ctypes.windll`, since
     this machine has no real kernel32. A NULL handle with error 87 (no such process) reads as
     CONFIRMED dead. A NULL handle with error 5 (access denied) reads as unreadable, never as
-    dead. A valid handle's FILETIME converts to the same epoch millisecond the formula in the
-    code names.
+    dead. A valid handle whose exit code is STILL_ACTIVE (259) converts its FILETIME to the
+    same epoch millisecond the formula in the code names.
     """
-    import ctypes
-
     guard = _load_guard_module()
     problems = []
-    real_windll = getattr(ctypes, "windll", None)
-    real_get_last_error = getattr(ctypes, "GetLastError", None)
-
-    def run(open_result, error, times_ok=True, high=0, low=0):
-        fake_windll, closed, get_last_error = _fake_kernel32(
-            open_result, error, times_ok, high, low)
-        ctypes.windll = fake_windll
-        ctypes.GetLastError = get_last_error
-        try:
-            return guard._process_start_ms_windows(4321), closed
-        finally:
-            if real_windll is None:
-                del ctypes.windll
-            else:
-                ctypes.windll = real_windll
-            if real_get_last_error is None:
-                del ctypes.GetLastError
-            else:
-                ctypes.GetLastError = real_get_last_error
 
     # error 87, ERROR_INVALID_PARAMETER: no such process at all -> CONFIRMED dead.
-    got, closed = run(open_result=0, error=87)
+    got, closed = _windows_start_answer(guard, open_result=0, error=87)
     if got is not None:
         problems.append("windows dead (error 87): got %r want None" % (got,))
     if closed:
         problems.append("windows dead (error 87): CloseHandle called on a NULL handle")
 
     # error 5, ERROR_ACCESS_DENIED: the process exists, but this read cannot see into it.
-    got, closed = run(open_result=0, error=5)
+    got, closed = _windows_start_answer(guard, open_result=0, error=5)
     if got is not guard.PROCESS_START_UNREADABLE:
         problems.append(
             "windows access-denied (error 5): got %r want PROCESS_START_UNREADABLE" % (got,))
 
-    # A valid handle: 10,000 100ns ticks past the epoch-zero FILETIME (1601-01-01 UTC) is one
-    # millisecond past that same instant, so this converts to epoch millisecond 1.
-    ticks = 11644473600000 * 10000 + 10000
-    high = (ticks >> 32) & 0xFFFFFFFF
-    low = ticks & 0xFFFFFFFF
-    got, closed = run(open_result=99, error=0, times_ok=True, high=high, low=low)
+    # A valid handle, live (exit code 259): the FILETIME converts to epoch millisecond 1.
+    high, low = _filetime_of_epoch_ms_1()
+    got, closed = _windows_start_answer(guard, open_result=99, error=0, high=high, low=low, exit_code=259)
     if got != 1:
         problems.append("windows alive: FILETIME converted to %r want %r" % (got, 1))
     if not closed:
         problems.append("windows alive: CloseHandle was never called on the valid handle")
 
     return (not problems), "; ".join(problems) if problems else "windows arm splits dead/unreadable/alive"
+
+
+def process_start_ms_windows_exited_case():
+    """A valid handle whose exit code is not STILL_ACTIVE (259) is a CONFIRMED dead process. The handle stays openable and
+    GetProcessTimes still answers with a start time, so only the exit code tells it is dead: exit code 1 stands for any other
+    code, and the answer is None, not the start time.
+    """
+    guard = _load_guard_module()
+    high, low = _filetime_of_epoch_ms_1()
+    got, _ = _windows_start_answer(guard, open_result=99, error=0, high=high, low=low, exit_code=1)
+    if got is not None:
+        return False, "windows exited (exit code 1, valid handle): got %r want None" % (got,)
+    return True, "windows exit code other than 259 reads as CONFIRMED dead (None)"
+
+
+def process_start_ms_windows_exit_code_unreadable_case():
+    """A valid handle whose GetExitCodeProcess call fails is unreadable, never dead: `_process_start_ms_windows` returns the
+    `PROCESS_START_UNREADABLE` sentinel, the answer `_process_start_ms` gives for "cannot tell".
+    """
+    guard = _load_guard_module()
+    high, low = _filetime_of_epoch_ms_1()
+    got, _ = _windows_start_answer(guard, open_result=99, error=0, high=high, low=low, exit_code_ok=False)
+    if got is not guard.PROCESS_START_UNREADABLE:
+        return False, "windows exit code read failed: got %r want PROCESS_START_UNREADABLE" % (got,)
+    return True, "a failed GetExitCodeProcess reads as PROCESS_START_UNREADABLE, never as dead"
 
 
 def session_is_live_case():
@@ -2033,6 +2075,17 @@ def worktree_home_cd_exempt_case():
     return True, "the recorded home, the own red-run folder and the session's recorded home pass"
 
 
+def _names_outside_own_home(reason, home, paths):
+    """True when REASON names one of PATHS, or a path under the test root other than HOME, the caller's own
+    recorded home. A worktree-home refusal may name that home (gripe fix 62a item 5, owner, 22:49 CST Dec 2),
+    in any of its spellings. The home is cut only where it ends, so a folder whose name starts with the same
+    text, such as `agent-<id>b-red`, still counts as named."""
+    rest = reason
+    for form in (home, os.path.realpath(home), slash(home), slash(os.path.realpath(home))):
+        rest = re.sub(re.escape(form) + r"(?![\w-])", "", rest)
+    return any(text in rest for text in tuple(paths) + (ROOT, slash(ROOT)))
+
+
 def worktree_home_red_write_case():
     """Rule 0, other-checkout, the write act's exemption for the caller's own red-run folder: an
     agent's writes into `agent-<its id>-red` pass from its home, as a `cd` chained to a write, a `cp`,
@@ -2073,8 +2126,8 @@ def worktree_home_red_write_case():
     for target in (sibling_red, prefix_trap, primary):
         for tool, tool_input in writes_into(target):
             got, reason = _decide_full(tool, home, agent_id=CD_AGENT_HOME, **tool_input)
-            if got != "deny" or any(text in reason for text in (ROOT, slash(ROOT), target, slash(target))):
-                problems.append("%s: want deny naming no path, got %s (%s)"
+            if got != "deny" or _names_outside_own_home(reason, home, (target, slash(target))):
+                problems.append("%s: want deny naming no path but its own home, got %s (%s)"
                                 % (label(tool, tool_input), got, reason[:120]))
     for tool, tool_input in writes_into(red):
         got, reason = _decide_full(tool, home, **tool_input)
@@ -2111,8 +2164,8 @@ def worktree_home_red_root_case():
         got, reason = _decide_full(tool, home, agent_id=CD_AGENT_HOME, **tool_input)
         if tool == "Bash":
             problems += _other_checkout_problems(label, got, reason, paths)
-        elif got != "deny" or any(text in reason for text in paths):
-            problems.append("%s: want deny naming no path, got %s (%s)" % (label, got, reason[:120]))
+        elif got != "deny" or _names_outside_own_home(reason, home, (red, slash(red))):
+            problems.append("%s: want deny naming no path but its own home, got %s (%s)" % (label, got, reason[:120]))
     for label, tool, tool_input in (
         ("cp t.py <red>/", "Bash", {"command": "cp t.py %s/" % slash(red)}),
         ("cd <red> && cp x .", "Bash", {"command": "cd %s && cp x ." % slash(red)}),
@@ -2149,8 +2202,8 @@ def worktree_home_red_nested_case():
         got, reason = _decide_full(tool, home, agent_id=CD_AGENT_HOME, **tool_input)
         if tool == "Bash":
             problems += _other_checkout_problems(label, got, reason, paths)
-        elif got != "deny" or any(text in reason for text in paths):
-            problems.append("%s: want deny naming no path, got %s (%s)" % (label, got, reason[:120]))
+        elif got != "deny" or _names_outside_own_home(reason, home, (nested, slash(nested), lane_b, slash(lane_b))):
+            problems.append("%s: want deny naming no path but its own home, got %s (%s)" % (label, got, reason[:120]))
     if problems:
         return False, "; ".join(problems)
     return True, "a red-run folder nested under another linked worktree is refused to a cd, a shell write and a Write"

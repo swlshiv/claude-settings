@@ -47,6 +47,8 @@ import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 sys.path.insert(0, HERE)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
+import decision_watch as DW  # noqa: E402  JUDGE_CALL_RULE, the rule of each judge call's guard.log line (hooks/decision_watch.py)
+import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 
 MODULE_PATH = os.environ.get("REPLY_JUDGE_UNDER_TEST") or os.path.join(HERE, "reply_judge.py")
 SETTINGS_PATH = os.environ.get("SETTINGS_UNDER_TEST") or os.path.join(REPO_ROOT, "settings.json")
@@ -72,6 +74,9 @@ NEW_FINDING_ANSWER = json.dumps({"ok": True, "new_rules": [{"rule": NEW_FINDING_
                                  "reason": "the finding has no home; file it as a debt or a note."}]})
 NEW_WAIT_ANSWER = json.dumps({"ok": True, "new_rules": [{"rule": NEW_WAIT_RULE,
                              "reason": "the wait names no event; name what it waits for."}]})
+# The program names of the claude call (claude.EXE on Windows: the resolved path of the CLI). One home: the child-process
+# stub below is built from it, and the cost cases check their process starts against it (started_only_claude).
+CLAUDE_NAMES = ("claude", "claude.exe", "claude.cmd")
 
 STUB_SOURCE = '''
 import json
@@ -84,7 +89,7 @@ _real_run = subprocess.run
 def _is_claude(argv):
     if not isinstance(argv, (list, tuple)) or not argv:
         return False
-    return os.path.basename(str(argv[0])).lower() in ("claude", "claude.exe", "claude.cmd")
+    return os.path.basename(str(argv[0])).lower() in (@CLAUDE_NAMES@)
 
 
 def _fake_run(argv, **kwargs):
@@ -116,7 +121,7 @@ def _fake_run(argv, **kwargs):
         # when the prompt holds the marker id RJ_DOABLE_ID, else the judge answers ok.
         marker = os.environ.get("RJ_DOABLE_ID") or ""
         if marker and marker in (stdin or ""):
-            return subprocess.CompletedProcess(argv, 0, json.dumps({"result": os.environ.get("RJ_ANSWER", "")}), "")
+            return subprocess.CompletedProcess(argv, 0, json.dumps(dict(json.loads(os.environ.get("RJ_DURATIONS") or "{}"), result=os.environ.get("RJ_ANSWER", ""))), "")
         return subprocess.CompletedProcess(argv, 0, json.dumps({"result": json.dumps({"ok": True})}), "")
     if scenario == "timeout":
         raise subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
@@ -126,7 +131,7 @@ def _fake_run(argv, **kwargs):
         return subprocess.CompletedProcess(argv, 0, "this is not json", "")
     if scenario == "nojson_answer":
         return subprocess.CompletedProcess(argv, 0, json.dumps({"result": "Looks fine to me."}), "")
-    return subprocess.CompletedProcess(argv, 0, json.dumps({"result": os.environ.get("RJ_ANSWER", "")}), "")
+    return subprocess.CompletedProcess(argv, 0, json.dumps(dict(json.loads(os.environ.get("RJ_DURATIONS") or "{}"), result=os.environ.get("RJ_ANSWER", ""))), "")
 
 
 if os.environ.get("RJ_OPENS"):
@@ -185,7 +190,7 @@ if os.environ.get("RJ_FAIL_REMOVE"):
             raise PermissionError("fake remove failure: counter file is read-only")
         return _real_remove(path, *args, **kwargs)
     os.remove = _refused_remove
-'''
+'''.replace("@CLAUDE_NAMES@", ", ".join(json.dumps(name) for name in CLAUDE_NAMES))
 
 
 def check(name, condition, detail=""):
@@ -268,6 +273,7 @@ def run_hook(text, scenario="ok", answer="", stop_active=False, config=None, ses
         PYTHONPATH=STUB_DIR,
         RJ_SCENARIO=scenario,
         RJ_ANSWER=answer,
+        RJ_DURATIONS=json.dumps(cost_probe.ENVELOPE_DURATIONS),  # the envelope a model call returns, as the app writes it
         RJ_DOABLE_ID=doable,
         RJ_RECORD=os.path.join(base, "calls.jsonl"),
         RJ_LOADED=os.path.join(base, "loaded"),
@@ -441,6 +447,17 @@ def case_timeout_leaks_no_reply_text():
           prompt != "" and prompt not in run.err and repr(prompt)[1:-1] not in run.err, run.err)
     check("timeout: stderr says timed out", "timed out" in run.err, run.err)
     check("timeout: stderr does not say failed to start", "failed to start" not in run.err, run.err)
+    # Pick 94b: a call that times out still writes its judge-call line, with outcome=timeout and no durations (it has no
+    # envelope). The line holds no reply text and no prompt either.
+    lines = guard_lines(run.config)
+    check("timeout: one judge-call line, with outcome=timeout", len(lines) == 1 and lines[0].split("\t")[3] == "judge-call",
+          lines)
+    if len(lines) == 1:
+        matched = lines[0].split("\t")[4] if len(lines[0].split("\t")) == 6 else ""
+        check("timeout: the line's matched field names the outcome and carries no duration",
+              "outcome=timeout" in matched.split() and "duration_ms" not in matched, lines[0])
+        check("timeout: the line holds no reply text or prompt", TIMEOUT_SENTINEL not in lines[0] and prompt not in lines[0],
+              lines[0])
 
 
 # --------------------------------------------------------------------------- case 5
@@ -725,8 +742,10 @@ def case_new_rule_finding_logs_one_line_and_prints_nothing():
         run = run_hook(MARK, answer=answer, config=config, session=session)  # Stop 1
         check("new finding, %s: exit 0" % rule, run.code == 0, run.code)
         check("new finding, %s: nothing printed: no note, no additionalContext" % rule, run.out == "", run.out)
-        lines = guard_lines(config)
+        lines = finding_lines(config)
         check("new finding, %s: one guard.log line" % rule, len(lines) == 1, lines)
+        check("new finding, %s: its call also writes one judge-call line (pick 94b)" % rule,
+              len(judge_lines(config)) == 1, guard_lines(config))
         parts = lines[0].split("\t") if lines else []
         check("new finding, %s: the line is Stop, noted, and names the rule" % rule,
               len(parts) == 6 and parts[1:3] == ["Stop", "noted"] and parts[3] == rule, parts)
@@ -822,8 +841,8 @@ def note_of(run):
 
 
 def guard_rules(config):
-    """The rule of each guard.log line (the fourth tab field), in order. Empty when there is no log."""
-    return [line.split("\t")[3] for line in guard_lines(config) if len(line.split("\t")) == 6]
+    """The rule of each finding's guard.log line (the fourth tab field), in order. Empty when there is no log."""
+    return [line.split("\t")[3] for line in finding_lines(config) if len(line.split("\t")) == 6]
 
 
 def case_note_holds_older_reason_and_no_new_entry_text():
@@ -1343,7 +1362,7 @@ def probe_ignored_stop(payload, config=None, starts=None, answer=FINDING_ANSWER)
     The model is the stub, so a Stop that is wrongly judged reaches no real claude. A shared
     `config` carries the sampling counter from an earlier Stop. A list passed as `starts` is filled
     with one entry per process start in the hook process (the stub's spy); None leaves the spy off.
-    `answer` is the stub's answer, so a judged Stop with an ok answer writes no guard.log line."""
+    `answer` is the stub's answer. A judged Stop writes its judge-call line to guard.log whatever the answer (ruling 107a)."""
     RUNS[0] += 1
     base = os.path.join(ROOT, "probe-%03d" % RUNS[0])
     config = config or os.path.join(base, "config")
@@ -1438,8 +1457,11 @@ def second_stop(text, answer=OK_ANSWER, label="c45", session="c45-session", fail
     """Stop 1 is a sample Stop with a plain reply; the returned run is Stop 2, which is not."""
     config = sample_config(label)
     run_hook(MARK, answer=OK_ANSWER, config=config, session=session)
-    if fail_log:  # a directory where guard.log would go: every append fails
-        os.makedirs(os.path.join(config, "guard.log"), exist_ok=True)
+    if fail_log:  # a directory where guard.log goes: every append fails, Stop 2's judge-call line and finding alike
+        log = os.path.join(config, "guard.log")
+        if os.path.isfile(log):  # Stop 1's judge-call line is a file; the folder takes its place
+            os.remove(log)
+        os.makedirs(log, exist_ok=True)
     return run_hook(text, answer=answer, config=config, session=session), config
 
 
@@ -1491,13 +1513,28 @@ def guard_lines(config):
         return [l for l in f.read().split("\n") if l]
 
 
+# The judge-call lines (pick 94b, one per judge call) are apart from the finding lines: a finding is what the case reads.
+def judge_lines(config):
+    return [line for line in guard_lines(config) if line.split("\t")[3:4] == ["judge-call"]]
+
+
+def finding_lines(config):
+    return [line for line in guard_lines(config) if line.split("\t")[3:4] != ["judge-call"]]
+
+
 def case_finding_writes_one_guard_log_line():
     # Line shape: <iso time> TAB Stop TAB noted TAB <rule id> TAB stop=<n> <reason> TAB <session>.
     # Decision "noted" is one the reader counts; the rule is the first known rule id the reason
-    # names, else "reply-judge".
-    run, config = second_stop(IN_BOLD, answer=json.dumps(FINDING), label="c45-log")
-    lines = guard_lines(config)
-    check("guard.log: one line for the finding", len(lines) == 1, lines)
+    # names, else "reply-judge". Pick 94b: the finding's call also writes its judge-call line, so the log holds two lines.
+    config = sample_config("c45-log")
+    run_hook(MARK, answer=OK_ANSWER, config=config, session="c45-session")  # Stop 1, the sample: its own lines come first
+    before = len(guard_lines(config))
+    run = run_hook(IN_BOLD, answer=json.dumps(FINDING), config=config, session="c45-session")  # Stop 2: the finding
+    added = guard_lines(config)[before:]
+    lines = [line for line in added if line.split("\t")[3:4] != ["judge-call"]]
+    check("guard.log: one line for the finding", len(lines) == 1, added)
+    check("guard.log: Stop 2 writes two lines, the finding and one judge-call line", len(added) == 2
+          and len([line for line in added if line.split("\t")[3:4] == ["judge-call"]]) == 1, added)
     line = lines[0] if lines else ""
     parts = line.split("\t")
     check("guard.log: six tab fields", len(parts) == 6, parts)
@@ -1505,6 +1542,8 @@ def case_finding_writes_one_guard_log_line():
         check("guard.log: tool Stop, decision noted", parts[1:3] == ["Stop", "noted"], parts)
         check("guard.log: rule is the id the reason names", parts[3] == "output-never-hand-off-doable-step", parts)
         check("guard.log: matched carries the Stop number", "stop=2" in parts[4].split(), parts)
+        check("guard.log: matched opens with the envelope's durations (ruling 86e)",
+              parts[4].startswith(cost_probe.LINE_DURATIONS), parts)
         check("guard.log: session is the last field", parts[5] == "c45-session", parts)
     sys.path.insert(0, os.path.join(REPO_ROOT, "lint"))
     import guard_log_report
@@ -1516,15 +1555,54 @@ def case_finding_writes_one_guard_log_line():
           run.code == 0 and parse_stdout(run) is not None, (run.code, run.out))
 
 
+def case_finding_line_keeps_the_durations_under_the_log_cut():
+    # The log cuts matched at its end (guard_core LOG_MAX_MATCHED), so the durations sit at the front: a long reason still
+    # leaves them in the line (ruling 86e, the cost reader reads them there).
+    long_reason = "output-never-hand-off-doable-step: " + "name the reason and the check. " * 12
+    run, config = second_stop(IN_BOLD, answer=json.dumps({"ok": False, "reason": long_reason}), label="c45-cut")
+    parts = (finding_lines(config) or [""])[0].split("\t")
+    check("guard.log cut: one line for the long finding", len(parts) == 6, parts)
+    if len(parts) == 6:
+        check("guard.log cut: matched still opens with the envelope's durations",
+              parts[4].startswith(cost_probe.LINE_DURATIONS), parts)
+        import guard_core  # the one home of the matched field's limit (LOG_MAX_MATCHED)
+        check("guard.log cut: matched is cut to the log's limit",
+              0 < len(parts[4]) <= guard_core.LOG_MAX_MATCHED and len(long_reason) > guard_core.LOG_MAX_MATCHED,
+              (len(parts[4]), guard_core.LOG_MAX_MATCHED))
+
+
 def case_finding_without_known_rule_logs_the_judge_id():
     run, config = second_stop(IN_BOLD, answer=json.dumps({"ok": False, "reason": "fix it"}), label="c45-log2")
-    parts = (guard_lines(config) or [""])[0].split("\t")
+    parts = (finding_lines(config) or [""])[0].split("\t")
     check("guard.log: no rule named, rule is reply-judge", len(parts) == 6 and parts[3] == "reply-judge", parts)
 
 
-def case_ok_verdict_writes_no_guard_log_line():
-    _, config = second_stop(IN_BOLD, answer=OK_ANSWER, label="c45-ok")
-    check("guard.log: ok true writes nothing", guard_lines(config) == [], guard_lines(config))
+def case_ok_verdict_writes_one_judge_call_line():
+    # Pick 94b: one judge-call line per judge call, written after the verdict, even when the verdict is ok. Its matched field
+    # opens with the envelope's durations (ruling 86e) and names the limit the call waited: the command-hook-timeout row,
+    # since the Stop entry takes it whole. Only Stop 2's lines count: Stop 1 is the sample and its lines come before.
+    config = sample_config("c45-ok")
+    run_hook(MARK, answer=OK_ANSWER, config=config, session="c45-session")  # Stop 1, the sample
+    before = len(guard_lines(config))
+    run = run_hook(IN_BOLD, answer=OK_ANSWER, config=config, session="c45-session")  # Stop 2
+    added = guard_lines(config)[before:]
+    check("judge-call, ok true: Stop 2 makes one model call", len(run.calls) == 1, run.calls)
+    check("judge-call, ok true: Stop 2 writes one line and it is a judge-call line", len(added) == 1
+          and added[0].split("\t")[3:4] == ["judge-call"], added)
+    if len(added) != 1:
+        return
+    parts = added[0].split("\t")
+    check("judge-call, ok true: six tab fields", len(parts) == 6, parts)
+    if len(parts) != 6:
+        return
+    check("judge-call, ok true: tool Stop, decision noted, session is the Stop's", parts[1:3] == ["Stop", "noted"]
+          and parts[5] == "c45-session", parts)
+    row = limits.limit(limits.COMMAND_HOOK_ROW)
+    check("judge-call, ok true: matched opens with the envelope's durations", parts[4].startswith(cost_probe.LINE_DURATIONS),
+          parts[4])
+    tokens = parts[4].split()
+    check("judge-call, ok true: matched names the row as the limit and the verdict as the outcome",
+          "limit=%d" % row in tokens and "outcome=verdict" in tokens, parts[4])
 
 
 def case_guard_log_failure_fails_open():
@@ -1629,7 +1707,7 @@ def case_prompt_spares_irreversible_and_goal_picks():
 def case_undoable_pick_finding_logs_its_rule():
     run, config = second_stop(UNDOABLE_ASK, answer=json.dumps(UNDOABLE_FINDING), label="c102-log",
                               session="c102-log")
-    parts = (guard_lines(config) or [""])[0].split("\t")
+    parts = (finding_lines(config) or [""])[0].split("\t")
     check("guard.log: rule is %s" % ASK_RULE, len(parts) == 6 and parts[3] == ASK_RULE, parts)
     out = parse_stdout(run)
     check("undoable pick: a note, never a block, exit 0",
@@ -1690,7 +1768,7 @@ def case_prompt_spares_a_departure_not_marked_blocking():
 def case_port_finding_is_a_note_with_its_rule():
     run, config = second_stop(PORT_BLOCKED, answer=json.dumps(PORT_FINDING), label="c148-log",
                               session="c148-log")
-    parts = (guard_lines(config) or [""])[0].split("\t")
+    parts = (finding_lines(config) or [""])[0].split("\t")
     out = parse_stdout(run)
     check("port finding: guard.log rule is %s" % ASK_RULE, len(parts) == 6 and parts[3] == ASK_RULE, parts)
     check("port finding: a note, never a block, exit 0",
@@ -1841,7 +1919,7 @@ def case_prompt_flags_a_pick_one_question_whose_options_could_combine():
 def case_widens_finding_logs_its_rule():
     run, config = second_stop(WIDENS_ASK, answer=json.dumps(WIDENS_FINDING), label="c139-log",
                               session="c139-log")
-    parts = (guard_lines(config) or [""])[0].split("\t")
+    parts = (finding_lines(config) or [""])[0].split("\t")
     out = parse_stdout(run)
     check("widens finding: guard.log rule is %s" % WIDENS_RULE, len(parts) == 6 and parts[3] == WIDENS_RULE, parts)
     check("widens finding: a note, never a block, exit 0",
@@ -2211,7 +2289,7 @@ def case_search_total_finding_is_a_note_logged_as_its_rule():
     check("search total finding: Stop 2 prints the reason as its note", note == SEARCH_FINDING["reason"], run.out)
     check("search total finding: exit 0", run.code == 0, run.code)
     check("search total finding: never a decision block", "decision" not in (got or {}), run.out)
-    lines = guard_lines(config)
+    lines = finding_lines(config)
     parts = lines[0].split("\t") if len(lines) == 1 else []
     check("search total finding: guard.log holds one line, with rule %s" % SEARCH_RULE,
           len(parts) == 6 and parts[3] == SEARCH_RULE, lines)
@@ -2312,28 +2390,38 @@ def case_prompt_says_thirteen_rules_with_the_new_rules():
           first[:120])
 
 
-# Cost. A Stop the older rules skip starts only the one claude call and writes no file beyond the count file. Stop 1
-# is judged first, so the spy is seen to record a real start before the count means anything.
+# Cost. A judged Stop starts only the one claude call, and writes its one judge-call line to guard.log beside the count
+# file (ruling 107a, owner 23:12 CST Dec 4, 2026). Stop 1 is judged first, so the spy is seen to record a real start
+# before the count means anything.
 
-def case_rest_count_stop_starts_only_the_model_call_and_writes_no_file():
+def started_only_claude(starts):
+    """True when the spy saw exactly one process start and it is the claude call: its program's basename, lowercased,
+    is in CLAUDE_NAMES, so claude.EXE on Windows counts. A second start, or any other program, is False."""
+    if len(starts) != 1 or not starts[0]["argv"]:
+        return False
+    return os.path.basename(str(starts[0]["argv"][0])).lower() in CLAUDE_NAMES
+
+
+def case_rest_count_stop_starts_only_the_model_call_and_one_judge_line():
     config = sample_config("counts-cost-rest")
     judged = []
     probe_ignored_stop(stop_payload(MARK), config=config, starts=judged, answer=OK_ANSWER)  # Stop 1, judged
     check("cost, spy: the judged Stop 1 starts one process, the claude call",
-          [os.path.basename(s["argv"][0]) for s in judged] == ["claude"], judged)
+          started_only_claude(judged), judged)
     before = every_file(config)
-    check("cost, count file: Stop 1 leaves the count file and nothing else", before == counter_files(config)
-          and len(before) == 1, before)
+    check("cost, count file: Stop 1 leaves its count file and one judge-call line, nothing else",
+          before == sorted(counter_files(config) + ["guard.log"]) and len(counter_files(config)) == 1
+          and [line.split("\t")[3:4] for line in guard_lines(config)] == [[DW.JUDGE_CALL_RULE]], before)
     starts = []
     out, imported, called = probe_ignored_stop(stop_payload(REST_COUNT_REPLY), config=config, starts=starts,
                                                answer=OK_ANSWER)  # Stop 2
     check("cost, REST Stop 2: prints nothing and makes one model call", out.strip() == "" and called, (out, called))
-    check("cost, REST Stop 2: its only process start is the claude call",
-          [os.path.basename(s["argv"][0]) for s in starts] == ["claude"], starts)
+    check("cost, REST Stop 2: its only process start is the claude call", started_only_claude(starts), starts)
     check("cost, REST Stop 2: loads only guard and decision_watch, no lint module",
           set(imported) <= {"guard", "decision_watch"}, imported)
-    check("cost, REST Stop 2: writes no file beyond the count file", every_file(config) == before,
-          every_file(config))
+    check("cost, REST Stop 2: adds its one judge-call line and no file beyond the count file and guard.log",
+          len(guard_lines(config)) == 2 and every_file(config) == before
+          and [line.split("\t")[3:4] for line in guard_lines(config)] == [[DW.JUDGE_CALL_RULE]] * 2, every_file(config))
 
 
 def case_search_total_stop_starts_only_the_judge_call():
@@ -2344,7 +2432,7 @@ def case_search_total_stop_starts_only_the_judge_call():
                                                 answer=OK_ANSWER)
     check("cost, search Stop 2: the model is called", called, (out, called))
     check("cost, search Stop 2: the trigger starts no process of its own, the only start is the claude call",
-          [os.path.basename(s["argv"][0]) for s in starts] == ["claude"], starts)
+          started_only_claude(starts), starts)
 
 
 # --------------------------------------------------------------------------- counts-from-rest: trigger words
@@ -2693,7 +2781,7 @@ def case_cost_rank_finding_is_a_note_logged_as_its_rule():
     check("cost rank finding: Stop 1 prints the reason as its note", note == COST_FINDING["reason"], run.out)
     check("cost rank finding: exit 0", run.code == 0, run.code)
     check("cost rank finding: never a decision block", "decision" not in (got or {}), run.out)
-    lines = guard_lines(config)
+    lines = finding_lines(config)
     parts = lines[0].split("\t") if len(lines) == 1 else []
     check("cost rank finding: guard.log holds one line, with rule %s" % COST_RULE,
           len(parts) == 6 and parts[3] == COST_RULE, lines)
@@ -2831,7 +2919,7 @@ def case_prompt_flags_a_main_claim_with_no_read():
 def case_main_claim_finding_logs_its_rule():
     config = sample_config("main-claim-log")
     run = run_hook(MAIN_CLAIM_REPLY, answer=json.dumps(MAIN_FINDING), config=config, session="main-claim-log")
-    parts = (guard_lines(config) or [""])[0].split("\t")
+    parts = (finding_lines(config) or [""])[0].split("\t")
     check("main claim finding: guard.log rule is %s" % MAIN_RULE, len(parts) == 6 and parts[3] == MAIN_RULE, parts)
     out = parse_stdout(run)
     check("main claim finding: a note, never a block, exit 0",
@@ -2955,8 +3043,9 @@ CASES = (
     case_label_forms_judged_and_non_labels_not,
     case_prompt_asks_for_reason_and_check,
     case_finding_writes_one_guard_log_line,
+    case_finding_line_keeps_the_durations_under_the_log_cut,
     case_finding_without_known_rule_logs_the_judge_id,
-    case_ok_verdict_writes_no_guard_log_line,
+    case_ok_verdict_writes_one_judge_call_line,
     case_guard_log_failure_fails_open,
     case_input_needed_finding_never_blocks,
     case_table_reply_is_judged_off_sample,
@@ -3005,7 +3094,7 @@ CASES = (
     case_prompt_names_the_fix_confirm_with_rest,
     case_prompt_never_flags_a_search_used_only_for_candidates,
     case_prompt_says_thirteen_rules_with_the_new_rules,
-    case_rest_count_stop_starts_only_the_model_call_and_writes_no_file,
+    case_rest_count_stop_starts_only_the_model_call_and_one_judge_line,
     case_search_total_stop_starts_only_the_judge_call,
     case_searched_word_with_a_digit_is_judged_off_sample,
     case_search_with_a_count_word_is_judged_off_sample,
@@ -3073,10 +3162,7 @@ class CostTests(unittest.TestCase):
     def setUpClass(cls):
         cls.base = os.path.join(ROOT, "cost")  # a subfolder of this run's ROOT: the run removes ROOT, not this
         os.makedirs(cls.base, exist_ok=True)
-        spec = importlib.util.spec_from_file_location("reply_judge_cost", MODULE_PATH)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        cls.model_timeout = module.MODEL_TIMEOUT
+        cls.model_timeout = limits.limit("command-hook-timeout")  # the hook reads this row at call time (ruling 86e)
 
     @classmethod
     def tearDownClass(cls):
@@ -3097,15 +3183,61 @@ class CostTests(unittest.TestCase):
         self.assertEqual((run["code"], run["models"], run["children"], run["files"]), (0, [], [], []))
 
     def test_a_judged_stop_costs_one_model_call_and_no_child(self):
-        run = self.stop(self.folder(), stop_hook(), [[{"ok": True}, None]])
+        folder = self.folder()
+        run = self.stop(folder, stop_hook(), [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "Stop 1 is judged: one model call, got %r" % run["models"])
-        self.assertEqual(run["models"][0]["timeout"], self.model_timeout)
+        self.assertEqual(run["models"][0]["timeout"], self.model_timeout,
+                         "the one call waits %r s, want the command-hook-timeout row's %r s (ruling 86e)"
+                         % (run["models"][0]["timeout"], self.model_timeout))
         self.assertEqual(run["children"], [], "the judge starts no child of its own")
         self.assertEqual(run["out"].strip(), "", "an allow prints nothing")
-        self.assertEqual(len(run["files"]), 1, "a judged allow writes the counter only; got %r" % run["files"])
-        self.assertTrue(run["files"][0].startswith("state/reply-judge/"), run["files"])
+        counters = [f for f in run["files"] if f.startswith("state/reply-judge/")]
+        self.assertEqual(len(counters), 1, "a judged allow writes one counter; got %r" % run["files"])
+        self.assertEqual(sorted(set(run["files"]) - set(counters)), ["guard.log"],
+                         "a judged allow writes its one judge-call line to guard.log, and nothing else; got %r"
+                         % run["files"])
+        lines = judge_lines(os.path.join(folder, "config"))
+        self.assertEqual(len(lines), 1, "one model call writes one judge-call line (pick 94b); got %r" % lines)
 
-    def test_a_stop_the_older_rules_skip_costs_one_model_call_and_writes_only_the_counter(self):
+    def test_the_reply_judge_settings_row_allows_the_command_hook_timeout_row(self):
+        row = cost_probe.settings_timeout("reply_judge.py", "Stop")
+        self.assertEqual(row, self.model_timeout,
+                         "the reply judge's Stop row allows %r s, want the command-hook-timeout row's %r s (ruling 86e)"
+                         % (row, self.model_timeout))
+
+    def test_the_one_call_fits_the_reply_judge_settings_row_timeout(self):
+        row = cost_probe.settings_timeout("reply_judge.py", "Stop")
+        self.assertIsNotNone(row, "settings.json has a Stop row for reply_judge.py")
+        # The Stop entry is async: the app does not enforce its timeout (the hooks doc), so the call may equal the row.
+        self.assertLessEqual(self.model_timeout, row,
+                             "the model call's %r s outlasts the reply judge's Stop row, %r s (ruling 86e)"
+                             % (self.model_timeout, row))
+
+    def test_a_missing_limit_row_fails_open_with_one_stderr_line(self):
+        folder = self.folder()
+        root = os.path.join(folder, "root")  # hooks/ and lint/ side by side, as install_root reads them
+        skip = shutil.ignore_patterns("__pycache__", "mutants", "test_*")
+        shutil.copytree(HERE, os.path.join(root, "hooks"), ignore=skip)
+        shutil.copytree(os.path.join(REPO_ROOT, "lint"), os.path.join(root, "lint"), ignore=skip)
+        hooks = os.path.join(root, "hooks")  # the copy's limit row is taken out; the repo's limits file is not touched
+        limits_file = os.path.join(hooks, "limits.json")
+        with open(limits_file, encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["rows"] = [row for row in data["rows"] if row.get("id") != "command-hook-timeout"]
+        with open(limits_file, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        # COST_HOOKS names the copy, so the probe imports the copy's decision_watch and, through it, the copy's limits
+        run = cost_probe.run_hook(os.path.join(hooks, "reply_judge.py"), stop_hook(), folder,
+                                  [[{"ok": True}, None]], env={"COST_HOOKS": hooks})
+        self.assertEqual(run["code"], 0, "a missing limit row must fail open: want exit 0, got %r" % run["code"])
+        lines = [line for line in run["err"].splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1,
+                         "the reply judge reads the command-hook-timeout row (ruling 86e), so a copy without it fails open "
+                         "with one stderr line; got %r" % lines)
+
+    def test_a_stop_the_older_rules_skip_costs_one_model_call_and_writes_one_judge_line(self):
+        # The older-rules skip does not avoid the model call: Stop 2 sends the newer two rules alone, in one call (build_prompt
+        # with older False). So Stop 2 writes one judge-call line too, and the two Stops write two in all.
         folder = self.folder()
         first = self.stop(folder, stop_hook(), [[{"ok": True}, None]])
         second = self.stop(folder, stop_hook(), [[{"ok": True}, None]])
@@ -3113,20 +3245,32 @@ class CostTests(unittest.TestCase):
         self.assertEqual(len(second["models"]), 1, "Stop 2 makes one model call, for the new rules: %r" % second["models"])
         self.assertEqual(second["children"], [], "the one call is the only process the Stop starts")
         self.assertEqual(second["out"].strip(), "", "an allow prints nothing")
-        self.assertEqual(len(second["files"]), 1, "a Stop the older rules skip writes the counter only; got %r"
+        counters = [f for f in second["files"] if f.startswith("state/reply-judge/")]
+        self.assertEqual(len(counters), 1, "a Stop the older rules skip writes one counter; got %r" % second["files"])
+        self.assertEqual(sorted(set(second["files"]) - set(counters)), ["guard.log"],
+                         "a Stop the older rules skip writes its judge-call line to guard.log, and nothing else; got %r"
                          % second["files"])
-        self.assertTrue(second["files"][0].startswith("state/reply-judge/"), second["files"])
+        lines = judge_lines(os.path.join(folder, "config"))
+        self.assertEqual(len(lines), 2, "two model calls write two judge-call lines, one per Stop (pick 94b); got %r" % lines)
 
     def test_a_new_rule_finding_appends_one_guard_line_and_prints_nothing(self):
         folder = self.folder()
-        answer = {"ok": True, "new_rules": [{"rule": NEW_FINDING_RULE, "reason": "no home."}]}
+        # The verdict carries the envelope's durations, as decision_watch.invoke_model returns them (ruling 86e).
+        answer = dict({"ok": True, "new_rules": [{"rule": NEW_FINDING_RULE, "reason": "no home."}]},
+                      **cost_probe.ENVELOPE_DURATIONS)
         run = self.stop(folder, stop_hook(), [[answer, None]])
         self.assertEqual(len(run["models"]), 1, "Stop 1 makes one model call")
         self.assertEqual(run["out"], "", "a new-rule finding prints no note")
         self.assertEqual(run["children"], [], "the finding starts no process of its own")
-        lines = guard_lines(os.path.join(folder, "config"))
+        config = os.path.join(folder, "config")
+        self.assertEqual(len(judge_lines(config)), 1, "the one call writes one judge-call line (pick 94b); got %r"
+                         % guard_lines(config))
+        lines = finding_lines(config)
         self.assertEqual(len(lines), 1, "one finding, one guard.log append; got %r" % lines)
         self.assertEqual(lines[0].split("\t")[3], NEW_FINDING_RULE, lines)
+        self.assertTrue(lines[0].split("\t")[4].startswith(cost_probe.LINE_DURATIONS),
+                        "the finding line's matched field opens with the durations %r: %r"
+                        % (cost_probe.LINE_DURATIONS, lines[0]))
 
     def test_a_judged_stop_with_a_finding_adds_the_guard_log_line(self):
         run = self.stop(self.folder(), stop_hook(), [[{"ok": False, "reason": JUDGED_REASON}, None]])

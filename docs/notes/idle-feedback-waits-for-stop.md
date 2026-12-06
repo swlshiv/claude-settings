@@ -1,0 +1,1 @@
+- idle-feedback-waits-for-stop: An idle session's deferred feedback log items wait for its next Stop. The decision says 20 minutes (docs/decisions/owner-feedback-inbox.md line 181). Decision owner-feedback-inbox. Seen: 2026-12-01 x1

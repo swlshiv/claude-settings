@@ -825,15 +825,23 @@ def node_comments(paths, std):
     Returns ({path: [(line, text)]}, [unread]); raises NodeToolFailed when the tool cannot run."""
     if not os.path.isfile(SCAN_SCRIPT):
         raise NodeToolFailed("%s is missing" % os.path.normpath(SCAN_SCRIPT))
-    args = [SCAN_SCRIPT] + ["%s:%s" % (lang, p) for p, lang in paths]
+    items = ["%s:%s" % (lang, p) for p, lang in paths]
+    # On Windows npx is npx.cmd, which cmd.exe starts, and cmd.exe reads & ^ % in a file name as its own syntax. The names go
+    # in on stdin there, so no repo path reaches a command line. Elsewhere they stay arguments.
+    on_stdin = os.name == "nt"
+    args = [SCAN_SCRIPT] + (["--stdin"] if on_stdin else items)
     if os.environ.get("CODE_CHECK_TOOLS") == "path":
-        cmd = ["node", *args]
+        cmd = [_nowindow.resolve_program("node"), *args]
     else:
-        cmd = ["npx", "--yes", "-p", "typescript@" + std["tools"]["typescript"], "node", *args]
+        cmd = [_nowindow.resolve_program("npx"), "--yes", "-p", "typescript@" + std["tools"]["typescript"], "node", *args]
     try:
-        r = _nowindow.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
+        r = _nowindow.run(cmd, capture_output=True, encoding="utf-8", errors="replace",
+                          input="".join(i + "\n" for i in items) if on_stdin else None)
     except OSError as e:
-        raise NodeToolFailed("comment scan for JS, TS and Astro could not start: %s" % e)
+        why = str(e)
+        if cmd[0] not in why:  # Windows CreateProcess errors carry no file name, where POSIX names it
+            why = "%s: %r" % (why, cmd[0])
+        raise NodeToolFailed("comment scan for JS, TS and Astro could not start: %s" % why)
     if r.returncode:
         reason = (r.stderr.strip().splitlines() or ["exit %d" % r.returncode])[-1]
         raise NodeToolFailed("comment scan for JS, TS and Astro failed: %s" % reason)

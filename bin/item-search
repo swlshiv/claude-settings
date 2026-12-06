@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+# item-search <words...>: search the stores that hold a repo's items (decisions, debts, notes, the todo list, and the
+# stores a stores file adds) for plain words. Case is ignored and a word form matches: a root of four letters or more
+# ("prune" finds "pruning"). It prints `path:line: text` for each line that holds a form of every word, then always the last
+# line `N hits in <stores> for <words>`, which reads `0 hits in ...` when nothing matched. Exit 0 on hits and on none.
+# That last line is the proof of a "none": the Stop hook and the send and question-box checks accept a "none" only from a
+# `0 hits` line (decision search-claim-matches-search). The body is lint/search_claims.py, the one home.
+# `--in <path>` (repeatable) searches that file or folder too and names it in the stores line; a path that does not
+# exist prints `absent: <path>` and is left out of that line.
+# Stores: the repo's .claude/item-stores.txt (one repo-relative path per line) replaces docs/decisions, docs/debts,
+# docs/notes and docs/todo.md; item-stores.txt in the config folder (one absolute path per line) adds stores outside
+# the repo, such as the ledger sheet. Run it inside the repo. Windows: bin\item-search.cmd.
+import os
+import sys
+
+OWN = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+if not os.path.isfile(os.path.join(OWN, "lint", "search_claims.py")):
+    sys.path.insert(0, os.path.join(OWN, "hooks"))
+    try:
+        import guard_pointer  # a copy install (~/.claude/bin) has no lint/: use the clone the global CLAUDE.md points at
+        OWN = guard_pointer.pointer_checkout() or OWN
+    except ImportError:
+        pass
+sys.path.insert(0, os.path.join(OWN, "lint"))
+import search_claims  # noqa: E402  the one home of the matcher and the stores reader
+
+sys.exit(search_claims.main(sys.argv[1:]))

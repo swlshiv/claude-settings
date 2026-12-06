@@ -38,3 +38,24 @@ def find_git_bash(nt=None, environ=None, isfile=os.path.isfile):
         if isfile(candidate):
             return candidate
     return None
+
+
+def to_python_literal_path(path):
+    """Convert a native path for a Python literal a bash string carries first.
+
+    The "python3 -c writes the path" case builds a Python `open(...)` call. It then
+    embeds that call inside a bash double-quoted string. A native Windows path there
+    crosses two escapers in a row.
+
+    Bash's own double-quote rule turns `\\\\` into one `\\`. The surviving single
+    backslash then starts a Python string escape, such as `\\U`. `\\U` demands eight
+    hex digits next. "Users" fails that check. The inner python3 then raised a
+    SyntaxError and wrote nothing, so the case tested a fixture that never ran.
+
+    `to_bash_path`'s MSYS form, "/c/Users/...", fixes the bash side. The inner
+    python3 is native Windows Python. It has no "/c" drive. Forward slashes are the
+    one form both readers accept. Bash passes a plain `/` through untouched. Windows
+    Python opens a drive-letter path with forward slashes the same as with
+    backslashes. On POSIX this is already a no-op.
+    """
+    return path.replace("\\", "/")

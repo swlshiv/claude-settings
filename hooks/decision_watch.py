@@ -70,6 +70,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -79,6 +80,14 @@ try:
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
 except ImportError:  # a hook never dies for a missing helper (it lands a moment after the hook in an install)
     _nowindow = subprocess
+
+
+def _program(name, env):
+    """The full path of the program `name`, by the PATH in `env`. On Windows a list-form start misses a `.cmd` shim that a bare name needs
+    (hooks/_nowindow.py `resolve_program`); the bare name stands when that helper did not import."""
+    resolve = getattr(_nowindow, "resolve_program", None)
+    return resolve(name, env) if resolve else name
+
 
 # GUARD_UNDER_TEST mirrors hooks/config_watch.py's own hook, so a test can point this file at
 # a throwaway copy of guard.py with no second copy of that dependency in this file.
@@ -636,6 +645,33 @@ JUDGE_ENV_ALLOWLIST = (
 )
 
 
+ISOLATION_PREFIX = "decision_watch_judge_"  # the name every isolation folder starts with, and the sweep's only reach
+
+
+def _sweep_stale_isolation():
+    """Remove the isolation folders of earlier calls that the app killed, from the temp root, at the start of each call.
+    The app's kill skips `invoke_model`'s `finally`, and each leftover folder holds a copy of the login credential. A folder
+    is stale when it is older than the command-hook-timeout row: a younger one may be another session's live call. One
+    directory listing, no process start. A folder that cannot be removed, or any read that fails, never fails the judge."""
+    try:
+        import limits  # the one reader of the fixed limits (hooks/limits.json)
+        age_limit = limits.limit(limits.COMMAND_HOOK_ROW)
+        temp_root = tempfile.gettempdir()
+        now = time.time()
+        names = os.listdir(temp_root)
+    except Exception:
+        return
+    for name in names:
+        if not name.startswith(ISOLATION_PREFIX):
+            continue
+        try:
+            path = os.path.join(temp_root, name)
+            if os.path.isdir(path) and now - os.path.getmtime(path) > age_limit:
+                shutil.rmtree(path, ignore_errors=True)
+        except Exception:
+            continue  # one folder that cannot be read or removed leaves the rest to be swept
+
+
 def _judge_isolation():
     """Return (cwd, env) for the judgment subprocess: an empty directory that is not this
     project, holding only a copy of the login credential, and an environment built from
@@ -644,7 +680,8 @@ def _judge_isolation():
     there is nothing here for a tool call to inherit, write into, or signal back to, even
     if one somehow ran, and the call can still authenticate and reach the API host."""
     token = _hook_token()  # first, so a TokenUnreadable leaves no temp dir behind
-    root = tempfile.mkdtemp(prefix="decision_watch_judge_")
+    _sweep_stale_isolation()
+    root = tempfile.mkdtemp(prefix=ISOLATION_PREFIX)
     config_dir = os.path.join(root, "config")
     os.makedirs(config_dir, exist_ok=True)
     real_config_dir = guard.config_dir()
@@ -685,7 +722,39 @@ class EachPlace(tuple):
 PLACES = {"places": EachPlace()}
 
 
-def invoke_model(prompt, model=MODEL, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE, effort="xhigh"):
+JUDGE_CALL_RULE = "judge-call"  # the rule of the one guard.log line each judge call writes (log_judge_call)
+DURATION_FIELDS = ("duration_ms", "duration_api_ms")  # the envelope's own timers, milliseconds
+
+
+def with_durations(verdict, matched=""):
+    """The `matched` field of a guard.log line with the verdict's two durations in front, as `duration_ms=N duration_api_ms=N`,
+    then `matched`. The log cuts the field at its end, so the durations go first. A verdict with no durations (a
+    judge that timed out, or a stub) leaves `matched` as it was. The one home of the format: each judge's line calls it."""
+    if not isinstance(verdict, dict) or not all(type(verdict.get(field)) is int for field in DURATION_FIELDS):
+        return matched
+    timing = " ".join("%s=%d" % (field, verdict[field]) for field in DURATION_FIELDS)
+    return "%s %s" % (timing, matched) if matched else timing
+
+
+def log_judge_call(log_as, verdict, error, timeout, model):
+    """Append one guard.log line for one judge call: tool and session from `log_as` (label, session id), decision `noted`, rule
+    `judge-call`, and a matched field of the verdict's durations (with_durations) then `limit=<s> outcome=<verdict|timeout|error>
+    model=<m>`. A call that timed out or failed has no envelope, so its line has no durations. Read by step
+    judge-limits-drawn-down-to-measure through lint/guard_log_report.py. The caller writes it after the verdict is out: a log
+    lock wait (guard_core.LOG_LOCK_WAIT) never comes between the model call's end and the verdict. A line that cannot be written
+    is dropped, never raised: it must not turn a verdict into a failure."""
+    try:
+        label, session = log_as
+        outcome = "verdict" if verdict is not None else "timeout" if error == MODEL_TIMEOUT_ERROR else "error"
+        import guard_core
+        line = guard_core.log_line(label, "noted", JUDGE_CALL_RULE,
+                                   with_durations(verdict, "limit=%g outcome=%s model=%s" % (timeout, outcome, model)), session)
+        guard_core.append_log_line(os.path.join(guard_core.config_dir(), "guard.log"), line)
+    except Exception:
+        pass
+
+
+def invoke_model(prompt, model=MODEL, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE, effort="xhigh", log_as=None):
     """Run the judgment prompt through `claude -p`, isolated. Return (verdict_dict, error).
 
     `verdict_dict` is `{"verdict": "ALLOW"}` or `{"verdict": "FLAG", "why": "..."}` on
@@ -696,7 +765,18 @@ def invoke_model(prompt, model=MODEL, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE
     `shape` is the caller's accepted answer: one key and the values it may hold. The default
     is this hook's own ALLOW/FLAG verdict. `hooks/reply_judge.py` passes `{"ok": (True, False)}`.
     `effort` None passes no --effort, so the model runs at its default, as a prompt hook does.
+    A verdict carries the envelope's `duration_ms` and `duration_api_ms` when it holds both (DURATION_FIELDS); the return stays two values.
+    `log_as` is (label, session id) for a judge hook's call: the call then writes its line (log_judge_call) on every path
+    where _run_model returns. An exception that escapes _run_model propagates, and no line is written.
     """
+    verdict, error = _run_model(prompt, model, timeout, shape, effort)
+    if log_as is not None:
+        log_judge_call(log_as, verdict, error, timeout, model)
+    return verdict, error
+
+
+def _run_model(prompt, model, timeout, shape, effort):
+    """The model call itself: (verdict, error), no log line."""
     try:
         root, env = _judge_isolation()
     except TokenUnreadable:
@@ -706,7 +786,7 @@ def invoke_model(prompt, model=MODEL, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE
     try:
         run = _nowindow.run(
             [
-                "claude", "-p",  # prompt goes on stdin: a Windows command line caps at 32,767 chars
+                _program("claude", env), "-p",  # prompt goes on stdin: a Windows command line caps at 32,767 chars
                 "--model", model,
             ] + (["--effort", effort] if effort else []) + [
                 "--output-format", "json",
@@ -738,7 +818,13 @@ def invoke_model(prompt, model=MODEL, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE
     text = envelope.get("result") if isinstance(envelope, dict) else None
     if not isinstance(text, str):
         return None, REPLY_OUTPUT_ERROR + " carried no result text"
-    return parse_verdict(text, shape)
+    verdict, error = parse_verdict(text, shape)
+    if verdict is not None:
+        for field in DURATION_FIELDS:  # the judge's own words are data: only the envelope's numbers stand in these keys
+            verdict.pop(field, None)
+            if type(envelope.get(field)) is int:
+                verdict[field] = envelope[field]
+    return verdict, error
 
 
 def parse_verdict(text, shape=VERDICT_SHAPE):

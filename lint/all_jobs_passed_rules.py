@@ -19,14 +19,18 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the repo owner, stdlib only
-from test_windows_split import (ALL_JOBS_PASSED_JOB, CHECKS_DEBT_JOB, CHECKS_JOB, MACOS_JOBS, NIGHTLY_SKIP_JOB, PUSH_OFF_JOBS, PUSH_SKIP_JOB, RECORDS_ONLY_CONDITION, all_jobs, checks_if_problems, draft_guard_only, drop_condition, eval_if, eval_value, job_needs_of,  # noqa: E402,F401  the one home of the scope condition and scalar parsers
-                                job_if_without_records, push_guard_only, push_off_only, shard_base, shard_push_off, unwrap, yaml_scalar)  # NIGHTLY_SKIP_JOB and PUSH_SKIP_JOB are read from here by actions/push-skip/push-skip.py
+from test_windows_split import (ALL_JOBS_PASSED_JOB, CHECKS_DEBT_JOB, CHECKS_JOB, MACOS_JOBS, NIGHTLY_SKIP_JOB, PUSH_OFF_JOBS, PUSH_SKIP_JOB, RECORDS_ONLY_CONDITION, SHORT_RUN_OUTPUT, all_jobs, checks_if_problems, draft_guard_only, drop_condition, eval_if, eval_value, job_needs_of,  # noqa: E402,F401  the one home of the scope condition and scalar parsers
+                                job_if_without_records, push_guard_only, push_off_only, short_run_heavy_jobs, shard_base, shard_push_off, unwrap, yaml_scalar)  # NIGHTLY_SKIP_JOB and PUSH_SKIP_JOB are read from here by actions/push-skip/push-skip.py
 from workflow_steps import job_block, step_blocks, step_key  # noqa: E402  the one home of the step parser
 
 # The comment delta skip (ci-scope.sh's skip_comment_delta) starts the checks job after a records-only skip: it reads the changed text for
 # its comment lints. Its job-level if is the run guard, then the records-only condition, then the clause named here. A clause only runs
 # its job more, so the job still skips on the records-only skip alone. Any other clause, or another order, fails the job-level rules.
 COMMENT_DELTA_CLAUSE = "needs.scope.outputs.skip_comment_delta == 'true'"
+# The records-only short run (ruling MQa): each heavy job carries this clause last in its job-level if, after RECORDS_ONLY_CONDITION.
+# check.sh passes a skip only for the jobs that carry it (short_run_jobs). The other readers judge an if without it (rules_jobs).
+SHORT_RUN_CONDITION = f"needs.scope.outputs.{SHORT_RUN_OUTPUT} != 'true'"
+SHORT_RUN_CLAUSE = f" && {SHORT_RUN_CONDITION}"
 DELTA_CLAUSES = {CHECKS_JOB: (COMMENT_DELTA_CLAUSE,), CHECKS_DEBT_JOB: (COMMENT_DELTA_CLAUSE,),
                  "checks-2": (), "checks-3": (COMMENT_DELTA_CLAUSE,)}  # checks-3 carries the checks job-level if word for word; checks-2 holds no comment lint, so it has no clause and skips on the records-only skip alone (the key keeps it among the run-condition jobs off_problems reads)
 
@@ -38,7 +42,7 @@ FAN_IN = "ci-done"  # comments on a red run; it needs all-jobs-passed, and all-j
 CHECKOUT_PIN = re.compile(r"actions/checkout@[0-9a-f]{40}")
 STEP_KEYS_BARRED = ("if", "continue-on-error")  # either one lets a failed needed job leave the action step green
 REMOTE_ACTION = SETTINGS_REPO + "/actions/all-jobs-passed"  # how a child repo names the shared action
-COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
+ACTION_REF = "stable"  # the one ref a child repo may pin the shared action at (ruling 68b)
 
 
 def job_key(block, key):
@@ -95,11 +99,41 @@ class AllSucceeded(dict):
         return "success"
 
 
+def without_short_run(expr):
+    """`expr`, a job-level if (with its `${{ }}` when it has one), with the short-run clause taken off its end: `${{ E && SHORT }}`
+    gives `${{ E }}`. An if without the clause comes back as it is."""
+    inner = unwrap(expr)
+    if inner is None or not inner.endswith(SHORT_RUN_CLAUSE):
+        return expr
+    rest = inner[:-len(SHORT_RUN_CLAUSE)]
+    return "${{ " + rest + " }}" if yaml_scalar(expr).startswith("${{") else rest
+
+
+def rules_jobs(text):
+    """all_jobs(text), each job's if through without_short_run: the job as the rules judged it before the short run."""
+    return {name: {**job, "if": without_short_run(job["if"])} for name, job in all_jobs(text).items()}
+
+
+def short_run_jobs(text):
+    """The jobs whose job-level if carries the short-run clause, sorted. check.sh passes a skip only for these."""
+    return sorted(name for name, job in all_jobs(text).items()
+                  if job["if"] is not None and SHORT_RUN_CONDITION in yaml_scalar(job["if"]))
+
+
+def short_run_problems(text):
+    """The clause sits on exactly the heavy jobs. A lint job or the debt retire job that carries it would skip on a short run, and
+    check.sh would pass that skip. A heavy job without it would still run on a short run."""
+    carrying, heavy = short_run_jobs(text), short_run_heavy_jobs(text)
+    problems = [f"{name} carries the short-run skip but is not a heavy job: it would skip on a short run" for name in carrying if name not in heavy]
+    problems += [f"heavy job {name} lacks the short-run skip: it runs on a short run" for name in heavy if name not in carrying]
+    return problems
+
+
 def split_jobs(text):
     """(needed, off, problems) over the jobs of checks.yml. A job is off all-jobs-passed when its job-level if is false on a
     non-draft pull_request with every scope flag true and the records-only skip not set. all-jobs-passed and ci-done are neither needed nor off."""
     needed, off, problems = [], [], []
-    for name, job in all_jobs(text).items():
+    for name, job in rules_jobs(text).items():
         if name in (ALL_JOBS_PASSED_JOB, FAN_IN):
             continue
         if job["if"] is None:
@@ -220,7 +254,7 @@ def off_problems(text):
     or after a shard's draft guard or push guard): check.sh passes the skip it makes, and no wider condition. all-jobs-passed runs on
     a pull_request only, a pull_request always runs a push-guarded job, so its skip is never read there; a shard keeps the draft guard
     beside the push guard. A push-off job may also join the records-only skip, as `(push guard) && RECORDS_ONLY_CONDITION`."""
-    jobs = all_jobs(text)
+    jobs = rules_jobs(text)
     needed, off, problems = split_jobs(text)
     for name in off:
         if not shard_base(name) and name not in MACOS_JOBS:
@@ -317,7 +351,7 @@ def ci_done_problems(text):
 
 def all_problems(text):
     return (shape_problems(text) + needs_problems(text) + steps_problems(text) + off_problems(text)
-            + scope_skips_problems(text) + scope_if_problems(text) + ci_done_problems(text))
+            + scope_skips_problems(text) + scope_if_problems(text) + ci_done_problems(text) + short_run_problems(text))
 
 
 def child_if_problems(block):
@@ -342,15 +376,15 @@ def child_if_problems(block):
 
 
 def child_action_problems(block):
-    """One step uses the shared action at a 40-hex commit, fed toJSON(needs). A tag or branch can move, so it is red."""
+    """One step uses the shared action at @stable, fed toJSON(needs). Any other ref is red."""
     uses = [(yaml_scalar(step_key(st, "uses") or ""), st) for st in step_blocks(steps_part(block))]
     ours = [(u, st) for u, st in uses if u.partition("@")[0] == REMOTE_ACTION]
     if len(ours) != 1:
         return [f"{ALL_JOBS_PASSED_JOB} has {len(ours)} steps that use {REMOTE_ACTION}, want 1"]
     ref, step = ours[0][0].partition("@")[2], ours[0][1]
     problems = []
-    if not COMMIT_SHA.fullmatch(ref):
-        problems.append(f"{REMOTE_ACTION} is pinned to {ref!r}, want a 40-hex commit: a tag or branch can move")
+    if ref != ACTION_REF:
+        problems.append(f"{REMOTE_ACTION} is pinned to {ref!r}, want @{ACTION_REF}")
     if step_with(step, "needs") != TO_JSON:
         problems.append(f"the action gets needs {step_with(step, 'needs')!r}, want {TO_JSON}")
     return problems + step_key_problems(step)
@@ -379,8 +413,23 @@ def check_workflow(path):
     sys.exit(1 if problems else 0)
 
 
-if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] != "--workflow":
-        print("usage: all_jobs_passed_rules.py --workflow PATH")
+def workflow_text(path):
+    """The workflow's text with LF line ends, or exit 2 when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return handle.read().replace("\r\n", "\n")
+    except (OSError, UnicodeDecodeError) as ex:
+        print(f"cannot read {path}: {ex}")
         sys.exit(2)
-    check_workflow(sys.argv[2])
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--workflow":
+        check_workflow(sys.argv[2])
+    if len(sys.argv) == 3 and sys.argv[1] == "--short-run-jobs":
+        # check.sh reads the names here, from the calling workflow, so no list is copied (rule building-allow-list-is-the-constant).
+        import json
+        print(json.dumps(short_run_jobs(workflow_text(sys.argv[2]))))
+        sys.exit(0)
+    print("usage: all_jobs_passed_rules.py --workflow PATH | --short-run-jobs PATH")
+    sys.exit(2)

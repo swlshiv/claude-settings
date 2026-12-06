@@ -310,7 +310,8 @@ if [ "$SCOPE" = "all" ]; then
   cat > "$AUDIT_PY" <<'PYEOF'
 import json, sys
 from ste_emit import emit
-d = json.load(open(sys.argv[1]))
+sys.stdout.reconfigure(encoding="utf-8", errors="surrogateescape", newline="\n")  # not the Windows code page, and no CRLF
+d = json.load(open(sys.argv[1], encoding="utf-8"))
 s = d["summary"]
 excluded = int(sys.argv[2])
 print("### STE lint")
@@ -321,7 +322,7 @@ print("| File | Line | Rule | Message |")
 print("| --- | --- | --- | --- |")
 for f in d["findings"][:50]:
     print("| %s | %d | %s | %s |" % (f["path"], f["line"], f["code"], f["message"].replace("|", "\\|").replace("\n", " ")))
-with open(sys.argv[3], "w") as o:
+with open(sys.argv[3], "w", encoding="utf-8", errors="surrogateescape", newline="\n") as o:
     emit(d["findings"], o)
     print("ste-lint: audit, %d error(s), %d warning(s), report only" % (s["error"], s["warning"]), file=o)
 PYEOF
@@ -338,12 +339,16 @@ fi
 HUNK_MAP_PY="$(new_temp)"
 cat > "$HUNK_MAP_PY" <<'PYEOF'
 import re, sys
+# git writes UTF-8 and the next step reads UTF-8, whatever the Windows code page is. A file name that is not UTF-8 must
+# round-trip byte for byte (surrogateescape): the linter's JSON carries the same name, and a changed name would never match it.
+sys.stdin.reconfigure(encoding="utf-8", errors="surrogateescape")
+sys.stdout.reconfigure(encoding="utf-8", errors="surrogateescape", newline="\n")  # not the Windows code page, and no CRLF
 cur = None
 out = []
 header = re.compile(r"^\+\+\+ b/(.*?)\t?$")  # git ends a name that holds a space with a tab
 hunk = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 for path in sys.argv[1:]:  # an untracked file: every line is new
-    with open(path, encoding="utf-8", errors="replace") as f:
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
         out.extend("%s\t%d" % (path, n) for n, _ in enumerate(f, 1))
 for line in sys.stdin:
     line = line.rstrip("\n")
@@ -369,10 +374,11 @@ SPLIT_PY="$(new_temp)"
 cat > "$SPLIT_PY" <<'PYEOF'
 import json, sys
 from ste_emit import emit
+sys.stdout.reconfigure(encoding="utf-8", errors="surrogateescape", newline="\n")  # not the Windows code page, and no CRLF
 json_path, hunks_path, excluded, fail, log_path, failed_path = sys.argv[1:7]
-d = json.load(open(json_path))
+d = json.load(open(json_path, encoding="utf-8"))
 added = set()
-with open(hunks_path, encoding="utf-8") as f:
+with open(hunks_path, encoding="utf-8", errors="surrogateescape") as f:
     for line in f:
         line = line.rstrip("\n")
         if not line:
@@ -414,13 +420,13 @@ if out_hunk:
     table(out_hunk)
 
 failing = fail == "true" and sev_count(in_hunk, "error") > 0
-with open(log_path, "w") as o:
+with open(log_path, "w", encoding="utf-8", errors="surrogateescape", newline="\n") as o:
     emit(in_hunk, o)
     print("ste-lint: %s, %d error(s), %d warning(s) on changed lines"
           % ("FAIL" if failing else "PASS", sev_count(in_hunk, "error"),
              sev_count(in_hunk, "warning")), file=o)
 # The paths with an error on a changed line, NUL-separated, so the caller can tell which of them are untracked.
-with open(failed_path, "w", encoding="utf-8") as o:
+with open(failed_path, "w", encoding="utf-8", errors="surrogateescape") as o:
     o.write("".join(p + "\0" for p in sorted({f["path"] for f in in_hunk if f["severity"] == "error"})))
 sys.exit(1 if failing else 0)
 PYEOF

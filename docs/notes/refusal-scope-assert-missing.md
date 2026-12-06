@@ -1,0 +1,1 @@
+- refusal-scope-assert-missing: Nit. skills/waiting-page/test_export_page.py:2871-2881 `assertRefusedOutsideGit` has no scope assert that the copy sits in no checkout (P7). `assertIn("worktree")` is a keyword proxy. A fixture moved into a checkout fails on another cause. No false pass. Seen: 2026-12-03 x1

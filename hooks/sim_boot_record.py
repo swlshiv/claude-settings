@@ -125,8 +125,12 @@ def sim_ok(udid):
                 fd, shot = tempfile.mkstemp(suffix=".png")
                 os.close(fd)
                 argv[-1] = shot
-            ok = not _nowindow.run(["xcrun", "simctl"] + argv, capture_output=True,
-                                    timeout=wait).returncode and ok
+            done = _nowindow.run(["xcrun", "simctl"] + argv, capture_output=True, text=True, timeout=wait)
+            if done.returncode == 22 and "Cannot choose between" in (done.stderr or ""):
+                # A two-display device (iPhone Duo) refuses a plain screenshot; display 1 is the main screen.
+                done = _nowindow.run(["xcrun", "simctl", "io", udid, "screenshot", "--display=1", shot],
+                                     capture_output=True, text=True, timeout=wait)
+            ok = not done.returncode and ok
         return ok
     except Exception:
         return False

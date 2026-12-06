@@ -36,6 +36,7 @@ find_reader looks for mods/ beside that copy, so a copy needs a mods/ folder bes
 """
 import atexit
 import importlib.util
+import inspect
 import json
 import os
 import shutil
@@ -57,6 +58,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 sys.path.insert(0, os.path.join(HERE, "..", "tests"))
 import lift_line  # noqa: E402  the one reader of the lift line (tests/lift_line.py)
+import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 atexit.register(shutil.rmtree, ROOT, ignore_errors=True)  # a pass, a failed case or a crash leaves no folder
 STUB_DIR = os.path.join(ROOT, "stub")
 FAILED = []
@@ -72,9 +74,18 @@ HOLD_MS = 30000  # the held child writes "done" only after this, far later than 
 HARNESS_CAP = HOLD_MS // 1000 + 30  # a hang guard for the harness call, never a timing check
 
 STUB_SITE = r'''
-import json, os, subprocess
+import itertools, json, os, subprocess, uuid
 _real_run = subprocess.run
 _real_popen = subprocess.Popen
+_seq = itertools.count()
+
+
+def _record(entry):
+    """One file per call under SM_RECORD. No two writers share a file, so no line is cut; the name sorts in call order."""
+    folder = os.environ["SM_RECORD"]
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "%06d-%s.json" % (next(_seq), uuid.uuid4().hex)), "x", encoding="utf-8") as f:
+        f.write(json.dumps(entry))
 
 
 class _RecordingPopen(_real_popen):
@@ -84,8 +95,7 @@ class _RecordingPopen(_real_popen):
         try:
             argv = [str(x) for x in args] if isinstance(args, (list, tuple)) else [str(args)]
             if argv and os.path.basename(argv[0]).lower() in ("git", "git.exe"):
-                with open(os.environ["SM_RECORD"], "a", encoding="utf-8") as f:
-                    f.write(json.dumps({"argv": argv, "kind": "git"}) + "\n")
+                _record({"argv": argv, "kind": "git"})
         except Exception:
             pass  # a record that cannot be written never stops the git start
         _real_popen.__init__(self, args, *a, **kw)
@@ -101,12 +111,12 @@ def _fake_run(argv, **kwargs):
     prompt = kwargs.get("input") or b""
     prompt = prompt.decode("utf-8", "replace") if isinstance(prompt, bytes) else str(prompt)
     kind = "wording" if prompt.startswith("Judge this SendMessage call") else "busy"
-    with open(os.environ["SM_RECORD"], "a", encoding="utf-8") as f:
-        f.write(json.dumps({"argv": list(argv), "kind": kind}) + "\n")
+    _record({"argv": list(argv), "kind": kind})
     if os.environ.get("SM_MODEL_FAIL"):
         return subprocess.CompletedProcess(argv, 1, stdout="", stderr="stub model failure")
     answer = os.environ["SM_WORDING_ANSWER" if kind == "wording" else "SM_ANSWER"]
-    return subprocess.CompletedProcess(argv, 0, stdout=json.dumps({"result": answer}), stderr="")
+    envelope = dict(json.loads(os.environ.get("SM_DURATIONS") or "{}"), result=answer)
+    return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(envelope), stderr="")
 
 
 subprocess.run = _fake_run
@@ -115,13 +125,15 @@ with open(os.path.join(os.environ["SM_LOADED_DIR"], "loaded"), "w", encoding="ut
 '''
 
 FAKE_CLAUDE = r'''
-import json, os, sys
-with open(os.environ["SM_RECORD"], "a", encoding="utf-8") as f:
-    f.write(json.dumps({"argv": sys.argv[1:]}) + "\n")
+import json, os, sys, uuid
+folder = os.environ["SM_RECORD"]
+os.makedirs(folder, exist_ok=True)
+with open(os.path.join(folder, "000000-%s.json" % uuid.uuid4().hex), "x", encoding="utf-8") as f:
+    f.write(json.dumps({"argv": sys.argv[1:]}))
 if os.environ.get("SM_AGENTS_FAIL"):
     sys.exit(1)
 if "-p" in sys.argv:
-    sys.stdout.write(json.dumps({"result": os.environ["SM_ANSWER"]}))
+    sys.stdout.write(json.dumps(dict(json.loads(os.environ.get("SM_DURATIONS") or "{}"), result=os.environ["SM_ANSWER"])))
 else:
     with open(os.environ["SM_AGENTS_FILE"], encoding="utf-8") as f:
         sys.stdout.write(f.read())
@@ -224,6 +236,17 @@ def argv_lines(path, kind=None):
     return [r["argv"] for r in rows if kind is None or r.get("kind") == kind]
 
 
+def record_lines(folder, kind=None):
+    """The argv of each call record under one folder, in call order, of one kind (or of all kinds)."""
+    if not os.path.isdir(folder):
+        return []
+    rows = []
+    for name in sorted(os.listdir(folder)):
+        with open(os.path.join(folder, name), encoding="utf-8") as f:
+            rows.append(json.load(f))
+    return [r["argv"] for r in rows if kind is None or r.get("kind") == kind]
+
+
 def read_text(path):
     if not os.path.exists(path):
         return None
@@ -242,13 +265,13 @@ class Run:
         self.started = os.path.exists(os.path.join(base, "started.flag"))  # the hold child's first act
         self.done = os.path.exists(os.path.join(base, "done.flag"))  # the hold child's last act
         self.word = read_text(os.path.join(base, "word.txt"))  # the state the stub printed, if it got that far
-        self.calls = argv_lines(os.path.join(base, "calls.jsonl"))
+        self.calls = record_lines(os.path.join(base, "calls"))
         self.reader_calls = argv_lines(os.path.join(base, "reader.jsonl"))
-        self.model_calls = [a for a in argv_lines(os.path.join(base, "calls.jsonl"), "busy") if "-p" in a]  # the busy judge
-        self.wording_calls = [a for a in argv_lines(os.path.join(base, "calls.jsonl"), "wording") if "-p" in a]
+        self.model_calls = [a for a in record_lines(os.path.join(base, "calls"), "busy") if "-p" in a]  # the busy judge
+        self.wording_calls = [a for a in record_lines(os.path.join(base, "calls"), "wording") if "-p" in a]
         self.log = read_text(os.path.join(base, "config", "guard.log")) or ""
         self.agents_calls = [a for a in self.calls if a[:2] == ["agents", "--json"]]
-        self.git_starts = argv_lines(os.path.join(base, "calls.jsonl"), "git")
+        self.git_starts = record_lines(os.path.join(base, "calls"), "git")
         self.rulings_reads = [a for a in self.git_starts if any("roadmap" in x for x in a)]  # any git start naming the roadmap
 
     def deny(self):
@@ -298,10 +321,11 @@ def run_hook(stdin_text, rows=None, answer=ALLOW, model_fail=False, agents_fail=
         "PATH": STUB_DIR + os.pathsep + os.environ.get("PATH", ""),
         "PYTHONPATH": STUB_DIR,
         "SM_LOADED_DIR": base,
-        "SM_RECORD": os.path.join(base, "calls.jsonl"),
+        "SM_RECORD": os.path.join(base, "calls"),
         "SM_AGENTS_FILE": agents,
         "SM_ANSWER": answer,
         "SM_WORDING_ANSWER": wording,
+        "SM_DURATIONS": json.dumps(cost_probe.ENVELOPE_DURATIONS),  # the envelope a model call returns (ruling 86e)
     })
     if model_fail:
         env["SM_MODEL_FAIL"] = "1"
@@ -568,14 +592,13 @@ def case_model_row_names_the_call():
     spec = importlib.util.spec_from_file_location("decision_watch", os.path.join(HERE, "decision_watch.py"))
     dw = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(dw)
-    with open(os.path.join(HERE, "decision_watch.py"), encoding="utf-8") as f:
-        effort_arg = 'effort="xhigh"):' in f.read()
+    effort_default = inspect.signature(dw.invoke_model).parameters["effort"].default  # the busy call passes no effort
     if len(rows) == 1:
         cells = [c.strip() for c in rows[0].strip().strip("|").split("|")]
         check("model table: busy row model is the call's model (haiku)",
               "haiku" in cells[1] and dw.MODEL == "haiku", repr(cells[1:2]))
         check("model table: busy row effort is the call's effort (xhigh)",
-              cells[2] == "xhigh" and effort_arg, repr(cells[2:3]))
+              cells[2] == "xhigh" and effort_default == "xhigh", repr(cells[2:3]))
     if len(wording_rows) == 1:
         cells = [c.strip() for c in wording_rows[0].strip().strip("|").split("|")]
         model = getattr(load_hook(), "WORDING_MODEL", None)  # None on a hook with no wording judge: a FAIL
@@ -595,20 +618,30 @@ def case_wording_call_carries_its_model_and_no_effort():
 
 
 def case_wording_judge_denies_any_receiver():
-    # The wording judge reads every send, so an idle, busy or unseen receiver is denied on its FLAG.
+    # The wording judge reads every send, so an idle, busy or unseen receiver is denied on its FLAG. The deny names the
+    # rule twice: as its lead, and in the scoped offer line that names it (the override is offered for the targeted
+    # bypass of the specific blocker). The line is hooks/override.py's, its one home.
+    import override
+    offer = override.offer("parallelism-no-mid-task-talk").strip()
     for label, kwargs in (("idle", {"reader_mode": "idle"}),
                           ("unseen", {"rows": [row(SID_B, OTHER, "busy")]}),
                           ("busy, busy judge ok", {"rows": [row(SID_A, PEER, "busy")], "answer": ALLOW})):
         r = run_hook(hook_input(message="Chat."), wording=FLAG, **kwargs)
         d = r.deny()
-        check("wording FLAG (%s): one deny carrying the rule once" % label,
+        reason = (d or {}).get("permissionDecisionReason", "")
+        check("wording FLAG (%s): one deny carrying the rule and its scoped offer line" % label,
               r.code == 0 and d is not None and d.get("permissionDecision") == "deny"
-              and d.get("permissionDecisionReason", "").startswith("parallelism-no-mid-task-talk: ")
-              and d.get("permissionDecisionReason", "").count("parallelism-no-mid-task-talk") == 1
+              and reason.startswith("parallelism-no-mid-task-talk: ")
+              and reason.count("parallelism-no-mid-task-talk") == 2
+              and reason.rstrip().endswith(offer)
               and len(r.wording_calls) == 1, detail(r))
     r = run_hook(hook_input(message="Chat."), reader_mode="idle", wording=FLAG)
     check("wording FLAG: the deny writes one guard.log line", "\tdeny\tparallelism-no-mid-task-talk\t" in r.log,
           detail(r) + " log=%r" % r.log)
+    refuse_lines = [line for line in r.log.split("\n") if "\tdeny\tparallelism-no-mid-task-talk\t" in line]
+    fields = refuse_lines[0].split("\t") if refuse_lines else []
+    check("wording FLAG: the deny line's matched field opens with the envelope's durations (ruling 86e)",
+          len(fields) >= 5 and fields[4].startswith(cost_probe.LINE_DURATIONS), detail(r) + " fields=%r" % (fields,))
 
 
 FUTURE, PAST = "2099-01-01T00:00:00+00:00", "2000-01-01T00:00:00+00:00"
@@ -653,14 +686,21 @@ def case_override_lifts_a_deny():
 
 
 def case_deny_ends_with_the_override_line():
-    # step c80 of decision owner-override: a refusal an override can lift names the typed word.
+    # step c80 of decision owner-override: a refusal an override can lift ends with the line that names its typed word.
+    # The line names the rule and offers no blanket `override 15m`: the override is offered for the targeted bypass of
+    # the specific blocker.
+    import override
+    offer = override.offer("parallelism-no-mid-task-talk").strip()
     r = run_hook(hook_input(), reader_mode="idle", wording=FLAG)
     d = r.deny() or {}
-    check("a deny names `override 15m` for the main session", d.get("permissionDecision") == "deny"
-          and "override 15m" in d.get("permissionDecisionReason", ""), detail(r))
+    reason = d.get("permissionDecisionReason", "")
+    check("a deny names `override <rule>` for the main session, and no blanket `override 15m`",
+          d.get("permissionDecision") == "deny" and reason.rstrip().endswith(offer) and "override 15m" not in reason,
+          detail(r))
     r = run_hook(hook_input(agent="a1"), reader_mode="idle", wording=FLAG)
     reason = (r.deny() or {}).get("permissionDecisionReason", "")
-    check("a deny for an agent's call names `override 15m`", "override 15m" in reason, detail(r))
+    check("a deny for an agent's call names `override <rule>`, and no blanket `override 15m`",
+          reason.rstrip().endswith(offer) and "override 15m" not in reason, detail(r))
 
 
 # ---- the past-ruling check: a settling message that cites a decision a ruling superseded
@@ -854,12 +894,12 @@ def case_git_popen_is_recorded():
     base = os.path.join(ROOT, "git-canary")
     os.makedirs(base)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("SM_", "GIT_"))}
-    env.update({"PYTHONPATH": STUB_DIR, "SM_LOADED_DIR": base, "SM_RECORD": os.path.join(base, "calls.jsonl")})
+    env.update({"PYTHONPATH": STUB_DIR, "SM_LOADED_DIR": base, "SM_RECORD": os.path.join(base, "calls")})
     code = ("import subprocess\n"
             "subprocess.run(['git', '--version'], capture_output=True)\n"
             "subprocess.Popen(['git', '--version'], stdout=subprocess.DEVNULL).wait()\n")
     subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60)
-    starts = argv_lines(os.path.join(base, "calls.jsonl"), "git")
+    starts = record_lines(os.path.join(base, "calls"), "git")
     check("git recorder (canary): the stub loaded, and subprocess.run and Popen each recorded one git start",
           os.path.exists(os.path.join(base, "loaded")) and len(starts) == 2, "starts=%r" % starts)
 
@@ -1254,11 +1294,14 @@ class CostTests(unittest.TestCase):
         os.chmod(path, 0o755)
         return bin_dir
 
-    def hook(self, stdin, state=None, folder=None):
+    def hook(self, stdin, state=None, folder=None, clock=None):
+        """One run of the hook. `clock` is (start, step): the run's synthetic clock, which moves `step` s per child start."""
         folder = folder or self.folder()
         env = {}
         if state is not None:
             env["PATH"] = self.fake_node(folder, state) + os.pathsep + os.environ.get("PATH", "")
+        if clock is not None:
+            env.update(COST_CLOCK=str(clock[0]), COST_CLOCK_STEP=str(clock[1]))
         return cost_probe.run_hook(HOOK, stdin, folder, [[{"ok": True}, None]], env=env)
 
     @staticmethod
@@ -1274,11 +1317,149 @@ class CostTests(unittest.TestCase):
     def test_a_plain_message_to_a_busy_receiver_costs_two_model_calls_and_one_reader_child(self):
         run = self.hook(self.send("peer", "Done"), state="busy")
         self.assertEqual(len(run["models"]), 2, "the wording call and the busy call; got %r" % run["models"])
-        self.assertEqual(sorted(m["timeout"] for m in run["models"]),
-                         sorted([self.sm.WORDING_TIMEOUT, self.sm.MODEL_TIMEOUT]))
         self.assertEqual(cost_probe.names(run["children"]), ["node"],
                          "one reader child and no other; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "the reader writes no file under the config dir")
+        # Pick 94b: each of the two judge calls writes its judge-call line after its verdict. The reader writes no file.
+        self.assertEqual(run["files"], ["guard.log"], "the judge calls write their judge-call lines and no other file; got %r"
+                         % run["files"])
+        self.assertEqual([line.split("\t")[3] for line in run["log"]], ["judge-call", "judge-call"],
+                         "two judge calls, two judge-call lines (pick 94b); got %r" % run["log"])
+
+    @POSIX_ONLY
+    def test_the_busy_call_waits_the_time_left_of_its_deadline_on_a_clock(self):
+        # Pick 92b: the busy call waits the 600 s row less its margin row judge-margin-send-busy less the time spent. The reader
+        # child moves the clock 10 s before the busy call in the second run. The wording call is the call on the wording model;
+        # it is not read here, since its thread may start before or after the reader's move.
+        fast = self.hook(self.send("peer", "Done"), state="busy", clock=(1000.0, 0))
+        slow = self.hook(self.send("peer", "Done"), state="busy", clock=(1000.0, 10))
+        busy = [m for runs in (fast, slow) for m in runs["models"] if m["model"] != self.sm.WORDING_MODEL]
+        self.assertEqual(len(busy), 2, "one busy call per run; got %r" % busy)
+        busy_fast, busy_slow = busy
+        spent_fast, spent_slow = busy_fast["now"] - 1000.0, busy_slow["now"] - 1000.0
+        self.assertGreater(spent_slow, spent_fast, "the reader child never moved the clock: the case is vacuous")
+        self.assertEqual(busy_fast["timeout"] - busy_slow["timeout"], spent_slow - spent_fast,
+                         "the busy call waits %r s after %r s spent and %r s after %r s spent: a fixed limit, not the time left"
+                         % (busy_fast["timeout"], spent_fast, busy_slow["timeout"], spent_slow))
+        margin = limits.limit("judge-margin-send-busy")
+        self.assertEqual(busy_fast["timeout"], limits.limit(limits.COMMAND_HOOK_ROW) - margin - spent_fast,
+                         "the busy call waits %r s, want the 600 s row less the busy margin %r s less the time spent %r s"
+                         % (busy_fast["timeout"], margin, spent_fast))
+
+    def test_the_busy_wording_and_join_wait_the_time_left_of_the_deadline_on_every_platform(self):
+        # Pick 92b, on a fake clock in this process, so it holds on Windows too, where the POSIX cost case above does not run.
+        # The deadline is the 600 s row less the busy margin. The busy call waits the deadline less the time spent; the wording
+        # call waits the deadline less its margin; the join waits the deadline less the time spent. The reader stands in for
+        # the board read: it moves the clock by `spent` before the busy call.
+        import contextlib
+        import io
+        import threading
+
+        def run_once(spent):
+            clock = cost_probe.FakeClock(start=1000.0)
+            calls, joins = [], []
+
+            def fake_ask(answers, key, prompt, **kwargs):
+                calls.append((key, kwargs.get("timeout")))
+                answers[key] = ({"ok": True}, None)
+
+            def reader_state(to):
+                clock.now += spent  # the board read takes `spent` seconds, before the busy call
+                return "busy"
+
+            class RecordingThread(threading.Thread):
+                def join(self, timeout=None):
+                    joins.append(timeout)
+                    return super().join(timeout)
+
+            payload = json.dumps({"session_id": "cost-send", "tool_name": "SendMessage",
+                                  "tool_input": {"to": "peer", "message": "Done"}})
+            with mock.patch.object(self.sm, "time", clock), mock.patch.object(self.sm, "ask", fake_ask), \
+                    mock.patch.object(self.sm, "receiver_state", reader_state), \
+                    mock.patch.object(self.sm, "threading", types.SimpleNamespace(Thread=RecordingThread)), \
+                    mock.patch.object(sys, "stdin", io.StringIO(payload)), contextlib.redirect_stdout(io.StringIO()):
+                code = self.sm.main()
+            self.assertEqual(code, 0, "an ok wording and an ok busy answer allow the send")
+            return dict(calls), joins
+
+        calls_fast, joins_fast = run_once(0)
+        calls_slow, joins_slow = run_once(10)
+        self.assertEqual(calls_fast["busy"] - calls_slow["busy"], 10,
+                         "the busy call waits %r s after 0 s of reader time and %r s after 10 s: a fixed limit, not the time left"
+                         % (calls_fast["busy"], calls_slow["busy"]))
+        row = limits.limit(limits.COMMAND_HOOK_ROW)
+        margin_busy = limits.limit("judge-margin-send-busy")
+        margin_wording = limits.limit("judge-margin-send-wording")
+        self.assertEqual(calls_fast["busy"], row - margin_busy,
+                         "the busy call waits %r s, want the 600 s row less the busy margin %r s" % (calls_fast["busy"], margin_busy))
+        self.assertEqual(calls_fast["wording"], row - margin_busy - margin_wording,
+                         "the wording call waits %r s, want the deadline less its margin %r s"
+                         % (calls_fast["wording"], margin_wording))
+        self.assertEqual(joins_fast, [row - margin_busy],
+                         "the join waits %r s, want the deadline, 600 s row less the busy margin" % (joins_fast,))
+        self.assertEqual(joins_slow, [row - margin_busy - 10],
+                         "the join waits %r s after 10 s of reader time, want the deadline less that time" % (joins_slow,))
+
+    def test_the_send_judge_calls_name_their_log_on_every_platform(self):
+        # Pick 94b, in this process so it holds on Windows too: the busy call and the wording call each name the log their
+        # judge-call line goes to, by tool (SendMessage) and by the send's session. The real invoke_model writes the line.
+        import contextlib
+        import io
+        named = {}
+
+        def fake_ask(answers, key, prompt, **kwargs):
+            named[key] = kwargs.get("log_as")
+            answers[key] = ({"ok": True}, None)
+
+        payload = json.dumps({"session_id": "cost-send", "tool_name": "SendMessage",
+                              "tool_input": {"to": "peer", "message": "Done"}})
+        with mock.patch.object(self.sm, "ask", fake_ask), \
+                mock.patch.object(self.sm, "receiver_state", lambda to: "busy"), \
+                mock.patch.object(sys, "stdin", io.StringIO(payload)), contextlib.redirect_stdout(io.StringIO()):
+            code = self.sm.main()
+        self.assertEqual(code, 0, "an ok wording and an ok busy answer allow the send")
+        self.assertEqual(named, {"busy": ("SendMessage", "cost-send"), "wording": ("SendMessage", "cost-send")},
+                         "each judge call names its log (tool, session); got %r" % (named,))
+
+    def test_a_wording_refusal_prints_inside_the_app_cut_when_the_busy_call_runs_to_its_limit(self):
+        # The wording call refuses while the busy call still runs. main() prints that refusal only after the busy call
+        # returns, so the busy call's limit sets when it prints. That limit must end inside the app's cut for this hook (the
+        # command-hook-timeout row), or the app kills the hook first and the send passes. The clock is fake: the busy stub
+        # adds the limit it was given, and no wall-clock time passes. main() runs in this process, so the case holds on
+        # Windows too.
+        import contextlib
+        import io
+        import threading
+        row = limits.limit("command-hook-timeout")
+        reason = "this message is mid-task talk to a busy receiver"
+        clock = {"seconds": 0}
+        wording_done = threading.Event()
+
+        def fake_ask(answers, key, prompt, **kwargs):
+            if key == "wording":
+                answers[key] = ({"ok": False, "reason": reason}, None)
+                wording_done.set()
+                return
+            wording_done.wait(60)  # a hang guard far above the run: the busy call answers only after the wording refusal
+            clock["seconds"] += kwargs.get("timeout") or 0  # the busy call runs to the limit it was given
+            answers[key] = (None, "TimeoutExpired: the busy call ran to its limit")
+
+        payload = json.dumps({"session_id": "cost-refuse", "tool_name": "SendMessage",
+                              "tool_input": {"to": "peer", "message": "Done"}})
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": os.path.join(self.folder(), "config")}), \
+                mock.patch.object(self.sm, "ask", fake_ask), \
+                mock.patch.object(self.sm, "receiver_state", lambda to: "busy"), \
+                mock.patch.object(sys, "stdin", io.StringIO(payload)), contextlib.redirect_stdout(out):
+            try:
+                self.sm.main()
+            except SystemExit:  # guard_core.refuse prints its deny and exits
+                pass
+        printed = out.getvalue()
+        self.assertIn('"deny"', printed, "the wording refusal prints a deny; stdout %r" % printed[:300])
+        self.assertIn(reason, printed, "the deny carries the wording refusal's reason; stdout %r" % printed[:300])
+        self.assertLess(clock["seconds"], row,
+                        "the refusal prints when the busy call returns, at %r s, but the app cuts the hook at %r s"
+                        % (clock["seconds"], row))
 
     @POSIX_ONLY
     def test_a_plain_message_to_an_idle_receiver_costs_one_model_call_and_one_reader_child(self):
@@ -1344,6 +1525,60 @@ class CostTests(unittest.TestCase):
                 subprocess.run(argv, check=True)  # a known start, so the counter is live
         self.assertEqual(log.argvs, [argv], "group_members starts no child that children() counts; got %r" % log.argvs)
         self.assertEqual(members, [child.pid], "the one live member of the group it was given; got %r" % members)
+
+    def send_once(self, breakage):
+        """One plain send to a busy receiver, in this process, with the limits read broken as `breakage` says: "none" (the
+        repo's limits file), "import" (limits cannot be imported) or "json" (the limits file is not JSON). The judge calls
+        answer ok, so only the limits read can refuse. Returns (exit code, stdout, the exception the hook raised or None)."""
+        import contextlib
+        import io
+        folder = self.folder()
+        bad_file = os.path.join(folder, "limits.json")
+        with open(bad_file, "w", encoding="utf-8") as handle:
+            handle.write("{ not json")
+        payload = json.dumps({"session_id": "cost-send", "tool_name": "SendMessage",
+                              "tool_input": {"to": "peer", "message": "Done"}})
+
+        def ask_ok(answers, key, prompt, **kwargs):
+            answers[key] = ({"ok": True}, None)
+
+        patches = [mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": os.path.join(folder, "config")}),
+                   mock.patch.object(self.sm, "ask", ask_ok),
+                   mock.patch.object(self.sm, "receiver_state", lambda to: "busy"),
+                   mock.patch.object(sys, "stdin", io.StringIO(payload))]
+        if breakage == "import":
+            patches.append(mock.patch.dict(sys.modules, {"limits": None}))
+        elif breakage == "json":
+            patches.append(mock.patch.object(limits, "limits_path", lambda: bad_file))
+        out, code, error = io.StringIO(), None, None
+        with contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            stack.enter_context(contextlib.redirect_stdout(out))
+            try:
+                code = self.sm.main()
+            except SystemExit as done:  # guard_core.refuse prints its deny and exits
+                code = done.code
+            except Exception as exc:  # a crash is what this run reports, not an error of the case
+                error = exc
+        return code, out.getvalue(), error
+
+    def test_an_unreadable_limits_file_refuses_the_send_without_a_crash(self):
+        # Control: with the repo's limits the send is allowed. Then a limits.py that cannot be imported, and a limits.json that
+        # cannot be read: each refuses the send by the hook's deny line (exit 0) and neither crashes the hook.
+        code, printed, error = self.send_once("none")
+        self.assertEqual((code, printed, error), (0, "", None),
+                         "control: healthy limits allow the send; got code %r, stdout %r, error %r" % (code, printed, error))
+        for breakage in ("import", "json"):
+            with self.subTest(limits=breakage):
+                code, printed, error = self.send_once(breakage)
+                self.assertIsNone(error, "the hook crashed with %r when its limits were %s, so it did not refuse the send"
+                                  % (error, breakage))
+                self.assertEqual(code, 0, "the refusal exits %r, want 0" % (code,))
+                self.assertIn('"deny"', printed, "the send was not refused when its limits were %s; stdout %r"
+                              % (breakage, printed[:300]))
+                self.assertIn(self.sm.RULE, printed, "the refusal does not name rule %s; stdout %r"
+                              % (self.sm.RULE, printed[:300]))
 
 
 if __name__ == "__main__":

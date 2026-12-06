@@ -41,9 +41,9 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit 3a5e010e4bb1f4b61e61112400938cb86ecb5897
 
-Built from records commit 6c23e67c206dacb81f33e6b82b0904b60e8b52a7
+Built from records commit aab009dc9d86904abd5025b2e23e57cab02b9bde
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-14T00:12:37-06:00: `"Reopen 809. Fix: the Claude desktop app shows an "Allow Claude to start the session?" card on every mcp__ccd_session__start_session call, even in Bypass mode, because our guard hook lists that tool."` — store own-809-reopen-hook-card, step start-session-not-pretooluse
@@ -61,7 +61,7 @@ Built from records commit 6c23e67c206dacb81f33e6b82b0904b60e8b52a7
 - record, no date: Hooks share the transcript reader, ruling text: `` The Stop hooks read the transcript through one module, `lint/_transcript.py`. `` — hooks-share-the-transcript-reader, no step
 - record, 2026-10-13: One generated page lists every hook, judge, mod and skill, ruling text: `` `docs/catalog.md` lists every hook, judge, mod and skill. `` — hook-catalog-page, no step
 - record, no date: Catalog cells are never cut, ruling text: `` The cell cap in `docs/catalog.md` sits above the longest cell, so no cell is cut. `` — catalog-cells-never-cut, no step
-- record, 2026-10-21: The hook `if` field filters only the config watch, ruling text: `Owner, 2026-10-21.` — hook-if-filters, no step
+- record, 2026-10-21: The hook `if` field filters three hooks, by forms the probe proved, ruling text: `Owner, 2026-10-21.` — hook-if-filters, no step
 - record, no date: "Check now." — config-watch-fast-exit, no step
 - record, no date: "One shared module." — config-watch-fast-exit, no step
 - record, 2026-10-21: "A missing shared module." — config-watch-fast-exit, no step
@@ -70,7 +70,7 @@ Built from records commit 6c23e67c206dacb81f33e6b82b0904b60e8b52a7
 - record, no date: "The proof." — start-session-not-pretooluse, no step
 - record, no date: "The audit." — start-session-not-pretooluse, no step
 - record, no date: "The test." — start-session-not-pretooluse, no step
-- record, 2026-11-15: The start checks run in the started session, ruling text: `` Every session that starts from source `startup` gets one check at its own start. `` — start-checks-after-call, no step
+- record, 2026-11-15: The start checks run in the started session, ruling text: `Every started session runs two checks on itself.` — start-checks-after-call, no step
 - record, 2026-11-08: Checks share the clause parser, ruling text: `` The checks that read prose by sentence and clause use one module, `lint/_clause.py`. `` — checks-share-the-clause-parser, no step
 - record, 2026-10-07: Haiku prompt hooks, ruling text: `**Prompt hooks judge rules that no script can parse.** Each refuses the call when it finds a breach (owner ruling 2026-10-07).` — haiku-prompt-hooks, no step
 - record, 2026-10-12: The reply judge reads every reply and never refuses, ruling text: `` The Stop reply judge is `hooks/reply_judge.py`, a command hook (owner ruling 2026-10-12), because a prompt hook cannot exit on a field in code. `` — reply-judge-samples-never-refuses, no step
@@ -96,8 +96,9 @@ Built from records commit 6c23e67c206dacb81f33e6b82b0904b60e8b52a7
 - record, 2026-10-30: "Pages." — owner-feedback-inbox, no step
 - record, 2026-11-01: "Repos." — owner-feedback-inbox, no step
 - record, 2026-11-02: "Page filing." — owner-feedback-inbox, no step
-- record, 2026-11-11: "Repeats." — owner-feedback-inbox, no step
+- record, 2026-12-05: "Repeats." — owner-feedback-inbox, no step
 - record, 2026-11-02: "Closing an item." — owner-feedback-inbox, no step
+- record, no date: "The audit hold defers the block." — owner-feedback-inbox, no step
 - record, no date: "No silent loss." — owner-feedback-inbox, no step
 - record, no date: "Compaction." — owner-feedback-inbox, no step
 - record, 2026-10-14: decision-watch runs as a mod, on the app's own login, ruling text: `The decision watch runs as a mod on the app's own login, so an expired CLI login no longer silences it.` — decision-watch-mod-limits, no step

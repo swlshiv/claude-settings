@@ -1,0 +1,1 @@
+- hook-text-emit-no-caller: `emit` in hooks/hook_text.py has no production caller. The UTF-16 comment in `_size` has no source, but over-counting is safe. The count is against the outsider cap `hook-text-chars` (10,000 units). Decision outsider-fixed-numbers (only an outsider's or the owner's number may cut a run). Seen: 2026-12-02 x1

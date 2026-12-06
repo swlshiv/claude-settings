@@ -228,6 +228,13 @@ roster_start("brief-ids-in-roster: a lane start naming runner 10 in a handoff pa
              ROSTER_GRANT + "\n" + ROSTER_TASK + "Read the handoff at ~/.claude/handoffs/" + ROSTER_RUNNER + ".md",
              bad=ROSTER_RUNNER)
 
+# ---- Refused. A bare local id, `local_<uuid>`, is refused as a session id is. The check judges the id's own shape.
+BRIEF_LOCAL_ID = "local_3f9a2c71-5e04-4b8d-9c16-7a2e0d4b8f53"
+roster_send("brief-ids-in-roster: a Grant and Task message that names a bare local id is refused", "deny",
+            GRANT_TASK + "Runner 10 is " + BRIEF_LOCAL_ID + ".", bad=BRIEF_LOCAL_ID)
+roster_start("brief-ids-in-roster: a lane start that names a bare local id is refused", "deny",
+             ROSTER_GRANT + "\n" + ROSTER_TASK + "Runner 10 is " + BRIEF_LOCAL_ID + ".", bad=BRIEF_LOCAL_ID)
+
 # ---- Allowed. A quoted id is data and passes, and so does a message with no session id.
 roster_send("brief-ids-in-roster: the incident sentence with its ids in backticks is allowed", "allow",
             GRANT_TASK + roster_incident("`"))
@@ -250,6 +257,13 @@ roster_send("brief-ids-in-roster: a Lane brief that names a role and a slug, wit
             target=ROLE_OTHER, transcript=role_path("step-topic-lane"), env=ROLE_ENV)
 roster_start("brief-ids-in-roster: a lane start that names a role and a slug, with no id, is allowed", "allow",
              ROSTER_GRANT + "\n" + ROSTER_TASK + "Ask the batch runner 10 for the coordinator's ruling.")
+# A slug or a word that holds "local" is no local id, and neither is a cut-short `local_` string, so the brief passes.
+roster_send("brief-ids-in-roster: a Grant and Task message with local in its slug and words, and no local id, is allowed",
+            "allow", GRANT_TASK + "Task: step brief-local-id. Wake batch runner 10 for the local lane. Then local_cache_prune "
+            "is done, and local_6b1d0c2e-93a4 is cut short.")
+roster_start("brief-ids-in-roster: a lane start with local in its slug and words, and no local id, is allowed", "allow",
+             ROSTER_GRANT + "\n" + ROSTER_TASK + "Task: step brief-local-id. Wake batch runner 10 for the local lane. "
+             "Then local_cache_prune is done.")
 
 # ---- Read wider. A Grant or Lane brief line is read wherever it sits, after a markdown lead. A quote hides an id only when
 # it sits right before and right after it. An id matches in any case and ends before a dot, a dash or `.md`.

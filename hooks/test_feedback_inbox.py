@@ -208,6 +208,7 @@ Page note: hooks/local_time.py `--page-note`, a mode of the same file. A PostToo
 
 The expected strings are hardcoded here. The reader in this file follows the format above.
 """
+import contextlib
 import importlib.util
 import json
 import os
@@ -231,6 +232,9 @@ for _name in ("MAILBOX_REPO", "MAILBOX_CACHE"):
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
+import shared_names  # noqa: E402  the one home of the audit marker (EXPLORE_AUDIT_MARKER, hooks/shared_names.py)
+import limits  # noqa: E402  the one reader of hooks/limits.json (field_cap: the per-field rows)
+import ruling_home  # noqa: E402  the one home of a ruling's git reads (hooks/ruling_home.py)
 LT_PATH =os.environ.get("LOCAL_TIME_UNDER_TEST") or os.path.join(HERE, "local_time.py")
 GUARD_PATH = os.environ.get("FEEDBACK_GUARD_UNDER_TEST") or os.path.join(HERE, "feedback_guard.py")
 PRECOMPACT_PATH = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
@@ -408,11 +412,15 @@ def git(where, *args, env=None, stdin=None):
     return cp.stdout.decode("utf-8", "replace")
 
 
-def make_repo(name, tracked=(), untracked=(), extras=None, unreadable=False):
+SIDE_BRANCH = "side-homes"  # the branch `side` files are committed on; no fast ref names it
+
+
+def make_repo(name, tracked=(), untracked=(), extras=None, unreadable=False, side=()):
     """A git repo under this run's scratch folder. `tracked` files are committed on main, with
     the text "x"; `untracked` files are written and never added. `extras` (a string) is the
     repo's .claude/layout-extras.json, committed. `unreadable` writes a packed-refs file git cannot
-    parse: rev-parse still names the repo, and for-each-ref, the repo-wide ref listing, exits 128."""
+    parse: rev-parse still names the repo, and for-each-ref, the repo-wide ref listing, exits 128.
+    `side` files are committed on SIDE_BRANCH only: the branch the repo starts on does not hold them."""
     root = os.path.join(ROOT, "repos", name)
     os.makedirs(root)
     git(root, "init", "-q")
@@ -423,6 +431,13 @@ def make_repo(name, tracked=(), untracked=(), extras=None, unreadable=False):
     write_file(os.path.join(root, "README.md"), "fixture\n")
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "fixture")
+    if side:
+        git(root, "checkout", "-q", "-b", SIDE_BRANCH)
+        for rel in side:
+            write_file(os.path.join(root, *rel.split("/")), "x\n")
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "side homes")
+        git(root, "checkout", "-q", "-")
     for rel in untracked:
         write_file(os.path.join(root, *rel.split("/")), "x\n")
     if unreadable:
@@ -430,10 +445,10 @@ def make_repo(name, tracked=(), untracked=(), extras=None, unreadable=False):
     return root
 
 
-def lane_file(root, rel):
-    """Commits `rel` on a lane branch only, then checks main out again: a branch's tree holds the file,
-    main's work tree does not. Returns the file's absolute path."""
-    git(root, "checkout", "-q", "-b", "lane")
+def lane_file(root, rel, branch="lane"):
+    """Commits `rel` on `branch` (a lane branch by default) only, then checks main out again: a branch's tree
+    holds the file, main's work tree does not. Returns the file's absolute path."""
+    git(root, "checkout", "-q", "-b", branch)
     path = os.path.join(root, *rel.split("/"))
     write_file(path, "x\n")
     git(root, "add", "-A")
@@ -582,7 +597,7 @@ def block_reason(p):
     return None
 
 
-def stamp_of(header):
+def heading_time_of(header):
     return STAMP.search(header).group(0)
 
 
@@ -756,6 +771,25 @@ def case_guard_message_without_items_blocks_and_names_it():
           names_message(reason, "2026-10-13 10:09", text_b), reason)
     check("guard: the reason does not name the jotted first message",
           "2026-10-13 10:04" not in reason, reason)
+
+
+REMEDY_LEAD = "Send each page ruling to the page writer"
+
+
+def case_block_reason_remedy_first():
+    """A block reason opens with the remedy, which says where the items go, and lists the reasons after it. The move
+    cuts nothing: each message's reason and the end of the remedy are still there."""
+    cfg, sid = new_cfg(), "block-remedy-first"
+    write_inbox(cfg, sid, [(HOLD_HEADERS[0], HOLD_TEXTS[0], ()), (HOLD_HEADERS[1], HOLD_TEXTS[1], ())])
+    p = guard(cfg, sid)
+    expect_block("block remedy first", p)
+    reason = block_reason(p) or ""
+    remedy_at, first_reason_at = reason.find(REMEDY_LEAD), reason.find("the message at ")
+    check("block remedy first: the reason carries the remedy", remedy_at >= 0, reason)
+    check("block remedy first: the remedy comes before the first reason", 0 <= remedy_at < first_reason_at, reason)
+    check("block remedy first: the remedy keeps its last clause", "put open standing ids in the handoff" in reason,
+          reason)
+    hold_names_each_message("block remedy first", reason, cfg, sid)
 
 
 BAD_ITEMS = (
@@ -983,7 +1017,7 @@ def case_guard_task_home_from_the_todo_kind():
                   homed(cfg, "t-todo", ("- fb-8 [task] -> docs/todo.md",
                                         "- fb-9 [ruling] -> docs/decisions/r.md"), cwd=repo))
     kept = make_repo("q_max", tracked=("specs/todo.md",))
-    git(kept, "remote", "add", "origin", "https://github.com/shivinate7/q_max.git")
+    git(kept, "remote", "add", "origin", "https://github.com/swlshiv/q_max.git")
     cfg = new_cfg()
     expect_silent("homes: a task homed to the todo path legacy-repos keeps for its repo passes",
                   homed(cfg, "t-kept", ("- fb-8 [task] -> specs/todo.md",), cwd=kept))
@@ -1143,12 +1177,16 @@ def said_rec(text):
     return {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
 
 
-def used_rec(name, tool_input, tool_id=None):
-    """An assistant record with one tool_use of `name`. `tool_id` is set only when a result must pair with it."""
+def used_rec(name, tool_input, tool_id=None, at=None):
+    """An assistant record with one tool_use of `name`. `tool_id` is set only when a result must pair with it. `at`, a
+    transcript timestamp, is set only when a case reads the record's time (the audit hold reads a spawn's time)."""
     block = {"type": "tool_use", "name": name, "input": tool_input}
     if tool_id is not None:
         block["id"] = tool_id
-    return {"type": "assistant", "message": {"content": [block]}}
+    rec = {"type": "assistant", "message": {"content": [block]}}
+    if at is not None:
+        rec["timestamp"] = at
+    return rec
 
 
 def send_rec(message):
@@ -1189,6 +1227,14 @@ def expect_repo_unsent(name, p, item_id, slug):
     """A block with no proof of the send: the reason names the item id and the repo's slug."""
     reason = expect_unproved(name, p, item_id)
     check("%s: names %s" % (name, slug), slug in reason, reason)
+
+
+def expect_paused_ignored(name, p, item_id):
+    """A block that names the item id and `paused`, so the reason says the field was ignored. The wording is not pinned."""
+    reason = block_reason(p) or ""
+    check(name + ": blocks", p.code == 0 and block_reason(p) is not None, p.desc())
+    check("%s: names %s" % (name, item_id), item_id in reason, reason)
+    check("%s: the reason names paused" % name, "paused" in reason.lower(), reason)
 
 
 def expect_stand_down(name, p, word, prefix=PAGE_FAIL_OPEN):
@@ -2420,6 +2466,91 @@ def case_repo_home_in_backticks_or_with_a_comma_is_not_malformed():
                       p)
 
 
+def case_repo_paused_by_owner_ruling_passes():
+    """A repo item whose home is followed by `paused: owner <date> <time> <zone>, "<ruling>"` is held, so no send
+    is demanded. The comma after `owner` is optional, and the date and the time, with the zone after the time,
+    come in either order."""
+    for label, pause in (
+            ("date, then time", 'owner 2026-11-25 11:08 CST, "approved"'),
+            ("comma, then time, then date", 'owner, 11:08 CST 2026-11-25, "approved"'),
+            ("comma, then date, then time", 'owner, 2026-11-25 11:08 CST, "approved"'),
+            ("time, then date, no comma", 'owner 11:08 CST 2026-11-25, "approved"')):
+        p = page_run(new_cfg(), "repo-paused-ok", [("rename", (REPO_ITEM + " paused: " + pause,))],
+                     [owner_rec("rename"), said_rec("Noted.")])
+        expect_silent("repo paused: a valid owner pause (%s) holds the item, with no send" % label, p)
+
+
+def case_repo_paused_empty_or_malformed_blocks():
+    """A `paused:` field that is present but is not the accepted form is ignored: the item still blocks, and
+    the reason names `paused`, so the reader sees the pause was ignored. The reason prints no pause form, so it
+    never tells the reader to write `paused: owner` (rule git-remedy-never-names-target). The forms: a bare field, a
+    field with a trailing space, an empty quote, a person other than owner, an unparsable date, no zone, no date and
+    no quote, and the field placed before the home's `->`."""
+    for label, item in (
+            ("a bare field", REPO_ITEM + " paused:"),
+            ("a trailing space", REPO_ITEM + " paused: "),
+            ("an empty quote", REPO_ITEM + ' paused: owner 2026-11-25 11:08 CST, ""'),
+            ("coordinator in place of owner", REPO_ITEM + ' paused: coordinator 2026-11-25 11:08 CST, "approved"'),
+            ("a bad date", REPO_ITEM + ' paused: owner 2026-13-40 11:08 CST, "approved"'),
+            ("no zone", REPO_ITEM + ' paused: owner 2026-11-25 11:08, "approved"'),
+            ("no date and no quote", REPO_ITEM + " paused: owner approved"),
+            ("the field before the arrow",
+             '- fb-0958-21 [repo] paused: owner 2026-11-25 11:08 CST, "approved" -> repo:acme/widgets')):
+        p = page_run(new_cfg(), "repo-paused-bad", [("rename", (item,))],
+                     [owner_rec("rename"), said_rec("Noted.")])
+        expect_paused_ignored("repo paused: a malformed pause (%s) still blocks" % label, p, "fb-0958-21")
+        check("repo paused: a malformed pause (%s) prints no pause form in the reason" % label,
+              "paused: owner" not in (block_reason(p) or "").lower(), block_reason(p))
+
+
+def case_repo_paused_blank_ruling_with_a_later_quote_blocks():
+    """A `paused:` ruling made of blanks is no ruling, even when a later quote on the same item closes it. The
+    ruling's non-blank check must not count a quote mark, so a ruling of three quote marks and a blank quote
+    followed by a quoted word both still block."""
+    for label, item in (
+            ("three quotes", REPO_ITEM + ' paused: owner 2026-11-25 11:08 CST, """'),
+            ("a blank quote, then a quoted word",
+             REPO_ITEM + ' paused: owner 2026-11-25 11:08 CST, "" (see "approved")')):
+        p = page_run(new_cfg(), "repo-paused-blank-quote", [("rename", (item,))],
+                     [owner_rec("rename"), said_rec("Noted.")])
+        expect_repo_unsent("repo paused: a blank ruling (%s) still blocks" % label, p, "fb-0958-21", REPO_SLUG)
+
+
+def case_repo_paused_zone_out_of_range_blocks():
+    """An offset zone past 14 hours or past 59 minutes is no zone, so a pause that carries one is no pause: the item
+    still blocks. The zone's hours run to 14 and its minutes to 59 (`_PAUSE_ZONE`)."""
+    for zone in ("+25:99", "+15:00", "+05:60"):
+        item = REPO_ITEM + ' paused: owner 2026-11-25 11:08 %s, "approved"' % zone
+        p = page_run(new_cfg(), "repo-paused-zone-bad", [("rename", (item,))],
+                     [owner_rec("rename"), said_rec("Noted.")])
+        expect_repo_unsent("repo paused: a zone %s out of range still blocks" % zone, p, "fb-0958-21", REPO_SLUG)
+
+
+def case_repo_paused_half_hour_zone_passes():
+    """The zone +05:30 is in range, so a valid owner pause that carries it holds the item, with no send."""
+    item = REPO_ITEM + ' paused: owner 2026-11-25 11:08 +05:30, "approved"'
+    p = page_run(new_cfg(), "repo-paused-half-hour", [("rename", (item,))],
+                 [owner_rec("rename"), said_rec("Noted.")])
+    expect_silent("repo paused: a valid owner pause with zone +05:30 holds the item, with no send", p)
+
+
+def case_repo_without_a_paused_field_still_blocks():
+    """The control for the paused cases: a repo item with no `paused:` field and no send still blocks."""
+    p = page_run(new_cfg(), "repo-no-paused", [("rename", (REPO_ITEM,))],
+                 [owner_rec("rename"), said_rec("Noted.")])
+    expect_repo_unsent("repo: no paused field, no send, still blocks", p, "fb-0958-21", REPO_SLUG)
+
+
+def case_repo_malformed_home_with_a_valid_pause_keeps_the_home_reason():
+    """A well-formed pause does not rescue a malformed home: the reason is the malformed-home reason."""
+    item = '- fb-0958-23 [repo] -> repo:acme paused: owner 2026-11-25 11:08 CST, "approved"'
+    p = page_run(new_cfg(), "repo-bad-home-paused", [("rename", (item,))],
+                 [owner_rec("rename"), said_rec("Noted.")])
+    reason = expect_unproved("repo: a malformed home with a valid pause", p, "fb-0958-23")
+    check("repo: a malformed home with a valid pause gives the malformed-home reason",
+          "malformed" in reason.lower(), reason)
+
+
 def case_repo_only_stand_down_names_repo_sends_not_page():
     """A repo-only stand-down says repo sends, and never page sends."""
     cfg, sid = new_cfg(), "repo-only-standdown"
@@ -2503,6 +2634,16 @@ def step_repo(debts=True):
     return shared_repo(key, build)
 
 
+def ledger_repo():
+    """A repo whose one file sits on the Sim Manager's ledger branch only. A ledger ref is no home, so a
+    home that names the file must refuse."""
+    def build():
+        root = make_repo("ledger-homes", tracked=("decisions/a-ruling.md",))
+        lane_file(root, "decisions/ledger-only.md", branch="ledger/sim-manager")
+        return root
+    return shared_repo("ledger-homes", build)
+
+
 def names_number(reason, n):
     """True when n is in reason as a whole number: 143 is not 1430, and not the 143 of case-143."""
     return re.search(r"(?<![A-Za-z0-9-])%s(?![A-Za-z0-9-])" % re.escape(n), reason) is not None
@@ -2518,7 +2659,7 @@ def expect_numbers_named(name, p, numbers):
 def expect_grant_block(name, p, text):
     reason = block_reason(p) or ""
     check(name + ": blocks", p.code == 0 and block_reason(p) is not None, p.desc())
-    check(name + ": names the message", names_message(reason, stamp_of(BLOCK_HEADER), text), reason)
+    check(name + ": names the message", names_message(reason, heading_time_of(BLOCK_HEADER), text), reason)
 
 
 # Chat picks: F46 and F43. A pick is a chat answer to a waiting-page item, so the owner's pick needs a send.
@@ -2805,9 +2946,31 @@ def case_closed_note_without_a_home_blocks():
         expect_block("close home: %r blocks" % item, p, named=("fb-0958-4",))
 
 
+# A refusal's clauses are cut at a sentence stop, a semicolon, a colon or a line end. A clause that names the ledger
+# is the one a reader takes as the rule for the ledger.
+LEDGER_CLAUSE_END = re.compile(r"[.;:!]\s|\n")
+LEDGER_SENDS = re.compile(r"\b(push|pushed|commit|put|write|save|copy|move)\b", re.IGNORECASE)
+
+
+def ledger_clauses(reason):
+    return [c for c in LEDGER_CLAUSE_END.split(reason) if "ledger" in c.lower()]
+
+
+def says_ledger_sheet_is_no_home(reason):
+    """True when a clause that names the ledger also says it is no home."""
+    return any(re.search(r"\b(not|no|never)\b|n't\b", c, re.IGNORECASE) and re.search(r"\bhomes?\b", c, re.IGNORECASE)
+               for c in ledger_clauses(reason))
+
+
+def sends_a_note_to_ledger(reason):
+    """True when the reason names `push-ledger`, or a clause that names the ledger tells the reader to put content
+    there."""
+    return "push-ledger" in reason or any(LEDGER_SENDS.search(c) for c in ledger_clauses(reason))
+
+
 def case_closed_note_with_a_home_passes():
     """A closed note with a tracked file, a step on a lane branch, or a page passes. So do a closed question
-    and an open note. Each passes today too."""
+    and an open note. A file that exists only on the ledger branch is no home: a closed note homed to it blocks."""
     p = homed(new_cfg(), "close-file", ("- fb-0958-4 [note] -> decisions/a-ruling.md [closed]",))
     expect_silent("close home: a closed note homed to a tracked file passes", p)
     p = homed(new_cfg(), "close-step", ("- fb-0958-4 [note] -> step:%s [closed]" % STEP_SLUG,), cwd=step_repo())
@@ -2820,6 +2983,17 @@ def case_closed_note_with_a_home_passes():
     expect_silent("close home: a closed question homed to answered stays green", p)
     p = homed(new_cfg(), "open-note", ("- fb-0958-4 [note] -> noted",))
     expect_silent("close home: an open note homed to noted stays green", p)
+    p = homed(new_cfg(), "close-ledger", ("- fb-0958-4 [note] -> decisions/ledger-only.md [closed]",),
+              cwd=ledger_repo())
+    expect_block("close home: a closed note homed to a file only on a ledger branch blocks", p,
+                 named=("fb-0958-4",))
+    reason = block_reason(p) or ""
+    check("close home: the ledger refusal says a ledger sheet is not a home",
+          says_ledger_sheet_is_no_home(reason), reason)
+    check("close home: the ledger refusal still names the homes that are: a tracked file, a step, a page",
+          all(word in reason.lower() for word in ("tracked", "step", "page")), reason)
+    check("close home: the ledger refusal names no ledger write as its remedy",
+          not sends_a_note_to_ledger(reason), reason)
 
 
 # Task homes: a task may name a step, as a closed note may. A ruling may not: steps hold tasks, not rulings.
@@ -3102,7 +3276,7 @@ def case_long_or_bulleted_message_is_a_burst():
         expect_block("burst %s: blocks" % sid, p)
         block = read_blocks(read_file(inbox_of(cfg, sid)))[0]
         check("burst %s: the reason names the message" % sid,
-              names_message(block_reason(p) or "", stamp_of(block["header"]), text), block_reason(p))
+              names_message(block_reason(p) or "", heading_time_of(block["header"]), text), block_reason(p))
 
 
 def case_burst_jotted_passes():
@@ -3162,6 +3336,269 @@ def case_run_folder_sweep_removes_old_siblings_keeps_new():
     check("sweep: an old sibling run folder goes", not os.path.exists(old), old)
     check("sweep: a new sibling run folder stays", os.path.isdir(new), new)
     check("sweep: this run's own folder is made", os.path.isdir(own), own)
+
+
+# --------------------------------------------------------------------------- audit hold cases
+# The audit hold (decision precompact-handoff, item 16): while an Audit: agent runs, the audit flag reads `sent` and
+# reread_check.audit_held reads "held". The inbox Stop check then defers its reasons. They go out as a systemMessage with
+# no block, and the burst set stays in the turns file, so the first Stop after the hold opens raises it again. Every case
+# runs on a synthetic clock (LOCAL_TIME_NOW).
+
+HOLD_NOW = "2026-12-01T17:16:00+00:00"  # the Stop's clock in every hold case: 11:16 CST
+HOLD_SPAWN = "2026-12-01T17:10:00.000Z"  # the Audit: spawn, six minutes before HOLD_NOW: inside the 20-minute hold cap
+HOLD_AT = ("2026-12-01T17:14:00+00:00", "2026-12-01T17:15:00+00:00")  # the capture clock of each burst message
+HOLD_HEADERS = ("2026-12-01 11:14 CST (UTC-06:00)", "2026-12-01 11:15 CST (UTC-06:00)")
+HOLD_TEXTS = ("the audit hold should not block the inbox", "defer the inbox items while the audit runs")
+HOLD_TU = "hold-audit-1"  # the Audit: spawn's tool_use id
+HOLD_REPLY = "MISSING\n- `#40001` open PR with no line in the handoff\nDONE\n- `#40002` merged\n"
+HOLD_READ_SOURCE = r"""import json, sys
+sys.path.insert(0, sys.argv[1])
+import reread_check
+payload = json.loads(sys.stdin.read())
+if sys.argv[2] == "held":
+    print(reread_check.audit_held(payload)[0])
+else:
+    print(reread_check.audit_state(payload["transcript_path"])[0])
+"""
+
+
+def hold_read_probe():
+    """The child that prints reread_check's reading of the session: `held` (audit_held) or `state` (audit_state)."""
+    path = os.path.join(ROOT, "hold_read.py")
+    if not os.path.exists(path):
+        write_file(path, HOLD_READ_SOURCE)
+    return path
+
+
+def hold_read(cfg, sid, transcript, mode):
+    """reread_check's reading of the fixture: "held" for the hold, "state" for the transcript's audit state. A child
+    that crashes reads as its own text, which no case accepts. A "held" call expects a held fixture, where audit_held
+    writes nothing."""
+    p = run(hold_read_probe(), payload({"session_id": sid, "transcript_path": transcript}), cfg,
+            args=(HERE, mode), extra_env={"LOCAL_TIME_NOW": HOLD_NOW})
+    return p.out.strip() if p.code == 0 else "crashed: " + p.desc()
+
+
+def hold_spawn_rec():
+    """The session's Audit: spawn, with no result yet: a running agent. Its brief's first line carries the marker."""
+    brief = "%s compare the handoff with this session's transcript.\nName each MISSING and DONE item." % (
+        shared_names.EXPLORE_AUDIT_MARKER)
+    return used_rec("Agent", {"prompt": brief}, tool_id=HOLD_TU, at=HOLD_SPAWN)
+
+
+def hold_flag_of(cfg, sid):
+    """The audit flag, where precompact_handoff.audit_flag_path keeps it under the config folder."""
+    return os.path.join(cfg, "state", "handoff", sid + ".audit")
+
+
+def hold_transcript(cfg, sid, flag, results=()):
+    """The session's transcript: the running Audit: spawn, then `results`. `flag` is the audit flag's text, or None for
+    no flag file. Returns the transcript's path."""
+    write_transcript(cfg, sid, [hold_spawn_rec()] + list(results))
+    if flag is not None:
+        write_file(hold_flag_of(cfg, sid), flag)
+    return transcript_of(cfg, sid)
+
+
+def hold_burst(cfg, sid):
+    """Two messages, each captured at its own minute, with no items: a burst that needs items."""
+    for text, at in zip(HOLD_TEXTS, HOLD_AT):
+        p = capture(cfg, sid, text, extra_env={"LOCAL_TIME_NOW": at})
+        check("hold: message captured: %r" % text[:20], ran_central(p), p.desc())
+
+
+def hold_stop(cfg, sid, transcript, extra_env=None, cwd=None):
+    """One Stop with the guard's clock at HOLD_NOW and the session's transcript in the payload. `cwd` is the session's
+    folder: the fixture repo unless a case names one."""
+    return guard(cfg, sid, cwd=cwd, transcript=transcript, extra_env=dict(extra_env or {}, LOCAL_TIME_NOW=HOLD_NOW))
+
+
+def hold_opens(cfg, sid, transcript):
+    """One Stop, and the count of its opens of the transcript made from reread_check.py (the probe's FG_OPEN_LOG). The
+    other Stop checks read the same transcript, so a count of every open would not isolate the hold."""
+    log = os.path.join(os.path.dirname(cfg), "hold-opens-%s.log" % sid)
+    p = hold_stop(cfg, sid, transcript, extra_env={"FG_OPEN_LOG": log,
+                                                    "FG_OPEN_NAME": os.path.basename(transcript)})
+    return p, len(read_or_empty(log).splitlines())
+
+
+def hold_names_each_message(name, sysmsg, cfg, sid):
+    """Each message of the inbox is named in `sysmsg`, by its stamp or by the start of its text."""
+    for block in read_blocks(read_or_empty(inbox_of(cfg, sid))):
+        heading_time = heading_time_of(block["header"])
+        check("%s: names the message at %s" % (name, heading_time),
+              names_message(sysmsg, heading_time, block["text"] or ""), sysmsg)
+
+
+def case_held_hold_defers_a_burst_with_no_items():
+    """While the audit hold reads held, a burst with no items gives no block. Its reasons go out in a systemMessage
+    that says the hold defers them, so the agent still hears them."""
+    cfg, sid = new_cfg(), "hold-defer"
+    transcript = hold_transcript(cfg, sid, "sent")
+    hold_burst(cfg, sid)
+    reading = hold_read(cfg, sid, transcript, "held")
+    check("hold defer: the fixture reads held", reading == "held", "audit_held reads %r" % reading)
+    p = hold_stop(cfg, sid, transcript)
+    check("hold defer: the Stop exits 0", p.code == 0, p.desc())
+    obj = guard_json(p)
+    check("hold defer: no decision block while the hold reads held", not is_block(obj), p.desc())
+    sysmsg = str((obj or {}).get("systemMessage") or "")
+    check("hold defer: the systemMessage says the hold defers the reasons", "defer" in sysmsg.lower(), p.desc())
+    hold_names_each_message("hold defer", sysmsg, cfg, sid)
+
+
+HOLD_LIST_BLOCKS = 45  # no-item messages in one hold: their reasons run past 10,000 characters
+
+
+def hold_list_heading_time(i):
+    """A distinct Central heading time for each message of the long hold list, all before HOLD_NOW."""
+    return "2026-12-01 %02d:%02d CST (UTC-06:00)" % (10 + i // 60, i % 60)
+
+
+def hold_defer_lead():
+    """The text that HOLD_DEFER opens with, before its reasons. It is read from feedback_guard.py, the one home. None
+    when that module cannot load."""
+    try:
+        spec = importlib.util.spec_from_file_location("feedback_guard_for_inbox", GUARD_PATH)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.HOLD_DEFER.split("%s")[0]
+    except Exception:
+        return None
+
+
+def case_hold_defer_first():
+    """While the audit hold reads held, the systemMessage opens with the hold's line. A fail-open note that the same
+    Stop already carries (a ruling item whose repo is outside git) comes after that line, not before it."""
+    cfg, sid = new_cfg(), "hold-defer-first"
+    write_inbox(cfg, sid, [(HOLD_HEADERS[0], "a ruling with its home", ("- fb-1201-1 [ruling] -> decisions/a.md",)),
+                           (HOLD_HEADERS[1], HOLD_TEXTS[1], ())])
+    transcript = hold_transcript(cfg, sid, "sent")
+    reading = hold_read(cfg, sid, transcript, "held")
+    check("hold defer first: the fixture reads held", reading == "held", "audit_held reads %r" % reading)
+    p = hold_stop(cfg, sid, transcript, cwd=cfg)
+    obj = guard_json(p)
+    check("hold defer first: no decision block while the hold reads held", not is_block(obj), p.desc())
+    sysmsg = str((obj or {}).get("systemMessage") or "")
+    check("hold defer first: the fixture carries the fail-open note", FAIL_OPEN in sysmsg, p.desc())
+    lead = hold_defer_lead()
+    check("hold defer first: the hold's line is read from feedback_guard.py", bool(lead), p.desc())
+    check("hold defer first: the systemMessage opens with the hold's line, not the note",
+          bool(lead) and sysmsg.startswith(lead), sysmsg[:300])
+
+
+def case_hold_list_uncut():
+    """While the audit hold reads held, a long hold list is not cut. Every message in it is named, the last one too, and
+    the list runs past 10,000 characters. The row that would cut a systemMessage is unverified and not enforced."""
+    cfg, sid = new_cfg(), "hold-list-uncut"
+    write_inbox(cfg, sid, [(hold_list_heading_time(i), "message %d: no items jotted, and the audit hold defers it" % i, ())
+                           for i in range(HOLD_LIST_BLOCKS)])
+    transcript = hold_transcript(cfg, sid, "sent")
+    reading = hold_read(cfg, sid, transcript, "held")
+    check("hold list uncut: the fixture reads held", reading == "held", "audit_held reads %r" % reading)
+    p = hold_stop(cfg, sid, transcript)
+    obj = guard_json(p)
+    check("hold list uncut: no decision block while the hold reads held", not is_block(obj), p.desc())
+    sysmsg = str((obj or {}).get("systemMessage") or "")
+    check("hold list uncut: the systemMessage runs past 10,000 characters, so a cut at 10,000 would show",
+          len(sysmsg) > 10000, "%d characters" % len(sysmsg))
+    check("hold list uncut: the systemMessage row is not enforced", limits.field_cap("systemMessage") is None,
+          "field_cap reads %r" % (limits.field_cap("systemMessage"),))
+    hold_names_each_message("hold list uncut", sysmsg, cfg, sid)
+
+
+def case_hold_opened_by_report_blocks_the_burst_again():
+    """GREEN control: the held Stop keeps the burst set in the turns file. At the first Stop after the agent reports,
+    the hold opens and the burst blocks again."""
+    cfg, sid = new_cfg(), "hold-report"
+    transcript = hold_transcript(cfg, sid, "sent")
+    hold_burst(cfg, sid)
+    held = hold_stop(cfg, sid, transcript)
+    check("hold report: the held Stop exits 0", held.code == 0, held.desc())
+    state = turns_state(cfg, sid) or {}
+    check("hold report: the turns file keeps both burst messages through the held Stop",
+          {0, 1} <= set(state.get("burst", [])), state)
+    write_transcript(cfg, sid, [hold_spawn_rec(), result_rec(tool_id=HOLD_TU, content=HOLD_REPLY)])
+    reading = hold_read(cfg, sid, transcript, "state")
+    check("hold report: the transcript reads as reported", reading == "reported", "audit_state reads %r" % reading)
+    p = hold_stop(cfg, sid, transcript)
+    expect_block("hold report: the first Stop after the report blocks the burst", p)
+    hold_names_each_message("hold report", block_reason(p) or "", cfg, sid)
+
+
+def case_hold_opened_by_cleared_flag_blocks_the_burst_again():
+    """GREEN control: the audit flag is gone at the next Stop, so the hold has opened, and the burst blocks."""
+    cfg, sid = new_cfg(), "hold-cleared"
+    transcript = hold_transcript(cfg, sid, "sent")
+    hold_burst(cfg, sid)
+    held = hold_stop(cfg, sid, transcript)
+    check("hold cleared: the held Stop exits 0", held.code == 0, held.desc())
+    if os.path.exists(hold_flag_of(cfg, sid)):
+        os.remove(hold_flag_of(cfg, sid))
+    p = hold_stop(cfg, sid, transcript)
+    expect_block("hold cleared: the first Stop with no audit flag blocks the burst", p)
+    hold_names_each_message("hold cleared", block_reason(p) or "", cfg, sid)
+
+
+def case_denied_audit_spawn_owes_the_audit_and_blocks():
+    """GREEN control: a denied Audit: spawn owes the audit, which is not a hold. The burst blocks at once."""
+    cfg, sid = new_cfg(), "hold-denied"
+    denied = result_rec(tool_id=HOLD_TU, content="Agent could not start.", is_error=True)
+    transcript = hold_transcript(cfg, sid, "sent", results=(denied,))
+    hold_burst(cfg, sid)
+    reading = hold_read(cfg, sid, transcript, "state")
+    check("hold denied: the transcript reads as denied", reading == "denied", "audit_state reads %r" % reading)
+    p = hold_stop(cfg, sid, transcript)
+    expect_block("hold denied: a denied Audit: spawn owes the audit, so the burst blocks", p)
+    hold_names_each_message("hold denied", block_reason(p) or "", cfg, sid)
+
+
+def case_owed_or_no_audit_flag_still_blocks_the_burst():
+    """GREEN control: an owed audit flag ("1", as PostCompact writes it) and no audit flag at all both leave the burst
+    blocking. Neither is a hold."""
+    for sid, flag, label in (("hold-owed", "1", "owed flag"), ("hold-no-flag", None, "no flag")):
+        cfg = new_cfg()
+        transcript = hold_transcript(cfg, sid, flag)
+        hold_burst(cfg, sid)
+        p = hold_stop(cfg, sid, transcript)
+        expect_block("hold %s: the burst blocks" % label, p)
+        hold_names_each_message("hold %s" % label, block_reason(p) or "", cfg, sid)
+
+
+def case_held_stop_with_every_message_jotted_prints_nothing():
+    """GREEN, empty state: a held Stop with nothing to defer (every message has its items) prints nothing. A deferral
+    line on every held Stop would fail here."""
+    cfg, sid = new_cfg(), "hold-empty"
+    transcript = hold_transcript(cfg, sid, "sent")
+    write_file(inbox_of(cfg, sid), render_block(HOLD_TEXTS[0], header=HOLD_HEADERS[0], items=(ITEM_LINE,))
+               + render_block(HOLD_TEXTS[1], header=HOLD_HEADERS[1], items=(ITEM_LINE_2,)))
+    reading = hold_read(cfg, sid, transcript, "held")
+    check("hold empty: the fixture reads held", reading == "held", "audit_held reads %r" % reading)
+    expect_silent("hold empty: a held Stop with every message jotted prints nothing",
+                  hold_stop(cfg, sid, transcript))
+
+
+def case_stop_with_no_held_audit_reads_no_transcript_for_the_hold():
+    """Cost pin: a Stop with no audit flag, or an owed one, opens the transcript for the hold 0 times. The hold costs
+    one flag read there, so these Stops stay cheap."""
+    for sid, flag, label in (("hold-cost-none", None, "no flag"), ("hold-cost-owed", "1", "owed flag")):
+        cfg = new_cfg()
+        transcript = hold_transcript(cfg, sid, flag)
+        hold_burst(cfg, sid)
+        p, opens = hold_opens(cfg, sid, transcript)
+        check("hold cost, %s: the Stop exits 0" % label, p.code == 0, p.desc())
+        check("hold cost, %s: the hold opens the transcript 0 times" % label, opens == 0, "%d opens" % opens)
+
+
+def case_held_stop_reads_the_transcript_for_the_hold_once():
+    """Cost control: a held Stop opens the transcript for the hold exactly once, the one read the hold costs. A Stop
+    that skips that read counts 0 and fails here."""
+    cfg, sid = new_cfg(), "hold-cost-held"
+    transcript = hold_transcript(cfg, sid, "sent")
+    hold_burst(cfg, sid)
+    p, opens = hold_opens(cfg, sid, transcript)
+    check("hold cost control: the held Stop exits 0", p.code == 0, p.desc())
+    check("hold cost control: a held Stop opens the transcript for the hold once", opens == 1, "%d opens" % opens)
 
 
 # --------------------------------------------------------------------------- agent hand-back cases
@@ -3676,6 +4113,13 @@ PROBE_SOURCE = r"""import json, os, re, runpy, subprocess, sys
 sys.path.insert(0, sys.argv[1])
 import decision_watch
 
+# FG_CLOCK, when set, is a synthetic clock: time.monotonic reads it, and it moves FG_CLOCK_STEP s at each child start.
+CLOCK = None
+if os.environ.get("FG_CLOCK"):
+    import time as real_time
+    CLOCK = [float(os.environ["FG_CLOCK"])]
+    real_time.monotonic = lambda: CLOCK[0]
+
 
 # FG_STUB_PICK is a JSON list of [item id, phrase]. The answer names, for each pair, the first candidate line of
 # the prompt whose text holds the phrase, so a case names a candidate by its words, not by its ref.
@@ -3692,10 +4136,12 @@ def pick(prompt):
 
 
 def stub(prompt, model=decision_watch.MODEL, timeout=decision_watch.MODEL_TIMEOUT, shape=None,
-         effort="xhigh"):
+         effort="xhigh", **rest):
+    entry = {"prompt": prompt, "model": model, "timeout": timeout, "effort": effort}
+    if CLOCK is not None:
+        entry["now"] = CLOCK[0]  # the clock at the call: the time spent before it is this minus the start
     with open(os.environ["FG_STUB_LOG"], "a", encoding="utf-8") as f:
-        f.write(json.dumps({"prompt": prompt, "model": model, "timeout": timeout,
-                            "effort": effort}) + "\n")
+        f.write(json.dumps(entry) + "\n")
     if os.environ.get("FG_STUB_DROP"):
         path, prefix = json.loads(os.environ["FG_STUB_DROP"])
         with open(path, encoding="utf-8") as f:
@@ -3716,11 +4162,40 @@ class CountingPopen(subprocess.Popen):
         if log and argv and argv[0].replace("\\", "/").rsplit("/", 1)[-1].lower() in ("git", "git.exe"):
             with open(log, "a", encoding="utf-8") as f:
                 f.write(" ".join(argv) + "\n")
+        if CLOCK is not None:
+            CLOCK[0] += float(os.environ.get("FG_CLOCK_STEP") or 0)
         super().__init__(args, *rest, **kwargs)
 
 
 subprocess.Popen = CountingPopen
 decision_watch.invoke_model = stub
+
+
+# FG_OPEN_LOG names a file. Each open of the file named FG_OPEN_NAME, made from a reread_check.py frame, appends its
+# path to it. The audit hold's transcript read is counted apart from the reads the other Stop checks make.
+if os.environ.get("FG_OPEN_LOG"):
+    import builtins
+    real_open = builtins.open
+
+
+    def from_reread_check():
+        frame = sys._getframe()
+        while frame is not None:
+            if os.path.basename(frame.f_code.co_filename) == "reread_check.py":
+                return True
+            frame = frame.f_back
+        return False
+
+
+    def counting_open(file, *args, **kwargs):
+        name = os.environ.get("FG_OPEN_NAME", "")
+        if name and os.path.basename(str(file)) == name and from_reread_check():
+            with real_open(os.environ["FG_OPEN_LOG"], "a", encoding="utf-8") as log:
+                log.write(str(file) + "\n")
+        return real_open(file, *args, **kwargs)
+
+
+    builtins.open = counting_open
 sys.argv = [sys.argv[2]] + sys.argv[3:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 """
@@ -5257,7 +5732,41 @@ def case_fixture_git_has_no_wall_clock_bound():
     check(name + ": no call times out", not timed_out, "; ".join(timed_out))
 
 
+def case_repeat_check_waits_the_time_left_of_its_row():
+    """The repeat check is fail-soft: a timeout leaves a note that repeats are not checked, and its items count as judged.
+    It waits the command-hook-timeout row less its margin row judge-margin-repeat-check less the time spent (ruling 86e,
+    pick 92b). Two Stops on a synthetic clock, the second with 10 s more spent before its call, show the limit falls by that
+    difference; that check reads no margin row. The margin row then gives the exact limit at no time spent."""
+    runs = {}
+    for label, step in (("fast", 0), ("slow", 10)):
+        sid = "repeat-clock-" + label
+        root = repeat_repo(sid, step=True, debt=True)
+        cfg = new_cfg()
+        capture(cfg, sid, MSG_ONE, cwd=root)
+        add_item(cfg, sid, ITEM_LINE)
+        _, runs[label] = stop(cfg, sid, root, answer=repeat_answer(ITEM_ID),
+                              extra_env={"FG_CLOCK": "1000", "FG_CLOCK_STEP": str(step)})
+    fast, slow = runs["fast"], runs["slow"]
+    one_each = len(fast) == 1 and len(slow) == 1
+    check("repeat check, clock: one model call per Stop", one_each, (fast, slow))
+    if not one_each:
+        return
+    spent_fast, spent_slow = fast[0]["now"] - 1000.0, slow[0]["now"] - 1000.0
+    moved = spent_slow > spent_fast
+    check("repeat check, clock: the second Stop spends time before its call", moved, (spent_fast, spent_slow))
+    falls = fast[0]["timeout"] - slow[0]["timeout"] == spent_slow - spent_fast
+    check("repeat check: the limit falls by the time spent, so it is not a fixed limit", falls,
+          "%r s after %r s spent, %r s after %r s spent" % (fast[0]["timeout"], spent_fast, slow[0]["timeout"], spent_slow))
+    if not (moved and falls):
+        return
+    margin = limits.limit("judge-margin-repeat-check")
+    exact = fast[0]["timeout"] == limits.limit(limits.COMMAND_HOOK_ROW) - margin - spent_fast
+    check("repeat check: the limit is the 600 s row less its margin less the time spent", exact,
+          "%r s, margin %r s, spent %r s" % (fast[0]["timeout"], margin, spent_fast))
+
+
 CASES = (
+    case_repeat_check_waits_the_time_left_of_its_row,
     case_every_owner_message_is_captured,
     case_notices_are_never_captured,
     case_agent_hand_back_is_never_captured,
@@ -5284,6 +5793,7 @@ CASES = (
     case_guard_no_inbox_and_empty_inbox_pass_silently,
     case_guard_all_jotted_passes_silently,
     case_guard_message_without_items_blocks_and_names_it,
+    case_block_reason_remedy_first,
     case_guard_item_without_kind_or_home_blocks,
     case_guard_malformed_item_line_blocks_and_names_it,
     table_guard_handoff_drops,
@@ -5383,6 +5893,13 @@ CASES = (
     case_closed_repo_item_reads_no_transcript,
     case_repo_home_with_a_trailing_period_passes,
     case_repo_home_in_backticks_or_with_a_comma_is_not_malformed,
+    case_repo_paused_by_owner_ruling_passes,
+    case_repo_paused_empty_or_malformed_blocks,
+    case_repo_paused_blank_ruling_with_a_later_quote_blocks,
+    case_repo_paused_zone_out_of_range_blocks,
+    case_repo_paused_half_hour_zone_passes,
+    case_repo_without_a_paused_field_still_blocks,
+    case_repo_malformed_home_with_a_valid_pause_keeps_the_home_reason,
     case_repo_only_stand_down_names_repo_sends_not_page,
     case_page_and_repo_stand_downs_both_give_a_note,
     case_chat_pick_without_a_send_blocks,
@@ -5419,6 +5936,16 @@ CASES = (
     case_task_malformed_step_homes_refuse,
     case_page_check_reads_no_transcript_for_other_blocks,
     case_run_folder_sweep_removes_old_siblings_keeps_new,
+    case_held_hold_defers_a_burst_with_no_items,
+    case_hold_defer_first,
+    case_hold_list_uncut,
+    case_hold_opened_by_report_blocks_the_burst_again,
+    case_hold_opened_by_cleared_flag_blocks_the_burst_again,
+    case_denied_audit_spawn_owes_the_audit_and_blocks,
+    case_owed_or_no_audit_flag_still_blocks_the_burst,
+    case_held_stop_with_every_message_jotted_prints_nothing,
+    case_stop_with_no_held_audit_reads_no_transcript_for_the_hold,
+    case_held_stop_reads_the_transcript_for_the_hold_once,
     table_reorient_forms,
     case_reorient_unreadable_inbox_prints_message_and_one_stderr_line,
     case_page_note_get_saves_one_block,
@@ -5582,21 +6109,289 @@ class CostTests(unittest.TestCase):
         self.assertEqual(bytes_written(before, snapshot(cfg)), set(),
                          "a quiet Stop changes no byte under the config folder")
 
+    def test_a_stop_with_many_ruling_homes_starts_git_a_fixed_number_of_times(self):
+        # Thirty ruling items, each homed on main, in one Stop. Their homes cost a fixed number of git starts,
+        # not two per item. The root read (rev-parse --show-toplevel) is not counted.
+        homes = tuple("docs/decisions/d-%02d.md" % i for i in range(30))
+        root = make_repo("cost-many-homes", tracked=homes, extras=ROLLED_OUT)
+        git(root, "checkout", "-q", "-B", "main")
+        cfg, sid = new_cfg(), "cost-many-homes"
+        env = git_counter(cfg)
+        captured = capture(cfg, sid, MSG_ONE, cwd=root)
+        for i in range(30):
+            add_item(cfg, sid, "- fb-0959-%d [ruling] -> docs/decisions/d-%02d.md" % (i + 1, i))
+        start = len(git_lines(env))
+        stopped, _ = stop(cfg, sid, root, answer=ANSWER_NONE, extra_env=env)
+        beyond = [ln for ln in git_lines(env, start)
+                  if not ("rev-parse" in ln.split() and "--show-toplevel" in ln.split())]
+        self.assertEqual(captured.code, 0, "the capture exits 0; got %r" % (captured.code,))
+        self.assertEqual(stopped.code, 0, "the Stop exits 0; got %r" % (stopped.code,))
+        self.assertGreaterEqual(len(beyond), 1,
+                                "the Stop checked the homes, so it starts git beyond the root read; got %r" % beyond)
+        self.assertLessEqual(len(beyond), 3,
+                             "30 ruling homes cost at most 3 git starts beyond the root read; got %d: %r"
+                             % (len(beyond), beyond))
+
+
+# --------------------------------------------------------------------------- the home reads' git starts
+# feedback_guard.problems() runs in this process. Each git start goes through ruling_home._nowindow.run, which
+# counted_git wraps: it counts the start by its argv, then raises the error a `fails` rule names, at once and with
+# no sleep. A timeout or a missing git is that error. A start counts before its rule runs, so a failed start counts.
+
+RULING_ANCHOR = "docs/decisions/anchor.md"  # one tracked file, so the repo has the ruling kind's folder (kind_homes)
+MALFORMED_ITEM = "- fb-"  # no id after `fb-`, so ITEM does not match and problems() names the line as malformed
+STOP_MESSAGE = "the carousel spins too slow"
+
+
+def ruling_paths(count):
+    """`count` ruling home paths, each under the ruling kind's folder."""
+    return tuple("docs/decisions/d-%02d.md" % i for i in range(count))
+
+
+def home_repo(name, on_main=(), on_side=()):
+    """A layout-rolled-out repo whose branch is main: `on_main` homes are committed on main, `on_side` homes on
+    SIDE_BRANCH only."""
+    root = make_repo(name, tracked=(RULING_ANCHOR,) + tuple(on_main), extras=ROLLED_OUT, side=on_side)
+    git(root, "checkout", "-q", "-B", "main")
+    return root
+
+
+def ruling_inbox(homes, extra_items=()):
+    """One inbox block with one ruling item per home, then `extra_items`."""
+    items = ["- fb-0959-%d [ruling] -> %s" % (i + 1, home) for i, home in enumerate(homes)]
+    return render_block(STOP_MESSAGE, items=items + list(extra_items))
+
+
+def malformed_inbox():
+    """A block with one valid relative ruling item, which makes the Stop's prefetch read the repo root, then a
+    malformed item. The root read is the only git start the malformed item's check reaches."""
+    return ruling_inbox(ruling_paths(1), extra_items=(MALFORMED_ITEM,))
+
+
+def describe(starts):
+    """The count of git starts and the verb of each (rev-parse, cat-file, for-each-ref), for a failure message."""
+    verbs = [argv[argv.index("-C") + 2] for argv in starts]
+    return "%d starts: %s" % (len(starts), ", ".join(verbs))
+
+
+def inbox_problems(cwd, text, worked_in=None):
+    """(problems, error): feedback_guard.problems() over `text`, in this process, with the Stop's homes read from
+    `cwd` and `worked_in` (the folder the inbox's sidecar binds). `error` is what it raised, if it raised, so an
+    escape is a failed check and never a crash."""
+    fg = guard_module()
+    try:
+        return fg.problems(fg.parse(text), "", fg.Homes(cwd, worked_in), pages=fg.Pages(None)), None
+    except Exception as exc:
+        return [], exc
+
+
+@contextlib.contextmanager
+def counted_git(fails=None):
+    """Yields the argv of each git start in the block. `fails(argv, kwargs)` names the error a start raises, or None."""
+    module = ruling_home._nowindow
+    real_run = module.run
+    starts = []
+
+    def run(argv, *args, **kwargs):
+        if os.path.basename(argv[0]) in ("git", "git.exe"):
+            starts.append(list(argv))
+            error = fails(list(argv), kwargs) if fails else None
+            if error is not None:
+                raise error
+        return real_run(argv, *args, **kwargs)
+
+    module.run = run
+    try:
+        yield starts
+    finally:
+        module.run = real_run
+
+
+def in_work_tree(root, home):
+    """Whether the repo's checked-out work tree holds `home`: the scope a case needs before it reads a home as a miss."""
+    return os.path.exists(os.path.join(root, *home.split("/")))
+
+
+def rev_parse_raises(error):
+    return lambda argv, kwargs: error if "rev-parse" in argv else None
+
+
+def timed_out_all_refs_read(argv, kwargs):
+    """The all-refs read of a home on SIDE_BRANCH: a cat-file whose input names that branch's ref. A read over every
+    ref runs past GIT_TIMEOUT, so that start raises TimeoutExpired."""
+    if "cat-file" in argv and ("refs/heads/" + SIDE_BRANCH) in (kwargs.get("input") or ""):
+        return subprocess.TimeoutExpired(argv, ruling_home.GIT_TIMEOUT)
+    return None
+
+
+def timing_out_all_refs_read():
+    """(fails, fired): `fails` is timed_out_all_refs_read, and `fired` lists the input of each start it timed out. A case
+    asserts `fired` names the side branch's ref, so the fake's timeout really fired and the case tests what it claims."""
+    fired = []
+
+    def fails(argv, kwargs):
+        error = timed_out_all_refs_read(argv, kwargs)
+        if error is not None:
+            fired.append(kwargs.get("input") or "")
+        return error
+
+    return fails, fired
+
+
+def fired_on_side_branch(fired):
+    return any(("refs/heads/" + SIDE_BRANCH) in text for text in fired)
+
+
+class HomeReadTests(unittest.TestCase):
+    def setUp(self):
+        ruling_home._answers.clear()  # the process's memo of home answers, kept across cases
+
+    # The safety case: a git that cannot read the root must not let a malformed item pass.
+
+    def test_rev_parse_timeout_still_reports_a_malformed_item(self):
+        root = home_repo("home-reads-timeout")
+        timeout = subprocess.TimeoutExpired(["git", "rev-parse"], ruling_home.GIT_TIMEOUT)
+        with counted_git(rev_parse_raises(timeout)):
+            found, error = inbox_problems(root, malformed_inbox())
+        self.assertIsNone(error, "problems() raised on a rev-parse timeout, so the Stop would pass; main still "
+                                 "reports the malformed item: %r" % (error,))
+        self.assertTrue(any("is malformed" in reason for reason in found),
+                        "a malformed item is reported when rev-parse times out; got %r" % (found,))
+
+    def test_missing_git_still_reports_a_malformed_item(self):
+        root = home_repo("home-reads-missing-git")
+        missing = FileNotFoundError(2, "No such file or directory", "git")
+        with counted_git(rev_parse_raises(missing)):
+            found, error = inbox_problems(root, malformed_inbox())
+        self.assertIsNone(error, "problems() raised with git missing, so the Stop would pass; main still reports "
+                                 "the malformed item: %r" % (error,))
+        self.assertTrue(any("is malformed" in reason for reason in found),
+                        "a malformed item is reported when git is missing; got %r" % (found,))
+
+    def test_a_malformed_item_is_reported_when_git_answers(self):
+        root = home_repo("home-reads-control")
+        with counted_git():
+            found, error = inbox_problems(root, malformed_inbox())
+        self.assertIsNone(error, "problems() raised with git answering: %r" % (error,))
+        self.assertTrue(any("is malformed" in reason for reason in found),
+                        "a malformed item is reported with git answering; got %r" % (found,))
+
+    # The cost case: a batch that times out costs no more git starts than main's per-item path.
+
+    def test_a_timed_out_batch_costs_no_more_git_starts_than_main_per_item(self):
+        root = home_repo("home-reads-misses", on_side=ruling_paths(3))
+        self.assertFalse(in_work_tree(root, ruling_paths(3)[0]),
+                         "scope: the homes are on the side branch only, so main's work tree misses them")
+        fails, fired = timing_out_all_refs_read()
+        with counted_git(fails) as starts:
+            found, error = inbox_problems(root, ruling_inbox(ruling_paths(3)))
+        self.assertTrue(fired_on_side_branch(fired),
+                        "scope: the fake timeout fired on a cat-file that names refs/heads/%s; fired %r"
+                        % (SIDE_BRANCH, fired))
+        self.assertIsNone(error, "problems() raised on a timed-out batch: %r" % (error,))
+        # Main per item: 1 root read, then 2 starts (for-each-ref, all-refs read) per home that misses: 1 + 2 * 3.
+        self.assertLessEqual(len(starts), 1 + 2 * 3,
+                             "3 homes missed on the fast refs and the all-refs read timed out: main starts 7; "
+                             "got " + describe(starts))
+
+    def test_three_homes_on_main_cost_the_root_read_and_one_fast_read(self):
+        root = home_repo("home-reads-fast", on_main=ruling_paths(3))
+        with counted_git() as starts:
+            found, error = inbox_problems(root, ruling_inbox(ruling_paths(3)))
+        self.assertIsNone(error, "problems() raised on homes on main: %r" % (error,))
+        self.assertEqual(found, [], "three homes on main resolve, so nothing is reported; got %r" % (found,))
+        self.assertLessEqual(len(starts), 2, "the root read and one fast read are 2 starts; got " + describe(starts))
+        self.assertFalse(any("for-each-ref" in argv for argv in starts),
+                         "homes on main take no all-refs batch; got " + describe(starts))
+
+    # The bound after the fix, per root: a repo's homes cost at most 3 starts, however many items. An absolute home
+    # is read from the folder it names, one rev-parse per distinct folder, then its repo's batch.
+
+    def test_absolute_homes_cost_one_folder_read_and_one_batch(self):
+        homes = ruling_paths(5)
+        root = home_repo("home-reads-absolute", on_main=homes)
+        self.assertTrue(in_work_tree(root, homes[0]), "scope: the homes are on main, the branch the repo checks out")
+        absolute = [os.path.join(root, *home.split("/")) for home in homes]
+        with counted_git() as starts:
+            found, error = inbox_problems(root, ruling_inbox(absolute))
+        self.assertIsNone(error, "problems() raised on absolute homes: %r" % (error,))
+        self.assertEqual(found, [], "five absolute homes on main resolve, so nothing is reported; got %r" % (found,))
+        self.assertLessEqual(len(starts), 1 + 3,
+                             "5 absolute homes in one folder cost one folder read and at most 3 for the repo's batch, "
+                             "so 4 starts; got " + describe(starts))
+
+    def test_two_roots_with_completed_batches_cost_at_most_three_starts_per_root(self):
+        worked = home_repo("home-reads-two-ok-a", on_main=ruling_paths(3))
+        cwd = home_repo("home-reads-two-ok-b", on_side=ruling_paths(3))
+        with counted_git() as starts:
+            found, error = inbox_problems(cwd, ruling_inbox(ruling_paths(3)), worked_in=worked)
+        self.assertIsNone(error, "problems() raised with two roots: %r" % (error,))
+        self.assertEqual(found, [], "the homes resolve in one root, so nothing is reported; got %r" % (found,))
+        self.assertLessEqual(len(starts), 2 + 3 * 2,
+                             "two root reads, then at most 3 starts per root: 8 in all; got " + describe(starts))
+
+    def test_two_roots_with_a_timed_out_batch_cost_no_more_than_main_per_item(self):
+        worked = home_repo("home-reads-two-timeout-a", on_main=ruling_paths(3))
+        cwd = home_repo("home-reads-two-timeout-b", on_side=ruling_paths(3))
+        self.assertTrue(in_work_tree(worked, ruling_paths(3)[0]), "scope: the worked root holds the homes on main")
+        self.assertFalse(in_work_tree(cwd, ruling_paths(3)[0]),
+                         "scope: the second root holds the homes on its side branch only")
+        fails, fired = timing_out_all_refs_read()
+        with counted_git(fails) as starts:
+            found, error = inbox_problems(cwd, ruling_inbox(ruling_paths(3)), worked_in=worked)
+        self.assertTrue(fired_on_side_branch(fired),
+                        "scope: the fake timeout fired on a cat-file that names refs/heads/%s; fired %r"
+                        % (SIDE_BRANCH, fired))
+        self.assertIsNone(error, "problems() raised with two roots on a timed-out batch: %r" % (error,))
+        self.assertEqual(found, [], "the homes resolve in the worked root, so nothing is reported; got %r" % (found,))
+        # Main per item: 2 root reads, then per home 2 starts in each root: 2 + 3 * (2 + 2) = 14.
+        self.assertLessEqual(len(starts), 2 + 3 * (2 + 2),
+                             "two roots, a timed-out all-refs read in the second, 3 homes: main starts 14; got "
+                             + describe(starts))
+
+    # The form check reads no git, so a home it refuses is reported even when its repo's batch failed. Only a home
+    # that needs a git answer stands down on a failed batch.
+
+    def test_a_bad_form_home_is_reported_when_the_batch_failed(self):
+        root = home_repo("home-reads-bad-form-failed", on_side=ruling_paths(3))
+        self.assertFalse(in_work_tree(root, ruling_paths(3)[0]),
+                         "scope: the valid homes are on the side branch only, so their all-refs read times out")
+        bad_form = "- fb-0959-9 [ruling] -> README.md"  # a README is no ruling home, so the form check refuses it
+        fails, fired = timing_out_all_refs_read()
+        with counted_git(fails):
+            found, error = inbox_problems(root, ruling_inbox(ruling_paths(3), extra_items=(bad_form,)))
+        self.assertTrue(fired_on_side_branch(fired),
+                        "scope: the fake timeout fired on a cat-file that names refs/heads/%s; fired %r"
+                        % (SIDE_BRANCH, fired))
+        self.assertIsNone(error, "problems() raised on a timed-out batch with a bad-form home: %r" % (error,))
+        self.assertTrue(any("fb-0959-9" in reason and "README.md" in reason for reason in found),
+                        "a bad-form home is reported though its repo's batch failed; got %r" % (found,))
+
 
 def main():
     if case_runner_test.no_cases_exit(CASES, "test_feedback_inbox"):
         return 1
+    # Named cases: `test_feedback_inbox.py <case name> ...` runs only those, so a red run names its own cases. No name
+    # runs every case and CostTests, as CI does. An unknown name fails the run.
+    named = set(sys.argv[1:])
+    unknown = named - {case.__name__ for case in CASES}
+    if unknown:
+        print("test_feedback_inbox FAIL: no case named %s" % ", ".join(sorted(unknown)))
+        return 1
+    cases = [case for case in CASES if not named or case.__name__ in named]
     try:
-        for case in CASES:
+        for case in cases:
             run_case(case)
-        if not cost_probe.run_class(CostTests):
-            RED_CASES.append("CostTests")
+        if not named:
+            for case_class in (CostTests, HomeReadTests):
+                if not cost_probe.run_class(case_class):
+                    RED_CASES.append(case_class.__name__)
     finally:
         shutil.rmtree(ROOT, ignore_errors=True)
     if RED_CASES:
-        print("test_feedback_inbox FAIL: %d of %d cases red" % (len(RED_CASES), len(CASES)))
+        print("test_feedback_inbox FAIL: %d of %d cases red" % (len(RED_CASES), len(cases)))
         return 1
-    print("test_feedback_inbox PASS: all %d cases green" % len(CASES))
+    print("test_feedback_inbox PASS: all %d cases green" % len(cases))
     return 0
 
 

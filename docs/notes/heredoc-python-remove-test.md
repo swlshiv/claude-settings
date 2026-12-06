@@ -1,0 +1,1 @@
+- heredoc-python-remove-test: A python3 heredoc (`python3 - <<EOF`) that calls os.remove on a test file still passes builder-test-edit after PR 4211 (merge 7a19ff268). Only `python -c` is read. Decision: builders-cannot-edit-tests (the builder test-edit rule). Seen: 2026-12-03 x1

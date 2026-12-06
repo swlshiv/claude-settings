@@ -1,0 +1,1 @@
+- pin-lint-reads-one-job: In PR 4243 (the @stable-only pin lint), `child_problems` reads the pin only from the all-jobs-passed job block, through `child_action_problems`. A pin of the shared action at a sha on another job passes this lint. Decision `all-jobs-passed-pins-stable` names the lint as its home. Seen: 2026-12-03 x1

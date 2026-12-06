@@ -2230,13 +2230,16 @@ CHAT_REASONS = {"uniform-pick": CHAT_WIDENS_REASON, "press-link": CHAT_PRESS_LIN
 # Decision question-form holds the ruling. `past_rulings` gathers what the owner already decided, so the one
 # question judge (hooks/call_judge.py, and lint/report_guard.py for a relayed question) can refuse a question a
 # standing record settles. Sources: docs/decisions and docs/debts (every record, one index line each), and the
-# ruling sentences of the `roadmap` ref's step notes (the 30 with the most word overlap). Of the records, only
+# ruling sentences of the `roadmap` ref's step notes (the 30 with the most word overlap). Three stores are searched
+# like the records (one line each, ranked with them): docs/notes (one note per file), the `- ` items of docs/todo.md,
+# and the `- ` bullets under `## Open gripes` of each ledger sheet that `item-stores.txt` lists. Of the records, only
 # those that share a word with the question go in (a record the question names always does), a rare word counting
 # more than a common one and the newer ruling first among equal scores. The whole block holds at most
 # CANDIDATES_CAP characters, the lowest-ranked lines going first; the text the judge reads says how many were
 # cut (see candidates_block). Closed page items are
 # always unknown: a hook cannot call the Artifact tool, and the decision records carry their rulings.
-# Cost: one git process, only when the caller already makes a model call; no file written.
+# Cost: one git process, and one read of each note file, of todo.md, of `item-stores.txt` and of each sheet it lists,
+# only when the caller already makes a model call; no file written.
 PAST_RULING_RULE = "past-ruling"
 CUT_NOTE = "%d more rulings that share words with the question, left out because the list is over its size limit"
 UNVETTED_LINE = re.compile(r"^[ \t>*+-]*Unvetted:[ \t]*\S", re.I | re.M)
@@ -2244,7 +2247,7 @@ UNREADABLE = "unreadable"
 CLOSED_ITEMS = "closed page items"
 INDEX_CAP, STEP_TOP, STEP_GIT_TIMEOUT, RULED_TOP = 800, 30, 10, 8
 # The most characters of the candidate block (candidates_block). It bounds one model call, which must finish inside
-# the judge's 60 s limit (call_judge.py): the unfiltered block of about 475,000 characters timed out. It is no budget
+# the question call's limit (call_judge.py call_timeout: the command-hook-timeout row less the judge-margin-question row): the unfiltered block of about 475,000 characters timed out. It is no budget
 # on the records: it cuts the lowest-ranked lines first, and the text the judge reads says how many records it left
 # out (CUT_NOTE). Measured Nov 25, 2026 on the live docs tree, 9 questions of 27 to 552 characters: 190 to 552
 # candidates, 79 to 102 shown, and the cap cut lines on all 9, so the cap binds on every question. The block ran
@@ -2263,8 +2266,12 @@ STOPWORDS = frozenset(("that", "this", "with", "from", "have", "will", "should",
                        "such", "same", "after", "before", "because", "owner", "ruling", "rulings",
                        "the", "and", "for", "may", "its", "are", "not", "can", "was", "has", "had", "but", "you",
                        "any", "all", "out", "who", "how", "why", "our", "did", "yet", "nor", "per", "via"))
-# An id a refusal may cite: `decisions/<stem>` or `debts/<stem>`.
-RECORD_REF = re.compile(r"(?<![\w/-])(?:decisions|debts)/[\w.-]*\w")
+# The folder part of a candidate id `<folder>/<slug>` (records, notes, todo items, ledger gripes): its slug words count.
+RECORD_FOLDERS = ("decisions", "debts", "notes", "todo", "gripes")
+# An id a refusal may cite: `<folder>/<slug>` of a RECORD_FOLDERS folder.
+RECORD_REF = re.compile(r"(?<![\w/-])(?:%s)/[\w.-]*\w" % "|".join(RECORD_FOLDERS))
+# The folders whose records rank before a note, a todo item or a gripe line in _best_first.
+RANKED_FIRST_FOLDERS = ("decisions", "debts")
 
 
 def has_unvetted(text) -> bool:
@@ -2523,7 +2530,128 @@ def _ruled_candidates(roots, unknown, words):
     return []
 
 
-RECORD_FOLDERS = ("decisions", "debts")  # the folder part of a record id, `<folder>/<slug>`
+SLUG_LEAD = re.compile(r"^([A-Za-z0-9][\w.-]{0,39}):[ \t]+(\S.*)$")
+
+
+def _store_text(line) -> str:
+    """`line` with white space collapsed and cut at INDEX_CAP."""
+    return " ".join(line.split())[:INDEX_CAP]
+
+
+def _note_lines(root, unknown):
+    """Candidate lines `notes/<slug>: <text>` for the files of root's notes store (search_claims.NOTES_STORE; one note per
+    file, `- <slug>: <text>`).
+    An absent folder adds "notes (absent)"; a folder or file that cannot be read adds an unreadable source. An empty
+    folder is no source failure."""
+    search_claims = _claims()
+    if search_claims is None:
+        unknown.append("notes (%s: search_claims)" % UNREADABLE)
+        return []
+    path = os.path.join(root, *search_claims.NOTES_STORE.split("/"))
+    if not os.path.isdir(path):
+        unknown.append("notes (absent)")
+        return []
+    try:
+        names = sorted(n for n in os.listdir(path) if n.endswith(".md") and n.lower() != "readme.md")
+    except OSError as exc:
+        unknown.append("notes (%s: %s)" % (UNREADABLE, type(exc).__name__))
+        return []
+    lines = []
+    for name in names:
+        try:
+            with open(os.path.join(path, name), encoding="utf-8") as handle:
+                body = handle.read()
+        except (OSError, UnicodeDecodeError):
+            unknown.append("notes (%s: %s)" % (UNREADABLE, name))
+            continue
+        text = body.strip()
+        text = text[2:] if text.startswith("- ") else text
+        slug = name[:-3]
+        if text.startswith(slug + ":"):
+            text = text[len(slug) + 1:]
+        if text.strip():
+            lines.append("notes/%s: %s" % (slug, _store_text(text)))
+    return lines
+
+
+def _todo_lines(root, unknown):
+    """Candidate lines `todo/<line number>: <text>` for each `- ` item of root's todo store (search_claims.TODO_STORE). No file adds
+    "todo list (absent)"; one that cannot be read adds an unreadable source. An empty file is no source failure."""
+    search_claims = _claims()
+    if search_claims is None:
+        unknown.append("todo list (%s: search_claims)" % UNREADABLE)
+        return []
+    path = os.path.join(root, *search_claims.TODO_STORE.split("/"))
+    if not os.path.isfile(path):
+        unknown.append("todo list (absent)")
+        return []
+    try:
+        with open(path, encoding="utf-8") as handle:
+            body = handle.read()
+    except (OSError, UnicodeDecodeError):
+        unknown.append("todo list (%s)" % UNREADABLE)
+        return []
+    return ["todo/%d: %s" % (number, _store_text(line[2:])) for number, line in enumerate(body.splitlines(), 1)
+            if line.startswith("- ") and line[2:].strip()]
+
+
+def _claims():
+    """lint/search_claims.py (the one home of the item stores: their paths, the stores file reader and the gripe reader), or
+    None when it cannot be imported."""
+    lint = install_path("lint")
+    if lint not in sys.path:
+        sys.path.append(lint)
+    try:
+        import search_claims
+    except ImportError:
+        return None
+    return search_claims
+
+
+def _store_paths(unknown):
+    """The paths of the user-level stores list (lint/search_claims.py user_store_paths, the one reader of the file, which
+    bin/item-search reads too). No file adds "ledger gripes (absent)"; an unreadable file adds an unreadable source. A
+    listed path that is missing is judged by the caller."""
+    search_claims = _claims()
+    if search_claims is None:
+        unknown.append("ledger gripes (%s: search_claims)" % UNREADABLE)
+        return []
+    try:
+        paths = search_claims.user_store_paths()
+    except (OSError, ValueError):
+        unknown.append("ledger gripes (%s: %s)" % (UNREADABLE, search_claims.USER_STORES_FILE))
+        return []
+    if paths is None:
+        unknown.append("ledger gripes (absent)")
+        return []
+    return paths
+
+
+def _gripe_lines(unknown):
+    """Candidate lines `gripes/<id>: <text>` for each top-level bullet under the `## Open gripes` heading of each sheet
+    that `item-stores.txt` lists (search_claims.gripe_bullets, the one reader of that section). A bullet that starts
+    `<id>: ` gives that id, any other `gripes/line-<number>`. A listed sheet that is missing is absent; one that cannot
+    be read adds an unreadable source; one with no such heading holds no gripe."""
+    lines = []
+    for sheet in _store_paths(unknown):
+        if not os.path.isfile(sheet):
+            unknown.append("ledger gripes (absent: %s)" % os.path.basename(sheet))
+            continue
+        try:
+            with open(sheet, encoding="utf-8") as handle:
+                body = handle.read()
+        except (OSError, UnicodeDecodeError):
+            unknown.append("ledger gripes (%s: %s)" % (UNREADABLE, os.path.basename(sheet)))
+            continue
+        rows, at = body.splitlines(), 0
+        for first, _ in _claims().gripe_bullets(body):
+            at = rows.index(first, at) + 1  # the bullet's own line number in the sheet, as the id of an id-less gripe
+            number = at
+            text = first[2:].strip()
+            lead = SLUG_LEAD.match(text)
+            lines.append("gripes/%s: %s" % (lead.group(1), _store_text(lead.group(2))) if lead
+                         else "gripes/line-%d: %s" % (number, _store_text(text)))
+    return lines
 
 
 def _line_words(line) -> set:
@@ -2535,7 +2663,9 @@ def _line_words(line) -> set:
     if ident.startswith("ruled:"):
         text = text.rsplit(" (owner ", 1)[0]
     elif "/" in ident and ident.split("/", 1)[0] in RECORD_FOLDERS:
-        text += " " + ident.rsplit("/", 1)[-1].replace("-", " ")
+        slug = ident.rsplit("/", 1)[-1]
+        if not re.fullmatch(r"(?:line-)?\d+", slug):  # a todo or gripe numbered by its line says nothing in its id
+            text += " " + slug.replace("-", " ")
     return _words(text, plurals=True)
 
 
@@ -2572,10 +2702,11 @@ def _records_to_send(lines, weights, named) -> list:
 
 def _best_first(lines, weights, named) -> list:
     """`lines` with the records in `named` first, then the open ruled-store entries (not yet on main, at most
-    RULED_TOP), then the highest score first, then the newest ruling first; the sort is stable, so lines equal
-    in all keys keep the order the sources gave. candidates_block drops lines from the end, so the lowest-ranked go
-    first."""
+    RULED_TOP), then the highest score first, then a decision or debt record before any other line, then the newest
+    ruling first; the sort is stable, so lines equal in all keys keep the order the sources gave. candidates_block drops
+    lines from the end, so the lowest-ranked go first."""
     out = sorted(lines, key=_line_date, reverse=True)
+    out.sort(key=lambda line: not ("/" in line and line.split("/", 1)[0] in RANKED_FIRST_FOLDERS))
     out.sort(key=lambda line: -_line_score(line, weights))
     out.sort(key=lambda line: (line.split(": ", 1)[0] not in named, not line.startswith("ruled:")))
     return out
@@ -2611,6 +2742,7 @@ def past_rulings(question_text, repo_root):
             records += lines
         if not found:
             unknown.append("%s (absent)" % label)
+    records += _note_lines(repo_root, unknown) + _todo_lines(repo_root, unknown) + _gripe_lines(unknown)
     named = set(cited_rulings(question_text, [line.split(": ", 1)[0] for line in records]))
     weights = _word_weights(_words(question_text, plurals=True), records)
     candidates += _records_to_send(records, weights, named)
@@ -2677,8 +2809,8 @@ def candidates_block(candidates, unknown, questions=None) -> str:
 
 
 def _plain_records(text) -> str:
-    """`text` with `docs/decisions/<stem>.md` written as `decisions/<stem>`, the same record."""
-    return re.sub(r"(?<=[\w-])\.md\b", "", re.sub(r"(?<![\w/-])docs/(?=(?:decisions|debts)/)", "", text))
+    """`text` with `docs/decisions/<stem>.md` written as `decisions/<stem>` (a debt or a note likewise), the same record."""
+    return re.sub(r"(?<=[\w-])\.md\b", "", re.sub(r"(?<![\w/-])docs/(?=(?:decisions|debts|notes)/)", "", text))
 
 
 def _names_id(text, name) -> bool:

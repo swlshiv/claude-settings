@@ -158,6 +158,7 @@ FAMILIES = {
     "branch-worktree": "branch delete and worktree remove/prune",
     "two-worktrees-one-branch": "a checkout, switch or worktree add that would take a branch another worktree of the clone holds is refused; the forms that take no such branch, and the holder's own checkout, pass",
     "worktree-home": "rule 0: an agent's shell call outside its recorded home, and the path forms it reads",
+    "common-dir-by-file": "the git common directory read from files: it equals git's answer, a fallback to git is counted, and no repo gives None",
     "pointer-edit": "the pointer checkout's own files: a Write, Edit, MultiEdit or NotebookEdit into them is refused, naming EnterWorktree; its .git, a linked worktree, a target outside it, a stood-down pointer and the read tools pass",
     "session-home": "rule session-home: a session whose worktree is gone is refused a write into the primary checkout; its record and its cost",
     "scratchpad-owner": "rule scratchpad-owner: an agent that runs a script another agent of its session wrote into the shared scratchpad is refused; the write-time record, the run forms, the passes, the reads and the cost",
@@ -189,12 +190,14 @@ FAMILIES = {
     "pinned-string-unknown": "a stamp's merge.requiredChecks string that the loaded merge tool does not pin is refused unknown, and the refusal names the string; the protection string and a pinned list keep their verdicts",
     "ready-mcp-mark-guard": "a ready mark by the MCP update tool (draft false) or by the shell gh pr ready (Bash or PowerShell; a number, branch or URL selector) is refused unless the merge tool's ready checks passed on the pull request's current head, read from the session transcript; a shell mark chained after the ready run in one call is refused; a draft true call, a body-only update, gh pr ready --undo, the ready run itself and a gh pr ready in a comment, quoted string or heredoc are allowed",
     "ready-pr-push": "a git push whose branch has an open pull request that is ready (not a draft) is refused while that run is running, green or not yet reported, naming why a push cancels it and the way out; a red job, a draft, no pull request for the branch, another branch, an archive name, the merge tool's own call and a push written in a string or heredoc are allowed; a pull request read that cannot run is allowed, with one stderr line that names the read; a push reads GitHub once when no ready pull request holds its branch and twice when one does, and a call that is no push reads it not at all",
+    "dispatch-pr-head": "a gh workflow run whose ref, or a local branch at its commit, is the head of an open pull request that already shows a completed run is refused, naming the empty-commit route and why a new branch at the same commit does not help, and never the branch; a dispatch with no ref, the default branch, a ref with no open pull request, a head with no completed run, a fork's pull request on the same branch name, an echo, a quoted string, a view or a repo with no merge tool is allowed; a pull request read that cannot run is allowed, with one stderr line that names the read; a matched dispatch makes at most two gh calls",
     "pr-create-session-link": "an MCP create_pull_request call in a merge-tool repo, from a cloud session with a known id, is refused unless its body holds this session's Session link; a draft false create still gets the draft-pr refusal first; a local session, a repo with no merge tool and the update tool pass; an override lifts the refusal once",
     "conflict-markers": "a git commit or --continue judged on the index and the files its adds or paths name, and a git push judged on the net change it sends: all three markers in one file's added lines are refused; a blind step before a commit, with a push after it, is refused only when the commit covers a triplet already in the tree; a chain that makes a conflict is refused, and a clean, whitespace-only, unstaged or half-marked file is allowed",
     "octopus-push": "a git push whose range adds a merge commit of more than two parents is refused, with a two-parent remedy; a push that writes main is denied by force-push",
     "red-run": "a git push judged on the test commits it sends: a test commit with no valid Red-run trailer (missing, malformed, or a none trailer with no colon) is refused; a valid red-run or none trailer, a push of docs only, a merge or rebase onto main, an empty push and an unreadable range pass; the refusal names only commit and push, and the check runs one git log and no diff per push",
     "cite": "cite by id",
     "scratchpad-message": "a git commit whose -F message file sits in a session scratchpad: an agent's call is refused in every flag form, through a link into the scratchpad, and an orchestrator's call, a heredoc, -m and a gh body file pass",
+    "agent-tree-scratch": "an agent's write of a scratch file inside a git checkout: pr-body*.md at any depth, anything under .tmp/, tmp/*.sh at the worktree root, and anything under .claude/tmp/, by Write, Edit, a shell redirect, an append or a heredoc, is refused and names the session scratchpad; the same writes in the scratchpad, a top-level session's writes, a file whose name only holds tmp, a pr-body file that is not .md, a read, and a write outside every checkout pass",
     "frozen": "frozen paths",
     "model-cap": "the agent model cap",
     "ask-alone": "an ask command chained with other commands denies, except a leading cd, export or an output tail; a lone ask command still asks",
@@ -225,6 +228,7 @@ FAMILIES = {
     "reload-stamp": "a hook file broken, missing or mis-stamped: the guard waits and reloads, then refuses, never allows",
     "override": "the owner override: one act or a timed override, one session, the exclusions it never lifts",
     "handoff-unread": "after compaction, the guard refuses each call it judges until the session reads its handoff: the refusals, the allows, the cost, the copies without reread_check.py or precompact_handoff.py (refused, never allowed), and the override",
+    "handoff-item-desc": "a write to a session handoff whose line holds a step: or lane: token with fewer than 4 words beside its tokens and no pointer (a tracked path, #N, page:N, or a step blob) is refused, naming the rule and a remedy of a 4-word description or a pointer; a line with 4 words or a pointer passes, and so does a line of several step: ids that share one description; a write to a file that is not a session handoff is not judged",
     "handoff-sections": "a write that leaves a session's handoff without a section the prompt's marker names is refused, naming the sections; the marker is the one list; the fail-open copies; and the cost",
     "handoff-checked-stamp": "a write to a session handoff that restamps a premise's Checked value is refused without evidence in the session's transcript after its last compact boundary: the incident, the evidence forms, the boundary, the agent and handoff reads, the fail-open copies, the non-handoff files, and the cost",
     "handoff-too-big": "a write that leaves a session handoff over HANDOFF_MAX_TOKENS (10000 estimated tokens, ceil(bytes / 3.5)) is refused, naming the estimate and the limit: a Write one byte over, a Write of an over-limit handoff's size, and a Write, Edit or MultiEdit that grows an over-limit handoff on disk; a Write at the limit, and a Write or Edit that shrinks an over-limit handoff on disk, pass",
@@ -234,8 +238,10 @@ FAMILIES = {
     "browser-keychain": "a Chromium launched with no mock keychain: a shell command, a script a command runs or writes, the Playwright CLI and a Chromium binary are refused without both switches; a Write, Edit or MultiEdit of a script is judged on the launches it adds; the flagged, other-browser, --version, commented and quoted forms pass",
     "load-brake": "the machine-load brake: busy and full on start calls, full on an agent's or a lane session's shell or file write (a lane session's own record tags cs-build:lane), the reader seam, no child process, no per-call read, no CPU read or wait, the cloud full-disk refusal of a start (CLAUDE_CODE_REMOTE=true reads the disk once at a start, and nothing on a running agent or lane), the neutral load every other family's lane call meets",
     "agent-remote-tools": "an agent's call to an outward claude-code-remote tool is refused; the session's own call, an agent_type with no agent_id, and the read tools keep their verdict",
+    "agent-browser-file-open": "an agent's call (a non-empty agent_id) that opens a file: URL through mcp__Claude_Browser__ or mcp__remote-devices__Claude_Browser__ navigate, preview_start, or a browser_batch item of navigate or preview_start is refused, naming `shoot --file <path>`; the main session's call, an empty agent_id, a localhost, https or back URL, and a batch of https items keep their verdict",
     "agent-no-mcp-tools": "an agent's call to an MCP tool that the settings.json allow list does not cover is refused by agent-no-mcp-tools, with the reason that an agent cannot answer a permission prompt; the session's own call, a covered tool, and an outward claude-code-remote tool keep their verdict",
-    "start-session-audit": "the one PostToolUse command for start_session: a start with an unread handoff prints the stop line (interrupt_session or archive_session), no model is a reason to flag (a Haiku start included), and any other start prints nothing",
+    "agent-full-lint": "an agent's call that runs a full local check is refused by agent-full-lint: bin/cheap-lints with no --diff in any spelling (plain, relative, python, .cmd, chained, in the background, inside verdict), merge <N> --fast-checks, and a foreground bin/ci-job --lint; its remedy names --diff and never a refused flag. The diff-scoped cheap-lints run, a test file run directly, one bin/ci-job checks --step check with --scoped and --base, and text that only names a command pass, and the session itself passes every form",
+    "start-session-audit": "the one PostToolUse command for start_session: a start with an unread handoff prints the stop line (interrupt_session or archive_session), a start that names no model is a reason to flag, and a model name is not (a Haiku start included), and any other start prints nothing",
     "ci-wait-cap": "the CI-wait cap: a send_later whose message says it waits on CI (the word CI or checks, PR run or PR runs, workflow run or workflow runs, check run, pipeline, or GitHub Actions) is refused past the cap in cap_minutes(), by delay_minutes (a number or a digit string) or an at time (with or without an offset); a call that is not about CI, a CI call at the cap, and a copy whose data file moves the limit are judged against that cap",
     "workflow-args": "a Workflow call whose args is, or holds as an array or object value, a placeholder (an all-caps word with an underscore, or __X__) is refused, naming it and the fix; an absent, empty or real args passes, and so does a short all-caps word or a sentence with an env var name",
     "sections": "the section files: a set the loader refuses (no section file, two files with one number, a name whose number disagrees with its header, a log check appended after the LOG_CHECKS_EXTRA join) stops a run before any case",
@@ -244,6 +250,10 @@ FAMILIES = {
     "family-hit": "a rule family module's hit(call) and shell_hit(call), in _FAMILY_MODULES order: judge calls hit after its own rules and before each tool's own tail rules, and judge_shell calls shell_hit after its own rules and before settle_ask; a Read, a Grep or a SubagentStop calls neither; a module with neither passes; an earlier refusal stands; a refusal by hit is the hook's deny; a raise in hit fails open with one guard-crash line",
     "fixtureless": "the fixtureless set, checked fresh: each member gives the result it gives with every lazy fixture built, in a fresh process with only its named fixtures built",
     "pipe-hides-git-failure": "a git write (switch, checkout, merge, rebase, cherry-pick, revert, tag, branch, stash and the other write verbs) whose output is piped, with a later command after that pipeline in the same call (;, &&, a newline, || ): refused, since the pipeline's status is the filter's, unless covered; covered is pipefail set earlier with every join to the end of the call &&, or -e and pipefail both set earlier with no || right after the pipeline (set -euo pipefail, set -e -o pipefail, set -o errexit -o pipefail); pipefail or -e alone joined by ; is refused; a bare stash is a write, while stash list and show are reads; a piped git read, a piped write that is last in the call, a write that is not piped, and the form only mentioned in quoted, heredoc or multi-line text pass",
+    "search-claim-matches-search": "a Sheet check line in an outgoing message (SendMessage, mcp__ccd_session_mgmt__send_message, mcp__claude-code-remote__send_message) is refused at send time unless a search of the open sheet ran earlier in the session; a quoted, blockquoted or template line is no claim; a send with no Sheet check line opens no transcript",
+    "check-before-add": "an Edit that adds a top-level gripe under the open sheet's Open gripes heading states Check: new, Check: fits <id> or Check: changes <id>, after an item-search whose stores line names the sheet; the guard never judges whether the gripe is new",
+    "hook-timeout": "the PreToolUse guard.py hook's timeout, and each judge hook's (the command hooks the model table names, except local_time on UserPromptSubmit), equal the command-hook-timeout row in hooks/limits.json (rulings 58b, 86e); the SubagentStop entry is not judged",
+    "run-cancel": "a cancel of a CI run (gh run cancel, gh api POST to .../cancel or .../force-cancel, or the MCP cancel_workflow_run call) is refused while the run's jobs show it moving: a job in progress whose step finished within the last few minutes, a run on the default branch, or a run whose jobs are all completed; a job in progress whose last step finished 2 h before passes; a failed jobs read passes (rests on owner question 95); quoted or heredoc text passes; a cancel makes exactly one gh call",
     "misc": "anything outside a tagged section",
 }
 GUARD_FAMILY = os.environ.get("GUARD_FAMILY", "")
@@ -978,6 +988,8 @@ if os.name != "nt":
     FIXTURELESS_CHECKS.add(_late_check)
 else:
     skip_case(LATE_APPEND_LABEL, NO_SYMLINK)
+    LOG_FAMILY[LATE_APPEND_LABEL] = "sections"  # its family is sections, not the last section file's
+    FIXTURELESS_CHECKS.add(SKIP_ROWS[-1][1])  # a SKIP row reads no fixture, so a family run that selects it builds none
 
 # The SKIP rows join last, so a skip_case anywhere above, the simulator one too, prints its row.
 LOG_CHECKS = LOG_CHECKS + tuple(SKIP_ROWS)
@@ -1079,6 +1091,31 @@ for _prefix, _family_name in LOG_RULE_FAMILY:
         sys.exit("fixture setup failed: log family prefix %r matches %d log checks, want 1"
                  % (_prefix, len(_hits)))
     LOG_FAMILY[_hits[0]] = _family_name
+
+
+# B4, ruling 59a: the clock the ready budget counts from is the guard's load start. guard.py sets guard_merge's HOOK_START to its own
+# _load_start after its load loop. Both names are read with getattr, so a name that is absent is an assert, not a crash.
+RB_B4_LABEL = "ready-budget: guard_merge counts its budget from the guard's load start, _load_start (ruling 59a)"
+
+
+def rb_case_guard_hands_its_load_start_to_guard_merge():
+    guard = _load_guard_module()  # the guard under test, loaded in this process; its load loop runs at import
+    merge = sys.modules.get("guard_merge")
+    if merge is None:
+        return False, "scope: guard.py loaded no guard_merge module, so no clock is handed over"
+    hook_start = getattr(merge, "HOOK_START", None)
+    load_start = getattr(guard, "_load_start", None)
+    if not isinstance(hook_start, (int, float)) or isinstance(hook_start, bool):
+        return False, "guard_merge.HOOK_START is %r, want guard's load start: the ready budget counts from the first read" % (hook_start,)
+    if not isinstance(load_start, (int, float)) or isinstance(load_start, bool):
+        return False, "guard.py holds no load start (_load_start) to hand guard_merge"
+    if hook_start != load_start:
+        return False, "guard_merge.HOOK_START is %r, want guard's _load_start %r" % (hook_start, load_start)
+    return True, "guard_merge counts its budget from guard's load start, %r" % (load_start,)
+
+
+LOG_FAMILY[RB_B4_LABEL] = "ready-mcp-mark-guard"
+LOG_CHECKS = LOG_CHECKS + ((RB_B4_LABEL, rb_case_guard_hands_its_load_start_to_guard_merge),)
 
 # A case or log check with a family that FAMILIES does not name would hide from GUARD_FAMILY.
 _UNNAMED = sorted({c["family"] for c in CASES} - set(FAMILIES))

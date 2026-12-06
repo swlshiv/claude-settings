@@ -1,0 +1,1 @@
+- crlf-added-no-free-number-case: [Nit] Tests: merge/test_merge.py:12220-12232, no case has a CRLF head adding a free number, and the added side is pinned only over a CRLF main. A mutant that refuses every CRLF added file (merge/merge.py:3264, `if not clashes:` gains `and not any('\r' in t for _, _, t in added)`) passes the three targeted cases. Seen: 2026-12-03 x1

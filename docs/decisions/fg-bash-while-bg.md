@@ -11,7 +11,11 @@ Owner, 2026-11-16 13:47 CST: "refuse only commands that can run long, such as te
 
 Owner, 2026-11-25 18:33 CST, on option (a), "Exempt merge from the foreground rule": "approved kind of, shouldn't it automatically go to the background in 2 minutes? ORR we spawn a session with the objective of just merging and then ending that session?"
 
+Owner, 2026-12-02 09:17 CST, on question 35 (the tree-switch reason below): "resolve". Both known false alarms were resolved in the design: a new branch with no start point passes, and a run that has ended must not refuse.
+
 Mistake: a session ran a long command in the foreground while its agents and background commands ran. The call held the session still. No notice from that work could be read until the call ended.
+
+Second mistake, 2026-12-01 09:43 CST: a session ran a detached `git checkout` of another pull request's head in its worktree while its own background `merge 4111 --confirm` still ran in that same tree. The merge had landed at 09:40:12, so nothing broke. A background run that reads or writes its tree (a test suite, a ready pass, a merge confirm) would have seen its files change mid-run, and given a verdict, or pushed, for a tree nobody asked about.
 
 ## Answer to the owner's question
 
@@ -44,6 +48,18 @@ Cost: no new process and no file written. A call that cannot run long reads noth
 Why: a long foreground wait hides the agents and background commands that are still working. A quick read hides nothing, so it stays.
 
 Why the exemption: a short merge call is the merge tool's own step. Under the rule, a foreground merge under background work was refused. `merge-confirm-repo` records that the auto-mode classifier refuses the background form (measured 2026-11-03 16:56 CST). The exemption removes the first refusal.
+
+## The tree-switch reason
+
+- `shell_hit` in `hooks/guard_stream.py` is a second reason under this rule. It denies a `git checkout`, `git switch` or `git reset` that moves HEAD or rewrites the tree of a checkout where this session's own long background shell command still runs. `run_in_background` on the switch does not exempt it. A call from an agent, a call with no transcript and a failed read allow.
+- Refused forms: a checkout or switch to a branch, `main` or a sha, including `--detach <rev>`; a new branch from any start point other than HEAD or `@` (`checkout -b new origin/x`, `switch -c new <sha>`); `switch --orphan`; a reset to a revision with no path, mixed or soft (`reset HEAD~1`, `reset --soft HEAD~1`, `reset main`); `reset --hard`, `--merge` and `--keep`; a switch to a dotted branch name (`switch release-1.2`: `git switch` has no path mode, so the word is a branch). `checkout release-1.2` stays a path. Rule `shared-tree` refuses `--hard` and `--keep` resets first.
+- Passes: reads; a path operation (rule `shared-tree` judges those); a new branch with no start point or with HEAD or `@` (`checkout -b new`, `switch -c new`, `-B`, `-C`); `checkout --orphan new` (it keeps the files); `--detach` with no target; a reset that names a path, which changes only the index (`reset src`, `reset HEAD~1 file.txt`, `reset -- file`, `reset -p`); a reset to HEAD; the same call in another checkout; a call after the run's completion notice or a TaskStop. The checkout and switch parse is `parse_head_move` in `hooks/guard_pointer.py`, shared with `head_move_target` (rule `pointer-head`, unchanged).
+- A long command is one of `fg_long_segment`'s long forms, read with the short-merge exemption off (`merge_exempt=False`): a background merge run is as long as its checks take. `sleep`, `mail wait` and background agents do not count. The run's folder is read from its command by `_run_dir` in `hooks/guard_core.py`, from the starting call's `cwd` (a `cd T && verdict merge ...` launched from S runs in T, a `git -C` counts too). It is compared with the moved checkout by `.git` stat.
+- Liveness, `job_running` in `hooks/stall_watch.py`, used by this reason only. A job counts as running only if its output file exists, its last 64 bytes hold no `[exited with code N]` or `[killed]` end line, and it started less than 24 h before the transcript's newest record time (never the wall clock). A job with no readable time or no output path is not shown to be running. A file that exists but cannot be read counts as running. Measured: the end line lands 0 to 0.36 s after the notice in 1,486 of 1,488 jobs, so the end-line read rarely changes a verdict. The false alarm it fixes is a lost notice: four shell jobs stayed open 43 to 48 days with their output files gone, and TaskStop cannot clear them.
+- The foreground reason (`background_work_running`) is unchanged. It has the same lost-notice false alarm. The owner has not ruled on it.
+- Remedy text names no target: wait for its completion notice or TaskStop it; to read another revision use `git show <rev>:<path>`, or use your own worktree.
+
+Cost of the tree-switch reason: no process start. A call that names no checkout, switch or reset reads nothing. A matching call reads the transcript in a single line-filtered pass (as the foreground reason does) plus a timestamp pattern search per line, then makes at most a stat and a 64-byte read per open long job in the same checkout. A lone `reset` word that is no path is read as a revision when it is shaped like one (`HEAD~1`, a hex sha) or names a branch, tag or remote-tracking branch, by stat and a read of `packed-refs`, unmeasured. Nothing is written. These costs are not pinned by a test.
 
 Kind: process
 Home: hooks/guard_stream.py

@@ -17,6 +17,8 @@ import check_debt_retire as D  # noqa: E402  the module under test
 import layout  # noqa: E402  the one layout: where the debts folder is (lint/layout.py)
 from workflow_steps import CHECKS_SUITE_JOBS, gating_text, job_block, run_body, step_blocks, step_env, step_key  # noqa: E402  the one step parser
 from test_windows_split import CHECKS_DEBT_JOB  # noqa: E402  the one home of the job that holds the Debt retire check (lint/test_windows_split.py)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
+from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py); a bare "bash" can be the WSL launcher on Windows
 
 RUN = os.path.realpath(_test_temp.run_folder())
 atexit.register(shutil.rmtree, RUN, True)
@@ -28,7 +30,19 @@ MARKED = ("import os, sys\n"
           "with open(os.environ['RETIRE_MARKS'], 'a', encoding='utf-8') as f:\n"
           "    f.write(os.path.basename(__file__) + ' ' + os.getcwd() + '\\n')\n"
           "sys.exit(%d)\n")
-EXTRAS = {"kinds": {}, "rolled-out": True}  # a rolled-out repo keeps debts at docs/debts
+# The shell twin of MARKED: the same mark (the script's file name and its folder), then the exit code given.
+MARKED_SH = ("printf '%%s %%s\\n' \"$(basename \"$0\")\" \"$(pwd -P)\" >> \"$RETIRE_MARKS\"\n"
+             "exit %d\n")
+# The node twin of MARKED: the same mark, then the code given. A node:test body runs under `node --test` in a child with this environment.
+MARK_MJS = ("import { appendFileSync } from 'node:fs';\n"
+            "import { basename } from 'node:path';\n"
+            "import { fileURLToPath } from 'node:url';\n"
+            "appendFileSync(process.env.RETIRE_MARKS, basename(fileURLToPath(import.meta.url)) + ' ' + process.cwd() + '\\n');\n")
+MARKED_MJS = MARK_MJS + "process.exit(%d);\n"
+NODE_TEST = (MARK_MJS + "import test from 'node:test';\nimport assert from 'node:assert/strict';\n"
+             "test('case', () => assert.equal(1, %d));\n")  # %d 1 passes under node:test; 2 fails
+EXIT_SCRIPTS = {".sh": MARKED_SH, ".py": MARKED, ".mjs": MARKED_MJS}  # the exit-code script for each suffix a Retire span may name
+EXTRAS ={"kinds": {}, "rolled-out": True}  # a rolled-out repo keeps debts at docs/debts
 BASE = {
     ".claude/layout-extras.json": json.dumps(EXTRAS) + "\n",
     "docs/debts/README.md": "# Debts\n\n- **Retire.** Run `tests/test_fail.py`.\n",  # a README is not a debt, even with a Retire line
@@ -147,10 +161,21 @@ class Case(unittest.TestCase):
                               cwd=self.dir, capture_output=True, text=True, env=child)
 
     def tools_only(self, *tools):
-        """A folder that holds the named tools and no others, for a PATH: a case names what can run, and nothing else can."""
+        """A folder that holds the named tools and no others, for a PATH: a case names what can run, and nothing else can.
+        On Windows a link keeps the real program's `.exe` name, since a start by name finds only that. The loader finds a
+        program's DLLs beside the file it starts, so each DLL of the program's folder is linked too. `python3` there is this
+        run's interpreter: its WindowsApps alias cannot be linked."""
         bindir = tempfile.mkdtemp(prefix="bin-", dir=self.folder)
         for tool in tools:
-            os.symlink(shutil.which(tool), os.path.join(bindir, tool))
+            if os.name != "nt":
+                os.symlink(shutil.which(tool), os.path.join(bindir, tool))
+                continue
+            real = sys.executable if tool == "python3" else shutil.which(tool)
+            os.symlink(real, os.path.join(bindir, tool + os.path.splitext(real)[1]))
+            for name in os.listdir(os.path.dirname(real)):
+                dll = os.path.join(os.path.dirname(real), name)
+                if name.lower().endswith(".dll") and not os.path.lexists(os.path.join(bindir, name)):
+                    os.symlink(dll, os.path.join(bindir, name))
         return bindir
 
     def no_node(self):
@@ -560,6 +585,116 @@ class RetireRun(Case):
         self.assertEqual(self.retired_of(body, None), {})
 
 
+class Exit77(Case):
+    """A runnable Retire span that exits 77 could not run here: its close reads unknown, never red, and a pass after it does not
+    erase that. A green cite clears an unknown, so it clears this one too. Exits 0, 1, 2, 76 and 78 keep their readings.
+    A .py span reads the same way. A .mjs span runs under `node --test`, which turns its exit 77 into exit 1: the 77 must still read
+    unknown (test_x9), while a failing or passing node:test span keeps its red or pass (test_x10, test_x11).
+    The cite that clears an unknown from a span that cannot start is test_r8 in RetireRun (decision debt-close-runs-retire)."""
+
+    def close_scripts(self, scripts):
+        """One debt per entry of `scripts`, {debt slug: (test file name, its text)}. Each debt's Retire names its test file; the head adds each file and deletes its debt."""
+        self.repo(debts={slug: "Delete the old helper. Check: `tests/%s`." % name for slug, (name, _) in scripts.items()})
+        self.change(write={"tests/%s" % name: text for name, text in scripts.values()}, rm=["docs/debts/%s.md" % slug for slug in scripts])
+
+    def close_exits(self, codes, ext=".sh"):
+        """One debt per exit code, `d-<code>`, whose Retire names `tests/test_exit_<code><ext>`. The head adds each script and deletes its debt."""
+        self.close_scripts({"d-%d" % n: ("test_exit_%d%s" % (n, ext), EXIT_SCRIPTS[ext] % n) for n in codes})
+
+    def names_ran(self):
+        """The file names of the fixture scripts that ran, sorted: the scope each case asserts before its subject (P7)."""
+        return sorted(name for name, _ in self.ran())
+
+    def test_x1_a_retire_span_that_exits_77_reads_unknown_not_red(self):
+        self.close_exits([77])
+        found = self.findings()
+        self.assertEqual(self.names_ran(), ["test_exit_77.sh"], "scope: the exit-77 Retire span did not run")
+        self.assertEqual(pairs(found), [("d-77", "unknown")], "a Retire span that exits 77 did not read as unknown")
+
+    def test_x1b_the_finding_for_exit_77_names_exit_77_or_that_it_could_not_run_here(self):
+        self.close_exits([77])
+        found = self.findings()
+        self.assertEqual(self.names_ran(), ["test_exit_77.sh"], "scope: the exit-77 Retire span did not run")
+        self.assertEqual(len(found), 1, "scope: the exit-77 close gave no finding")
+        self.assertRegex(found[0].text, r"exit (?:code )?77|could not run here",
+                         "the finding for exit 77 names neither exit 77 nor 'could not run here'")
+
+    def test_x2_a_pass_after_a_span_that_exits_77_does_not_erase_the_unknown(self):
+        self.repo(debts={"d-77": "Delete the old helper. Check: `tests/test_exit_77.sh` then `tests/test_pass.py`."})
+        self.change(write={"tests/test_exit_77.sh": MARKED_SH % 77}, rm=["docs/debts/d-77.md"])
+        found = self.findings()
+        self.assertEqual(self.names_ran(), ["test_exit_77.sh", "test_pass.py"], "scope: the exit-77 span or the passing span after it did not run")
+        self.assertEqual(pairs(found), [("d-77", "unknown")], "a passing span after an exit-77 span changed its unknown: %s" % [f.text for f in found])
+
+    def test_x3_the_cli_refuses_the_close_of_an_exit_77_span_as_unknown(self):
+        self.close_exits([77])
+        res = self.cli()
+        self.assertEqual(self.names_ran(), ["test_exit_77.sh"], "scope: the CLI did not run the exit-77 Retire span")
+        self.assertEqual(res.returncode, 1, "CLI on a close whose Retire exits 77 did not exit 1: " + res.stdout + res.stderr)
+        self.assertIn("FAIL (unknown): debt d-77", res.stdout, "the CLI did not refuse the exit-77 close as unknown: " + res.stdout)
+
+    def test_x4_a_green_cite_clears_the_unknown_from_exit_77(self):
+        self.close_exits([77])
+        runs = Runs(("success", self.head))
+        found = self.findings(pr_body="Retire-run: d-77 -- %s\n" % RUN_URL, run_state=runs)
+        self.assertEqual(self.names_ran(), ["test_exit_77.sh"], "scope: the exit-77 Retire span did not run")
+        self.assertEqual(pairs(found), [], "exit 77 reads red, so a green cite does not clear it")
+        self.assertEqual(runs.urls, [RUN_URL], "the cited run was not read for the exit-77 close")
+
+    def test_x5_control_exit_0_passes(self):
+        self.close_exits([0])
+        found = self.findings()
+        self.assertEqual(self.names_ran(), ["test_exit_0.sh"], "scope: the exit-0 Retire span did not run")
+        self.assertEqual(pairs(found), [], "a Retire span that exits 0 gave a finding")
+
+    def test_x6_control_exit_1_reads_red(self):
+        self.close_exits([1])
+        found = self.findings()
+        self.assertEqual(self.names_ran(), ["test_exit_1.sh"], "scope: the exit-1 Retire span did not run")
+        self.assertEqual(pairs(found), [("d-1", "red")], "a Retire span that exits 1 did not read as red")
+
+    def test_x7_control_exits_2_76_and_78_read_red(self):
+        self.close_exits([2, 76, 78])
+        found = self.findings()
+        self.assertEqual(self.names_ran(), ["test_exit_2.sh", "test_exit_76.sh", "test_exit_78.sh"],
+                         "scope: the Retire spans for exits 2, 76 and 78 did not all run")
+        kinds = {f.slug: f.kind for f in found}
+        for n in (2, 76, 78):
+            self.assertEqual(kinds.get("d-%d" % n), "red", "a Retire span that exits %d did not read as red" % n)
+
+    def test_x8_a_py_retire_span_that_exits_77_reads_unknown_not_red(self):
+        self.close_exits([77], ext=".py")
+        found = self.findings()
+        self.assertEqual(self.names_ran(), ["test_exit_77.py"], "scope: the exit-77 .py Retire span did not run")
+        self.assertEqual(pairs(found), [("d-77", "unknown")], "a .py Retire span that exits 77 did not read as unknown: %s" % [f.text for f in found])
+
+    def test_x9_a_mjs_retire_span_that_exits_77_reads_unknown_not_red(self):
+        self.close_exits([77], ext=".mjs")
+        found = self.findings()
+        self.assertEqual(self.names_ran(), ["test_exit_77.mjs"], "scope: the exit-77 .mjs Retire span did not run")
+        self.assertEqual(pairs(found), [("d-77", "unknown")], "a .mjs Retire span that exits 77 did not read as unknown: %s" % [f.text for f in found])
+
+    def test_x10_a_failing_mjs_node_test_span_reads_red(self):
+        self.close_scripts({"d-node": ("test_node_fail.mjs", NODE_TEST % 2)})
+        found = self.findings()
+        self.assertEqual(self.names_ran(), ["test_node_fail.mjs"], "scope: the failing .mjs node:test span did not run")
+        self.assertEqual(pairs(found), [("d-node", "red")], "a failing .mjs node:test span did not read as red: %s" % [f.text for f in found])
+
+    def test_x11_a_passing_mjs_node_test_span_passes(self):
+        self.close_scripts({"d-node-ok": ("test_node_pass.mjs", NODE_TEST % 1)})
+        found = self.findings()
+        self.assertEqual(self.names_ran(), ["test_node_pass.mjs"], "scope: the passing .mjs node:test span did not run")
+        self.assertEqual(pairs(found), [], "a passing .mjs node:test span gave a finding: %s" % [f.text for f in found])
+
+    def test_x12_a_red_span_after_an_exit_77_span_with_a_green_cite_reads_red(self):
+        self.repo(debts={"d-77": "Delete the old helper. Check: `tests/test_exit_77.sh` then `tests/test_fail.py`."})
+        self.change(write={"tests/test_exit_77.sh": MARKED_SH % 77}, rm=["docs/debts/d-77.md"])
+        runs = Runs(("success", self.head))
+        found = self.findings(pr_body="Retire-run: d-77 -- %s\n" % RUN_URL, run_state=runs)
+        self.assertEqual(self.names_ran(), ["test_exit_77.sh", "test_fail.py"], "scope: the exit-77 span or the failing span after it did not run")
+        self.assertEqual(pairs(found), [("d-77", "red")], "a red span after an exit-77 span, with a green cite, did not read as red: %s" % [f.text for f in found])
+
+
 class TemplateExcuses(unittest.TestCase):
     """The PR template's own excuse lines. A PR body starts from the template, so a live excuse line in it would excuse a
     path or a debt in every PR that keeps it (decision debt-close-runs-retire)."""
@@ -726,7 +861,7 @@ class CiStepRunsMainCopy(Case):
         inherited = {k: v for k, v in os.environ.items() if k not in ("GH_REPO", "GITHUB_REPOSITORY")}
         run_env = {**inherited, "PATH": bindir + os.pathsep + os.environ.get("PATH", ""), "STAND_IN_KEPT": kept,
                    "STAND_IN_ENV": self.stand_in_env(), "BASE_REF": "main", "HEAD_SHA": self.head, "GH_TOKEN": "fixture-token", **env}
-        return subprocess.run(["bash", "-e", "-c", body], cwd=self.dir, capture_output=True, text=True, env=run_env), kept
+        return subprocess.run([find_git_bash() or "bash", "-e", "-c", body], cwd=self.dir, capture_output=True, text=True, env=run_env), kept
 
     def test_c6_the_ci_step_runs_the_main_copy_of_the_classifier_and_its_modules(self):
         self.fixture()

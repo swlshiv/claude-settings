@@ -600,9 +600,30 @@ def _ah_failopen_rewrite_one_read():
     return True, "a fail-open rewrite sets the read flag once, and one whole Read ends the wait"
 
 
+@ah_timed
+def _ah_held_refusal_says_alone():
+    """RED: the held refusal says the audit-brief command runs alone, in its own call: not chained."""
+    folder, cfg, where, flag, why = ah_setup("held-brief", [ah_spawn("t1", AH_RUNNING)])
+    if why:
+        return False, why
+    why = ah_spawn_held(folder, cfg, where, flag)
+    if why:
+        return False, why
+    got = ah_call(folder, cfg, where, "Bash", CA_BASH)
+    why = ov_want(got[0], got[1], "deny", AH_RULE)
+    if why:
+        return False, "a Bash call while the audit agent runs: %s" % why
+    if "in its own call: not chained" not in got[1]:
+        return False, ("the held refusal does not say the audit-brief command runs alone, in its own call: not chained: %s"
+                       % got[1][:120])
+    return True, "the held refusal says the audit-brief command runs alone, in its own call: not chained"
+
+
 AH_CHECKS = (
     ("compaction-audit hold: a running Audit: spawn holds the flag, and Bash is refused until its agent ends",
      _ah_held_refuses_bash),
+    ("compaction-audit hold: the held refusal says the audit-brief command runs alone, in its own call: not chained",
+     _ah_held_refusal_says_alone),
     ("compaction-audit hold: while the agent runs, a Read, the helper command, a disk cleanup and a second Audit: spawn pass",
      _ah_held_allows_read_helper_cleanup_respawn),
     ("compaction-audit hold: a parsed reply clears the hold, the flag goes and the rewrite flag is set",

@@ -44,6 +44,14 @@ RUN_FOLDER = _test_temp.run_folder()  # test-temp-standard (one run folder per t
 EXTRAS = layout.layout()["extras"]
 
 
+def git_bash_path():
+    """Git Bash from hooks/git_bash.py, the one home of that lookup, loaded by path so hooks/ never shadows a lint module."""
+    spec = importlib.util.spec_from_file_location("git_bash_under_test", os.path.join(os.path.dirname(HERE), "hooks", "git_bash.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.find_git_bash() or "bash"
+
+
 def load_probes():
     """The probes module under test, loaded here so a case can patch check_glossary in this process."""
     spec = importlib.util.spec_from_file_location("probes_under_test", PROBES)
@@ -2824,25 +2832,31 @@ class ProbesText(unittest.TestCase):
 
     def test_cite_probe_finds_each_id_form(self):
         # Each pattern is unescaped as a shell does in double quotes, then run through grep.
+        # The patterns travel in env vars, not argv: on Windows, argv reaches grep altered when it holds `\b`, `[` or `?`.
         row = next(line for line in self.text().splitlines() if line.startswith("| Speak plainly |"))
         first = row.split("finds numbered")[0]
         patterns = re.findall(r'-e "([^"]+)"', first)
         self.assertTrue(patterns, row)
-        args = ["grep", "-cE"] + [x for p in patterns for x in ("-e", re.sub(r'\\([`"$\\])', r"\1", p))]
+        names = ["CITE_PROBE_P%d" % i for i in range(len(patterns))]
+        env = dict(os.environ, **{name: re.sub(r'\\([`"$\\])', r"\1", p) for name, p in zip(names, patterns)})
+        script = "grep -cE " + " ".join('-e "$%s"' % name for name in names)
+        args = [git_bash_path(), "-c", script]
         for line in ("See D12.", "See D-570.", "Decision draft-until-reviewed holds.", "See D`one-layout-every-repo`.",
                      "See D `one-layout-every-repo`."):
-            done = subprocess.run(args, input=line + "\n", capture_output=True, text=True)
-            self.assertEqual(done.stdout.strip(), "1", line)
-        done = subprocess.run(args, input="Deploy `one-layout` today.\n", capture_output=True, text=True)
-        self.assertEqual(done.stdout.strip(), "0")
+            done = subprocess.run(args, input=line + "\n", capture_output=True, text=True, env=env)
+            self.assertEqual(done.stdout.strip(), "1", "%s %s" % (line, done.stderr))
+        done = subprocess.run(args, input="Deploy `one-layout` today.\n", capture_output=True, text=True, env=env)
+        self.assertEqual(done.stdout.strip(), "0", done.stderr)
 
 
 class Scorecard(unittest.TestCase):
     LINES = ("Layout: out - 1 folder (lint/compliance_probes.py layout)\n"
              "Design: in shape - one token file (lint/compliance_probes.py design)\n")
 
-    def run_card(self, repo, text):
-        done = subprocess.run([sys.executable, PROBES, "scorecard", repo.root], input=text, capture_output=True, text=True)
+    def run_card(self, repo, text, env=None):
+        # Bytes reach the pipe unchanged; a str is encoded by the locale codec, as the other cases expect.
+        done = subprocess.run([sys.executable, PROBES, "scorecard", repo.root], input=text, capture_output=True,
+                              text=not isinstance(text, bytes), env=env)
         path = os.path.join(repo.root, "docs", "health", "compliance.md")
         body = None
         if os.path.exists(path):
@@ -2954,6 +2968,17 @@ class Scorecard(unittest.TestCase):
         row = next(line for line in body.splitlines() if line.startswith("| STE lint on UI files |"))
         self.assertIn("| partial | in shape |", row)
         self.assertIn("known gap", row)
+
+    def test_utf8_stdin_keeps_an_em_dash_under_a_cp1252_locale(self):
+        # The probes write UTF-8, so the pipe holds UTF-8 bytes. PYTHONIOENCODING=cp1252 makes a text read of stdin
+        # decode them as cp1252, which turns the dash into mojibake on every platform.
+        env = dict(os.environ, PYTHONUTF8="0", PYTHONIOENCODING="cp1252")
+        data = "Layout: out - a — b (src)\n".encode("utf-8")
+        code, body = self.run_card(Repo(self), data, env=env)
+        self.assertEqual(code, 0)
+        self.assertIsNotNone(body)
+        self.assertIn("| Layout | out | in shape | a — b | src |", body,
+                      "scorecard decoded its UTF-8 stdin in the cp1252 locale codec")
 
 
 def listing(folder):
@@ -4016,7 +4041,9 @@ def lines_run(root, base):
     env = dict(os.environ)
     for key in ("BASE_SHA", "HEAD_SHA", "PR_BODY", "GITHUB_EVENT_PATH"):
         env.pop(key, None)
-    done = subprocess.run([sys.executable, PROBES, "lines", root, "--base", base], env=env, capture_output=True, text=True)
+    # The probe writes UTF-8 on every platform (_force_utf8_streams), so decode UTF-8, not the locale (cp1252 on Windows).
+    done = subprocess.run([sys.executable, PROBES, "lines", root, "--base", base], env=env, capture_output=True,
+                          encoding="utf-8", errors="replace")
     return done.returncode, done.stdout, done.stderr
 
 

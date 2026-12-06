@@ -5,6 +5,9 @@ Modes:
 - PostToolUse: After a write or shell call, checks the agent model cap in each watched
   settings file. Reverts a cap change that the guard did not ask about, or a raise past its
   expiry time.
+- --ext: The same check, run by one of the two handlers that settings.json registers for an Edit or a
+  Write of a .json or .JSON file. `--ext json` skips a call whose path is spelled with a literal .JSON
+  ending, and `--ext JSON` runs only for such a call, so one handler of the pair acts.
 - Stop: At the end of the turn, checks the agent model cap in each watched settings file.
   Reverts a cap change that no tool call explains, or a raise past its expiry time.
 
@@ -43,7 +46,7 @@ The fix reads a second field the override file carries OUTSIDE its `env` block:
 `env` is exported into every agent's shell, which an expiry timestamp has no business being.
 And a key inside `env` is read by `guard.AGENT_CAP_KEY`, which would turn a plain expiry write
 into a second cap-change ask the field is not one. The guard's PreToolUse ask never sees this field,
-and only this watch reads it. See decision `opus-grant-expires` (an Opus grant expires within 24 hours).
+and only this watch and the spawn check read it (both through hooks/cap_deadline.py). See decision `opus-grant-expires` (an Opus grant expires within 24 hours).
 
 An override whose current reading sets the model above Sonnet is now judged on every sweep, not
 only on the sweep that changed it, because a deadline passes with no write of its own: the file
@@ -128,10 +131,10 @@ def _load_guard() -> None:
 # ------------------------------------------------------------------ the watched set
 #
 # The project's own settings files, the pair `shared_names.PROJECT_FROZEN_FILES` names. The
-# config directory is NOT watched here. Rule 7 refuses a write there, and `~/.claude/settings.json`
-# is a symlink onto the clone of claude-settings, which is deliberately unfrozen so that the
-# repository can edit its own source. A hash watch that followed that symlink would revert the
-# repository's own work.
+# config directory is NOT watched here. Rule 7 refuses a write there. `~/.claude/settings.json` is a
+# regular file the install writes in place from the clone of claude-settings, and the clone's own
+# settings.json is deliberately unfrozen so that the repository can edit its own source. A hash watch
+# there would revert the install's own write.
 # `shared_names` is stdlib only, so the fast exit reads the names before the guard loads.
 WATCHED_NAMES = tuple(name.lstrip("/") for name in PROJECT_FROZEN_FILES)
 
@@ -359,14 +362,10 @@ def reading_text(reading) -> str:
 # `_agentCapUntil` is a REPO-OWNED field, read from the parsed JSON document only, never from a
 # text scan. That keeps it out of `env` (see the module docstring: an `env` key is exported into
 # every agent's shell, and a key inside `env` is what `guard.AGENT_CAP_KEY` reads). It also
-# keeps this watch the ONLY reader of it, so the PreToolUse ask never fires on this field alone.
+# keeps the PreToolUse ask from firing on this field alone. Where the field sits and what instant it names
+# is read by hooks/cap_deadline.py, which the guard's spawn check reads too.
 
 _MODEL_KEYS = ("CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL")
-EXPIRY_FIELD = "_agentCapUntil"
-# The field's old name, read too until OLD_NAME_ENDS, so a deadline written before the rename still
-# counts. Delete both lines and the old name's reader on that day.
-OLD_EXPIRY_FIELD = "_subagentCapUntil"
-OLD_NAME_ENDS = "2026-11-09"
 EXPIRY_MAX_AHEAD_HOURS = 24
 
 
@@ -418,33 +417,6 @@ EXPIRY_WRONG_PLACE = (
 )
 
 
-def cap_expiry_location(content):
-    """Return (where, value) for `_agentCapUntil`, read from the PARSED document only.
-
-    `where` is "top" when the field sits where it belongs, "env" when it sits inside the
-    `env` block instead -- a mistake, not an absence, and the message must say so rather than
-    read as "missing" -- or None when the field is nowhere in the file. Content that is not a
-    JSON object reads the same as a file with no expiry at all: (None, None).
-    """
-    if content is None:
-        return (None, None)
-    try:
-        parsed = json.loads(content.decode("utf-8", "replace"))
-    except Exception:
-        return (None, None)
-    if not isinstance(parsed, dict):
-        return (None, None)
-    env = parsed.get("env")
-    for field in (EXPIRY_FIELD, OLD_EXPIRY_FIELD):
-        value = parsed.get(field)
-        if isinstance(value, str):
-            return ("top", value)
-        value = env.get(field) if isinstance(env, dict) else None
-        if isinstance(value, str):
-            return ("env", value)
-    return (None, None)
-
-
 def expiry_problem(content, clock=None) -> str:
     """Return why `_agentCapUntil` fails, or '' when it names a valid, current deadline.
 
@@ -456,20 +428,16 @@ def expiry_problem(content, clock=None) -> str:
     the fixture and once more, later, inside this function, are never the same instant, so no
     fixture could otherwise land ON the boundary rather than near it.
     """
-    where, raw = cap_expiry_location(content)
+    # Imported here, not at the top: a call that changes no watched file never reads a deadline, and the fast exit loads only the stdlib and shared_names.
+    from cap_deadline import expiry_location, instant_of  # the one reader of `_agentCapUntil` (hooks/cap_deadline.py)
+    where, raw = expiry_location(content)
     if where is None:
         return "missing"
     if where == "env":
         return EXPIRY_WRONG_PLACE
-    text = raw.strip()
-    if text[-1:] in ("Z", "z"):
-        text = text[:-1] + "+00:00"
-    try:
-        deadline = datetime.fromisoformat(text)
-    except Exception:
+    deadline = instant_of(raw)
+    if deadline is None:
         return "not a parseable ISO-8601 time"
-    if deadline.tzinfo is None:
-        deadline = deadline.replace(tzinfo=timezone.utc)
     if clock is None:
         clock = datetime.now(timezone.utc)
     ahead = (deadline - clock).total_seconds()
@@ -723,16 +691,40 @@ def _test_clock():
     raw = os.environ.get(TEST_CLOCK_ENV)
     if not raw:
         return None
+    from cap_deadline import instant_of  # lazy, as in `expiry_problem`
+    return instant_of(raw)
+
+
+# THE HANDLER PAIR. settings.json starts this watch twice for an Edit or a Write, once per extension spelling
+# of the `if` filter (`*.json`, `*.JSON`). Inside the cwd a filter matches a path of either case, so one call
+# starts both, and two runs race on one baseline file. Each handler passes `--ext json` or `--ext JSON`. The
+# lower handler acts unless the path, as the call spelled it, ends in a literal `.JSON`; the upper handler acts
+# only when it does. So exactly one acts. A run with no `--ext` (the Bash, PowerShell and MultiEdit handler)
+# always acts, and so does an `--ext` value this file does not know.
+EXT_FLAG = "--ext"
+UPPER_EXT = "JSON"
+
+
+def spelled_upper(payload) -> bool:
+    """True when the call's path, as spelled, ends in the literal `.JSON`."""
+    tool_input = payload.get("tool_input")
+    if not isinstance(tool_input, dict):
+        return False
+    path = tool_input.get("file_path") or tool_input.get("path") or ""
+    return isinstance(path, str) and path.endswith("." + UPPER_EXT)
+
+
+def declines(argv, payload) -> bool:
+    """True when this handler's `--ext` names the other spelling of the call's path."""
     try:
-        text = raw.strip()
-        if text[-1:] in ("Z", "z"):
-            text = text[:-1] + "+00:00"
-        clock = datetime.fromisoformat(text)
-    except Exception:
-        return None
-    if clock.tzinfo is None:
-        clock = clock.replace(tzinfo=timezone.utc)
-    return clock
+        ext = argv[argv.index(EXT_FLAG) + 1]
+    except (ValueError, IndexError):
+        return False
+    if ext == UPPER_EXT.lower():
+        return spelled_upper(payload)
+    if ext == UPPER_EXT:
+        return not spelled_upper(payload)
+    return False
 
 
 def main() -> None:
@@ -742,6 +734,8 @@ def main() -> None:
         sys.exit(0)  # fail open on unreadable input
     if not isinstance(payload, dict):
         sys.exit(0)  # fail open on a payload that is not an object
+    if declines(sys.argv[1:], payload):
+        sys.exit(0)  # the other handler of the pair acts on this call
     try:
         fast_exit = unchanged(payload, _test_clock())
     except Exception:

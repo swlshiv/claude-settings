@@ -53,7 +53,7 @@ over the reply and runs before the model module loads; a Stop that holds the tri
 rules' prompt, and every other Stop sends the two newer rules' prompt.
 
 A finding writes one line to guard.log through `guard_core.record` (decision `noted`; for the older reason, rule =
-the first older rule id it names, else the first newer rule id it names, else `reply-judge`; for a `new_rules` item, rule = its id; matched = `stop=<n> <reason>`). The
+the first older rule id it names, else the first newer rule id it names, else `reply-judge`; for a `new_rules` item, rule = its id; matched = `duration_ms=<n> duration_api_ms=<n> stop=<n> <reason>`, the two durations being the model call's own, in milliseconds, at the front so the log's cut at its end keeps them). The
 advisor reads the older rules' lines at each cull; the owner reads the two newer rules' lines at his review.
 Every Stop with a reply imports decision_watch, which imports guard, which loads guard_core and the rule families. So a
 finding's write adds no load. route_match loads on a judged Stop whose Why yours line cites a route id a row holds. A failed
@@ -75,6 +75,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, SETTINGS_REPO  # noqa: E402  stdlib only; the one home of the gh logins
+import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 
 # The widening words come from question_form.WIDENS_TEXT, the one home. If the import fails, the prompt
 # keeps its sentence without the quoted words, one stderr line says so, and the hook still runs.
@@ -91,7 +92,6 @@ OK_SHAPE = {"ok": (True, False)}
 # The newer-rules-only prompt reads no `ok`, so an answer that leaves it out still counts: its `new_rules` items are
 # the finding. The older prompt keeps OK_SHAPE and still needs `ok`.
 OK_SHAPE_NEW_ONLY = {"ok": (True, False, None)}
-MODEL_TIMEOUT = 20  # the Stop entry allows 25
 SAMPLE_EVERY = 5  # the judge runs on Stops 1, 6, 11 of a session
 COUNT_SUB = "reply-judge"  # <config dir>/state/reply-judge/<sha256 of session_id>.count
 LEAD = re.compile(r"^[\s>]*(?:\*\*)?\s*")
@@ -402,12 +402,15 @@ def has_input_needed(reply):
     return not EMPTY_ITEM.match(" ".join(item))
 
 
-def log_finding(session_id, stop_n, rule, reason):
-    """Write one guard.log line for a finding under `rule`. Never raises."""
+def log_finding(session_id, stop_n, rule, reason, verdict=None):
+    """Write one guard.log line for a finding under `rule`; `verdict` is the model's answer, whose durations lead the
+    matched field (decision_watch.with_durations). Never raises."""
     try:
+        import decision_watch
         import guard_core  # already loaded by decision_watch's import of guard
         guard_core.set_log_session(session_id)
-        guard_core.record("Stop", "noted", rule, "stop=%d %s" % (stop_n, " ".join(reason.split())))
+        guard_core.record("Stop", "noted", rule,
+                          decision_watch.with_durations(verdict, "stop=%d %s" % (stop_n, " ".join(reason.split()))))
     except Exception:
         pass
 
@@ -454,11 +457,16 @@ def main():
             or has_cost_rank(reply) or has_main_claim(reply) or has_input_needed(reply))
         import decision_watch
         # Cost of this call: one model call per Stop, whichever prompt it sends and never a second one; one
-        # guard.log append per finding; no process beyond the call; no timer. The log's named reader is the
+        # guard.log append for the call's own judge-call line (written by invoke_model), plus one per finding; no
+        # process beyond the call; no timer. The log's named reader is the
         # owner, at his review of the two newer rules' lines.
+        # Read here, not at import: a missing or unreadable limits file or row then takes the fail-open path below.
+        # The row is the app's own limit for a command hook, and the Stop entry takes it too (ruling 86e). The entry is
+        # async, so the app does not enforce its timeout; the call's limit is the row with no margin.
+        model_timeout = limits.limit(limits.COMMAND_HOOK_ROW)
         verdict, error = decision_watch.invoke_model(
-            build_prompt(reply, older), timeout=MODEL_TIMEOUT,
-            shape=OK_SHAPE if older else OK_SHAPE_NEW_ONLY)
+            build_prompt(reply, older), timeout=model_timeout,
+            shape=OK_SHAPE if older else OK_SHAPE_NEW_ONLY, log_as=("Stop", hook.get("session_id")))
     except Exception as exc:
         error, verdict = "%s: %s" % (type(exc).__name__, exc), None
     if error:
@@ -469,14 +477,14 @@ def main():
         reason = verdict.get("reason")
         if not isinstance(reason, str) or not reason.strip():
             reason = "reply judge: the reply breaks a style rule."
-        log_finding(session_id, stop_n, rule_in(reason), reason)
+        log_finding(session_id, stop_n, rule_in(reason), reason, verdict)
         # The note carries the older reason alone. A reason that names a newer rule is logged and not printed,
         # so no newer rule's text reaches the session.
         if not any(r in reason for r in NEW_RULES):
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": reason}}))
     # Each newer-rule item is one log line and is never printed, on a Stop of either prompt.
     for rule, reason in new_rule_items(verdict):
-        log_finding(session_id, stop_n, rule, reason)
+        log_finding(session_id, stop_n, rule, reason, verdict)
     return 0
 
 

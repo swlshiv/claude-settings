@@ -1,0 +1,1 @@
+- merge-basename-rule-unpinned: From PR #4184's fix verifier, F2 [Nit] Tests: merge/test_merge.py:21881. The basename check in `is_merge_tool_rule` is not pinned by any case; a mutant reverting it to the old exact-word check leaves RepoMergeRules green. Fix: add assertTrue(is_merge_tool_rule("Bash(./bin/merge --confirm *)")). Seen: 2026-12-03 x1

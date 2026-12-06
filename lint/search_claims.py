@@ -1,0 +1,955 @@
+#!/usr/bin/env python3
+"""The parser and matcher of the search-claim guard (rule search-claim-matches-search, decision of the same name).
+
+lint/report_guard.py calls this at Stop. A reply line `Sheet check: <words searched> -> <lines found or none>` claims a
+search ran. This module reads the session's tool calls and says which claims rest on one:
+
+- sheet_check_claim(body): the claim a reply line makes, or None. A template line (`<words>` placeholders) and a line
+  with no arrow make none.
+- searches(records): each search call in `records` that ran and did not fail, as a Search.
+- backed(claim, found): True when a Search holds each word of every term of the claim and covers the open sheet. A claim
+  that says none is backed only by an item-search call whose printed last line is `0 hits in <stores> for <words>`.
+- every_state_pr_search(claim, found): True when a Search lists pull requests in every state with the claim's words.
+- item_stores(repo), search_stores(...), main(argv): the item-search tool (bin/item-search), the one search of the stores
+  that hold the repo's items. Its last line is the proof a none rests on.
+
+A search is a Grep call, a whole Read, or a shell grep (grep, egrep, fgrep, rg, ag, git grep, git log -S/-G/--grep,
+Select-String, findstr). A compound command is cut into segments first (hooks/guard_core.py split_segments, the one
+quote-aware cutter), and the path of a search may sit in a segment before it: `git show <ref>:<file> | grep -n x`.
+A grep that exits 1 found nothing, but that backs no none: a grep matches the word as written, so it misses a word form
+("prune" and "pruning"). Exit 2 and a failed call back nothing.
+
+Cost of the guard side: no file read here. The caller holds the records. A shell command is split and tokenised once, and
+only for a reply that carries a Sheet check line or asks a question that says none. Cost of the tool: one process per
+search, which reads each file of the stores once (see decision search-claim-matches-search).
+"""
+import fnmatch
+import json
+import os
+import re
+import sys
+from collections import namedtuple
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # the layout module sits beside this file
+import layout  # noqa: E402  the one home of where records live (lint/layout.json)
+from _transcript import result_text, tool_results, tool_uses
+
+# One search: `words` is the set of word stems its pattern holds (None for a whole Read, which holds every word), `sheet`
+# says its path covers the open sheet, `pr_all` says it lists pull requests in every state, `lenient` says an exit code 1
+# is a valid result (a grep). Only an item-search call sets the last two: `roots` is the set of word roots it searched,
+# and `zero` says its printed last line was `0 hits`; `stores` is the tuple of store labels that line printed. Only a Search
+# with `zero` backs a none. `branch` says the search reads branches or main (git log -S/-G/--grep, git grep, a branch
+# listing, a grep of a git show): for a listing of every branch, `words` is None and it holds every word. `pr_state` is
+# "open" or "closed" for a pull-request listing of that one state; an open one and a closed one together list every state.
+Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores branch pr_state",
+                    defaults=(None, False, None, False, None))
+# A claim: the line, each term as a set of word stems, and whether the line's result says none.
+Claim = namedtuple("Claim", "line terms none")
+
+SHEET_LINE_RE = re.compile(
+    r"^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\*\*|__)?Sheet check(?:\*\*|__)?:(?:\*\*|__)?[ \t]*(?P<rest>\S.*)$", re.I)
+CUE_RE = re.compile(r"sheet check(?:\*\*|__)?:|\bno(?:ne)?\b", re.I)  # the cheap first test of a reply or a box: no match, no read
+PLACEHOLDER_RE = re.compile(r"<[^<>\n]+>")
+ARROW_RE = re.compile(r"->|→|=>")
+TERM_SPLIT_RE = re.compile(r"[,;|]|\s/\s|\b(?:and|or)\b", re.I)
+NONE_RESULT_RE = re.compile(r"^\W*(?:none|no\b|nothing|0\b|zero)", re.I)
+STOP_WORDS = frozenset(("a", "an", "the", "of", "for", "in", "on", "to", "any", "by", "at", "with", "is", "are"))
+# The open sheet is a file in the ledger folder, `ledger/<repo>-open-work.md`, read from its branch (`<ref>:ledger/...`) or
+# from a worktree. A search covers it only when the search itself reads that file or the ledger folder: in its own path
+# arguments, or, for a grep that reads a pipe, in an earlier segment of the same pipeline. A ledger word elsewhere in the
+# command, or a path that only holds the word, covers nothing.
+SHEET_FILE_RE = re.compile(r"(?:^|[/\\:])ledger[/\\][^/\\\s:]*open-work[^/\\\s:]*\.md\b", re.I)
+SHEET_DIR_RE = re.compile(r"(?:^|[/\\])ledger[/\\]?$", re.I)
+
+GREP_NAMES = frozenset(("grep", "egrep", "fgrep", "zgrep", "rg", "ag", "ack"))
+GREP_VALUE_FLAGS = frozenset((
+    "-f", "--file", "-m", "--max-count", "-A", "-B", "-C", "--after-context", "--before-context", "--context",
+    "--include", "--exclude", "--exclude-dir", "-g", "--glob", "-t", "--type", "-T", "--type-not", "-d", "-D",
+    "--max-depth", "--threads", "-j", "--max-filesize"))
+GREP_SHORT_VALUE = "fmABCgtTdDj"
+PS_NAMES = frozenset(("select-string", "sls"))
+PS_VALUE_FLAGS = frozenset(("-path", "-literalpath", "-inputobject", "-include", "-exclude", "-context", "-encoding",
+                            "-culture"))
+FAILED_LINE_RE = re.compile(
+    r"(?m)^(?:fatal:|(?:grep|rg|git|findstr|ag|ack): .*(?:No such file|cannot open|not found|does not exist))", re.I)
+EXIT_RE = re.compile(r"\s*Exit code (\d+)")
+
+
+def stem(word):
+    """The word in lower case with one trailing s dropped, so "queues" and "queue" are one word."""
+    word = word.lower()
+    return word[:-1] if len(word) > 3 and word.endswith("s") else word
+
+
+ROOT_MIN = 4  # the shortest root: every root has four letters or more, so "need" (never cut to "ne") stays whole and never matches "new"
+ROOT_SUFFIXES = ("ing", "ed", "es", "er", "s", "e")
+NO_DOUBLE = "aeiou" + "lszf"  # a doubled letter that is the root's own ("call", "pass") is never undone
+VOWELS = "aeiou"
+
+
+def _lost_e(left):
+    """True when a suffix cut that left `left` (three letters) took a final e with it: a consonant, a vowel, a consonant
+    ("rul" of "ruling", "mak" of "making"), the last not w, x or y."""
+    return len(left) == ROOT_MIN - 1 and left[-1] not in VOWELS + "wxy" and left[-2] in VOWELS and left[-3] not in VOWELS
+
+
+def root(word):
+    """The root of `word` in lower case, for a word-form match, of ROOT_MIN letters or more. One suffix of ROOT_SUFFIXES is
+    cut when ROOT_MIN letters remain: "prune", "pruned" and "pruning" are "prun". A consonant the suffix doubled is undone
+    when ROOT_MIN letters still remain ("planning" is "plan"). A cut of ing or ed that leaves three letters took a final e
+    ("ruling" and "ruled" are "rule", "making" is "make"). "need" (cutting ed leaves two letters) and "new" stay whole."""
+    word = word.lower()
+    for suffix in ROOT_SUFFIXES:
+        if not word.endswith(suffix):
+            continue
+        left = word[:-len(suffix)]
+        if len(left) >= ROOT_MIN:
+            if suffix != "e" and left[-1] == left[-2] and left[-1] not in NO_DOUBLE and len(left) > ROOT_MIN:
+                left = left[:-1]
+            return left
+        if suffix in ("ing", "ed") and _lost_e(left):
+            return left + "e"
+    return word
+
+
+def roots_of(words):
+    """The set of roots of `words` (an iterable of words or plural stems)."""
+    return frozenset(root(stem(w)) for w in words)
+
+
+def words_of(text, drop_stop=False):
+    """The word stems of `text`."""
+    return frozenset(stem(w) for w in re.findall(r"[a-z0-9]+", text.lower()) if not (drop_stop and w in STOP_WORDS))
+
+
+def pattern_words(pattern):
+    """The word stems a search pattern holds, ignoring case. An escape such as \\s, \\b or \\| and a regex dot are gaps
+    between words, so `merge\\s+queue`, `merge.queue`, `merge[ -]queue` and `merge\\|queue` each hold merge and queue. A
+    bracket pair of one letter in two cases ([Mm]) reads as the letter."""
+    text = re.sub(r"\[([^\]\s_.-]{2})\]", lambda m: m.group(1)[0], pattern)
+    return words_of(re.sub(r"\\[A-Za-z|.]", " ", text))
+
+
+def sheet_check_claim(body):
+    """The Claim a reply line makes, or None when the line is no claim. `body` is one prose row. A claim starts the line
+    (a bullet or bold marks may come first) with `Sheet check:` and holds an arrow. A line with a <placeholder> is the
+    form itself, and a line with no arrow or no word before it names no search."""
+    found = SHEET_LINE_RE.match(body)
+    if not found or PLACEHOLDER_RE.search(found.group("rest")):
+        return None
+    parts = ARROW_RE.split(found.group("rest"), maxsplit=1)
+    if len(parts) != 2:
+        return None
+    terms = [t for t in (words_of(piece, True) for piece in TERM_SPLIT_RE.split(parts[0].replace("`", ""))) if t]
+    if not terms:
+        return None
+    return Claim(body.strip(), terms, bool(NONE_RESULT_RE.match(parts[1].strip("*_ \t"))))
+
+
+def _split_args(args, value_flags, pattern_flags, short_value, short_pattern):
+    """(patterns, others) of a grep-like call's arguments. `others` holds the paths, refs and flag values: what the
+    search covers. The first word that is no flag is the pattern when no -e style flag gave one."""
+    patterns, others, positional = [], [], []
+    ended = False
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if ended or not arg.startswith("-") or arg == "-":
+            positional.append(arg)
+        elif arg == "--":
+            ended = True
+        else:
+            name, eq, value = arg.partition("=")
+            takes_next = False
+            if name in pattern_flags or (re.fullmatch(r"-[A-Za-z]+", arg) and arg[-1] in short_pattern):
+                if eq:
+                    patterns.append(value)
+                else:
+                    takes_next = True
+                    if i + 1 < len(args):
+                        patterns.append(args[i + 1])
+            elif not eq and (name in value_flags or (re.fullmatch(r"-[A-Za-z]+", arg) and arg[-1] in short_value)):
+                takes_next = True
+                if i + 1 < len(args):
+                    others.append(args[i + 1])
+            else:
+                others.append(arg)
+            i += 1 if not takes_next else 2
+            continue
+        i += 1
+    if not patterns and positional:
+        patterns = [positional.pop(0)]
+    return patterns, others, positional
+
+
+def _grep_parts(args):
+    return _split_args(args, GREP_VALUE_FLAGS, ("-e", "--regexp"), GREP_SHORT_VALUE, "e")
+
+
+def _log_parts(args):
+    """(patterns, flag values, paths) of a `git log` call: the -S, -G and --grep values are the patterns, and every other
+    word is a path, since a ref and a pathspec both say where the search looks."""
+    patterns, others = [], []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in ("-S", "-G", "--grep") and i + 1 < len(args):
+            patterns.append(args[i + 1])
+            i += 2
+            continue
+        if arg.startswith(("-S", "-G")) and len(arg) > 2:
+            patterns.append(arg[2:])
+        elif arg.startswith("--grep="):
+            patterns.append(arg[len("--grep="):])
+        else:
+            others.append(arg)
+        i += 1
+    return patterns, [], others
+
+
+def _ps_parts(args):
+    patterns, others, positional = [], [], []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        flag = arg.lower()
+        if flag == "-pattern" and i + 1 < len(args):
+            patterns.append(args[i + 1])
+            i += 2
+        elif flag in PS_VALUE_FLAGS and i + 1 < len(args):
+            others.append(args[i + 1])
+            i += 2
+        elif arg.startswith("-") and len(arg) > 1:
+            i += 1
+        else:
+            positional.append(arg)
+            i += 1
+    if not patterns and positional:
+        patterns = [positional.pop(0)]
+    return patterns, [], others + positional
+
+
+def _findstr_parts(args):
+    patterns, positional = [], []
+    for arg in args:
+        low = arg.lower()
+        if low.startswith("/c:"):
+            patterns.append(arg[3:])
+        elif re.fullmatch(r"/[A-Za-z](?::.*)?", arg):
+            continue
+        else:
+            positional.append(arg)
+    if not patterns and positional:
+        patterns = [positional.pop(0)]
+    return patterns, [], positional
+
+
+def _pr_all_listing(tokens):
+    """True when the call is a gh call that lists pull requests in every state."""
+    if os.path.basename(tokens[0]).lower() not in ("gh", "gh.exe"):
+        return False
+    rest = tokens[1:]
+    joined = " ".join(rest)
+    if rest[:2] == ["pr", "list"]:
+        return bool(re.search(r"(?:--state[= ]|-s[= ]?)all\b", joined))
+    if rest[:2] == ["search", "prs"]:
+        return not re.search(r"(?:--state[= ]|is:)(?:open|closed)\b", joined)
+    if rest[:1] == ["api"]:
+        return bool(re.search(r"pulls\S*[?&]state=all\b|state=all\S*pulls", joined))
+    return False
+
+
+def _pr_state_listing(tokens):
+    """"open" or "closed" when the call is a `gh pr list` or `gh search prs` of that one state, else None. A `merged` state
+    (`--state merged`, `is:merged`) gives None, so it counts toward neither half of an open and closed pair; _pr_all_listing
+    still reads a `gh search prs` with no open or closed term, `is:merged` included, as every state."""
+    if os.path.basename(tokens[0]).lower() not in ("gh", "gh.exe"):
+        return None
+    rest = tokens[1:]
+    joined = " ".join(rest)
+    if rest[:2] == ["pr", "list"]:
+        found = re.search(r"(?:--state[= ]|-s[= ]?)(open|closed)(?!\w)", joined)
+    elif rest[:2] == ["search", "prs"]:
+        found = re.search(r"(?:--state[= ]|is:)(open|closed)(?!\w)", joined)
+    else:
+        return None
+    return found.group(1) if found else None
+
+
+LEDGER_DIR_IN_PATH_RE = re.compile(r"(?:^|/)ledger/")
+SHEET_SAMPLES = ("ledger/claude-settings-open-work.md", "x/ledger/claude-settings-open-work.md")  # files a glob may match
+
+
+def _glob_reads_sheet(path):
+    """True when `path` is a glob under the ledger folder (`ledger/*.md`) that matches a sheet file."""
+    path = path.replace("\\", "/")
+    return bool(re.search(r"[*?\[]", path) and LEDGER_DIR_IN_PATH_RE.search(path)
+                and any(fnmatch.fnmatchcase(sample, path) for sample in SHEET_SAMPLES))
+
+
+def _names_sheet(paths, directory=True):
+    """True when one of `paths` is the open sheet file, a ledger glob that matches it, or, with `directory`, the ledger
+    folder that holds it."""
+    return any(SHEET_FILE_RE.search(p) or (directory and SHEET_DIR_RE.search(p)) or _glob_reads_sheet(p) for p in paths)
+
+
+def _segment_hit(segment, tokens, guard_core):
+    """(parts, lenient, reads a pipe) when the segment is a search, else None."""
+    name = os.path.basename(tokens[0]).lower()
+    name = name[:-4] if name.endswith(".exe") else name
+    hit = None
+    if name in GREP_NAMES:
+        hit = (_grep_parts(tokens[1:]), True, True)
+    elif name in PS_NAMES:
+        hit = (_ps_parts(tokens[1:]), True, True)
+    elif name == "findstr":
+        hit = (_findstr_parts(tokens[1:]), True, True)
+    elif name == "git":
+        for sub, args in guard_core.git_calls(segment):
+            if sub == "grep":
+                hit = (_grep_parts(args), True, False)
+            elif sub == "log" and _log_parts(args)[0]:
+                hit = (_log_parts(args), False, False)
+    return hit
+
+
+BRANCH_LIST_FLAGS = frozenset(("-a", "--all", "-r", "--remotes"))
+BRANCH_WHOLE_SUBS = frozenset(("for-each-ref", "ls-remote"))  # each lists refs, with no word filter of its own
+
+
+def _branch_listing(segment, guard_core):
+    """(words,) when the segment lists the branches, else None. `words` is None for a whole listing: `git branch -a` or
+    `-r` with no pattern, `git for-each-ref`, `git ls-remote`. A `git branch -a <pattern>` holds the pattern's words."""
+    for sub, args in guard_core.git_calls(segment):
+        if sub in BRANCH_WHOLE_SUBS:
+            return (None,)
+        if sub == "branch" and any(a in BRANCH_LIST_FLAGS for a in args):
+            patterns = [a for a in args if not a.startswith("-")]
+            return (frozenset().union(*(pattern_words(p) for p in patterns)) if patterns else None,)
+    return None
+
+
+def _git_show_of_ref(segment, guard_core):
+    """True when the segment is a `git show <ref>:<path>`, the read of one file of a ref that a grep may filter."""
+    return any(sub == "show" and any(":" in a and not a.startswith("-") for a in args)
+               for sub, args in guard_core.git_calls(segment))
+
+
+class _RawTokens(list):
+    """A segment's tokens plus `raw`: the same tokens with their quotes kept, index for index, so a reader can tell a
+    quoted `">"` (a word) from an unquoted `>` (a redirect). Only `_item_words` reads it."""
+    raw = None
+
+
+def _tokens(segment, guard_core):
+    tokens = guard_core.segment_tokens(segment)
+    if not tokens:
+        tokens = segment.split()
+        raw = None
+    else:
+        raw = guard_core.raw_tokens(segment, len(tokens))
+    keep = [i for i, t in enumerate(tokens) if not (i == 0 and re.fullmatch(r"\w+=\S*", t))] or range(len(tokens))
+    kept = _RawTokens(tokens[i] for i in keep)
+    kept.raw = [raw[i] for i in keep] if raw else None
+    return kept
+
+
+def _shell_searches(command):
+    """The Search of each search segment of a Bash or PowerShell command, or []. A search covers the sheet only through
+    its own path words. A grep with no path reads a pipe, so the segments that feed it count: `git show <ref>:<sheet> |
+    grep x`. A segment before an `&&`, a `;` or a line end feeds nothing. The tokenizer reads a backslash as an escape and
+    drops it, so a Windows path with backslashes is read again from the segment with its backslashes turned to slashes;
+    that second read supplies path words only, never a pattern."""
+    import guard_core  # the one quote-aware segment cutter; loads only for a reply that makes a claim
+    ends = []
+    segments = guard_core.split_segments(command, ends)
+    if len(ends) != len(segments):
+        ends = [""] * len(segments)
+    words, hits, listings = [], [], {}
+    for index, segment in enumerate(segments):
+        tokens = _tokens(segment, guard_core)
+        flat = _tokens(segment.replace("\\", "/"), guard_core) if "\\" in segment else tokens
+        words.append(flat)
+        if not tokens:
+            continue
+        hit = _segment_hit(segment, tokens, guard_core)
+        if hit and flat is not tokens and flat:
+            flat_hit = _segment_hit(str(segment).replace("\\", "/"), flat, guard_core)
+            if flat_hit:
+                (patterns, values, paths), lenient, reads_pipe = hit
+                hit = ((patterns, values, paths + flat_hit[0][2]), lenient, reads_pipe)
+        if hit:
+            hits.append((index, hit))
+        elif _pr_all_listing(tokens) or _pr_state_listing(tokens):
+            hits.append((index, tokens))
+        else:
+            listing = _branch_listing(segment, guard_core)
+            if listing:
+                listings[index] = listing[0]
+    found = []
+    for index, words_held in listings.items():
+        # A listing piped into a grep is read through that grep, which holds the words.
+        if not (ends[index] == "|" and any(i == index + 1 and not isinstance(h, list) for i, h in hits)):
+            found.append(Search(words_held, False, False, True, branch=True))
+    for index, hit in hits:
+        if isinstance(hit, list):
+            found.append(Search(words_of(" ".join(hit)), False, _pr_all_listing(hit), False, pr_state=_pr_state_listing(hit)))
+            continue
+        (patterns, _, paths), lenient, reads_pipe = hit
+        branch = os.path.basename(_tokens(segments[index], guard_core)[0]).lower() in ("git", "git.exe")
+        if paths or not reads_pipe:
+            sheet = _names_sheet(paths)
+        else:
+            fed = []
+            while index > 0 and ends[index - 1] == "|":
+                index -= 1
+                fed += words[index]
+                branch = branch or _git_show_of_ref(segments[index], guard_core) or index in listings
+            sheet = _names_sheet(fed, directory=False)
+        found.append(Search(frozenset().union(*(pattern_words(p) for p in patterns)), sheet, False, lenient, branch=branch))
+    return found
+
+
+MCP_GITHUB_PREFIXES = ("mcp__github__", "mcp__plugin_github_github__")  # the cloud session's GitHub tools and its own connector's; a pull-request search there stands for gh
+MCP_PR_STATE_RE = re.compile(r"(?:state\W+|is:)(?:open|closed)\b")
+
+
+def _mcp_pr_search(name, data):
+    """The Search of a GitHub MCP call that lists or searches pull requests in every state, else []. A search is every
+    state unless its text says open or closed. A list is every state only when its state says all (it defaults to open)."""
+    low = name.lower()
+    if "pull" not in low:
+        return []
+    text = json.dumps(data, default=str).lower()
+    if "search" in low:
+        every = not MCP_PR_STATE_RE.search(text)
+    elif "list" in low:
+        every = bool(re.search(r'"state":\s*"all"', text))
+    else:
+        return []
+    return [Search(words_of(text), False, True, False)] if every else []
+
+
+def _calls(use):
+    """The Search of one tool_use block: a Grep call, a whole Read, or each search segment of a shell command."""
+    name = use.get("name")
+    data = use.get("input")
+    if not isinstance(data, dict):
+        return []
+    if name == "Grep":
+        return [Search(pattern_words(str(data.get("pattern") or "")),
+                       _names_sheet([str(data.get("path") or ""), str(data.get("glob") or "")]), False, True)]
+    if name == "Read":
+        if data.get("offset") or data.get("limit"):
+            return []
+        return [Search(None, _names_sheet([str(data.get("file_path") or "")], directory=False), False, True)]
+    if name in ("Bash", "PowerShell") and isinstance(data.get("command"), str):
+        return _shell_searches(data["command"])
+    if isinstance(name, str) and name.startswith(MCP_GITHUB_PREFIXES):
+        return _mcp_pr_search(name, data)
+    return []
+
+
+def _failed(is_error, text, lenient):
+    """True when the call did not search. A grep that exits 1 found nothing, a valid none, unless its output says the
+    file or ref was missing. Any other error is a failed call, and so is output that says the file was missing."""
+    if FAILED_LINE_RE.search(text):
+        return True
+    if not is_error:
+        return False
+    found = EXIT_RE.match(text)
+    return not (lenient and found and found.group(1) == "1")
+
+
+ITEM_TOOL = "item-search"
+IN_FLAG = "--in"  # item-search --in <path> <words>: search that file or folder too, and name it in the stores line
+# The last line item-search prints, always: `N hits in <stores> for <words>`. Read from a line start, so a hit line
+# (`path:line: text`) never reads as one.
+ITEM_LAST_RE = re.compile(r"^(?P<count>\d+) hits? in (?P<stores>.+?) for (?P<words>.+)$", re.M)
+PYTHON_NAME_RE = re.compile(r"(?:python[\d.]*|py)(?:\.exe)?$")
+PATH_SPLIT_RE = re.compile(r"[\\/]")
+# A redirect token: `2>&1`, `>f`, `2>>f`, `>&2`. With no target glued on (`>`, `2>`), the next token is the target.
+REDIRECT_RE = re.compile(r"\d*>>?(?P<target>.*)")
+# A tail count that keeps the printed last line: `-2`, `-n 2`, `-n2`. A zero count prints nothing.
+TAIL_COUNT_RE = re.compile(r"-n?(\d+)")
+
+
+def _item_words(tokens):
+    """The words an item-search segment searches, or None when the segment runs no item-search. The tool may be named by
+    path, with a .cmd or .py ending, or after python."""
+    if not tokens:
+        return None
+    # Each token beside its quotes-kept twin: only an unquoted `>` is a redirect, and a plain token list has no twin.
+    pairs = list(zip(tokens, getattr(tokens, "raw", None) or tokens))
+    name, rest = PATH_SPLIT_RE.split(tokens[0].lower())[-1], pairs[1:]
+    if PYTHON_NAME_RE.fullmatch(name):
+        while rest and rest[0][0].startswith("-"):
+            rest = rest[1:]
+        if not rest:
+            return None
+        name, rest = PATH_SPLIT_RE.split(rest[0][0].lower())[-1], rest[1:]
+    if re.sub(r"\.(?:cmd|exe|py)$", "", name) != ITEM_TOOL:
+        return None
+    words, skip = [], False
+    for token, raw in rest:
+        redirect = REDIRECT_RE.fullmatch(raw)
+        if skip:
+            skip = False
+        elif token == IN_FLAG:
+            skip = True  # the next token is a path, not a word
+        elif redirect:
+            skip = not redirect.group("target")  # a bare `>` or `2>` takes the next token as its target
+        elif not token.startswith("-"):
+            words.append(token)
+    return words
+
+
+def _keeps_last_line(segments, ends, index):
+    """True when the output of segment `index` reaches the transcript with its last line intact: it is not piped, or it
+    pipes into a `tail` with a count of 1 or more whose own output is not piped on."""
+    if ends[index] != "|":
+        return True
+    if index + 1 >= len(segments) or ends[index + 1] == "|":
+        return False
+    import guard_core
+    tokens = _tokens(segments[index + 1].replace("\\", "/"), guard_core)
+    if not tokens or PATH_SPLIT_RE.split(tokens[0].lower())[-1] != "tail":
+        return False
+    arg = "".join(tokens[1:3]) if tokens[1:2] == ["-n"] else "".join(tokens[1:2])
+    count = TAIL_COUNT_RE.fullmatch(arg)
+    return bool(count) and int(count.group(1)) >= 1
+
+
+def _item_searches(command, text):
+    """The Search of each item-search call in a shell `command` whose output is `text`. The printed last line of each call
+    gives its count and its stores: a store that is the open sheet (or the ledger folder) covers the sheet. The calls and
+    the printed lines pair in order; a count that does not pair, or a call whose output goes into a pipe other than `tail -N`, backs nothing."""
+    import guard_core  # the one quote-aware segment cutter
+    ends = []
+    segments = guard_core.split_segments(command, ends)
+    if len(ends) != len(segments):
+        ends = [""] * len(segments)
+    calls = []
+    for index, segment in enumerate(segments):
+        words = _item_words(_tokens(segment.replace("\\", "/"), guard_core))
+        if words is not None:
+            calls.append(words if _keeps_last_line(segments, ends, index) else None)
+    printed = ITEM_LAST_RE.findall(text)
+    if not calls or len(calls) != len(printed):
+        return []
+    found = []
+    for words, (count, stores, _) in zip(calls, printed):
+        if not words:
+            continue
+        labels = tuple(w.strip() for w in stores.split(", "))
+        found.append(Search(words_of(" ".join(words)), _names_sheet(labels), False, False,
+                            roots_of(words_of(" ".join(words), True)), int(count) == 0, labels))
+    return found
+
+
+def searches(records):
+    """The Search of each search call in `records` whose result came back and did not fail."""
+    results = {}
+    for rec in records:
+        for block in tool_results(rec):
+            if isinstance(block.get("tool_use_id"), str):
+                results[block["tool_use_id"]] = (block.get("is_error") is True, result_text(block))
+    found = []
+    for rec in records:
+        for use in tool_uses(rec):
+            if use.get("id") not in results:
+                continue
+            is_error, text = results[use["id"]]
+            for search in _calls(use):
+                if not _failed(is_error, text, search.lenient):
+                    found.append(search)
+            data = use.get("input")
+            if (use.get("name") in ("Bash", "PowerShell") and isinstance(data, dict)
+                    and isinstance(data.get("command"), str) and ITEM_TOOL in data["command"]
+                    and not _failed(is_error, text, False)):
+                found += _item_searches(data["command"], text)
+    return found
+
+
+def agent_searches(path):
+    """The searches in the agent transcripts beside the session transcript `path` (own_session.agent_transcript_dir, the
+    one home of that folder). A folder or a file that cannot be read adds nothing. The caller reads it only for a claim
+    that the session's own searches leave unbacked."""
+    import own_session  # hooks/own_session.py: the one home of the agent transcript folder
+    from _transcript import read_transcript
+    folder = own_session.agent_transcript_dir(path)
+    try:
+        names = sorted(n for n in os.listdir(folder) if n.endswith(".jsonl"))
+    except OSError:
+        return []
+    found = []
+    for name in names:
+        try:
+            found += searches(read_transcript(os.path.join(folder, name)))
+        except Exception:
+            continue
+    return found
+
+
+def _holds(term, search, none=False):
+    """True when `search` holds each word of `term`: as written, or, for an item-search call, as a word form. `none`: the
+    claim says none, so the search must be no wider than the term: every root the search held is a root of the term. A
+    0-hit search of "merge" shows that nothing holds "merge queue"; a 0-hit search of "merge queue" shows nothing about
+    "merge". A search with no roots (a grep, a Read) backs no none."""
+    if none:
+        return bool(search.roots) and search.roots <= roots_of(term)
+    return search.words is None or term <= search.words or (search.roots is not None and roots_of(term) <= search.roots)
+
+
+def backed(claim, found):
+    """True when every term of `claim` has a Search in `found` that covers the open sheet and holds each word of the term.
+    A claim that says none needs a Search whose printed last line was `0 hits` (item-search) and whose words are no wider
+    than the term (_holds): a grep that found nothing matched the word as written and may have missed a word form, so it
+    backs no none."""
+    return all(any(s.sheet and not s.pr_all and (s.zero or not claim.none) and _holds(term, s, claim.none) for s in found)
+               for term in claim.terms)
+
+
+def covers_sentence(claim, sentence):
+    """True when a claim that says none names what `sentence` says none of: each root of one of its terms is a root of a
+    word of the sentence. A backed Sheet check none clears the prose none of that term only."""
+    have = roots_of(words_of(sentence))
+    return claim.none and any(roots_of(term) <= have for term in claim.terms)
+
+
+def covers_sheet_file(found, path, gripe=""):
+    """True when a Search in `found` is an item-search whose printed stores line names the sheet file at `path` (a store
+    with that file's name, any case, or the ledger folder when the sheet sits in a folder named ledger) and, when `gripe`
+    (the first line of a gripe, less its Check mark) is given, whose words share a root with it. A grep or a Read of the sheet is no
+    item-search and covers nothing here: the check wants the tool's search."""
+    path = path.replace("\\", "/")
+    name = path.rsplit("/", 1)[-1].lower()
+    in_ledger = path.rsplit("/", 2)[-2:-1] == ["ledger"]
+    have = roots_of(words_of(CHECK_MARK_RE.sub(" ", gripe), True))
+    for search in found:
+        if gripe and not (search.roots and search.roots & have):
+            continue
+        for label in search.stores or ():
+            label = label.replace("\\", "/")
+            if label.rsplit("/", 1)[-1].lower() == name or (in_ledger and SHEET_DIR_RE.search(label)):
+                return True
+    return False
+
+
+GRIPES_HEADING_RE = re.compile(r"^##[ \t]+Open gripes", re.I)  # a prefix: the sheet's heading goes on, `, not yet planned`
+FENCE_RE = re.compile(r"^ {0,3}(```|~~~)")
+CHECK_MARK_RE = re.compile(r"\bCheck:[ \t]*(?:new\b|(?:fits|changes)[ \t]+[A-Za-z0-9][\w./-]*)", re.I)
+
+
+def gripe_bullets(text):
+    """The top-level bullets (a line that starts `- `) under the `## Open gripes` heading of a sheet's `text`, to the next
+    `## ` heading, as (first line, whole bullet) pairs: the whole bullet adds the indented lines after its first. A
+    heading or a bullet inside a fence counts for nothing, and a `###` heading stays inside the section."""
+    bullets, inside, fenced = [], False, None
+    for line in text.splitlines():
+        fence = FENCE_RE.match(line)
+        if fenced:
+            fenced = None if fence and fence.group(1) == fenced else fenced
+            continue
+        if fence:
+            fenced = fence.group(1)
+        elif line.startswith("## "):
+            inside = bool(GRIPES_HEADING_RE.match(line))
+        elif inside and line.startswith("- ") and line[2:].strip():
+            bullets.append([line, line])
+        elif inside and bullets and line[:1] in (" ", "\t") and line.strip():
+            bullets[-1][1] += "\n" + line
+    return [(first, whole) for first, whole in bullets]
+
+
+def gripe_id(first):
+    """The id of a gripe's first line: the words before its first colon, lower case, with bold marks and white space cut. A
+    line with no colon, or a colon that opens it, has no id ("")."""
+    head, colon, _ = first[2:].partition(":") if first.startswith("- ") else first.partition(":")
+    return head.strip("*_` 	").lower() if colon else ""
+
+
+def added_gripes(before, after):
+    """The bullets that `after` adds to the Open gripes section of `before`, in order, as whole bullets. A bullet counts
+    by its first line, so a nested line added under an old bullet adds none. A first line that `before` also holds is kept.
+    Any other new first line is an add, unless it has the gripe id (gripe_id) of a bullet that `after` no longer holds, in
+    which case the two are one gripe reworded. A bullet with a new id, or with no id, is an add even when another bullet
+    went away in the same edit."""
+    left = [first for first, _ in gripe_bullets(before)]
+    new = []
+    for first, whole in gripe_bullets(after):
+        if first in left:
+            left.remove(first)
+        else:
+            new.append((first, whole))
+    fresh = []
+    for first, whole in new:
+        ident = gripe_id(first)
+        gone = next((old for old in left if ident and gripe_id(old) == ident), None)
+        if gone is None:
+            fresh.append(whole)
+        else:
+            left.remove(gone)
+    return fresh
+
+
+def every_state_pr_search(claims, found):
+    """True when `found` lists pull requests in every state and holds each word of a term of one of `claims`: one listing of
+    every state, or one open and one closed listing that each hold the words."""
+    return any(_pr_every_state(term, found) for claim in claims for term in claim.terms)
+
+
+def _pr_every_state(term, found):
+    held = [s for s in found if s.words and term <= s.words]
+    return any(s.pr_all for s in held) or {"open", "closed"} <= {s.pr_state for s in held}
+
+
+NONE_FOR_RE = re.compile(r"none\s+found\s+for\s+(?P<words>\S.*)$", re.I)
+
+
+def none_claim(text):
+    """The Claim of a Prior work line's text that reads `none found for <words>`, else None. A `(...)` group is cut from the
+    words, an em dash ends them, and they are cut into terms as a Sheet check line cuts them. A bare `none found` names no words, so it makes no claim."""
+    found = NONE_FOR_RE.match(text.strip())
+    if not found or PLACEHOLDER_RE.search(found.group("words")):
+        return None
+    import guard_merge  # hooks/guard_merge.py: the one home of the cut of a parenthesised qualifier
+    words = guard_merge._PRIOR_WORK_QUALIFIER.sub(" ", found.group("words")).split("\u2014", 1)[0]  # an em dash starts a tail
+    terms = [t for t in (words_of(piece, True) for piece in TERM_SPLIT_RE.split(words.replace("`", ""))) if t]
+    return Claim(text.strip(), terms, True) if terms else None
+
+
+def branch_or_main_search(claims, found):
+    """True when a Search in `found` reads branches or main and holds each word of a term of one of `claims`: a listing of
+    every branch holds every word."""
+    return any(s.branch and (s.words is None or term <= s.words) for s in found for claim in claims for term in claim.terms)
+
+
+def none_backed(claim, found):
+    """True when `found` shows both searches that back a none of pull requests, branches and main: for each term of `claim`,
+    an every-state pull-request listing (every_state_pr_search) and a branch or main search (branch_or_main_search)."""
+    return all(every_state_pr_search([claim._replace(terms=[term])], found)
+               and branch_or_main_search([claim._replace(terms=[term])], found) for term in claim.terms)
+
+
+def suite_none_backed(claim, found):
+    """True when each term of `claim` has an item-search of a test suite (a store that is a test path) that printed
+    `0 hits` and was no wider than the term (_holds). A pull-request or branch search backs no none of a test case."""
+    import guard_paths  # hooks/guard_paths.py: the one home of what a test path is
+    return all(any(s.zero and s.stores and any(guard_paths.is_test_rel(label) for label in s.stores) and _holds(term, s, True)
+                   for s in found) for term in claim.terms)
+
+
+# ---- the item-search tool (bin/item-search): plain words over the stores that hold a repo's items
+
+def _kind_path(name):
+    """The layout's path of kind `name` (lint/layout.json), the one home of where a record lives."""
+    return layout.kinds()[name]["path"].strip("/")
+
+
+NOTES_STORE = _kind_path("notes")  # the folder of one-line notes; the past-rulings check (hooks/question_form.py) reads it by this name
+TODO_STORE = _kind_path("todo")
+DEFAULT_STORES = (_kind_path("decisions"), _kind_path("debts"), NOTES_STORE, TODO_STORE)
+REPO_STORES_FILE = ".claude/item-stores.txt"  # one repo-relative path per line; replaces DEFAULT_STORES when it exists
+USER_STORES_FILE = "item-stores.txt"  # in the config folder: one absolute path per line, added after the repo's stores
+PRUNED_DIRS = (".git", "node_modules")  # folders a folder search does not enter
+BINARY_PROBE = 8192  # bytes read from a file head to look for a NUL; a file with one is binary and is not searched
+SHOWN_MAX = 40  # most hit lines printed; the last line still counts every hit  # time-pinned-ok: display only, the count line still counts every hit
+HIT_TEXT_MAX = 200  # time-pinned-ok: display only, cuts the printed text of a hit, the count line is unchanged
+Store = namedtuple("Store", "label path")  # label: what the stores line names; path: the file or folder to read
+
+
+def _repo_of(start):
+    """The folder that holds .git at or above `start` (a worktree's .git is a file), else `start`. No process starts."""
+    here = os.path.abspath(start)
+    while True:
+        if os.path.exists(os.path.join(here, ".git")):
+            return here
+        parent = os.path.dirname(here)
+        if parent == here:
+            return os.path.abspath(start)
+        here = parent
+
+
+def _config_dir():
+    return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+
+
+def _listed(path):
+    """The non-blank, non-comment lines of a stores file, or [] when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return [line.strip() for line in handle if line.strip() and not line.lstrip().startswith("#")]
+    except OSError:
+        return []
+
+
+def user_store_paths():
+    """The lines of USER_STORES_FILE in the config folder (blank and `#` lines skipped), existing paths or not, or None
+    when that file does not exist. A file that cannot be read or decoded raises OSError or ValueError, so a caller can tell
+    it from an absent one. The one reader of this file: item_stores and the past-ruling check (hooks/question_form.py)
+    both call it."""
+    path = os.path.join(_config_dir(), USER_STORES_FILE)
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as handle:
+        return [line.strip() for line in handle if line.strip() and not line.lstrip().startswith("#")]
+
+
+def item_stores(repo):
+    """The Stores of `repo` that exist, in search order: the repo's own (the lines of REPO_STORES_FILE, else
+    DEFAULT_STORES), then the user's (user_store_paths, which is how a store outside the repo, such as the ledger sheet,
+    joins). A store that is missing is left out, so a stores line never names a place that was not read. The one reader of
+    the stores list."""
+    repo = os.path.abspath(repo)
+    own = os.path.join(repo, *REPO_STORES_FILE.split("/"))
+    listed = _listed(own) if os.path.isfile(own) else list(DEFAULT_STORES)
+    stores = [Store(rel.replace("\\", "/").rstrip("/"), os.path.join(repo, *rel.replace("\\", "/").split("/")))
+              for rel in listed]
+    try:
+        user = user_store_paths() or []
+    except (OSError, ValueError):
+        user = []
+    stores += [Store(line.replace("\\", "/"), line) for line in user if os.path.isabs(line)]
+    return [s for s in stores if os.path.exists(s.path)]
+
+
+def _is_text(path):
+    """True when the file at `path` is text: no NUL byte in its first BINARY_PROBE bytes. A file that cannot be opened counts
+    as text, so the search reports it as unreadable instead of dropping it."""
+    try:
+        with open(path, "rb") as handle:
+            return b"\0" not in handle.read(BINARY_PROBE)
+    except OSError:
+        return True
+
+
+def _store_files(path, failed=None):
+    """The text files of one store: the file itself, or each regular text file under the folder (any suffix; PRUNED_DIRS
+    are not entered), in name order, whatever its size. A binary file (_is_text) is left out without a word. A folder that
+    cannot be listed adds its path to the list `failed` (when given)."""
+    if os.path.isfile(path):
+        return [path] if _is_text(path) else []
+    found = []
+    note = (lambda error: failed.append(error.filename or path)) if failed is not None else None
+    for folder, dirs, names in os.walk(path, onerror=note):
+        dirs[:] = sorted(d for d in dirs if d not in PRUNED_DIRS)
+        found += [full for full in (os.path.join(folder, n) for n in sorted(names)) if os.path.isfile(full) and _is_text(full)]
+    return found
+
+
+def _shown_path(path, repo):
+    """`path` as a hit line prints it: relative to `repo` when it is under it, else absolute."""
+    full = os.path.abspath(path)
+    prefix = os.path.abspath(repo).rstrip("\\/") + os.sep
+    return (os.path.relpath(full, repo) if full.startswith(prefix) else full).replace("\\", "/")
+
+
+def _word_pattern(word):
+    """The pattern of one search word. A root of ROOT_MIN letters or more matches any word that starts with it; a root that
+    ends in e ("rule") also matches the forms that lost it ("ruling", "ruled"). A shorter word matches itself, with an s or
+    es."""
+    base = root(stem(word))
+    if len(base) >= ROOT_MIN and base.endswith("e"):
+        return re.compile(r"\b" + re.escape(base[:-1]) + r"(?:e|ing|ed)\w*", re.I)
+    if len(base) >= ROOT_MIN:
+        return re.compile(r"\b" + re.escape(base) + r"\w*", re.I)
+    return re.compile(r"\b" + re.escape(base) + r"(?:s|es)?\b", re.I)
+
+
+def search_stores(words, stores, repo, unreadable=None):
+    """(hits, total) of a search: `hits` is up to SHOWN_MAX lines `path:line: text` of each line that holds a form of every
+    word of `words`, case ignored, in the order of the stores; `total` counts every hit. A file or folder that cannot be
+    read adds (its store, its path) to the list `unreadable` (when given): the caller drops that store from the stores
+    line, since the search did not cover it. Each file is read line by line, so a file of any size is searched."""
+    patterns = [_word_pattern(w) for w in words]
+    shown, total = [], 0
+
+    def shown_of(path):
+        return _shown_path(path, repo)
+
+    for store in stores:
+        failed = []
+        files = _store_files(store.path, failed)
+        if unreadable is not None:
+            unreadable += [(store, shown_of(path)) for path in failed]
+        for path in files:
+            shown_path = shown_of(path)
+            try:
+                with open(path, encoding="utf-8", errors="replace") as handle:
+                    for number, line in enumerate(handle, 1):
+                        if all(p.search(line) for p in patterns):
+                            total += 1
+                            if len(shown) < SHOWN_MAX:
+                                shown.append("%s:%d: %s" % (shown_path, number, line.strip()[:HIT_TEXT_MAX]))
+            except OSError:
+                if unreadable is not None:
+                    unreadable.append((store, shown_path))
+    return shown, total
+
+
+def _split_in(argv):
+    """(paths, rest): the values of each `--in <path>` (or `--in=<path>`) of `argv`, and the other arguments. A trailing
+    `--in` with no value is dropped."""
+    paths, rest, take = [], [], False
+    for arg in argv:
+        if take:
+            paths.append(arg)
+            take = False
+        elif arg == IN_FLAG:
+            take = True
+        elif arg.startswith(IN_FLAG + "="):
+            paths.append(arg[len(IN_FLAG) + 1:])
+        else:
+            rest.append(arg)
+    return paths, rest
+
+
+def main(argv):
+    """bin/item-search [--in <path>]... <words...>: print each hit, then always the last line `N hits in <stores> for
+    <words>`. Each `--in` path (a file or a folder) is searched after the stores and named in the stores line, so a
+    session with no stores file can name the file it needs. A path that does not exist prints `absent: <path>`, and a store
+    with a file that cannot be read prints `unreadable: <path>`; both are left out of the stores line: it was not read, so no
+    count covers it. So is a path that holds no text file to read: a file with a NUL byte near its start is binary and is
+    skipped quietly, and a folder walk does not enter PRUNED_DIRS. A text file of any size is searched line by line.
+    Exit 0 on hits and on none, so the exit code never tells one from the other; 2 for a call with no word or with no store at all."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    extra, rest = _split_in(argv)
+    words = re.findall(r"[a-z0-9]+", " ".join(rest).lower())
+    words = [w for w in words if w not in STOP_WORDS] or words
+    if not words:
+        print("usage: item-search [--in <path>]... <words...>", file=sys.stderr)
+        return 2
+    repo = _repo_of(os.getcwd())
+    stores = item_stores(repo)
+    for given in extra:
+        path = os.path.abspath(os.path.expanduser(given))
+        if not os.path.exists(path):
+            print("absent: %s" % given.replace("\\", "/"))
+        elif not any(os.path.normcase(os.path.abspath(s.path)) == os.path.normcase(path) for s in stores):
+            unlisted = []
+            if _store_files(path, unlisted) or unlisted:  # no file read and none failed: leave it out of the stores line
+                stores.append(Store(given.replace("\\", "/"), path))
+    if not stores:
+        print("item-search: no store of %s exists (looked for %s and the stores files)" % (repo, ", ".join(DEFAULT_STORES)),
+              file=sys.stderr)
+        return 2
+    failed = []
+    shown, total = search_stores(words, stores, repo, failed)
+    for line in shown:
+        print(line)
+    for _, path in failed:
+        print("unreadable: %s" % path)
+    if total > len(shown):
+        print("(%d more hits not shown)" % (total - len(shown)))
+    dropped = {store.path for store, _ in failed}  # a store with a file not read is not covered by a count
+    stores = [s for s in stores if s.path not in dropped]
+    if not stores:
+        print("item-search: no store could be read, so no count covers any", file=sys.stderr)
+        return 2
+    print("%d hits in %s for %s" % (total, ", ".join(s.label for s in stores), " ".join(words)))
+    return 0

@@ -1,0 +1,1 @@
+- fixed-number-env-get-default: The env-read match takes any `.get(k, <number>)`, so `size = sizes.get(name, 0)` flags. No such line is in the tree today. If one appears, require an environ.get or getenv receiver. Seen: 2026-12-02 x1

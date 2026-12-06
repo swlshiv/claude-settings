@@ -1,0 +1,1 @@
+- silent-undo-fixture-sha-pin: In PR 4243 (the @stable-only pin lint), `ALLPASS` in `lint/test_check_silent_undo.py` is a fixture that pins the all-jobs-passed action at a 40-hex commit. Ruling 68b (owner, 12:27 CST, Dec 3 2026) does not approve a full commit id, so the fixture holds a form the decision `all-jobs-passed-pins-stable` refuses. Seen: 2026-12-03 x1

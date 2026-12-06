@@ -705,15 +705,22 @@ class _Tokens(list):
     bash_source = ""
 
 
-def _quoted_opens(segment: str, count: int):
-    """Indexes of the tokens that start inside quotes. Reads the segment again with quotes kept
-    (non-POSIX shlex): a token that starts with `'`, or with `"` not followed by `$(`, is quoted
-    text. When the two readings do not line up, state nothing: a paren then counts as a subshell."""
+def raw_tokens(segment: str, count: int):
+    """The segment's tokens with their quotes kept (non-POSIX shlex), index for index with the `count` tokens the POSIX
+    reading gave, or None when shlex cannot read it or the two readings do not line up."""
     try:
         raw = shlex.split(segment, posix=False)
     except ValueError:
-        return frozenset()
-    if len(raw) != count:
+        return None
+    return raw if len(raw) == count else None
+
+
+def _quoted_opens(segment: str, count: int):
+    """Indexes of the tokens that start inside quotes. Reads the segment again with quotes kept: a token that
+    starts with `'`, or with `"` not followed by `$(`, is quoted text. When the two readings do not line up, state
+    nothing: a paren then counts as a subshell."""
+    raw = raw_tokens(segment, count)
+    if raw is None:
         return frozenset()
     return frozenset(i for i, t in enumerate(raw) if t[:1] == "'" or (t[:1] == '"' and t[1:3] != "$("))
 
@@ -2275,10 +2282,11 @@ def set_log_session(value) -> None:
 
 
 def log_line(tool: str, decision: str, rule: str, matched: str, session=None,
-             limit: int = LOG_MAX_MATCHED) -> str:
+             limit: int = LOG_MAX_MATCHED, agent=None) -> str:
     """Return one guard.log line, no newline: time with its UTC offset, tool, decision, rule, matched
-    cut at `limit`, and the session when there is one. The one home of the line's format, shared by
-    `record` and bin/guard-outcome."""
+    cut at `limit`, and the session when there is one. A call an agent made adds the agent's id as a seventh
+    field, so a reader can tell the session's own refusal from its agent's (override._refusal_rows); a line with no
+    agent ends at the session, as before. The one home of the line's format, shared by `record` and bin/guard-outcome."""
     fields = [
         datetime.now().astimezone().isoformat(timespec="seconds"),  # with the UTC offset: a reader on another clock reads the true instant
         tool or "",
@@ -2288,6 +2296,8 @@ def log_line(tool: str, decision: str, rule: str, matched: str, session=None,
     ]
     if session is not None:  # absent: a five-field line, never a lost one
         fields.append(session)
+        if agent:  # after the session, so no column an older reader knows moves
+            fields.append(session_log_field(agent))
     return "\t".join(fields)
 
 
@@ -2307,7 +2317,7 @@ def append_log_line(path: str, line: str) -> None:
 
 def record(tool: str, decision: str, rule: str, matched: str) -> None:
     try:
-        line = log_line(tool, decision, rule, matched, globals().get("_log_session"))
+        line = log_line(tool, decision, rule, matched, globals().get("_log_session"), agent=_override_who[1])
         append_log_line(os.path.join(config_dir(), "guard.log"), line)
     except Exception:
         pass
@@ -2365,15 +2375,17 @@ def _log_unlock(handle) -> None:
 _override_who = ("", None)  # (session id, agent id) of the call this process judges
 _override_cwd = ""  # the call's directory, where the step grant is read
 _override_transcript = None  # the session's transcript path, where a model hold that ends at the report is read
+_override_hook = None  # the file name of the hook script that judges this call, for an in service grant named for a hook
 
 
-def set_override_context(session_id, agent_id, cwd=None, transcript=None) -> None:
+def set_override_context(session_id, agent_id, cwd=None, transcript=None, hook=None) -> None:
     """Name the session and agent whose call this process judges, its directory and its transcript, for the owner
-    override."""
-    global _override_who, _override_cwd, _override_transcript
+    override, and `hook`, the file name of the hook script that refuses (an in service grant may name it)."""
+    global _override_who, _override_cwd, _override_transcript, _override_hook
     _override_who = (session_id, agent_id or None)
     _override_cwd = cwd if isinstance(cwd, str) else ""
     _override_transcript = transcript if isinstance(transcript, str) else None
+    _override_hook = hook if isinstance(hook, str) else None
 
 
 def set_override_veto(veto) -> None:
@@ -2394,11 +2406,18 @@ def _vetoed() -> bool:
 
 
 _lifted_rules: list = []  # the rules an override lifted in this call, in order
+_service_lifts: list = []  # the names an in service grant lifted in this call (the rule, then the grant's own name), in order
 
 
 def lift_notice() -> str:
-    """The one notice for the rules an override lifted in this call."""
-    return "override lifted: " + ", ".join(_lifted_rules)
+    """The one notice for the rules an override lifted in this call, and for what an in service grant lifted. An in service
+    grant for a hook names the rule it lifted and the hook, so the owner sees both."""
+    parts = []
+    if _lifted_rules:
+        parts.append("override lifted: " + ", ".join(_lifted_rules))
+    if _service_lifts:
+        parts.append("; ".join("in service: " + name for name in dict.fromkeys(_service_lifts)))
+    return "; ".join(parts)
 
 
 # The last words of a refusal that took the place of an ask (decision guard-remedy-not-to-owner): the guard never
@@ -2423,14 +2442,17 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
         try:  # an import or read failure is no override: the refusal stands
             import override
             lifted = override.take(_override_who[0], _override_who[1], override.now(), rule, spawn_role,
-                                   _override_cwd, _override_transcript, spawn_model)
+                                   _override_cwd, _override_transcript, spawn_model, _lifted_rules, _override_hook)
             step = override.step_read() if lifted in (override.STEP_LIFTED, override.STEP_UNREAD) else None
         except Exception:
             lifted = step = None
         if lifted:
             record(tool, lifted, rule, matched + " step " + step if step else matched)
             if lifted in override.LIFTS:
-                _lifted_rules.append(rule)
+                if lifted == override.SERVICE:
+                    _service_lifts.extend((rule, override.service_read() or rule))
+                else:
+                    _lifted_rules.append(rule)
                 if on_lift:
                     on_lift()
                 if continue_on_lift:
@@ -2446,7 +2468,7 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
     comply = COMPLY_TAIL if reason.rstrip().endswith(COMPLY_TAIL) else ""
     if comply:
         reason = reason.rstrip()[:-len(comply)]
-    if _lifted_rules:  # an earlier rule of this call was lifted: say so inside the refusal, never as a second object
+    if _lifted_rules or _service_lifts:  # an earlier rule of this call was lifted: say so inside the refusal, never as a second object
         reason = reason.rstrip() + " (" + lift_notice() + ")"
     try:  # the line the owner types to lift this refusal, or the words that none does; last in the reason
         import override
@@ -2516,6 +2538,31 @@ def agent_role(payload) -> str:
         return ""
     role = role.strip().lower()
     return role if role in (BUILDER_ROLE, AUTHOR_ROLE, WRITER_ROLE, DESIGNER_ROLE) else ""
+
+
+# The file in a worktree's own git folder where a test-author's start and stop each append one line,
+# `<HEAD sha> test-author-start|test-author-stop <agent id>`. The reflog names no role, so the marks tell a builder's
+# commits from the author's (`role_mark_skips` in guard_paths.py reads them).
+ROLE_MARK = "role-mark"
+MARK_START, MARK_STOP = AUTHOR_ROLE + "-start", AUTHOR_ROLE + "-stop"
+
+
+def mark_role(where: str, kind: str, agent_id) -> None:
+    """Append `<HEAD sha> <kind> <agent id>` to the worktree's `ROLE_MARK`. One read of git and one small append,
+    called once at a test-author's start and once at its stop, never on an ordinary tool call. A failed read or write,
+    or an id with whitespace, leaves no mark, and a missing mark skips nothing: the worst case is a false refusal."""
+    if not where or not isinstance(agent_id, str) or not agent_id or agent_id.split() != [agent_id]:
+        return
+    found = _git(where, "rev-parse", "--absolute-git-dir", "HEAD")
+    # One path per line: a git folder path may hold a space, so the lines are never split on whitespace.
+    names = found.stdout.splitlines() if found is not None and found.returncode == 0 else []
+    if len(names) != 2:
+        return
+    try:
+        with open(os.path.join(names[0], ROLE_MARK), "a", encoding="utf-8", newline="\n") as handle:
+            handle.write("%s %s %s\n" % (names[1].strip(), kind, agent_id))
+    except OSError:
+        pass
 
 
 class FamilyCall:
@@ -2849,6 +2896,33 @@ def bare_words(segment: str):
 REMOTE_RUNNERS = {"docker", "podman", "kubectl"}
 
 
+INLINE_CRASHES = []   # one entry for each crash of the inline-code reader in this call; `judge` refuses a call that has any
+
+
+def inline_code_lines(tokens) -> list:
+    """The shell lines inside the `python -c` or `node -e` code of one segment (guard_frozen.inline_code_lines,
+    imported when called: guard_frozen imports this module). A crash of that reading, any error but a script that
+    does not parse, is kept in `INLINE_CRASHES` for `judge`, which refuses the call: code the guard could not read
+    must not pass for code that holds no shell line."""
+    try:
+        from guard_frozen import inline_code_lines as read
+        return read(tokens)
+    except Exception as exc:
+        INLINE_CRASHES.append(type(exc).__name__ + ": " + str(exc))
+        return []
+
+
+def inline_command_texts(command: str) -> list:
+    """The shell lines inside every `python -c` and `node -e` code of a whole command, for `judge_shell`'s
+    texts. A crash is kept as `inline_code_lines` keeps it."""
+    try:
+        from guard_frozen import inline_command_lines
+        return inline_command_lines(command)
+    except Exception as exc:
+        INLINE_CRASHES.append(type(exc).__name__ + ": " + str(exc))
+        return []
+
+
 def inner_commands(tokens, local: bool = False):
     """Every command text one segment hands on, for a rule that judges the command word: what a
     shell, `eval` or `ssh` gets (nested_script, ssh_remote_script) and what a runner starts
@@ -2858,6 +2932,7 @@ def inner_commands(tokens, local: bool = False):
     found = [nested_script(tokens), ssh_remote_script(tokens)]
     for at in command_indexes(tokens):
         found.extend(wrapped_commands(tokens, at))
+    found.extend(inline_code_lines(tokens))
     if local:
         far = [ssh_remote_script(tokens)] + [text for at in command_indexes(tokens)
                                              if basename(tokens[at]) in REMOTE_RUNNERS

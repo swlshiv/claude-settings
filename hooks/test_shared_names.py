@@ -13,6 +13,9 @@ very objects, and `config_watch.py` holds no literal copy of a watched name.
 
 It also holds `MACHINE_TAGS`, the tags that mark a prompt as a notice. `local_time.py` reads it
 from here, so its UserPromptSubmit path loads no guard module. No other file holds a literal copy.
+
+It also holds `BRIEF_FIELDS`, the header fields every agent brief carries. Its cases read the tuple and check it
+against the items roles-brief-contents asks a brief to carry. The brief template's own case reads it from here too.
 """
 
 import ast
@@ -20,6 +23,7 @@ import glob
 import importlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -68,9 +72,9 @@ GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN = "shivinate7", "ssemwal-cdc"  # the default
 CLOCK = "2026-07-04T10:30:00-05:00"
 TIME_LINE = "Local time: 2026-07-04 10:30 CDT (UTC-05:00)\n"
 # What local_time may load beyond the standard library: itself, shared_names, and the light
-# siblings it already loaded before this lane (stdlib only at import: precompact_handoff,
-# override, _nowindow).
-LIGHT = {"local_time", "shared_names", "precompact_handoff", "override", "_nowindow"}
+# siblings its prompt path loads (stdlib only at import: precompact_handoff, override, _nowindow;
+# hook_text, which imports sys and limits; limits, which imports json, os and re).
+LIGHT = {"local_time", "shared_names", "precompact_handoff", "override", "_nowindow", "hook_text", "limits"}
 PROBE = r"""
 import json, runpy, sys
 before = set(sys.modules)
@@ -588,6 +592,58 @@ def case_guard_merge_binds_tag_prefixes_to_shared_names():
     return not problems, "; ".join(problems) or "both prefixes read the shared tags"
 
 
+# The items roles-brief-contents asks every brief to carry, in the rule's order: the task, the files, the governing
+# rulings, the failure classes, the check that proves the task done, and the report ask. Each item is a pattern its
+# field name must match, so BRIEF_FIELDS may word its names; the template case pins the exact names.
+BRIEF_ITEMS = (
+    ("the task", r"\btask\b"),
+    ("the files", r"\bfiles?\b"),
+    ("the governing rulings", r"\brulings?\b"),
+    ("the failure classes", r"\bfailure\b"),
+    ("the check that proves it done", r"\bdone\b|\bcheck\b"),
+    ("the report ask", r"\breport\b"),
+)
+
+
+def _brief_fields():
+    """shared_names.BRIEF_FIELDS, or None while the name is missing or is not a tuple. A missing name ends its case
+    with a reason; it never raises."""
+    fields = getattr(_shared(), "BRIEF_FIELDS", None)
+    return fields if isinstance(fields, tuple) else None
+
+
+def case_brief_fields_is_a_tuple_of_names():
+    fields = _brief_fields()
+    if fields is None:
+        return False, "shared_names has no BRIEF_FIELDS tuple, so a brief's header fields have no one home"
+    if not fields:
+        return False, "BRIEF_FIELDS is empty"
+    plain = [name for name in fields if not (isinstance(name, str) and name and name == name.strip())]
+    if plain:
+        return False, "BRIEF_FIELDS holds a name that is not a plain non-empty string: %r" % (plain[0],)
+    repeated = sorted({name for name in fields if fields.count(name) > 1})
+    if repeated:
+        return False, "BRIEF_FIELDS repeats %s" % ", ".join(repeated)
+    return True, "BRIEF_FIELDS=%r" % (fields,)
+
+
+def case_brief_fields_cover_the_brief_contents_in_rule_order():
+    fields = _brief_fields()
+    if fields is None:
+        return False, "shared_names has no BRIEF_FIELDS tuple, so a brief's header fields have no one home"
+    first = []
+    for item, pattern in BRIEF_ITEMS:
+        hits = [index for index, name in enumerate(fields) if re.search(pattern, name, re.I)]
+        if not hits:
+            return False, "BRIEF_FIELDS has no field for %s, which roles-brief-contents asks every brief to carry" % item
+        first.append((hits[0], item))
+    for (before, earlier), (after, later) in zip(first, first[1:]):
+        if after <= before:
+            return False, "BRIEF_FIELDS puts %s ahead of %s, against the order roles-brief-contents names" % (
+                later, earlier)
+    return True, "every roles-brief-contents item has a field, in the rule's order"
+
+
 CASES = [
     ("(a) shared_names.py exists", case_module_exists),
     ("(a) shared_names.py imports only the standard library", case_stdlib_only),
@@ -630,6 +686,10 @@ CASES = [
      case_scan_flags_a_copy_whose_default_sits_in_a_helper),
     ("(q) a fallback copy whose .claude default sits in a helper is not flagged",
      case_scan_passes_a_fallback_copy_whose_default_sits_in_a_helper),
+    ("(r) shared_names holds BRIEF_FIELDS: a non-empty tuple of plain names, none repeated",
+     case_brief_fields_is_a_tuple_of_names),
+    ("(r2) BRIEF_FIELDS has a field for each item roles-brief-contents asks a brief to carry, in the rule's order",
+     case_brief_fields_cover_the_brief_contents_in_rule_order),
 ]
 
 

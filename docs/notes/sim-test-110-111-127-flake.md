@@ -1,0 +1,1 @@
+- sim-test-110-111-127-flake: cases 110 (line 1612), 111 (line 1628) and 127 (line 1873) of `lint/test_sim_test.sh` each failed once under machine load and passed alone (PR 4276 (sim-keys-up-pref-check) round 2, 03:30 to 04:40 CST Dec 4). Not fixed. Not a debt: each failed once, each passed alone, and no repeat is on record. Seen: 2026-12-04 x1

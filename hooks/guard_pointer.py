@@ -213,20 +213,23 @@ def in_pointer_checkout(root: str) -> bool:
     return mine == theirs
 
 
-def head_move_target(subcommand: str, args) -> str:
-    """Return the arguments of a `git checkout` or `git switch` call that moves HEAD off the
-    branch it is on, else ''. A move whose one target is `main` returns '' as well.
-    """
+def parse_head_move(subcommand: str, args):
+    """Parse a `git checkout` or `git switch` call into (new_branch, detached, orphan, plain), else None.
+    None means the call is no HEAD move this reader judges: another subcommand, or a path operation (`--`, a
+    CHECKOUT_PATH_FLAGS option, `--pathspec-from-file`). new_branch is true when a flag took a branch name (`-b`, `-B`,
+    `-c`, `-C`, `--orphan`), orphan when it was `--orphan`, and plain holds the words that are no option or flag value.
+    This is the one parse of the call: the pointer rule and the tree-switch reason of fg-bash-while-bg both read it."""
     if subcommand not in HEAD_MOVE_SUBCOMMANDS:
-        return ""
+        return None
     if "--" in args:
-        return ""
+        return None
     switching = subcommand == "switch"
     takes_name = SWITCH_TAKES_NAME if switching else GIT_CHECKOUT_TAKES_NAME
     detach_flags = SWITCH_DETACH_FLAGS if switching else CHECKOUT_DETACH_FLAGS
     plain = []
     new_branch = False
     detached = False
+    orphan = False
     take_name = False
     for arg in args:
         # A lone `-` is the previous-branch shorthand, an argument and not an option.
@@ -234,9 +237,10 @@ def head_move_target(subcommand: str, args) -> str:
             if not switching and (
                 arg in CHECKOUT_PATH_FLAGS or arg.startswith("--pathspec-from-file")
             ):
-                return ""
+                return None
             if arg in detach_flags:
                 detached = True
+            orphan = orphan or arg == "--orphan"
             take_name = arg in takes_name
             continue
         if take_name:
@@ -244,21 +248,40 @@ def head_move_target(subcommand: str, args) -> str:
             new_branch = True
             continue
         plain.append(arg)
-    matched = " ".join(args).strip()
-    if new_branch or detached:
-        return matched
+    return new_branch, detached, orphan, plain
+
+
+def lone_branch_target(plain, switching: bool = False) -> str:
+    """The one word of a plain `checkout` or `switch` that names a branch or revision, else ''. No word names a
+    branch, two name a start point plus a path (rule 1 governs those), and a word shaped like a file is a path.
+    `git switch` has no path mode, so with switching true a dotted word (`release-1.2`) is a branch: only the
+    extension shape is dropped. The default, which rule pointer-head reads, is unchanged."""
     if len(plain) != 1:
-        # None names a branch, or two name a start point plus a path, which rule 1 governs.
         return ""
     target = plain[0]
     if (
         PATH_PREFIX.match(target)
-        or PATH_EXTENSION.search(target)
+        or (PATH_EXTENSION.search(target) and not switching)
         or "\\" in target
         or target.endswith("/")
     ):
         return ""
-    if target == PROTECTED_BASE:
+    return target
+
+
+def head_move_target(subcommand: str, args) -> str:
+    """Return the arguments of a `git checkout` or `git switch` call that moves HEAD off the
+    branch it is on, else ''. A move whose one target is `main` returns '' as well.
+    """
+    parsed = parse_head_move(subcommand, args)
+    if parsed is None:
+        return ""
+    new_branch, detached, _orphan, plain = parsed
+    matched = " ".join(args).strip()
+    if new_branch or detached:
+        return matched
+    target = lone_branch_target(plain)
+    if not target or target == PROTECTED_BASE:
         return ""
     return matched
 

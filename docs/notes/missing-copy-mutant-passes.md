@@ -1,0 +1,1 @@
+- missing-copy-mutant-passes: Nit. The missing-copy cases (`test_a_missing_waiting_dir_is_unknown`, the merge missing-copy subtest) still pass with the `isdir` guards at skills/waiting-page/export_page.py:1227 and :1232 removed (mutant PASS). A mistyped path gets the checkout remedy, not the missing-copy line. Assert that wording. Seen: 2026-12-03 x1

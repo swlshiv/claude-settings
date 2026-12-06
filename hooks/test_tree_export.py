@@ -8,9 +8,11 @@ The link is a symlink entry in the index (`git update-index --cacheinfo 120000`)
 os.symlink is refused. The archive lists the link before its target, so the export meets the link first.
 Standard library only.
 """
+import io
 import os
 import subprocess
 import sys
+import tarfile
 import unittest
 from unittest import mock
 
@@ -34,16 +36,18 @@ SRC = None
 SHA = None
 
 
-def git(repo, *args, stdin=None):
-    """One git call in the fixture repo. Raises RuntimeError on a nonzero exit: a broken fixture is not a red case."""
+def git(repo, *args, stdin=None, raw=False):
+    """One git call in the fixture repo. Raises RuntimeError on a nonzero exit: a broken fixture is not a red case.
+    raw=True returns git's stdout as bytes, unstripped: a tar stream."""
     env = {key: value for key, value in os.environ.items() if key not in SCRUBBED}
     for key, value in (("GIT_AUTHOR_NAME", "fixture"), ("GIT_AUTHOR_EMAIL", "fixture@example.invalid"),
                        ("GIT_COMMITTER_NAME", "fixture"), ("GIT_COMMITTER_EMAIL", "fixture@example.invalid")):
         env.setdefault(key, value)
-    done = subprocess.run(["git", "-C", repo] + list(args), input=stdin, capture_output=True, text=True, env=env)
+    done = subprocess.run(["git", "-C", repo] + list(args), input=stdin, capture_output=True, text=not raw, env=env)
     if done.returncode != 0:
-        raise RuntimeError("git %s failed: %s" % (args[0], done.stderr.strip()))
-    return done.stdout.strip()
+        err = done.stderr.decode(errors="replace") if raw else done.stderr
+        raise RuntimeError("git %s failed: %s" % (args[0], err.strip()))
+    return done.stdout if raw else done.stdout.strip()
 
 
 def make_fixture(root, files=None, links=None):
@@ -72,12 +76,13 @@ def make_fixture(root, files=None, links=None):
 
 def escapes(dest):
     """(path, real path) of each entry under dest whose real path lies outside dest. Links are not followed into."""
-    root = os.path.realpath(dest)
+    # Windows realpath keeps the 8.3 short names of a link's target; a second pass expands them, so both sides spell one way
+    root = os.path.realpath(os.path.realpath(dest))
     found = []
     for folder, names, files in os.walk(dest):
         for name in names + files:
             path = os.path.join(folder, name)
-            real = os.path.realpath(path)
+            real = os.path.realpath(os.path.realpath(path))
             if os.path.commonpath([root, real]) != root:
                 found.append((os.path.relpath(path, dest), real))
     return found
@@ -110,7 +115,8 @@ class TreeExportSymlinkCases(unittest.TestCase):
         self.assertIsNone(error, "the export of a commit with a tracked symlink failed: %s" % error)
         link = os.path.join(dest, LINK_PATH)
         self.assertTrue(os.path.islink(link), "the tracked symlink is missing from the export")
-        self.assertEqual(os.readlink(link), LINK, "the exported link does not point at the tracked target")
+        # Windows follows a link target only when it is spelled with backslashes, so the export must write it that way
+        self.assertEqual(os.readlink(link), LINK.replace("/", os.sep), "the exported link does not point at the tracked target")
         self.assertEqual(self.read(link), SPEC, "reading the exported link does not give the target's text")
 
     def test_a_refused_symlink_leaves_the_target_text_at_its_path(self):
@@ -157,6 +163,15 @@ class TreeExportLinkTargetCases(unittest.TestCase):
         found = escapes(dest)
         self.assertEqual(found, [], "a link under the export still resolves outside it: %s" % found)
 
+    def assert_chain_held(self, dest, error, names):
+        """A chain through a link to the export. On POSIX it is refused by name; on Windows nothing is refused and nothing escapes."""
+        if os.name != "nt":
+            return self.assert_refused_by_name(dest, error, names)
+        # NTFS resolves ".." in a link target lexically: chain-b\..\secret.txt lands at dest\secret.txt and dangles, inside the export
+        self.assertIsNone(error, "Windows refused a chain that stays inside the export: %s" % error)
+        found = escapes(dest)
+        self.assertEqual(found, [], "on Windows a chain under the export resolves outside it: %s" % found)
+
     def test_a_direct_link_out_of_the_export_is_refused_by_name(self):
         dest, error = escape_export("direct", {"escape-link.txt": "../secret.txt"})
         self.assert_refused_by_name(dest, error, ["escape-link.txt"])
@@ -168,12 +183,12 @@ class TreeExportLinkTargetCases(unittest.TestCase):
 
     def test_a_chain_through_a_link_to_the_export_is_refused_by_name(self):
         dest, error = escape_export("chain", {"chain-a": "chain-b/../secret.txt", "chain-b": "."})
-        self.assert_refused_by_name(dest, error, ["chain-a"])
+        self.assert_chain_held(dest, error, ["chain-a"])
 
     def test_a_three_level_chain_out_of_the_export_is_refused_by_name(self):
         links = {"chain3-a": "chain3-b/../secret2.txt", "chain3-b": "chain3-c/..", "chain3-c": "."}
         dest, error = escape_export("chain3", links)
-        self.assert_refused_by_name(dest, error, ["chain3-a", "chain3-b"])
+        self.assert_chain_held(dest, error, ["chain3-a", "chain3-b"])
 
     def test_a_refused_link_to_a_tracked_directory_copies_its_contents(self):
         base = os.path.join(ROOT, "dirlink")
@@ -283,6 +298,123 @@ class TreeExportPathCases(unittest.TestCase):
         with self.assertRaises(ValueError, msg="manifest_add listed a path with a newline and raised nothing") as caught:
             add(dest, ["docs/two\nlines.md"])
         self.assertIn("docs/two", str(caught.exception), "manifest_add's error names no part of the path: %s" % caught.exception)
+
+
+RECORD = 10240  # tar's record: tarfile reads a stream in these, and git pads an archive to a whole record
+NUL_BLOCK = b"\0" * 512
+TAIL = b"\0" * RECORD  # a full record of padding past the end marker
+PAD = "x" * 8192  # after git's 1024-byte pax header, the first end-marker block lands at 9728: the last 512 bytes of record 0
+FAKE_SHA = "0" * 40
+
+
+def tar_end(data):
+    """(offset of the first all-zero block, bytes after the record that holds it) of a tar stream. tarfile stops reading at that block."""
+    off = 0
+    while off + 512 <= len(data):
+        block = data[off:off + 512]
+        if block == NUL_BLOCK:
+            return off, len(data) - (off // RECORD + 1) * RECORD
+        size = int(block[124:136].rstrip(b"\0 ") or b"0", 8)
+        off += 512 + (size + 511) // 512 * 512
+    raise RuntimeError("the archive has no end-of-archive block")
+
+
+def fake_tar(extra):
+    """A tar stream of one small file, padded to a whole record as tarfile writes it, then `extra` bytes."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        data = SPEC.encode()
+        info = tarfile.TarInfo(name="spec/openapi.yaml")
+        info.size = len(data)
+        tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue() + extra
+
+
+class _Pipe(io.BytesIO):
+    """git's stdout as the export reads it. Closing it records whether every byte was read first."""
+
+    def __init__(self, data):
+        super().__init__(data)
+        self.size = len(data)
+        self.drained = None
+
+    def close(self):
+        if self.drained is None:
+            self.drained = self.tell() == self.size
+        super().close()
+
+
+class _FakeGit:
+    """Stands in for the Popen of `git archive`. Like git on a closed pipe, it exits 141 when its stdout closes before every byte is read, else 0."""
+
+    def __init__(self, data):
+        self.stdout = _Pipe(data)
+        self.returncode = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.stdout.close()
+        self.wait()
+        return False
+
+    def wait(self, timeout=None):
+        if self.returncode is None:
+            drained = self.stdout.drained if self.stdout.drained is not None else self.stdout.tell() == self.stdout.size
+            self.returncode = 0 if drained else 141
+        return self.returncode
+
+    def communicate(self, input=None, timeout=None):
+        rest = self.stdout.read()
+        self.returncode = 0  # reading to the end lets git finish, as a real communicate does
+        return rest, None
+
+
+class TreeExportPipeCases(unittest.TestCase):
+    """An export reads git archive's stream to its end before it closes the pipe. Closing early makes git die of SIGPIPE: exit 141."""
+
+    def test_an_archive_with_an_unread_last_record_exports_without_exit_141(self):
+        """Real git. Scope: on a Windows pipe (about 4 KiB) git blocks on the archive's last record and dies when the reader closes
+        it, so this case fails there. A Linux pipe (64 KiB) holds that record, so the case is a regression check there."""
+        repo, sha = make_fixture(os.path.join(ROOT, "tail"), files={"pad.bin": PAD}, links={})
+        zero, after = tar_end(git(repo, "archive", "--format=tar", sha, raw=True))
+        if zero % RECORD != RECORD - 512 or after < 9 * 1024:
+            raise RuntimeError("the fixture's archive has its end marker at %d with %d bytes after its record, not the layout this case needs" % (zero, after))
+        dest = os.path.join(ROOT, "tail-export")
+        os.makedirs(dest)
+        error = tree_export.export_tree(repo, sha, dest)
+        self.assertIsNone(error, "export_tree returned %r: the reader closed git archive's pipe while the archive's last record was unread" % error)
+        with open(os.path.join(dest, "pad.bin"), encoding="utf-8", newline="") as handle:
+            self.assertEqual(handle.read(), PAD, "the exported pad.bin is not the committed file")
+
+    def run_fake_export(self, extra, name):
+        """Export a fake `git archive` whose stdout is a tar stream then `extra`. -> (dest, error, the argv of each Popen call)."""
+        data = fake_tar(extra)
+        started = []
+
+        def fake_popen(argv, **kwargs):
+            started.append(list(argv))
+            return _FakeGit(data)
+
+        dest = os.path.join(ROOT, name)
+        os.makedirs(dest)
+        with mock.patch.object(tree_export._nowindow, "Popen", fake_popen):
+            error = tree_export.export_tree(ROOT, FAKE_SHA, dest)
+        return dest, error, started
+
+    def test_a_stream_with_unread_tail_bytes_exports_without_exit_141(self):
+        dest, error, started = self.run_fake_export(TAIL, "fake-tail")
+        self.assertTrue(started and "archive" in started[0], "the export did not start git archive: %s" % started)
+        self.assertIsNone(error, "export_tree returned %r: the reader closed git archive's pipe with a record of its stream unread" % error)
+        with open(os.path.join(dest, "spec", "openapi.yaml"), encoding="utf-8", newline="") as handle:
+            self.assertEqual(handle.read(), SPEC, "the exported spec/openapi.yaml is not the streamed file")
+
+    def test_a_stream_read_to_its_end_exports_without_error(self):
+        """Control: the same tar with no tail. Old code passes it, and it must keep passing."""
+        dest, error, started = self.run_fake_export(b"", "fake-whole")
+        self.assertTrue(started and "archive" in started[0], "the export did not start git archive: %s" % started)
+        self.assertIsNone(error, "export_tree returned %r for a stream read to its end" % error)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,1 @@
+- page-note-pointer-dangles: hooks/local_time.py page-note pointer (about line 242) says "the handoff inbox". That is the place the note failed to save to, so the pointer leads nowhere. Decision `local-time-central` governs this hook's output. Seen: 2026-12-03 x1

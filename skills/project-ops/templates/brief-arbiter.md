@@ -33,5 +33,5 @@ names its repo and is marked as the arbiter's.
 
 ## Report cap
 
-Time: `~/.claude/bin/now-central --full`. Cap {{cap}} lines; 25 when none is named. Labels in order: Done,
+Time: `~/.claude/bin/now-central --full`. Report succinct and kept to the big rocks; the brief that starts you may name a size. Labels in order: Done,
 Deviations, Input Needed, Next. Each Done line is BUILT, RECORDED or OTHER. BUILT and RECORDED carry a PR or commit.

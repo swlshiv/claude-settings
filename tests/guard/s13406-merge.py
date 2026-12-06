@@ -886,6 +886,8 @@ ROLE_LINES = {
     "triage-then-other-tags": role_call("g1", TRIAGE_TAGS) + role_tag_call("t1", session=ROLE_OTHER),
     "triage-then-tags-no-ids": role_call("g1", TRIAGE_TAGS) + [role_use("t1", SET_SESSION_TAGS, {"add": ["x"]}),
                                                                role_result("t1", "ok")],
+    # A set_session_tags call with no get_session record before it: the tags have no record to sit on, so they prove nothing.
+    "tags-no-record": role_tag_call("t1"),
     "untagged-then-other-tags": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1", session=ROLE_OTHER),
     "untagged-then-both-tags": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1", session=ROLE_OTHER)
     + role_tag_call("t2"),
@@ -1316,13 +1318,15 @@ LANE_TRANSCRIPT = role_path("lane")
 TRIAGE_TRANSCRIPT = role_path("triage")
 
 
-def record_refuse(name, command, transcript, cwd=PUSHFEAT, env=ROLE_ENV, rule=RECORD_RULE, carries=(), **kw):
+def record_refuse(name, command, transcript, cwd=PUSHFEAT, env=ROLE_ENV, rule=RECORD_RULE, carries=(), lacks=(), **kw):
     """A git push the guard refuses under roadmap-one-writer, or under `rule` when another rule reads it
     first. The reason names the rule, never the push. Only the record rule's reason carries its words.
-    `carries` is the caller's own fragments: on the record rule they are added to RECORD_CARRIES."""
+    `carries` is the caller's own fragments: on the record rule they are added to RECORD_CARRIES.
+    `lacks` is the caller's own fragments the reason must not hold, added to RECORD_LACKS."""
     more = (carries,) if isinstance(carries, str) else tuple(carries)
     held = RECORD_CARRIES + more if rule == RECORD_RULE else more
-    sh("roadmap-one-writer: " + name, command, "deny", rule=rule, carries=held, lacks=RECORD_LACKS,
+    more_lacks = (lacks,) if isinstance(lacks, str) else tuple(lacks)
+    sh("roadmap-one-writer: " + name, command, "deny", rule=rule, carries=held, lacks=RECORD_LACKS + more_lacks,
        transcript=transcript, env=env, cwd=cwd, **kw)
 
 
@@ -1421,8 +1425,13 @@ sh("roadmap-one-writer: a lane's forced push to roadmap is refused, by force-pus
 sh("roadmap-one-writer: a triage session's forced push to roadmap is still refused, the proof lifts only this rule",
    VCS + " push -f origin roadmap", "deny", rule="force-push", transcript=TRIAGE_TRANSCRIPT, env=ROLE_ENV, cwd=PUSHFEAT)
 # A record with no proof: no get_session, a tag set after it, no session id outside the cloud, or no transcript.
+# The lane text is a lane's alone. A cloud session with no record, and one whose record is a coordinator's, are both told the
+# full step, `lease take triage`. The coordinator case fails when every recorded session gets the lane text.
 record_refuse("a session with no get_session record is refused a push to roadmap",
-              VCS + " push origin roadmap", role_path("no-record"))
+              VCS + " push origin roadmap", role_path("no-record"), carries=("lease take triage",))
+record_refuse("a coordinator's record push to roadmap is refused, and its refusal names lease take triage",
+              VCS + " push origin roadmap", role_path("coordinator"), carries=("lease take triage",),
+              lacks=("this session is a lane",))
 record_refuse("a triage record with a set_session_tags call after it is refused a push to roadmap",
               VCS + " push origin roadmap", role_path("triage-then-tags"))
 record_refuse("outside the cloud, with no session id, a push to roadmap is refused even with a triage record",

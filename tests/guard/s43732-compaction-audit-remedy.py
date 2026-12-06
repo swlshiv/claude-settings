@@ -341,3 +341,33 @@ else:
 LOG_CHECKS = LOG_CHECKS + AR_CHECKS
 for _label, _check in AR_CHECKS:
     LOG_FAMILY[_label] = FAMILY
+
+
+# The owed refusal (decision precompact-handoff, item 16) carries the remedy. Its command runs alone, in its own call: not chained,
+# and not beside another call. The case asserts that phrase, not the bare word "alone": the handoff and transcript paths the
+# refusal prints could carry that word.
+AR_ALONE_OWED_LABEL = ("compaction-audit: the owed refusal says the audit-brief command runs alone, in its own call: "
+                       "not chained")
+
+
+def ar_alone_owed():
+    """The refusal of an ordinary Bash call while the audit is owed says the audit-brief command runs alone. -> (ok, why)."""
+    folder = ca_copy("intact", drop_layout=False)
+    cfg = ca_config("ar-brief-owed-cfg", None)
+    _, why = ca_owed(folder, cfg)
+    if why:
+        return False, "setup: %s" % why
+    decision, reason, crashed = ar_judge(folder, cfg, CA_BASH["command"])
+    if crashed:
+        return False, "the guard crashed on the ordinary call, so it was not judged: %s" % ca_crash_line(cfg)
+    why = ov_want(decision, reason, "deny", AR_RULE)
+    if why:
+        return False, "the ordinary call while the audit is owed was not refused: %s" % why
+    if "in its own call: not chained" not in reason:
+        return False, ("the owed refusal does not say the audit-brief command runs alone, in its own call: not chained: %s"
+                       % reason[:120])
+    return True, "the owed refusal says the audit-brief command runs alone, in its own call: not chained"
+
+
+LOG_CHECKS = LOG_CHECKS + ((AR_ALONE_OWED_LABEL, ar_alone_owed),)
+LOG_FAMILY[AR_ALONE_OWED_LABEL] = FAMILY

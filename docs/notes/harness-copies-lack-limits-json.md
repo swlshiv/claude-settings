@@ -1,0 +1,1 @@
+- harness-copies-lack-limits-json: mutate_shared.guard_tree and copy_guard_family copy no hooks/limits.json, so any import-time limits read crashes guard copies (PR 4057's CI red). Seen: 2026-12-02 x1

@@ -1,0 +1,454 @@
+#!/usr/bin/env python3
+"""The item-search tool, bin/item-search (body in lint/search_claims.py), of decision search-claim-matches-search.
+
+The tool takes plain words, matches case-blind, and matches a word form whose root is four letters or more ("pruned"
+finds "prune" and "pruning"). It prints each hit as `path:line: text`, and its last line is always
+`N hits in <stores> for <words>`, which reads `0 hits in ...` when nothing matched. "need" must not match "new".
+
+The contract these cases assume (the builder matches it):
+- `bin/item-search <words...>`, run in a repo; the repo is the one that holds the working directory.
+- The stores of a repo with no stores file are docs/decisions, docs/debts, docs/notes and docs/todo.md.
+- `--in <path>` (repeatable) searches a file or a folder after the stores and names it in the stores line. A path that does
+  not exist prints `absent: <path>` and stays out of the stores line. A folder is searched for each text file under it, of
+  any suffix (tests/guard holds .py cases), and not below a .git or node_modules folder. A file with a NUL byte in its first
+  8192 bytes is binary and is not searched. A text file of any size that a folder walk finds is searched line by line, so a
+  file over 2,000,000 bytes is searched too and prints no `skipped:` line. A folder from which no file is read stays out of
+  the stores line.
+- Exit 0 on hits and on none. The guard reads the last line; a non-zero exit would read as a failed call.
+
+Each case runs the tool in a fixture repo built in a folder of this run's run folder (lint/_test_temp.py). The user's
+config and home are set to that run folder, so no run reads a real stores list or the real ledger. The first assertion
+of every case is that the tool exists, so a checkout without it fails on the missing tool, and no crash counts as the red.
+
+Run with:
+
+    python3 lint/test_item_search.py -v
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import _test_git  # noqa: E402,F401  the commit-signing opt-out, imported before any fixture that commits (one home)
+import _test_temp  # noqa: E402  the run folder of this run, swept of old siblings (lint/_test_temp.py)
+import search_claims  # noqa: E402  the guard's reader of an item-search call's words (`_item_words`)
+sys.path.insert(0, search_claims.HOOKS_DIR)
+import guard_core  # noqa: E402  the one quote-aware segment cutter; the reader's tokens come from it (`_tokens`)
+
+TOOL = os.path.join(HERE, "..", "bin", "item-search")
+RUN = _test_temp.run_folder()
+CFG = os.path.join(RUN, "config")  # the user-level config: no stores list of the user is read
+os.makedirs(CFG, exist_ok=True)
+ENV = dict(os.environ, CLAUDE_CONFIG_DIR=CFG, HOME=RUN, USERPROFILE=RUN)
+MISSING = "missing tool: bin/item-search is not built, so no search of a store can run"
+HIT = re.compile(r"^(?P<path>[^:\n]+):(?P<line>\d+): (?P<text>.+)$")
+LAST = re.compile(r"^(?P<count>\d+) hits in (?P<stores>.+) for (?P<words>.+)$")
+# The fixture stores. "prune" finds three lines (feed-reader, todo, stale-lanes); "need" finds the one that holds "needed";
+# "new" finds only new-gripe-rule, which "need" must not reach.
+FILES = {
+    "docs/notes/feed-reader.md": "- feed-reader: The feedback inbox has no named reader for pruning.\n",
+    "docs/notes/lane-queue.md": "- lane-queue: Each lane needed its next item named.\n",
+    "docs/decisions/new-gripe-rule.md": "# A new gripe rule\n\nThe new rule adds a check.\n",
+    "docs/todo.md": "- [ ] Prune the stale feed pages.\n",
+    "docs/debts/stale-lanes.md": "# stale lanes\n\nWhat: the lanes were pruned by hand.\n",
+}
+# The --in cases add one file outside every default store, in a folder of its own. Neither the folder's name nor the
+# file's name occurs in the file's text, so a path word that leaked into the search could not match the line.
+IN_FILE = "scratch/widget-review.md"
+IN_FOLDER = "scratch"
+IN_FILES = dict(FILES, **{IN_FILE: "- the pruning was checked by hand.\n"})
+MISSING_IN = "scratch/missing-review.md"  # not on disk
+IN_CODE_FILE = "scratch/widget_case.py"  # a .py case in the IN_FOLDER: the folder search reads .py files as well
+IN_SHELL_FILE = "scratch/widget_check.sh"  # a .sh file in the IN_FOLDER: read too, so no suffix list decides what is searched
+IN_JSON_FILE = "scratch/widget_case.json"  # a .json file in the IN_FOLDER: read too
+IN_BINARY_FILE = "scratch/widget_dump.txt"  # a .txt with a NUL byte at byte 8191, the last of the first 8192: binary, skipped
+PROBE_BYTES = 8192  # the head of a file the binary check reads: a NUL in it makes the file binary
+BINARY_TEXT = "the pruning step was checked"  # the hit, before the filler, so a file read in full would print a hit
+IN_FOLDER_FILES = dict(IN_FILES, **{
+    IN_CODE_FILE: "# the widget case checks the pruning step.\n",
+    IN_SHELL_FILE: "# the widget check runs the pruning step.\n",
+    IN_JSON_FILE: '{"check": "the pruning step"}\n',
+    # Filler runs to the last byte of the head, then the NUL: a checker that reads fewer bytes than the head sees no NUL.
+    IN_BINARY_FILE: BINARY_TEXT + "x" * (PROBE_BYTES - 1 - len(BINARY_TEXT)) + "\0" + "tail",
+})
+# Files under a .git or node_modules folder below IN_FOLDER: a folder search reads neither, so no hit prints for them.
+SKIPPED_DIR_FILES = {
+    "scratch/.git/widget_ref.txt": b"the pruning step is in git.\n",
+    "scratch/node_modules/pkg/widget_dep.txt": b"the pruning step is in a dependency.\n",
+}
+HUGE_LIMIT = 2000000  # the byte size a big file is over: HUGE_DATA is over it, and a folder walk searches it
+HUGE_FOLDER = "huge-only"  # an --in folder whose one text file is over HUGE_LIMIT, so the walk must search that file
+HUGE_FILE = HUGE_FOLDER + "/widget_huge.txt"
+HUGE_WORD = "gigantic"  # in the huge file's first line only: no default store holds it, so a count of it is the file's hit
+HUGE_TEXT = BINARY_TEXT + " " + HUGE_WORD  # prune and gigantic both hit line 1 of the huge file
+# The last line starts at byte HUGE_LIMIT, so a walk that reads only the first HUGE_LIMIT bytes never sees its hit.
+HUGE_TAIL = "Prune the last line of the big file.\n"
+HUGE_TAIL_HIT = HUGE_FILE + ":3: "  # line 1 is HUGE_TEXT, line 2 is one run of x, line 3 is HUGE_TAIL
+HUGE_DATA = (HUGE_TEXT + "\n").encode("ascii") + b"x" * (HUGE_LIMIT - len(HUGE_TEXT) - 2) + b"\n" + HUGE_TAIL.encode("ascii")
+HUGE_BINARY_FILE = HUGE_FOLDER + "/widget_dump.txt"  # a .txt of the same size with a NUL byte at byte 8191: binary, never searched
+HUGE_BINARY_DATA = BINARY_TEXT.encode("ascii") + b"x" * (PROBE_BYTES - 1 - len(BINARY_TEXT)) + b"\0" + b"x" * (HUGE_LIMIT + 1 - PROBE_BYTES)
+MIXED_FOLDER = "mixed-store"  # an --in folder with one note and one file over HUGE_LIMIT: a store that holds a big text file
+MIXED_NOTE = MIXED_FOLDER + "/widget_note.txt"
+MIXED_HUGE = MIXED_FOLDER + "/widget_huge.txt"
+MIXED_NOTE_TEXT = b"the pruning step is in this note.\n"
+EMPTY_IN = "scratch/empty-review"  # an --in folder made with no file in it: no file of it is read
+# Word-form pairs: each word of a pair must find the other's line, in both directions.
+FORM_PAIRS = (("rule", "ruling"), ("plan", "planning"), ("make", "making"), ("name", "naming"), ("file", "filing"))
+
+
+def git(repo, *args):
+    subprocess.run(["git", "-C", repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", *args],
+                   check=True, capture_output=True, env=ENV)
+
+
+def fixture_repo(files=FILES):
+    """A git repo in a new folder of the run folder, with `files` ({repo path: text}) committed."""
+    repo = tempfile.mkdtemp(dir=RUN)
+    for rel, text in files.items():
+        path = os.path.join(repo, *rel.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+    git(repo, "init", "-q")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "fixture")
+    return repo
+
+
+def write_raw(repo, files):
+    """Write `files` ({repo path: bytes}) into `repo` without a commit: a search reads the working tree, and git add skips
+    a .git path. Each file goes in the repo, which is in the run folder, so the fixture is removed with the run."""
+    for rel, data in files.items():
+        path = os.path.join(repo, *rel.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as handle:
+            handle.write(data)
+
+
+def run_tool(repo, *words):
+    """(exit code, output lines) of the tool run in `repo` with `words`."""
+    done = subprocess.run([sys.executable, TOOL, *words], cwd=repo, capture_output=True, text=True, env=ENV, timeout=120)
+    return done.returncode, [line for line in done.stdout.splitlines() if line.strip()], done.stderr
+
+
+def hit_lines(lines):
+    """The `path:line: text` lines of an output, without its last line."""
+    return [line for line in lines[:-1]]
+
+
+class ItemSearchTests(unittest.TestCase):
+    def setUp(self):
+        self.repo = fixture_repo()
+        self.addCleanup(shutil.rmtree, self.repo, True)
+
+    def assert_tool(self):
+        self.assertTrue(os.path.isfile(TOOL), MISSING)
+
+    # ---- the matching: plain words, case-blind, word forms of a root of four letters or more
+
+    def test_incident_prune_finds_the_pruning_line(self):
+        # Catches: the incident of Dec 2, 2026. "prune" must find the sheet line that says "pruning" (a word form).
+        self.assert_tool()
+        code, lines, _ = run_tool(self.repo, "prune")
+        self.assertIn("docs/notes/feed-reader.md:1: ", "\n".join(lines),
+                      "prune did not find the line that holds pruning: %s" % lines)
+
+    def test_matching_is_case_blind(self):
+        # Catches: a search that reads "PRUNE" as a different word from "Prune" in docs/todo.md.
+        self.assert_tool()
+        code, lines, _ = run_tool(self.repo, "PRUNE")
+        self.assertTrue(any(line.startswith("docs/todo.md:1: ") for line in lines),
+                        "PRUNE did not find the capitalised line in docs/todo.md: %s" % lines)
+
+    def test_a_word_form_with_a_four_letter_root_matches(self):
+        # Catches: a search that matches only the word as written. "pruned" shares the root "prun" with "pruning" and "Prune".
+        self.assert_tool()
+        code, lines, _ = run_tool(self.repo, "pruned")
+        found = "\n".join(lines)
+        self.assertIn("docs/notes/feed-reader.md:1: ", found, "pruned did not find pruning: %s" % lines)
+        self.assertIn("docs/todo.md:1: ", found, "pruned did not find Prune: %s" % lines)
+
+    def test_need_does_not_match_new(self):
+        # Catches: a stemmer with no minimum root, so "need" (stripped to "ne") matches every line with "new".
+        self.assert_tool()
+        code, lines, _ = run_tool(self.repo, "need")
+        self.assertFalse(any(line.startswith("docs/decisions/new-gripe-rule.md:") for line in lines),
+                         "need matched a line that holds only new: %s" % lines)
+
+    def test_each_word_form_pair_matches_the_other_both_ways(self):
+        # Catches: a stemmer that cuts one word form and not its partner, so "rule" misses the ruling line, "plan" misses
+        # planning, and "make" misses making. Each word first finds its own line (scope), then its partner's (subject).
+        self.assert_tool()
+        repo = self.form_repo()
+        for word, partner in FORM_PAIRS + tuple((b, a) for a, b in FORM_PAIRS):
+            with self.subTest(word=word, partner=partner):
+                code, lines, _ = run_tool(repo, word)
+                found = "\n".join(lines)
+                self.assertIn("docs/notes/form-%s.md:1: " % word, found, "%s did not find its own line: %s" % (word, lines))
+                self.assertIn("docs/notes/form-%s.md:1: " % partner, found,
+                              "%s did not find the %s line: %s" % (word, partner, lines))
+
+    def form_repo(self):
+        """A fixture repo with one line per word of FORM_PAIRS, in docs/notes, removed when the case ends."""
+        files = dict(FILES)
+        for pair in FORM_PAIRS:
+            for word in pair:
+                files["docs/notes/form-%s.md" % word] = "- the %s is recorded here.\n" % word
+        repo = fixture_repo(files)
+        self.addCleanup(shutil.rmtree, repo, True)
+        return repo
+
+    def test_need_matches_a_word_form_of_itself(self):
+        # Control for the one above: "need" still finds the word form "needed", so the root is kept at four letters.
+        self.assert_tool()
+        code, lines, _ = run_tool(self.repo, "need")
+        self.assertTrue(any(line.startswith("docs/notes/lane-queue.md:1: ") for line in lines),
+                        "need did not find needed: %s" % lines)
+
+    # ---- the output: one line per hit, and a last line that always holds the count and the stores
+
+    def test_each_hit_prints_path_line_and_text(self):
+        # Catches: a tool that prints the words only, or a path that is not the file the hit is in.
+        self.assert_tool()
+        code, lines, _ = run_tool(self.repo, "prune")
+        hits = hit_lines(lines)
+        self.assertTrue(hits, "prune printed no hit lines: %s" % lines)
+        for line in hits:
+            match = HIT.match(line)
+            self.assertIsNotNone(match, "a hit line is not path:line: text: %r" % line)
+            self.assertTrue(match.group("path").replace("\\", "/").endswith(
+                ("docs/notes/feed-reader.md", "docs/todo.md", "docs/debts/stale-lanes.md")),
+                "a hit names a file that holds no hit: %r" % line)
+        self.assertIn("pruning", "\n".join(hits), "the hit text is not the line that matched: %s" % hits)
+
+    def test_last_line_counts_the_hits_and_names_the_stores(self):
+        # Catches: a tool whose last line is missing, miscounts, or does not name the stores it searched.
+        self.assert_tool()
+        code, lines, _ = run_tool(self.repo, "prune")
+        last = LAST.match(lines[-1]) if lines else None
+        self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
+        self.assertEqual(int(last.group("count")), len(hit_lines(lines)), "the count is not the hit lines: %s" % lines)
+        self.assertEqual(last.group("words").strip(), "prune", "the last line names other words: %r" % last.group("words"))
+        for store in ("docs/decisions", "docs/debts", "docs/notes", "docs/todo.md"):
+            self.assertIn(store, last.group("stores"), "the stores line does not name %s: %r" % (store, last.group("stores")))
+
+    def test_zero_hits_prints_a_zero_hits_last_line_and_exits_zero(self):
+        # Catches: a none with no last line (the guard has nothing to read), or a non-zero exit that reads as a failed call.
+        # Only the tool's last line backs a none (owner, 15:03 CST Dec 2, 2026, ruling 53a).
+        self.assert_tool()
+        code, lines, _ = run_tool(self.repo, "widget")
+        self.assertEqual(code, 0, "a search with no hit exited %d, which reads as a failed call" % code)
+        self.assertEqual(len(lines), 1, "a none printed more than the one last line: %s" % lines)
+        self.assertRegex(lines[0], r"^0 hits in .+ for widget$", "the none line is not `0 hits in <stores> for widget`")
+
+    def test_a_search_with_hits_exits_zero(self):
+        # Control: a search that found hits exits zero too, so the exit code never tells a hit from a none.
+        self.assert_tool()
+        code, lines, _ = run_tool(self.repo, "prune")
+        self.assertEqual(code, 0, "a search with hits exited %d" % code)
+
+    # ---- --in <path>: a file or a folder searched after the stores and named in the stores line
+
+    def in_repo(self, files=IN_FILES):
+        """A fixture repo that holds `files` (IN_FILES by default), outside every default store, removed when the case ends."""
+        repo = fixture_repo(files)
+        self.addCleanup(shutil.rmtree, repo, True)
+        return repo
+
+    def test_in_path_nothing_is_read_from_is_left_out_of_the_stores_line(self):
+        # Catches: an --in path that no file was read from still named in the stores line, so a none reads as covering
+        # it: a missing path (MISSING_IN), and a folder that is on disk with no file in it (EMPTY_IN).
+        self.assert_tool()
+        repo = self.in_repo()
+        os.makedirs(os.path.join(repo, *EMPTY_IN.split("/")))
+        code, lines, _ = run_tool(repo, "--in", MISSING_IN, "--in", EMPTY_IN, "prune")
+        self.assertIn("absent: %s" % MISSING_IN, lines, "a missing --in path printed no `absent: <path>` line: %s" % lines)
+        last = LAST.match(lines[-1]) if lines else None
+        self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
+        self.assertNotIn(MISSING_IN, last.group("stores"),
+                         "the stores line names the missing path, which was never read: %r" % last.group("stores"))
+        self.assertNotIn(EMPTY_IN, last.group("stores"),
+                         "the stores line names the empty --in folder, from which no file was read: %r" % last.group("stores"))
+
+    def test_in_value_is_not_searched_as_a_word(self):
+        # Catches: the --in path's parts (scratch, widget, review, md) searched as words, which AND into the search and
+        # drop every hit. The old tool keeps them as words: it fails here only as "option missing" and the words group.
+        self.assert_tool()
+        repo = self.in_repo()
+        code, plain, _ = run_tool(repo, "prune")
+        self.assertEqual(int(LAST.match(plain[-1]).group("count")), 3, "scope: a plain prune finds three default hits: %s" % plain)
+        code, lines, _ = run_tool(repo, "--in", IN_FILE, "prune")
+        last = LAST.match(lines[-1]) if lines else None
+        self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
+        self.assertEqual(last.group("words").strip(), "prune",
+                         "the --in path was searched as words: the last line names %r" % last.group("words"))
+        self.assertTrue(any(line.startswith(IN_FILE + ":1: ") for line in lines),
+                        "the --in file was not searched for prune: %s" % lines)
+        self.assertEqual(int(last.group("count")), 4, "the count is not the three default hits and the --in file's hit: %s" % lines)
+
+    def test_in_folder_is_searched_and_named_in_the_stores_line(self):
+        # Catches: an --in folder that is not walked, so its files never count; a folder walk that reads a fixed list of
+        # suffixes, so the .py, .sh and .json files in it never count; a folder walk that reads a binary file, so the NUL
+        # file counts, at any size; a folder walk that descends into a .git or node_modules folder; a folder walk that skips a
+        # text file over HUGE_LIMIT (it must search it, print its hits on line 1 and on its last line, print no `skipped:` line
+        # for it, and keep its folder in the stores line), or reads only its head; an explicit --in file with a NUL byte that
+        # is read; an explicit --in file over HUGE_LIMIT that is not read; a store that holds a big text file and drops out of
+        # the stores line; or a stores line that drops the folder.
+        self.assert_tool()
+        repo = self.in_repo(IN_FOLDER_FILES)
+        write_raw(repo, SKIPPED_DIR_FILES)
+        code, lines, _ = run_tool(repo, "--in", IN_FOLDER, "prune")
+        self.assertTrue(any(line.startswith(IN_FILE + ":1: ") for line in lines),
+                        "the --in folder's .md file was not searched for prune: %s" % lines)
+        self.assertTrue(any(line.startswith(IN_CODE_FILE + ":1: ") for line in lines),
+                        "the --in folder's .py file was not searched for prune: %s" % lines)
+        for path in (IN_SHELL_FILE, IN_JSON_FILE):
+            with self.subTest(file=path):
+                self.assertTrue(any(line.startswith(path + ":1: ") for line in lines),
+                                "the --in folder's file %s was not searched for prune: %s" % (path, lines))
+        with self.subTest(file=IN_BINARY_FILE):
+            self.assertFalse(any(line.startswith(IN_BINARY_FILE + ":") for line in lines),
+                             "the binary file %s (a NUL byte in its first 8192 bytes) was searched: %s" % (IN_BINARY_FILE, lines))
+        for rel in SKIPPED_DIR_FILES:
+            with self.subTest(file=rel):
+                self.assertFalse(any(line.startswith(rel + ":") for line in lines),
+                                 "a folder search read %s, which is below a .git or node_modules folder: %s" % (rel, lines))
+        last = LAST.match(lines[-1]) if lines else None
+        self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
+        self.assertIn(IN_FOLDER, last.group("stores").split(", "),
+                      "the stores line does not name the --in folder: %r" % last.group("stores"))
+        # A folder whose one text file is over HUGE_LIMIT, beside a binary file of the same size: the walk searches the text
+        # file line by line (line 1 and the last line hit), prints no `skipped:` line for it, and leaves the binary file out.
+        write_raw(repo, {HUGE_FILE: HUGE_DATA, HUGE_BINARY_FILE: HUGE_BINARY_DATA})
+        code, lines, _ = run_tool(repo, "--in", HUGE_FOLDER, "prune")
+        last = LAST.match(lines[-1]) if lines else None
+        self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
+        with self.subTest(row="over-limit file: line 1 hit"):
+            self.assertTrue(any(line.startswith(HUGE_FILE + ":1: ") for line in lines),
+                            "a file over %d bytes in a folder was not searched for prune on line 1: %s" % (HUGE_LIMIT, lines))
+        with self.subTest(row="over-limit file: last line hit"):
+            self.assertTrue(any(line.startswith(HUGE_TAIL_HIT) for line in lines),
+                            "a file over %d bytes in a folder was not searched to its last line for prune: %s" % (HUGE_LIMIT, lines))
+        with self.subTest(row="over-limit file: no skipped line"):
+            self.assertFalse(any(line.startswith("skipped: ") and HUGE_FILE in line for line in lines),
+                             "a folder walk printed a `skipped:` line for a file over %d bytes: %s" % (HUGE_LIMIT, lines))
+        with self.subTest(row="over-limit file: stores line"):
+            self.assertIn(HUGE_FOLDER, last.group("stores").split(", "),
+                          "the stores line does not name a folder whose text file was read: %r" % last.group("stores"))
+        with self.subTest(row="over-limit binary file: not searched"):
+            self.assertFalse(any(line.startswith(HUGE_BINARY_FILE + ":") for line in lines),
+                             "a binary file of %d bytes (a NUL byte in its first 8192 bytes) was searched: %s" % (HUGE_LIMIT + 1, lines))
+        # An explicit --in path to a file with a NUL byte near its start: the file is binary, so no line of it is a hit.
+        code, lines, _ = run_tool(repo, "--in", IN_BINARY_FILE, "prune")
+        last = LAST.match(lines[-1]) if lines else None
+        self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
+        with self.subTest(row="explicit NUL file: not read"):
+            self.assertFalse(any(line.startswith(IN_BINARY_FILE + ":") for line in lines),
+                             "an explicit --in file with a NUL byte in its first 8192 bytes was read: %s" % lines)
+        # An explicit --in path to a file over HUGE_LIMIT is read whole, as a folder walk reads one. Its hit counts, and no
+        # `skipped:` line names it.
+        code, lines, _ = run_tool(repo, "--in", HUGE_FILE, HUGE_WORD)
+        last = LAST.match(lines[-1]) if lines else None
+        self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
+        with self.subTest(row="explicit over-limit file: read"):
+            self.assertTrue(any(line.startswith(HUGE_FILE + ":1: ") for line in lines),
+                            "an explicit --in file over %d bytes was not read for %s: %s" % (HUGE_LIMIT, HUGE_WORD, lines))
+        with self.subTest(row="explicit over-limit file: no skipped line"):
+            self.assertFalse(any(line.startswith("skipped: ") and HUGE_FILE in line for line in lines),
+                             "an explicit --in file over %d bytes printed a `skipped:` line: %s" % (HUGE_LIMIT, lines))
+        with self.subTest(row="explicit over-limit file: hit counted"):
+            self.assertEqual(int(last.group("count")), 1,
+                             "the count line does not count the one hit of the explicit file: %r" % lines[-1])
+        with self.subTest(row="explicit over-limit file: named in stores line"):
+            self.assertIn(HUGE_FILE, last.group("stores").split(", "),
+                          "the stores line does not name the explicit file that was read: %r" % last.group("stores"))
+        # A store with a file over HUGE_LIMIT beside a note: the walk searches both, so the store stays in the stores line.
+        write_raw(repo, {MIXED_NOTE: MIXED_NOTE_TEXT, MIXED_HUGE: HUGE_DATA})
+        code, lines, _ = run_tool(repo, "--in", MIXED_FOLDER, "prune")
+        self.assertTrue(any(line.startswith(MIXED_NOTE + ":1: ") for line in lines),
+                        "scope: the --in folder's note was not read for prune: %s" % lines)
+        with self.subTest(row="over-limit file beside a note: searched"):
+            self.assertTrue(any(line.startswith(MIXED_HUGE + ":1: ") for line in lines),
+                            "the over-limit file of the --in folder was not searched for prune: %s" % lines)
+        with self.subTest(row="over-limit file beside a note: no skipped line"):
+            self.assertFalse(any(line.startswith("skipped: ") and MIXED_HUGE in line for line in lines),
+                             "the over-limit file of the --in folder printed a `skipped:` line: %s" % lines)
+        code, lines, _ = run_tool(repo, "--in", MIXED_FOLDER, "quasar")
+        last = LAST.match(lines[-1]) if lines else None
+        self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
+        self.assertEqual(int(last.group("count")), 0, "quasar matched a line, so the last line is no none: %r" % lines[-1])
+        with self.subTest(row="zero-hit stores line"):
+            self.assertIn(MIXED_FOLDER, last.group("stores").split(", "),
+                          "the stores line drops a store whose big file was searched and held no hit: %r" % last.group("stores"))
+
+    def test_in_path_already_a_store_is_not_counted_twice(self):
+        # Catches: an --in path that is already a store searched a second time, so each hit prints twice and the count and
+        # the stores line name docs/notes twice. The old tool has no --in: it fails here only as "option missing".
+        self.assert_tool()
+        repo = self.in_repo()
+        code, plain, _ = run_tool(repo, "prune")
+        plain_last = LAST.match(plain[-1]) if plain else None
+        self.assertIsNotNone(plain_last, "scope: a plain prune printed no last line: %s" % plain)
+        self.assertIn("docs/notes", plain_last.group("stores").split(", "),
+                      "scope: docs/notes is not a default store in a plain run: %r" % plain_last.group("stores"))
+        code, lines, _ = run_tool(repo, "--in", "docs/notes", "prune")
+        last = LAST.match(lines[-1]) if lines else None
+        self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
+        self.assertEqual(last.group("stores").split(", ").count("docs/notes"), 1,
+                         "docs/notes is named more than once in the stores line: %r" % last.group("stores"))
+        self.assertEqual(int(last.group("count")), int(plain_last.group("count")),
+                         "an --in path already a store changed the count: %s" % lines)
+        hits = hit_lines(lines)
+        self.assertEqual(len(hits), len(set(hits)), "a hit line is printed twice: %s" % hits)
+
+
+def item_words(command):
+    """The words the guard reads from one shell command, read as its caller reads it: the tokens, then `_item_words`."""
+    return search_claims._item_words(search_claims._tokens(command, guard_core))
+
+
+class InWordsTests(unittest.TestCase):
+    def test_the_guard_reads_an_in_call_as_its_words_without_the_path(self):
+        # Catches: the guard's reader of an item-search call (`_item_words`) that keeps the --in path as a word, so the
+        # Search it makes carries the path's parts. The old reader keeps them, so this fails there on the words.
+        words = search_claims._item_words(["bin/item-search", "--in", "ledger/x-open-work.md", "resume"])
+        self.assertEqual(words, ["resume"], "the guard reads the --in path as a search word: %r" % (words,))
+        # Catches: a shell redirect (`2>&1`, `>`, `2>`, `>/dev/null`) read as a search word, with the file it points at, so
+        # a none is judged on words the call never searched. The spaced rows pin the target too: /dev/null is no word.
+        for tokens in (
+                ["bin/item-search", "--in", "tests", "foo", "2>&1"],
+                ["bin/item-search", "--in", "tests", "foo", ">", "/dev/null"],
+                ["bin/item-search", "--in", "tests", "foo", "2>", "/dev/null"],
+                ["bin/item-search", "--in", "tests", "foo", ">/dev/null"],
+                ["bin/item-search", "--in", "tests", "foo", "2>/dev/null"]):
+            with self.subTest(tokens=tokens):
+                words = search_claims._item_words(tokens)
+                self.assertEqual(words, ["foo"], "a redirect read as a search word of %r: %r" % (tokens, words))
+        # Catches: a quoted `">"`, `">=3"` or `'2>&1'` argv token read as a shell redirect. The reader then drops the token,
+        # and for `>` the next real word too, so a none is judged on fewer words than the call searched. The shell takes off
+        # the quotes, so the token is a word the call searches. The commands are strings, since the quotes are the point.
+        for command, words in (
+                ("bin/item-search --in tests '>' foo", [">", "foo"]),
+                ('bin/item-search --in tests ">=3" foo', [">=3", "foo"]),
+                ("bin/item-search --in tests '2>&1'", ["2>&1"])):
+            with self.subTest(command=command):
+                got = item_words(command)
+                self.assertEqual(got, words, "a quoted token read as a redirect, so the search words lose it: %r" % (got,))
+        # The control beside those rows: unquoted, `>`, `>=3` and `2>&1` stay redirects. A bare `>` takes foo as its target.
+        for command, words in (
+                ("bin/item-search --in tests > foo", []),
+                ("bin/item-search --in tests foo >=3", ["foo"]),
+                ("bin/item-search --in tests >=3 foo", ["foo"]),
+                ("bin/item-search --in tests foo 2>&1", ["foo"])):
+            with self.subTest(command=command):
+                got = item_words(command)
+                self.assertEqual(got, words, "an unquoted redirect read as a search word, or its target read as one: %r" % (got,))
+
+
+if __name__ == "__main__":
+    unittest.main()

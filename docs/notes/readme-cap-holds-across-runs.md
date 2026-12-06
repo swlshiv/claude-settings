@@ -1,0 +1,1 @@
+- readme-cap-holds-across-runs: README.md:371 still says "so the 2-device cap holds across runs". PR 4253 (sim-test lock per device) left that line alone. The fix verifier rated it a milder claim, not a blocker. Nit. Seen: 2026-12-03 x1

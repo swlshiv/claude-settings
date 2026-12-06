@@ -149,7 +149,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: swlshiv/claude-settings/actions/all-jobs-passed@<full-sha>  # <version>
+      - uses: swlshiv/claude-settings/actions/all-jobs-passed@stable
         with:
           needs: ${{ toJSON(needs) }}
 ```
@@ -161,12 +161,40 @@ because every needed job is skipped there.
 
 ## 5b. Prove the head after `gh pr ready`
 
+Read the head's runs first:
+
 ```sh
-gh run list --commit <head-sha> --json name,status,conclusion   # completed, and not skipped
-gh workflow run <workflow-file> --ref <branch>           # none ran: dispatch one
+gh run list --commit <head-sha> --json name,status,conclusion
 ```
 
-`gh workflow run` needs a `workflow_dispatch` trigger in the workflow. A dispatch run skips
+If the head shows no run at all, start a manual run on the PR's branch:
+
+```sh
+gh workflow run <workflow-file> --ref <branch>
+```
+
+If the head shows any run, queued, in progress or completed, whatever its conclusion (a skipped run
+too), do not start a manual run on the PR's branch. A manual run there marks the head, and a red job
+blocks the merge. Start the manual run on a new branch instead. It has one empty commit on top of the
+head: the same tree, a different commit.
+
+```sh
+new=$(git commit-tree <head-sha>^{tree} -p <head-sha> -m "CI run only")
+git push origin "$new:refs/heads/<new-branch>"
+gh workflow run <workflow-file> --ref <new-branch>
+```
+
+When the run ends, archive the branch on origin, then delete it. The `&&` must join the two pushes,
+or the guard refuses the delete:
+
+```sh
+git push origin "origin/<new-branch>:refs/heads/archive/<new-branch>" && git push origin --delete <new-branch>
+```
+
+A new branch at the same commit does not help. It marks the same commit. Decision
+`dispatch-not-on-pr-head` (a manual run stays off a PR head) holds this rule.
+
+`gh workflow run` needs a `workflow_dispatch` trigger in the workflow. A manual run skips
 `all-jobs-passed`, which runs only on a pull request. In a repo that requires it, run `gh pr ready`
 or push anew instead.
 
@@ -197,7 +225,8 @@ bin/ste-changed origin/main
 
 Move the pin in a lane of its own (decision `action-pins-follow-sessions`, pins follow the session's
 tools). Ask before moving a zizmor pin: the no-question grant covers ste-lint pins only. Other
-pins keep full-SHA pinning. Which bot, if any, bumps them is set per repo.
+pins keep full-SHA pinning, except `all-jobs-passed`, which pins `@stable`. Which bot, if any,
+bumps them is set per repo.
 
 This repo's `.github/dependabot.yml` ignores every version update for `github-actions`, so only a
 security fix opens a PR (decision `dependabot-security-only`, Dependabot runs security updates only):
@@ -310,8 +339,8 @@ Source: https://docs.github.com/en/billing/managing-billing-for-github-actions/a
 
 ## 19. Scope skip on a CI step
 
-Each job that needs `scope` carries the scope flag on its CI step. Three macOS jobs,
-`shell-macos`, `checks-macos` and `checks-macos-b`, also carry a flag in a job-level `if`, because
+Each job that needs `scope` carries the scope flag on its CI step. Five macOS jobs,
+`shell-macos`, `shell-macos-2`, `checks-macos`, `checks-macos-b` and `checks-macos-sweep`, also carry a flag in a job-level `if`, because
 a step-level skip still starts a runner.
 
 ```yaml

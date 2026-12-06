@@ -1,0 +1,1 @@
+- limits-leading-space-untested: From PR #4207's fix verifier, F6 [Nit] Tests: hooks/test_limits.py:425-446. The no-space-at-the-start rule has no red case. A mutant that allows a leading space (`"[^"\s]+(?:` changed to `"[^"]+(?:`) ran 65 tests, all OK. Seen: 2026-12-03 x1

@@ -13,6 +13,7 @@ Output names pinned (the `scope` job re-exports them as job outputs):
   LINT_FLAGS lint_red_run, lint_plan_refuter, lint_ruling_kind, lint_comment_narration (the four pull-request lint steps of
              the `checks` job; LintStepScope and LintStepWorkflow pin them)
   records_only_skip  true exactly when the records-only shortcut forced the 13 flags off (RecordsOnlyPush pins it)
+  records_only_short_run  true exactly when no test flag is on (RecordsOnlyShortRun pins it; the heavy jobs skip on it)
   DOC_FLAGS  doc_decisions, doc_rules, doc_skills, doc_agents, doc_glossary, doc_map, doc_other, doc_any (DocGroups pins them)
 
 Run with:  python3 lint/test_ci_scope.py -v
@@ -334,11 +335,22 @@ class DerivedFlags(unittest.TestCase):
 # lists the repo files the suite reaches. Each of them must set `shoot` alone.
 EXPORT_SUITE = "skills/waiting-page/test_export_page.py"
 # The four folders the suite's modules put on sys.path. A bare module name resolves to a file in one of them, and any other
-# name (a stdlib module, a function) resolves to nothing, so the walk counts repo files only.
+# name (a stdlib module, a function) resolves to nothing, so the walk counts repo files only. The sim-test closure (SIM_SUITE_ROOTS)
+# puts the same folders on sys.path, so its walk reads this list too.
 EXPORT_SUITE_DIRS = ("skills/waiting-page", "lint", "hooks", "janitor")
 # Run or read by the suite, never imported, so the walk cannot reach them. lint/layout.json is read at run time by
 # lint/layout.py artifacts(), which the export calls.
 EXPORT_SUITE_FILES = ("skills/waiting-page/check_designs.mjs", "skills/waiting-page/page.html", "lint/layout.json")
+# The sim-test suite (lint/test_sim_test.sh) runs bin/sim-test beside the real bin/sim-lease, copies hooks/_nowindow.py (copy_tool),
+# runs hooks/sim_boot_record.py by path (bin/sim-test) and loads hooks/guard_load_brake.py through sim-lease. The walk starts from these.
+# bin/compile-queue is a root too: bin/sim-test calls it when it is present, and it imports hooks/compile_queue.py.
+SIM_SUITE_ROOTS = ("bin/sim-lease", "hooks/_nowindow.py", "hooks/sim_boot_record.py", "hooks/guard_load_brake.py", "bin/compile-queue")
+# Run or read by the sim-test suite and never imported, so the walk cannot reach them: the suite and its script, the noise list (copy_tool
+# copies it), and the limits JSON that hooks/limits.py reads.
+SIM_SUITE_FILES = ("bin/sim-test", "lint/test_sim_test.sh", "bin/sim-noise-services", "hooks/limits.json")
+# Other shell-macos suites read these hooks/ modules, and the walk does not reach them. hooks/test_install_src.sh runs config_watch.py by
+# path (`python3 -B "$cfg/hooks/config_watch.py"`), and install.sh stamps launch_guard.py (LAUNCHER_NAME). Each one's edit must set shell_macos.
+SHELL_MACOS_SUITE_FILES = ("hooks/config_watch.py", "hooks/launch_guard.py")
 
 
 def imported_names(tree):
@@ -359,29 +371,74 @@ def imported_names(tree):
                 yield node.args[0].value
 
 
-def repo_module(root, name):
-    """The repo file a module name stands for in EXPORT_SUITE_DIRS, or None: a/b.py, or a/b/__init__.py for a package."""
+REPO = os.path.realpath(os.path.join(HERE, ".."))
+
+
+def repo_module(root, name, folders):
+    """The repo file a module name stands for in `folders`, or None: a/b.py, or a/b/__init__.py for a package."""
     rel = name.replace(".", "/")
-    for folder in EXPORT_SUITE_DIRS:
+    for folder in folders:
         for cand in ("%s/%s.py" % (folder, rel), "%s/%s/__init__.py" % (folder, rel)):
             if os.path.isfile(os.path.join(root, cand)):
                 return cand
     return None
 
 
-def export_suite_files():
-    """-> the repo files the export suite reaches, sorted: its import closure from its own file, plus EXPORT_SUITE_FILES."""
-    root = os.path.realpath(os.path.join(HERE, ".."))
-    found, todo = {EXPORT_SUITE}, [EXPORT_SUITE]
+def import_closure(root, roots, folders):
+    """-> the repo files the roots import, at any depth, the roots included. A module name counts only when it resolves under
+    `folders`, the folders the suite puts on sys.path; any other name (a stdlib module, a function) counts nothing."""
+    found, todo = set(roots), list(roots)
     while todo:
         with open(os.path.join(root, todo.pop()), encoding="utf-8") as f:
             tree = ast.parse(f.read())
         for name in imported_names(tree):
-            hit = repo_module(root, name)
+            hit = repo_module(root, name, folders)
             if hit and hit not in found:
                 found.add(hit)
                 todo.append(hit)
-    return sorted(found | set(EXPORT_SUITE_FILES))
+    return found
+
+
+def export_suite_files():
+    """-> the repo files the export suite reaches, sorted: its import closure from its own file, plus EXPORT_SUITE_FILES."""
+    return sorted(import_closure(REPO, [EXPORT_SUITE], EXPORT_SUITE_DIRS) | set(EXPORT_SUITE_FILES))
+
+
+def hook_modules():
+    """-> the hooks/*.py modules that are not test modules, as hooks/<name>.py, sorted. A test module is test_*.py, the arm's hooks/test_*
+    exclusion in ci-scope.sh. guard's is_test_rel would also drop case_runner_test.py and tool_lists_test.py, which the arm flags."""
+    names = sorted(os.listdir(os.path.join(REPO, "hooks")))
+    return ["hooks/" + n for n in names if n.endswith(".py") and not n.startswith("test_")]
+
+
+def data_file_names():
+    """-> the data files in hooks/ that a module can open by name: *.json, *.md, *.txt, sorted."""
+    return sorted(n for n in os.listdir(os.path.join(REPO, "hooks")) if n.endswith((".json", ".md", ".txt")))
+
+
+def literal_data_reads(root, rels, names):
+    """-> {hooks/<name>: [module, ...]}: the data files in `names` that a .py module in `rels` names in a string literal. A literal
+    counts when it is the bare name (os.path.join(d, "limits.json")) or a path that ends in hooks/<name> ("hooks/route_rows.json").
+    A name inside a longer literal (a message that says "the installed precompact_handoff_prompt.md") does not count. Found by ast,
+    so a name in a comment is never seen. A docstring is skipped: it names a file, and the module need not open it."""
+    found = {}
+    for rel in sorted(rels):
+        if not rel.endswith(".py"):
+            continue
+        with open(os.path.join(root, rel), encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        docs = set()
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body \
+                    and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant):
+                docs.add(node.body[0].value)
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Constant) and isinstance(node.value, str)) or node in docs:
+                continue
+            for name in names:
+                if node.value == name or node.value == "hooks/" + name or node.value.endswith("/hooks/" + name):
+                    found.setdefault("hooks/" + name, []).append(rel)
+    return {k: sorted(set(v)) for k, v in found.items()}
 
 
 class FlagAsserts:
@@ -565,11 +622,12 @@ class Scope(FlagAsserts, unittest.TestCase):
 
     # lint/_clause.py: report_guard.py imports it, and test_clause.py is its suite. It sits in the hooks/* arm of ci-scope.sh,
     # so an edit turns on that arm's jobs and no merge job (only the transcript reader and guard_log_report.py reach that one).
+    # The sim-test suite reads _clause.py too, so an edit also sets shell_macos (ci-scope.sh's sim-test list).
     # An edit, not a new file: a new file under lint/ also turns on the landed-dir jobs, which is another arm's rule.
     def test_clause_parser_change_selects_the_jobs_the_arm_names(self):
         self.assertEqual(self.true_set(run(["lint/_clause.py"], existing=["lint/_clause.py"])),
-                         {"checks_windows_rest", "checks_macos", "code", "guard", "shoot"},
-                         "lint/_clause.py must select the hooks/* arm's jobs and no merge job")
+                         {"checks_windows_rest", "checks_macos", "shell_macos", "code", "guard", "shoot"},
+                         "lint/_clause.py must select the hooks/* arm's jobs, shell_macos for the sim-test suite, and no merge job")
 
     # Guard family: hooks/guard_<anything>.py is split out of hooks/guard.py. Each sibling must set
     # exactly the flags guard.py sets, as a new file and as an edit. Today the generic hooks/* rule
@@ -588,9 +646,11 @@ class Scope(FlagAsserts, unittest.TestCase):
                 self.assertEqual(run([p]), want)
 
     def test_guard_sibling_edit_sets_the_same_flags_as_guard_py(self):
+        # guard.py is in the sim-test suite's import closure (bin/sim-lease loads the brake, which imports the guard family),
+        # so an edit to it also sets shell_macos: the PR step that runs that suite starts.
         want = run(["hooks/guard.py"], existing=["hooks/guard.py"])
-        self.assertFlags(want, want_true=["checks_windows", "checks_windows_rest", "checks_macos", "code", "guard", "sweep"],
-                         want_false=["checks_windows_merge", "shell_macos", "pointer_windows"])
+        self.assertFlags(want, want_true=["checks_windows", "checks_windows_rest", "checks_macos", "shell_macos", "code", "guard", "sweep"],
+                         want_false=["checks_windows_merge", "pointer_windows"])
         for p in self.GUARD_SIBLINGS:
             with self.subTest(path=p):
                 self.assertEqual(run([p], existing=[p]), want)
@@ -754,10 +814,69 @@ class Scope(FlagAsserts, unittest.TestCase):
     # bin/sim-lease is in GUARD_READ_FILES, so the guard suite reads it and an edit also sets `guard`. Otherwise the flags
     # of bin/sim-test above. Named failure: without the guard arm the set lacks `guard`, and the guard suite skips a change
     # to the lease it reads.
+    # The suite's other reads: every file its run imports (SIM_SUITE_ROOTS, walked by import_closure over EXPORT_SUITE_DIRS, the folders
+    # the closure puts on sys.path: sim-lease adds hooks/, hooks/guard_core.py adds lint/ and janitor/, hooks/guard.py adds
+    # skills/waiting-page/), the files of SIM_SUITE_FILES, SHELL_MACOS_SUITE_FILES, and the data files a reached module opens by name.
+    # Each one's own edit must set shell_macos.
+    # Named failure: a hooks/ arm sets no shell_macos, so a change to that file skips the job that runs the suite that imports it.
+    # A walk over hooks/ alone misses the lint/ and janitor/ files the closure imports, and their edits set no shell_macos.
+    # The second half: a non-test hooks/ module outside all of them sets no shell_macos. Named failure: the hooks/* arm of ci-scope.sh
+    # sets shell_macos for every hook module, so an edit to one no shell-macos suite reads starts that job for nothing.
+    # Cost: one scope run per file: about 93 for the reached set, 19 more for the hook modules outside it, and one per data file read.
     def test_sim_lease_edit_turns_on_the_macos_shell_job_and_guard(self):
         self.assertEqual(self.true_set(run(["bin/sim-lease"], existing=["bin/sim-lease"])), {"shell_macos", "code", "guard"})
+        closure = import_closure(REPO, SIM_SUITE_ROOTS, EXPORT_SUITE_DIRS)
+        reached = closure | set(SIM_SUITE_FILES) | set(SHELL_MACOS_SUITE_FILES)
+        self.assertIn("hooks/guard_load_brake.py", reached, "the walk from sim-lease does not reach the brake")
+        self.assertIn("hooks/_nowindow.py", reached, "the walk does not reach the module copy_tool copies")
+        self.assertIn("lint/_transcript.py", reached, "the walk does not follow lint/, which the closure puts on sys.path")
+        self.assertIn("janitor/sweep.py", reached, "the walk does not follow janitor/, which hooks/guard_core.py puts on sys.path")
+        # Over-reach guard on the import walk only (SIM_SUITE_FILES names suite files on purpose): hooks/test_* sets no
+        # shell_macos, so a test file the closure imports would read as a miss below.
+        self.assertEqual([p for p in closure if os.path.basename(p).startswith("test_")], [],
+                         "the walk reaches a test file, which the test-file arms do not flag, so it would read as a miss")
+        misses = sorted(p for p in reached if "shell_macos" not in self.true_set(run([p], existing=[p])))
+        self.assertEqual(misses, [], "the sim-test suite reads these files, and an edit to each sets no shell_macos")
+        # The data files the reached modules open by name (literal_data_reads, ast over their string literals). Scope first: the scan
+        # must find the four the ci-scope list names, or it proves nothing. Then each file's own edit must set shell_macos, so a new
+        # data file a reached module opens needs its own entry in that list. One subTest per file, so each failure names one file.
+        reads = literal_data_reads(REPO, reached, data_file_names())
+        for name in ("hooks/ci_wait_cap.json", "hooks/limits.json", "hooks/precompact_handoff_prompt.md", "hooks/route_rows.json"):
+            self.assertIn(name, reads, "the scan finds no reached module that opens %s, so it reads no data files" % name)
+        for name in sorted(reads):
+            with self.subTest(path=name):
+                self.assertIn("shell_macos", self.true_set(run([name], existing=[name])),
+                              "%s is opened by name by %s, and its edit sets no shell_macos" % (name, ", ".join(reads[name])))
+        # The second half, after the misses check. Scope first: the outside set holds a known module the walk does not reach, and it
+        # holds no module the walk reaches (hooks/compile_queue.py, which bin/compile-queue imports). copy_tool's `cp -R hooks` copies
+        # every module, but the suite runs only the imported ones, so a copy is no read.
+        outside = [p for p in hook_modules() if p not in reached]
+        self.assertIn("hooks/daily_note.py", outside, "the walk reaches hooks/daily_note.py, or hook_modules() does not list it")
+        self.assertNotIn("hooks/compile_queue.py", outside, "the walk misses hooks/compile_queue.py, which bin/compile-queue imports")
+        over = [p for p in outside if "shell_macos" in self.true_set(run([p], existing=[p]))]
+        self.assertEqual(over, [], "hooks/ modules no shell-macos suite reads set shell_macos (the hooks/* arm of ci-scope.sh): "
+                         + ", ".join(over))
 
-    # bin/duo-fold and its suite run in the shell-macos job only, like bin/sim-test (bash 3.2 on macOS).
+    # The sim-test suite's macOS job starts on no pull request (owner, 01:33 CST Nov 16: "turn off all mac runs for now"), so a change
+    # to the suite's closure ran no test before merge. An ubuntu job must run the suite on a pull request when shell_macos is set.
+    # Only shell_macos is set true; the records-only and skip-comment flags stay unset (false), so each condition reads its usual value.
+    # Named failure: no ubuntu job runs the suite, or its step does not run under shell_macos alone.
+    def test_sim_test_suite_runs_on_a_pull_request_in_an_ubuntu_job_when_shell_macos_is_set(self):
+        with open(os.path.join(REPO, ".github", "workflows", "checks.yml"), encoding="utf-8") as f:
+            jobs = split.all_jobs(f.read())
+        hits = [(name, job, st) for name, job in jobs.items() if job["os"] == "ubuntu-latest"
+                for st in job["steps"] if st.get("run") == "bash lint/test_sim_test.sh"]
+        self.assertTrue(hits, "no ubuntu job runs `bash lint/test_sim_test.sh`, so the suite runs on no pull request")
+        for name, job, st in hits:
+            step = st.get("name")
+            with self.subTest(job=name, step=step):
+                self.assertTrue(split.runs_with_values(job, st, "pull_request", {"shell_macos": "true"}),
+                                f"{name}: step {step!r} does not run on a pull request when shell_macos is set")
+                self.assertFalse(split.runs_with_values(job, st, "pull_request", {"shell_macos": "false"}),
+                                 f"{name}: step {step!r} runs on a pull request with shell_macos unset")
+
+    # bin/duo-fold and its suite run in the shell-macos and shell-macos-2 jobs only (bash 3.2 on macOS). Unlike bin/sim-test, checks-rest
+    # runs no duo-fold suite on a pull request.
     # Named failure: without the arm, bin/duo-fold turns every flag on, and the suite turns on `code` alone.
     def test_duo_fold_edit_turns_on_only_the_macos_shell_job(self):
         for p in ("bin/duo-fold", "lint/test_duo_fold.sh"):
@@ -809,6 +928,14 @@ class Scope(FlagAsserts, unittest.TestCase):
         for p in ("hooks/mutate_shared.py", "hooks/config_watch.py"):
             with self.subTest(path=p):
                 self.assertFlags(run([p], existing=[p]), want_false=["shoot"])
+        # hooks/mutate_shared.py keeps every flag origin/main gives it, less shell_macos: checks_windows and sweep, because
+        # janitor/mutate_sweep.py imports it and sweep gates the Janitor sweep mutation test (checks.yml, the sweep fixture steps).
+        # No shell-macos suite reads it, so shell_macos stays off. Named failure: the hooks/* arm drops checks_windows and sweep.
+        got = run(["hooks/mutate_shared.py"], existing=["hooks/mutate_shared.py"])
+        want = {"checks_guard", "checks_macos", "checks_windows", "checks_windows_rest", "checks_windows_rest_2",
+                "checks_windows_sweep", "code", "guard", "lint_comment_narration", "lint_red_run", "sweep", "windows_guard"}
+        self.assertEqual({k for k in got if got[k] == "true"}, want,
+                         "hooks/mutate_shared.py flags are not origin/main's less shell_macos")
 
     # Named failure: a file the suite reaches sets `shoot` off, so a pull request that changes only that file skips the suite.
     # The scope asserts come first. Named failure: a walk that reaches too little passes every file below and proves nothing.
@@ -2144,7 +2271,8 @@ class ModTestsRunsEveryCheck(unittest.TestCase):
 
     def listing(self, tree):
         """The .mjs files under mods/ in the order find lists them. The mod phase lists a subset of these in the same order."""
-        r = subprocess.run(["find", "mods", "-type", "f", "-name", "*.mjs"], cwd=tree, capture_output=True, text=True, check=True)
+        # Through bash, as mod-tests.sh runs find: on Windows a bare `find` is System32's find.exe, which exits 2.
+        r = subprocess.run([BASH, "-c", 'find mods -type f -name "*.mjs"'], cwd=tree, capture_output=True, text=True, check=True)
         return r.stdout.split()
 
     def tree_listing_check(self, name, check_last):
@@ -2689,12 +2817,13 @@ class WindowsGuardShards(unittest.TestCase):
         shards = guard_shards_run(got)
         self.assertEqual(set(shards.values()), {False}, f"a guard shard runs after a records-only push: {shards}")
 
-    # The gate adds one output and changes no other: each sample diff keeps the flags the pre-gate script set.
+    # The gate adds one output and changes no other: each sample diff keeps the flags the pre-gate script set. The records-only short run
+    # is that one output (RecordsOnlyShortRun), so it is no test flag and stays out of the set.
     def test_every_other_flag_keeps_its_value_for_the_sample_diffs(self):
         for paths, kw, want in SNAPSHOT_DIFFS:
             with self.subTest(paths=paths, kw=kw):
                 got = run(paths, **kw)
-                have = sorted(n for n, v in got.items() if v == "true" and n != "windows_guard")
+                have = sorted(n for n, v in got.items() if v == "true" and n not in ("windows_guard", split.SHORT_RUN_OUTPUT))
                 self.assertEqual(have, sorted(want), f"a flag changed for {paths}: {got}")
 
 
@@ -2839,6 +2968,158 @@ class PushDiffFromProvenBase(FlagAsserts, unittest.TestCase):
     def test_a_pull_request_diff_is_unchanged_by_a_proven_base(self):
         self.assertFlags(run(self.DOCS, event="pull_request", proven=True), want_false=ALL)
         self.assertFlags(run(self.CODE, event="pull_request", proven=True), want_true=["checks_windows_merge", "code"])
+
+
+# ---- The records-only short run (ruling MQa, owner, 19:08 CST Dec 3, 2026; the folders pick RS, owner, 20:43 CST Dec 3, 2026).
+# records_only_short_run is true exactly when, on a pull request, no test flag is on and every changed file is under docs/debts/ or
+# docs/notes/. Nothing else qualifies: not CLAUDE.md, docs/map/, skills/, docs/decisions/, or any other .md. Its heavy jobs skip on it,
+# and the four lint jobs still run on it.
+# Test flags are the job and suite flags, checks_guard and checks_windows_sweep (DERIVED_FLAGS), checks_windows_rest_2 (it repeats
+# checks_windows_rest) and windows_guard, the Windows guard shards' flag.
+TEST_FLAGS = ALL + DERIVED_FLAGS + ["checks_windows_rest_2", "windows_guard"]
+
+
+def flags_on(got):
+    """-> the test flags the run wrote as true, in TEST_FLAGS order."""
+    return [n for n in TEST_FLAGS if got.get(n) == "true"]
+
+
+@unittest.skipUnless(BASH, "bash not on PATH")
+class RecordsOnlyShortRun(unittest.TestCase):
+    DEBT = "docs/debts/x.md"
+    NOTE = "docs/notes/y.md"
+
+    def test_a_records_only_pr_gets_the_short_run_and_starts_no_test_flag(self):
+        got = run([self.DEBT, self.NOTE])
+        # Scope before subject (P7): the diff starts no test flag, then the output is read.
+        self.assertEqual(flags_on(got), [], f"scope: a records-only PR turns a test flag on: {got}")
+        out = split.SHORT_RUN_OUTPUT
+        self.assertEqual(got.get(out), "true", f"{out} is {got.get(out)!r} for a records-only PR, want 'true': {got}")
+
+    def test_the_short_run_skips_each_heavy_job_and_keeps_the_four_lint_jobs(self):
+        text = open(split.CHECKS, encoding="utf-8").read()
+        heavy = split.short_run_heavy_jobs(text)
+        self.assertTrue(heavy, "scope: the rollup names no heavy job, so the case has none to check")
+        lint = [*split.LINT_FAMILY, split.CHECKS_DEBT_JOB]
+        jobs = split.all_jobs(text)
+        values = {"records_only_skip": "false", split.SHORT_RUN_OUTPUT: "true"}
+        running = [n for n in heavy if split.eval_value(jobs[n]["if"], "pull_request", "false", values=values)]
+        self.assertEqual(running, [], f"heavy jobs still run on a short run: {running}")
+        stopped = [n for n in lint if not split.eval_value(jobs[n]["if"], "pull_request", "false",
+                                                           results={"scope": "success"}, values=values)]
+        self.assertEqual(stopped, [], f"lint jobs skip on a short run: {stopped}")
+
+    def test_a_decision_that_turns_on_the_guard_is_no_short_run(self):
+        got = run(["docs/decisions/agent-model-cap.md"])
+        # Scope before subject: the guard flags are on, which is why the output must stay off.
+        self.assertEqual(got.get("guard"), "true", f"scope: agent-model-cap.md no longer turns the guard on: {got}")
+        self.assertEqual(got.get("checks_guard"), "true", f"scope: agent-model-cap.md no longer turns checks_guard on: {got}")
+        out = split.SHORT_RUN_OUTPUT
+        self.assertEqual(got.get(out, "false"), "false", f"a guard-flag PR gets the short run: {out} is {got.get(out)!r}: {got}")
+
+    def test_a_code_path_or_an_empty_diff_is_no_short_run(self):
+        cases = (
+            ("a lint script", ["lint/new_check.py"]),
+            ("a hook", ["hooks/new_hook.py"]),
+            ("a merge module", ["merge/new_module.py"]),
+            ("a janitor script", ["janitor/new_sweep.py"]),
+            ("a path the scope table does not name", ["bin/new-tool"]),
+            ("a workflow", [".github/workflows/new.yml"]),
+            ("a guard input", ["agents/new-agent.md"]),
+            ("a mod", ["mods/new-mod/notes.md"]),
+            ("a records page beside a code file", [self.NOTE, "lint/new_check.py"]),
+            ("a debt beside a guard file", [self.DEBT, "janitor/new_sweep.py"]),
+            ("an empty diff", []),
+        )
+        for label, paths in cases:
+            with self.subTest(label=label):
+                got = run(paths)
+                self.assertTrue(flags_on(got), f"scope: {label} turns no test flag on, so the case proves nothing: {got}")
+                out = split.SHORT_RUN_OUTPUT
+                self.assertEqual(got.get(out, "false"), "false", f"{label} gets the short run: {out} is {got.get(out)!r}: {got}")
+
+    def test_a_schedule_run_is_no_short_run(self):
+        # Control: a scheduled run turns every flag on whatever the diff holds, so its heavy jobs must run.
+        got = run([self.DEBT, self.NOTE], event="schedule")
+        self.assertTrue(flags_on(got), f"scope: a schedule run turns no test flag on: {got}")
+        out = split.SHORT_RUN_OUTPUT
+        self.assertEqual(got.get(out, "false"), "false", f"a schedule run gets the short run: {out} is {got.get(out)!r}: {got}")
+
+    # Controls, green on the old code: the records folders (docs/debts/, docs/notes/) on a pull request get the short run, with no test
+    # flag on. Owner pick RS (20:43 CST Dec 3, 2026): records-only means every changed file is under those two folders.
+    def test_a_debts_or_notes_only_pr_gets_the_short_run(self):
+        cases = (("debts only", [self.DEBT]), ("notes only", [self.NOTE]), ("debts and notes", [self.DEBT, self.NOTE]))
+        for label, paths in cases:
+            with self.subTest(label=label):
+                got = run(paths)
+                # Scope before subject (P7): no test flag is on, then the output is read.
+                self.assertEqual(flags_on(got), [], f"scope: {label} turns a test flag on: {got}")
+                out = split.SHORT_RUN_OUTPUT
+                self.assertEqual(got.get(out), "true", f"{label} gets no short run: {out} is {got.get(out)!r}, want 'true': {got}")
+
+    # Named failure: the short run read no test flag alone, so a PR with no records file got it. CLAUDE.md, a map page, a decision and any
+    # other .md skipped checks-hooks, the Map check, Blind brief, SendMessage state and Session start. Each path turns no test flag on
+    # (the scope assert), so the old rule reads each as a short run. docs/notes.md is a prefix trap: it is a file beside the folder, not
+    # under it.
+    def test_a_non_records_file_alone_gets_no_short_run(self):
+        for path in ("CLAUDE.md", "docs/map/x.md", "docs/decisions/x.md", "docs/records.md", "docs/notes.md"):
+            with self.subTest(path=path):
+                got = run([path])
+                self.assertEqual(flags_on(got), [], f"scope: {path} turns a test flag on, so the old rule reads it as a short run too: {got}")
+                out = split.SHORT_RUN_OUTPUT
+                self.assertEqual(got.get(out), "false", f"{path} gets the short run: {out} is {got.get(out)!r}, want 'false': {got}")
+
+    # Control, green on the old code: a skill file turns the guard flags on through the guard inputs, so it gets no short run. Scope
+    # first: the guard flag is on, so the skill is no case the test-flag rule alone decides.
+    def test_a_skill_file_gets_no_short_run_through_its_guard_flags(self):
+        got = run(["skills/x/SKILL.md"])
+        self.assertEqual(got.get("guard"), "true", f"scope: skills/x/SKILL.md no longer turns the guard on: {got}")
+        out = split.SHORT_RUN_OUTPUT
+        self.assertEqual(got.get(out), "false", f"skills/x/SKILL.md gets the short run: {out} is {got.get(out)!r}, want 'false': {got}")
+
+    # Named failure: a debts or notes file beside a file outside the two folders gets no short run. The other file alone decides it.
+    def test_a_records_file_beside_a_non_records_file_gets_no_short_run(self):
+        for paths in ([self.DEBT, "CLAUDE.md"], [self.NOTE, "docs/decisions/x.md"]):
+            with self.subTest(paths=paths):
+                got = run(paths)
+                self.assertEqual(flags_on(got), [], f"scope: {paths} turns a test flag on, so the old rule reads it as a short run too: {got}")
+                out = split.SHORT_RUN_OUTPUT
+                self.assertEqual(got.get(out), "false", f"{paths} gets the short run: {out} is {got.get(out)!r}, want 'false': {got}")
+
+    # Control, green on the old code: the short run is a pull request's only. A push of records files runs every flag, so no short run.
+    def test_a_push_of_records_files_gets_no_short_run(self):
+        got = run([self.DEBT, self.NOTE], event="push")
+        self.assertTrue(flags_on(got), f"scope: a push of records files turns no test flag on: {got}")
+        out = split.SHORT_RUN_OUTPUT
+        self.assertEqual(got.get(out), "false", f"a push of records files gets the short run: {out} is {got.get(out)!r}: {got}")
+
+
+class DataFileReads(unittest.TestCase):
+    """literal_data_reads: a data file counts as read only when a whole string literal names it. A name in a comment, a docstring,
+    a longer message or a multi-line string is no read (the sim-suite walk case reads the repo's own modules through it)."""
+
+    def test_only_a_whole_literal_naming_the_data_file_counts(self):
+        m = ('"""Docstring: hooks/route_rows.json, which this module never opens."""\n'
+             "import os\n"
+             "# limits.json is named in a comment only\n"
+             'MSG = "the installed precompact_handoff_prompt.md says to keep every ruling"\n'
+             'TEXT = """\n'
+             'a block that holds ci_wait_cap.json inside a longer string\n'
+             '"""\n'
+             "BARE = os.path.join('x', 'limits.json')\n"
+             "ROUTE = os.path.join('x', 'hooks', 'route_rows.json')\n"
+             "PROMPT = os.path.join('x', 'precompact_handoff_prompt.md')\n")
+        with tempfile.TemporaryDirectory(dir=RUN_DIR) as d:
+            os.makedirs(os.path.join(d, "hooks"))
+            with open(os.path.join(d, "hooks", "m.py"), "w", encoding="utf-8") as f:
+                f.write(m)
+            with open(os.path.join(d, "hooks", "doc_only.py"), "w", encoding="utf-8") as f:
+                f.write('"""ci_wait_cap.json"""\n')
+            reads = literal_data_reads(d, ["hooks/m.py", "hooks/doc_only.py"],
+                                       ["limits.json", "route_rows.json", "ci_wait_cap.json", "precompact_handoff_prompt.md"])
+        self.assertEqual(reads, {"hooks/limits.json": ["hooks/m.py"], "hooks/route_rows.json": ["hooks/m.py"],
+                                 "hooks/precompact_handoff_prompt.md": ["hooks/m.py"]},
+                         "a name in a comment, a docstring, a longer message or a multi-line string counted as a read")
 
 
 if __name__ == "__main__":

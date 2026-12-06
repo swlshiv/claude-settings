@@ -12,7 +12,6 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 - record: sim-lease-tool
 - record: shared-resource-owner
 - record: merge-lock
-- ruling: r43
 - ruling: load-def-memory-disk-309a
 - ruling: load-def-shared-304a
 - ruling: sims-load-brake-only
@@ -25,11 +24,10 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit 3a5e010e4bb1f4b61e61112400938cb86ecb5897
 
-Built from records commit 9eb0cc7dce1dc171bb31d265156f5d305d70a5b7
+Built from records commit ca53347148f5ad024c01a16c09926a199ee04bce
 
-- owner, 2026-11-26T13:57:00-06:00: `"ya make it basically 90% is cautious, 93% is the wind down beginning, 97% hard stop"` — store r43, step usage-brake
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
 - owner, 2026-11-12T08:38:00-06:00: `"a lease expires only when its holder's pid is gone (coordinator design pick, 08:38 CST Nov 12)"` — store sim-lease-pid-expiry, step sim-lease-gaps
@@ -39,6 +37,8 @@ Built from records commit 9eb0cc7dce1dc171bb31d265156f5d305d70a5b7
 - owner, 2026-11-06T15:45:00-06:00: `"a"` — store load-def-memory-disk-309a, step one-load-definition
 - owner, 2026-11-06T15:24:00-06:00: `"a"` — store load-def-shared-304a, step one-load-definition
 - record, no date: "Readings." — machine-load-brake, no step
+- record, 2026-12-03: "The CPU limit (one home)." — machine-load-brake, no step
+- record, 2026-12-04: "Who reads the CPU today." — machine-load-brake, no step
 - record, 2026-10-22: "Busy." — machine-load-brake, no step
 - record, 2026-11-19: "Full." — machine-load-brake, no step
 - record, no date: "Not covered: `start_session`." — machine-load-brake, no step
@@ -56,14 +56,16 @@ Built from records commit 9eb0cc7dce1dc171bb31d265156f5d305d70a5b7
 - record, 2026-11-17: "Lane lint at the full point, cloud too." — machine-load-brake, no step
 - record, no date: "How it reads." — machine-load-brake, no step
 - record, no date: "An owner override lifts a refusal." — machine-load-brake, no step
-- record, 2026-11-26: Usage at 90% is cautious, 93% starts wind-down, 97% is a hard stop, ruling text: `Owner, 2026-11-26 13:57 CST, the newest words.` — usage-brake, no step
+- record, 2026-11-26: Usage at 90% is cautious, 93% starts wind-down, 97% is a hard stop, ruling text: `Owner, 2026-11-26 13:57 CST, the newest words on the thresholds.` — usage-brake, no step
 - record, no date: "One lease family" — lease, no step
 - record, no date: "Triage is a lease" — lease, no step
 - record, no date: "The triage lease has no expiry" — lease, no step
+- record, no date: "Act leases release" — lease, no step
 - record, no date: "The roster lists local sessions too" — lease, no step
 - record, no date: "The owner lifts any lease" — lease, no step
 - record, no date: "The lease replaces the tier file" — lease, no step
 - record, no date: "Unknown reads refuse, except for the compile kind" — lease, no step
+- record, no date: "The lost-work list skips lease branches" — lease, no step
 - record, no date: "Cost." — lease, no step
 - record, no date: "Measured limit." — gh-api-budget, no step
 - record, no date: "Budget from each reply." — gh-api-budget, no step
@@ -71,7 +73,7 @@ Built from records commit 9eb0cc7dce1dc171bb31d265156f5d305d70a5b7
 - record, no date: "The memo and its bypass." — gh-api-budget, no step
 - record, no date: "Attribution." — gh-api-budget, no step
 - record, no date: "Output stream." — gh-api-budget, no step
-- record, 2026-11-15: The start checks run in the started session, ruling text: `` Every session that starts from source `startup` gets one check at its own start. `` — start-checks-after-call, no step
+- record, 2026-11-15: The start checks run in the started session, ruling text: `Every started session runs two checks on itself.` — start-checks-after-call, no step
 - record, 2026-10-27: A shared machine names one owning repo, ruling text: `Owner, 2026-10-27 13:22 CDT (cmsg_01DoF7thf3iq2Srr1UsfXgh2FS8R88VGL2A75ER5mnDyai), roadmap step c140: the HA Green box (4 GB) is loaded by home, degen and maila…` — shared-resource-owner, no step
 - record, no date: "Holder." — merge-lock, no step
 - record, no date: "Time limit." — merge-lock, no step

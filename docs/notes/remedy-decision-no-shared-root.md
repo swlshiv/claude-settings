@@ -1,0 +1,1 @@
+- remedy-decision-no-shared-root: Decision `guard-remedy-not-to-owner` (~:283, its check-before-add section) describes the gripe check without the shared-root clause. Decision `check-before-add` (~:15) has that clause. Seen: 2026-12-03 x1

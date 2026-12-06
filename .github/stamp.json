@@ -24,7 +24,15 @@
       "Skill model rows fixture suite",
       "Project-ops roles fixture suite",
       "Code check",
-      "checks-rest:project-ops skill scaffold suite"
+      "checks-rest:project-ops skill scaffold suite",
+      "checks-3:Time-pinned new-finding check",
+      "checks-2:Rule audit fixture suite"
+    ],
+    "readyDiffChecks": [
+      "STE lint",
+      "Comment narration check",
+      "Ruling kind check",
+      "Silent undo check"
     ],
     "lintJobs": ["checks", "checks-2", "checks-3"],
     "lintSuites": [

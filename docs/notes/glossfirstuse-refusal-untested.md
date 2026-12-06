@@ -1,0 +1,1 @@
+- glossfirstuse-refusal-untested: no test refuses a non-array cite.glossFirstUse (checkGlossFirstUseConfig, actions/stamp/stamp.mjs:115-116). The null case on the frontmatter path is covered at actions/stamp/test_stamp.mjs:1908. Seen: 2026-12-04 x1

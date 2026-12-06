@@ -1,0 +1,1 @@
+- closes-debt-folder-renames: PR 4239 (records page pushed before the debt-retire check), review F2 (Nit): `closes_a_debt` in merge/merge.py counts renames inside the debts folder. `judge_close` skips those when the Retire line is unchanged. So a draft that closes no debt still gets the early page push. Harm: a page commit the tool would push on a pass anyway. Seen: 2026-12-03 x1

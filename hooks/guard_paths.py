@@ -17,8 +17,8 @@ import guard_core
 from guard_checkout import drive_form_cwd
 from guard_cite import RECORD_LAYOUT_FILE
 from guard_core import (
-    AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, POWERSHELL_CALL, REPLAY_MARKS, WRITER_ROLE, _expanded, agent_role,
-    basename, is_worktree, norm, record, refuse,
+    AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, MARK_START, MARK_STOP, POWERSHELL_CALL, REPLAY_MARKS, ROLE_MARK,
+    WRITER_ROLE, _expanded, agent_role, basename, is_worktree, mark_role, norm, record, refuse,
 )
 from guard_frozen import _shell_write_hit, interpreter_write_hit
 from guard_merge import settings_roots
@@ -921,6 +921,38 @@ def upstream_kept(root: str, orig: str, onto: str):
     return [p for p in replayed if p not in set(moved)]
 
 
+def role_mark_skips(gitdir: str, entries) -> set:
+    """The indexes in `entries` (the HEAD reflog, oldest first) of the commits a test-author made: those after its
+    start mark and at or before its stop mark, a pair that names one agent id. A mark line is `<sha> <kind> <id>`.
+    Each failure skips nothing, so the builder's window only widens: a missing or unreadable file, a start with no
+    stop, a stop with no start, ids that differ, a sha the reflog lacks, or a stop that comes at or before its start.
+    A start's own commit is not skipped, so a builder's commit made before the author started stays counted. The start
+    takes the last reflog entry at its sha, the narrowest window; the stop takes the first entry after it."""
+    try:
+        with open(os.path.join(gitdir, ROLE_MARK), encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return set()
+    shas = [sha for sha, _subject in entries]
+    skipped, started = set(), {}
+    for line in lines:
+        mark = line.split()
+        if len(mark) != 3:
+            continue
+        sha, kind, agent = mark
+        if kind == MARK_START:
+            started[agent] = sha
+        elif kind == MARK_STOP and agent in started:
+            first = started.pop(agent)
+            if first not in shas:
+                continue
+            begin = len(shas) - 1 - shas[::-1].index(first)
+            end = next((i for i in range(begin + 1, len(shas)) if shas[i] == sha), None)
+            if end is not None:
+                skipped.update(range(begin + 1, end + 1))
+    return skipped
+
+
 def own_changes(root: str, top: str = ""):
     """The agent's own change, as a list of `(old, new, paths, kind, conflicts)`; None when git could not
     answer: unknown, never clear. `new` None is the working tree, and `old` '' is no commit. `conflicts`
@@ -949,7 +981,10 @@ def own_changes(root: str, top: str = ""):
         return None
     entries = [line.partition(" ")[::2] for line in log.stdout.splitlines() if line.strip()][::-1]
     kinds = {}
-    for sha, subject in entries:
+    author = role_mark_skips(gitdir.stdout.strip(), entries)
+    for index, (sha, subject) in enumerate(entries):
+        if index in author:
+            continue
         kind = entry_kind(subject)
         if kind in (OWN, NOTED):
             kinds.setdefault(sha, kind)
@@ -1371,20 +1406,49 @@ def _edit_dropped(first, second, base, result, union=()) -> bool:
     return False
 
 
+def _removed_on_purpose(mine, theirs, origin) -> bool:
+    """True when the other parent removed what `mine` still holds as the base had it: the base holds it (`origin`),
+    this parent left it as the base had it, and the other parent (`theirs`) holds none of it. The three are one
+    case's dump, one statement key's versions, or one call's count. The result may then lack it."""
+    return bool(origin) and mine == origin and not theirs
+
+
+def _kept_view(part, other, base):
+    """`part` (from `test_file_parts`) without what `other` removed on purpose since `base`: the cases, the
+    statements and the calls that `_removed_on_purpose` names. With no base, `part` itself."""
+    import collections
+    if base is None:
+        return part
+    cases = {key: held for key, held in part["cases"].items()
+             if not _removed_on_purpose(held[0], key in other["cases"], base["cases"].get(key, (None,))[0])}
+    mine, theirs, origin = _key_versions(part), _key_versions(other), _key_versions(base)
+    keys_gone = {key for key, versions in mine.items()
+                 if _removed_on_purpose(versions, theirs.get(key), origin.get(key))}
+    calls = [collections.Counter(d for d, _ in p["calls"]) for p in (part, other, base)]
+    calls_gone = {d for d, count in calls[0].items() if _removed_on_purpose(count, calls[1][d], calls[2][d])}
+    return dict(part, cases=cases, keys=[(k, d) for k, d in part["keys"] if k not in keys_gone],
+                key_nodes=[(k, n) for k, n in part["key_nodes"] if k not in keys_gone],
+                calls=[(d, n) for d, n in part["calls"] if d not in calls_gone])
+
+
 def merge_test_issue(result, first, second, elsewhere, base=None):
     """The class of loss in a merge result of a test file, else ''. `result`, `first`, `second` and `base` (the
     merge base's file; None skips the same-name check) come from `test_file_parts`; `elsewhere(key)` is True when
     another test file of the merge holds that case as new."""
     issues = set()
     parents = (first, second)
+    # What the lane (`first`) left as the base had it, and the merged-in parent (`second`, main) removed or renamed on
+    # purpose, is no loss when the result lacks it: the loss checks below read these views. The lane's own removal
+    # stays a loss: it is the builder's own act (debt merge-deliberate-case-removal-unhonoured).
+    views = (_kept_view(first, second, base), second)
     parent_keys = set(first["cases"]) | set(second["cases"])
     fresh = {k: v for k, v in result["cases"].items() if k not in parent_keys}
     fresh_shapes = {}
     for key, (_, node) in fresh.items():
         fresh_shapes.setdefault(_case_key(node), key)
     renamed = set()
-    for key in parent_keys - set(result["cases"]):
-        node = (first["cases"].get(key) or second["cases"][key])[1]
+    for key in (set(views[0]["cases"]) | set(views[1]["cases"])) - set(result["cases"]):
+        node = (views[0]["cases"].get(key) or views[1]["cases"][key])[1]
         if elsewhere(key):
             issues.add("moved")
         elif _case_key(node) in fresh_shapes:
@@ -1412,7 +1476,7 @@ def merge_test_issue(result, first, second, elsewhere, base=None):
     # holds as many statements with its case key: a case that a rename or a flipped verdict carried over.
     have = _key_counts(result)
     base_keys = _key_counts(base) if base is not None else {}
-    for part in parents:
+    for part in views:
         gone = {key for key, count in _key_counts(part).items() if have.get(key, 0) < count}
         if gone:
             import collections
@@ -1444,13 +1508,17 @@ def merge_test_issue(result, first, second, elsewhere, base=None):
     gone = [dump for dump in held_calls
             if sum(1 for d, _ in result["calls"] if d == dump)
             < max(sum(1 for d, _ in p["calls"] if d == dump) for p in parents)]
+    # A call that the other parent removed on purpose is held by no view: the result may lack it.
+    gone = [dump for dump in gone
+            if sum(1 for d, _ in result["calls"] if d == dump)
+            < max(sum(1 for d, _ in p["calls"] if d == dump) for p in views)]
     if gone:
         # Held by key, not by text: a call whose description, function name or expected verdict changed still
         # holds its case. A case is lost only when the result holds fewer calls of its key than a parent.
         # A call the base holds is carried over by a rename; a call a parent added or edited is not.
         base_calls = {d for d, _ in base["calls"]} if base is not None else set()
         kept = _stable_counts(result)[1]
-        held = [_stable_counts(p, _def_renames(p, result, base))[1] for p in parents]
+        held = [_stable_counts(p, _def_renames(p, result, base))[1] for p in views]
         if any(d not in base_calls for d in gone) \
                 or any(kept[case] < max(h[case] for h in held) for h in held for case in h):
             issues.add("lost")
@@ -1677,3 +1745,5 @@ def judge_stop(payload) -> None:
         sys.exit(0)
     elif found or noted:
         record("SubagentStop", "noted", diff_rule(role), found or noted[0])
+    if role == AUTHOR_ROLE:
+        mark_role(where, MARK_STOP, payload.get("agent_id"))   # after the judge: the author's own stop reads an open window

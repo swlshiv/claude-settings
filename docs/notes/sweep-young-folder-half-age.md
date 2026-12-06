@@ -1,0 +1,1 @@
+- sweep-young-folder-half-age: From PR 4277. `judge_ages` in hooks/test_decision_watch.py ages the young leftover folder at `row // 2`, where row is the command-hook-timeout row. So a sweep threshold at half that row is not pinned by any case in the file. Seen: 2026-12-04 x1

@@ -646,11 +646,8 @@ BUILDER_SCOPE_FORMS = (
     ("find_exec_rm", "find tests -name x.py -exec rm {{}} +"),
     ("find_exec_sed_in_place", "find tests -name x.py -exec sed -i s/a/b/ {{}} \\;"),
     ("perl_in_place", "perl -pi -e s/a/b/ {target}"),
-    ("python_c_os_remove", "python3 -c \"import os; os.remove('{target}')\""),
     ("python_heredoc_os_remove", "python3 - <<'EOF'\nimport os\nos.remove('{target}')\nEOF"),
     ("unlink", "unlink {target}"),
-    ("python_c_rmtree", "python3 -c \"import shutil; shutil.rmtree('tests')\""),
-    ("python_c_path_unlink", "python3 -c \"from pathlib import Path; Path('{target}').unlink()\""),
     ("touch", "touch {target}"),
 )
 FROZEN_SCOPE_FORMS = (
@@ -660,18 +657,26 @@ FROZEN_SCOPE_FORMS = (
     ("find_delete", "find {frozen_dir} -name guard.py -delete"),
     ("find_exec_rm", "find {frozen_dir} -name guard.py -exec rm {{}} +"),
     ("perl_in_place", "perl -pi -e s/a/b/ {frozen}"),
-    ("python_c_os_remove", "python3 -c \"import os; os.remove('{frozen}')\""),
     ("unlink", "unlink {frozen}"),
     ("python_c_rmtree", "python3 -c \"import shutil; shutil.rmtree('{frozen_dir}')\""),
-    ("python_c_path_unlink", "python3 -c \"from pathlib import Path; Path('{frozen}').unlink()\""),
     ("touch", "touch {frozen}"),
+)
+# The python -c deletes. The shared write reader reads inline `python -c` code (decision `inline-code-guard`), so
+# builder-test-edit refuses each builder form and frozen-path refuses each frozen form. Each case checks its own rule.
+BUILDER_SCOPE_REFUSED_FORMS = (
+    ("python_c_os_remove", "python3 -c \"import os; os.remove('{target}')\""),
+    ("python_c_rmtree", "python3 -c \"import shutil; shutil.rmtree('tests')\""),
+    ("python_c_path_unlink", "python3 -c \"from pathlib import Path; Path('{target}').unlink()\""),
+)
+FROZEN_SCOPE_REFUSED_FORMS = (
+    ("python_c_os_remove", "python3 -c \"import os; os.remove('{frozen}')\""),
+    ("python_c_path_unlink", "python3 -c \"from pathlib import Path; Path('{frozen}').unlink()\""),
 )
 
 
-class ScopeAllows(Guarded):
-    """With no protected list in the repo, the write forms the protected-path rule added leave builder-test-edit and
-    frozen-path as origin/main has them. Each form origin/main allows is allowed here, after a live control on the same
-    rule: a builder's Write to a test file, and a Write to the frozen guard under the config folder."""
+class ScopeFence(Guarded):
+    """The fixture the scope-fence classes share: a repo with no protected list, a builder's test file in it, and the frozen
+    guard under the config folder. Each class below says which rule its forms reach."""
 
     def setUp(self):
         super().setUp()
@@ -701,6 +706,17 @@ class ScopeAllows(Guarded):
                             "scope control: a Write to the frozen guard under the config folder")
 
 
+class ScopeAllows(ScopeFence):
+    """With no protected list in the repo, the write forms the protected-path rule added leave builder-test-edit and
+    frozen-path as origin/main has them. Each form origin/main allows is allowed here, after a live control on the same
+    rule: a builder's Write to a test file, and a Write to the frozen guard under the config folder."""
+
+
+class ScopeRefuses(ScopeFence):
+    """The python -c deletes that builder-test-edit and frozen-path refuse. Each case shows its rule live on a Write, then
+    checks that the deny names that rule, so a refusal by any other rule fails the case."""
+
+
 def _builder_scope_case(template):
     def case(self):
         self.assertBuilderLive()
@@ -717,10 +733,30 @@ def _frozen_scope_case(template):
     return case
 
 
+def _builder_refused_case(template):
+    def case(self):
+        self.assertBuilderLive()
+        command = self.command(template)
+        self.assertDeniedBy(self.builder_body(command), "builder-test-edit", "builder-test: %s" % command)
+    return case
+
+
+def _frozen_refused_case(template):
+    def case(self):
+        self.assertFrozenLive()
+        command = self.command(template)
+        self.assertDeniedBy(shell_body(command, self.plain), "frozen-path", "frozen-path: %s" % command)
+    return case
+
+
 for _name, _template in BUILDER_SCOPE_FORMS:
     setattr(ScopeAllows, "test_builder_%s_is_allowed" % _name, _builder_scope_case(_template))
 for _name, _template in FROZEN_SCOPE_FORMS:
     setattr(ScopeAllows, "test_frozen_%s_is_allowed" % _name, _frozen_scope_case(_template))
+for _name, _template in BUILDER_SCOPE_REFUSED_FORMS:
+    setattr(ScopeRefuses, "test_builder_%s_is_refused" % _name, _builder_refused_case(_template))
+for _name, _template in FROZEN_SCOPE_REFUSED_FORMS:
+    setattr(ScopeRefuses, "test_frozen_%s_is_refused" % _name, _frozen_refused_case(_template))
 
 
 if __name__ == "__main__":

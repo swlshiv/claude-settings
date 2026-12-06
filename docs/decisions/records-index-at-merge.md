@@ -8,7 +8,7 @@ debt with a one-line gist. Only the merge tool rebuilds the page. A branch never
 Until the cutover (decision `all-repos-switch-together`), the tool rebuilds the page on the integration branch before the branch goes ready. After it, the tool rebuilds the page on each lane branch before that PR merges. `merge <pr> --confirm`
 on a draft PR is that step (`draft_step`), and it never merges main. On the default base, it refuses a head that
 conflicts with the base or cannot be read (`holds_base`), and a head whose last commit carries a Record-claim (`head_claim`). It commits the page
-alone, pushes it, and stops: mark the PR ready, then run `--confirm` again. A head that lacks the tip but merges
+alone (the generated pages, one commit; see the paragraph "The ready pass rebuilds three generated pages" below), pushes it, and stops: mark the PR ready, then run `--confirm` again. A head that lacks the tip but merges
 cleanly is not refused. `merge <pr> --ready` runs the same step with `merge_main=True`. On the default base, it first
 merges origin/<base> into a head that lacks the tip and merges cleanly (`merge_base_in`; owner ruling
 `own-840-a-ready-merges-main-skip-page-commits`, page item 840 a, 2026-11-14 19:56 CST; ruling file on branch
@@ -16,11 +16,52 @@ merges origin/<base> into a head that lacks the tip and merges cleanly (`merge_b
 The batch runner readies a PR only with `merge <pr> --ready`, never by a bare MCP or `gh` mark.
 A mark that skips the step leaves the page unrebuilt. `--confirm` then refuses it and costs a second CI run (PR 3255 and PR 3472, 2026-11-15).
 The tool sends no GraphQL, so its own mark is always refused (`Host.ready`). A successful `--ready` exits 0 and prints "stays a draft (".
-So the ready route has three steps, in this order. One: `merge <pr> --ready`, which does what its help text says (merge main when the head lacks the tip, rebuild the page, run the declared ready checks, push when anything changed). Two: after the draft run of the head shows, the runner marks the PR ready by its session's route (route pr-ready-mcp-cloud). Three: `merge <pr> --confirm`. The tool's printed hint gives steps two and three (skill
+So the ready route has three steps, in this order. One: `merge <pr> --ready`, which does what its help text says (merge main when the head lacks the tip, rebuild the generated pages, run the declared ready checks, push when anything changed). Two: after the draft run of the head shows, the runner marks the PR ready by its session's route (route pr-ready-mcp-cloud). Three: `merge <pr> --confirm`. The tool's printed hint gives steps two and three (skill
 ci-hygiene). So the branch is final at ready, and the ready run is the merge run. The step claims no
 record numbers. It takes no merge lock. A PR that turns draft after the first read is the one case: the step runs
 under the lock that confirm already took, and releases it.
 The same two allow rules cover both steps, so no new rule is needed.
+
+The ready pass rebuilds three generated pages (owner, 23:38 and 23:40 CST Dec 3, 2026: "for sure approved" and "agreed", the tool rebuilds and
+no manual check; owner, 01:38 CST Dec 4, 2026, question 88, Mac key 89e: approved "do both, in order. 89a lands now: the tool rebuilds all three
+pages during the ready pass, each proven, so misses stop this week"). `draft_step` calls `rebuild_pages`: the catalog
+generator (the plain run) when the head already tracks `docs/catalog.md`, then the concept write (it writes only a page whose generated lines changed) when the head
+tracks at least one concept page, then the records generator, in the merge worktree, and makes one commit with the subject `PAGE_SUBJECT` only when a page changed. It never
+creates a repo's first catalog or concept page, and a kind the head does not track starts no generator. This keeps main's call site for the
+records rebuild, read at `draft_step`: `--ready`, and `--confirm` on a draft. `heal_page` and the ready confirm still rebuild the records page
+alone, and `ready_page_state` and the guard `records-page-ready` still judge only the records page. The open-PR clash is read by the ready checks
+(`clash_verdict`, first among them), which run after the rebuild and before the first ci-job run. A page-only commit (`page_only`) is a commit whose files are all generated pages: `is_generated_page` and the constant
+`GENERATED_PAGES` in `lint/hook_catalog.py` (`docs/records.md`, `docs/catalog.md`, and each `docs/concepts/*.md` except its README).
+`page_is_generated` proves only the pages the commit touches. Records and catalog: byte for byte against the generator at that commit. A concept
+page: the text outside its block equals the parent's, and `concept_regenerated` (`lint/check_silent_undo.py`) accepts it (the recorded commits
+descend, the block is the render), never `--concepts --check` alone, which passes a hand edit outside the block. A catalog or concept page that fails its proof is
+not page-only in any walk that carries a page commit: `claim_only` and `clean_merges_after` (the carry of a review record and of a lint) prove every page commit,
+a records-only one too, and the walks that read a commit by its shape (`head_under_claims`, `proven_head` and through it the relayed yes, `relayed_head_holds`)
+prove a commit that touches the catalog or a concept page through `page_only` with `proven`. The commit then owes a fix verifier like any commit. One exception:
+in those two shape walks a records-only page commit is carried by its shape alone (its subject and files, never the page's bytes), so a hand-edited records page under the page subject still
+carries there (note `hand-edited-records-page-carries`). A commit that mixes a
+generated page with another file is no page-only commit, and `page_is_generated` refuses it when it touches the catalog or a concept page. The
+tool's commit carries a `Drops-lines` line for the records page and for the catalog, and for a concept page only when the head's own generator differs from the base's
+(`head_render_differs`) and the concept write itself dropped a line of that page: the page as it stood just before the write against the page after it (`rebuild_pages`). The trailer excuses the page's path for the
+whole PR range, so it cannot tell a line the write dropped from a line the lane dropped earlier on the same page; the silent-undo check accepts no new commit shape. The
+relayed-yes grant in `.claude/CLAUDE.md` says "a page-only commit": its meaning widens with this ruling (the owner answered "yes" at 09:26 CST Dec 4, 2026, and `.claude/CLAUDE.md` holds the widened sentence). The Lane draft PR grant and rule `git-integration-branch-merge` (lanes joining a batch) carry the same page-only meaning (owner, 14:11 CST Dec 4, 2026, 100a "approved").
+Which copy of the generator writes (the Sim Manager's pick after a refuter, not an owner ruling): the pass writes the catalog and the concept pages with the head's own
+`lint/hook_catalog.py` when the head has one, else with the tool's copy. The ready check "Hook catalog check" runs the head's copy, and the tool runs from `stable`, which can differ from the head, so a
+page written by the tool's copy could fail the head's own check on every rerun. The proof of a carried page commit does not change: the tool's copy for the catalog (`page_is_generated`), the base's generator for
+a concept page (`concept_regenerated`). When the two renders differ, the tool's page commit is not proven, so it carries no relayed yes and its head gets its own checks. The records step stays the tool's copy
+and runs last, so the records page is the tool's render even when the head's plain run wrote it first. The silent-undo check renders a concept page with the base's generator, so a page the head's copy
+rendered may drop lines the base's render keeps: that is why the commit then carries the `Drops-lines` line above when a line was dropped. This reads the code and no run measured it.
+Picks inside that ruling, none of them the owner's words. The Sim Manager's pick, not an owner ruling: the always-on `Drops-lines` trailer for the
+records page and the catalog; the generator used for each page kind (the plain run for the catalog, the concept write for concept pages). The Sim Manager's pick on a review finding, not an owner ruling (the brief does not hold it): the
+tracked-only rebuild (the pass never creates a first page). The builder's picks: the mixed-commit rule; the proof in a walk that reads a commit by its shape is made inside `page_only`,
+so each walk proves a catalog or concept commit itself, and no walk reuses another's proof (no cache); the fetch of `origin/roadmap` before the concept write, chosen over skipping the concept rebuild when the
+local ref does not descend from the page's recorded store commit, because it is one call and the write then reads the newest store. A failed fetch refuses when this checkout holds a copy of the ref,
+which may be behind; a checkout with no copy leaves the absent store to the generator, which stops.
+Known and left: the printed lines still say "records page" for a catalog or concept push, because a guard and a test pin those forms; a
+hand-edited records page still carries in `head_under_claims` and `proven_head`, which carry it by its shape (note `hand-edited-records-page-carries`); a confirm proves the same top commit again in each walk (note `confirm-repeats-page-proofs`).
+Cost (one timing each on the PC, Dec 3, 2026): the catalog generator about 15 s and the concept write about 14 s per ready pass, the concept write after one `git fetch` of `origin/roadmap`. A relayed-yes confirm walks the same top commit
+at least four times with no cache between the walks (the relayed-head check in `main`, `relayed_head_holds` in `confirm`, `head_under_claims`, `proven_head`), and `clean_merges_after` adds one more when it carries a review record or a lint.
+Each walk makes the page proof again for a commit that touches the catalog or a concept page. The total is unmeasured, and so is a proof's time: the 15 s and 14 s above are write times, not proof times. A records-only commit is unchanged (at most one records-only run, median 0.56 s).
 
 Take a ready PR on the default branch with no record number to claim or resume. Unless the base sets requiredChecks "none" (below), when its rebuilt page would
 change the tree, `--confirm` refuses before any wait, claim or push. The refusal and the preview name
@@ -46,12 +87,20 @@ One full `checks` run after the records step took 44 min (run 43583006785, PR 33
 PR merges (triage's approximate walk of PR merges, two overlapping windows: 4 of 11 since Nov 13, 20 of 38 since
 Nov 10). The draft step refuses a claim head,
 so the claim cannot move earlier. A resumed claim with a stale page still pushes the page, for the same
-reason. When only the page conflicts with the base, the tool rebuilds it on the merged tree. That heal is
-unchanged. Owner ask to stop the double CI run: Oct 31 14:12 CDT, repeated Nov 1 20:51 CST.
+reason. When only `docs/records.md` conflicts with the base, a ready `--confirm` on the default base repairs it and
+keeps the proof (owner ruling 22e, the records-page repair, 11:02 CST Dec 1, 2026, typed "approved"):
+"repair and keep the proof. The tool takes main's index, merges main in, rebuilds the index, and keeps the
+existing proof. Gain: no lost pass and no extra CI run. Lose: the repaired head has no CI run of its own; a
+clean merge of main already carries proof that way today." It pushes three commits: the base's page, a clean
+merge of the base, and the rebuilt page. Only that exact form carries the proof (`proven_head`). The review on the PR's head covers the repaired head, because the repair adds only the base's page, a clean merge of the base and the rebuilt page. A conflict on
+any other path, a claim to make, a draft, and `--ready` still refuse. A 22e merge can rest on a lane-lint PASS
+alone here, because this repo's requiredChecks is first-proof. The preview names the repair. A rebuild that
+changes nothing refuses, so the run pushes nothing. Owner ask to stop the double CI run: Oct 31 14:12 CDT,
+repeated Nov 1 20:51 CST.
 
-A lane never commits a change to `docs/records.md`, not even one made by `lint/hook_catalog.py`. PR CI
+A lane never commits a change to `docs/records.md`, not even one made by `lint/hook_catalog.py`, except a commit that deletes the page while that commit's `.gitignore` lists it (an exact line, no later `!`; Sim Manager's pick, not an owner ruling). PR CI
 already accepts a stale page (`lint/hook_catalog.py --check` waives it on a PR run and on a dispatched run of a branch other than main). The guard `records-page`
-refuses a lane commit whose staged `docs/records.md` differs from the page on the lane's base. A merge of
+refuses a lane commit whose staged `docs/records.md` differs from the page on the lane's base, except a commit that deletes the page while its `.gitignore` lists it. A merge of
 the base into the lane brings the base's page, so it is allowed. The guard needs no exception for the tool:
 it judges Claude's own Bash commands, and the tool's commit runs inside the tool.
 The guard runs before the generator, so it cannot tell whether a chained `generator && git add && git commit`
@@ -69,14 +118,14 @@ passes the same way, and the merge tool rebuilds the page before ready.
 A commit in the base's history off that line, such as a lane branch already merged into the base, is refused. A
 rebuilt page, a page of a merge of any other commit, a page taken after `merge --quit` are refused. A failed
 MERGE_HEAD page read or first-parent read refuses the commit. A failed merge-base read, or an is-ancestor exit
-other than 0 or 1, gives no pass from two and falls through to one. Every other failed read stays no hit. The guard runs before the chain, so it reads the page as
+other than 0 or 1, gives no pass from two and falls through to one. Every other failed read stays no hit, except the `.gitignore` read on a page delete, which refuses (below). The guard runs before the chain, so it reads the page as
 it stands at the hook.
 Cost: three more git reads, `rev-parse MERGE_HEAD MERGE_HEAD:docs/records.md`, `merge-base --all HEAD MERGE_HEAD` and
 `rev-list --first-parent origin/<base>`, plus one `merge-base --is-ancestor <merge base> origin/<base>` per best merge base (unmeasured). They run only
 on a commit the guard would otherwise refuse, so an allowed commit and a commit with no records page make the
 reads they made before. The rev-list prints one id per base tip, under the 10 s read limit, and a timeout is a
-refusal. No file, no timer, no new process beyond those git calls. Measure: the `records-page` family has 92
-cases (`hooks/test_guard.py`); how often a real lane hits it is unmeasured. A chain that rewrites the
+refusal. On a delete of the page only, the guard also reads the `.gitignore` the commit holds and lazily imports `hook_catalog` (unmeasured). A commit with paths holds the working-tree file when a path names `.gitignore`, else HEAD's (`git cat-file -p HEAD:.gitignore`). An earlier `git add` in the same call that reaches `.gitignore` (`add -A`, `add .`, `add .gitignore`) makes a commit without paths read the working-tree file, as it does for the page, with no `ls-files` read. Else a commit under `-a` runs `git ls-files -- .gitignore`, then reads the working-tree file when git tracks it (even after `git rm` of the page), else the index copy. Any other commit runs `git cat-file -p :.gitignore`. A failed read there refuses, a failed `ls-files` read under `-a` included, whether it gave no answer or a non-zero exit. No file, no timer, no new process beyond those git calls. Measure: the `records-page` family has 113
+cases (111 run, 2 skipped on Windows; `hooks/test_guard.py`); how often a real lane hits it is unmeasured. A chain that rewrites the
 page before its commit is judged on the page as it stands at the hook, not the page the chain leaves (debt
 note `records-page-chain-edit-after-read`, the same class as the base-page pass). A chain
 that takes MERGE_HEAD's page into a tree that does not hold it yet is refused; split calls pass.

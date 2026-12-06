@@ -15,12 +15,40 @@ In winter the line reads CST and UTC-06:00.
   zoneinfo (Python on Windows often has no tz database) nor the machine zone.
 - The hook is advisory. On an internal error it prints nothing to stdout, writes one `local_time:` line to stderr, and exits 0. It prints
   the time line before it reads stdin to save the owner's message (`owner-feedback-inbox`).
-- A session reads any later time from `~/.claude/bin/now-central` (bare `HH:MM CST`, `--full`, `--iso`), never from memory (owner, 2026-11-08 10:17 CST). The printed time line ends with that pointer. The stamp it saves does not.
+- A session reads any later time from `~/.claude/bin/now-central` (bare `HH:MM CST`, `--full`, `--iso`), never from memory (owner, 2026-11-08 10:17 CST). A session may write a fill mark instead (see The fill mark). The printed time line ends with that pointer, which names the mark. The stamp it saves does not.
 
 Reason: sessions saw only UTC and answered in UTC, which shows the wrong date for the owner every evening.
 
 Kind: process
 Home: hooks/local_time.py
+Home: bin/now-central
+
+## The fill mark
+
+`bin/now-central --fill` reads stdin, replaces each mark with a Central time, and writes the text to stdout. One call reads the clock once, so every mark in that call gets the same time. Bytes go in and out unchanged: Windows adds no carriage return, and a byte that is not UTF-8 comes back as it went in.
+
+Question 40's ruling and its not-built list are in the mark-only decision, `clock-fill-mark-only`.
+
+Marks (`FILL_TOKENS` in `hooks/local_time.py`):
+
+- `@@NOW@@` becomes `HH:MM CST` or `HH:MM CDT` (`central_hhmm`).
+- `@@NOW:full@@` becomes `YYYY-MM-DD HH:MM CST` or `CDT` (`central_full`).
+- `@@NOW:iso@@` becomes `YYYY-MM-DDTHH:MM:SS-06:00`, or `-05:00` in DST (`central_iso`).
+
+Exits (`main` and `fill_stdin` in `bin/now-central`):
+
+- 0: each mark is filled, and the text is on stdout.
+- 3: stdin holds no mark. One line goes to stderr. Nothing goes to stdout, and nothing is written.
+- 2: any other argument, or more than one argument. Usage goes to stderr.
+
+Where it lives:
+
+- `fill(text, at)` in `hooks/local_time.py` does the replacement. The marks map to `central_hhmm`, `central_full` and `central_iso` in that file.
+- `fill_stdin()` in `bin/now-central` holds the exit 0 and exit 3 paths. `main()` routes `--fill` to it.
+- `NOW_CENTRAL_POINTER` in `hooks/local_time.py` is the pointer the time line prints. It names `@@NOW@@` and `now-central --fill`.
+- Tests: `lint/test_now_central.py`, `test_fill_replaces_each_token_with_the_pinned_central_time` and `test_fill_with_no_token_in_stdin_exits_3_and_writes_nothing`.
+
+Known miss: a clock time typed by hand still works. The fill does not stop it.
 
 ## A message's own time matches the clock
 

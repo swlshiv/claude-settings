@@ -50,18 +50,24 @@ GOOD = "Red-run: python3 lint/test_widgets.py -> 2 failed on abc1234"
 VERIFIED = "Verified: python3 lint/test_widgets.py -> PASS"  # the default Verified line of a fixture commit
 GADGET_PATH = "src/gadget.py"
 GADGET_TEXT = "def gadget():\n    return 2\n"
+GUARD_TEXT = ('import os\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n'
+              'SECTION_DIR = os.path.join(HERE, "..", "tests", "guard")\n')  # the runner's shape: a folder of section files
 PRE_ROLLOUT_CHECK = "# the check file before the Verified rollout\n"  # a check file with no Verified rollout in it
 ROLLOUT_MARKER = "verified-trailer-rollout-1"  # the string a check file holds once the Verified rollout landed
 # Runs lint/check_red_run.py by path. A `fail` run makes the git call named by argv[2] exit 128, a read git cannot
 # finish. A `count` run counts that call's starts. A grep counts only when it names the check file: that is a Verified read.
+# A watch of `any` counts every git start, so a Case read's cost is the starts it adds.
 PROBE = (
-    "import importlib.util, subprocess, sys\n"
+    "import importlib.util, os, subprocess, sys\n"
+    "sys.path.insert(0, os.path.dirname(sys.argv[1]))\n"  # as the CLI: the script's folder first, so a Case read imports rule_audit
     "spec = importlib.util.spec_from_file_location('check_red_run', sys.argv[1])\n"
     "module = importlib.util.module_from_spec(spec)\n"
     "spec.loader.exec_module(module)\n"
     "watch, mode = sys.argv[2], sys.argv[3]\n"
     "real, starts = module._nowindow.run, []\n"
     "def watched(argv):\n"
+    "    if watch == 'any':\n"
+    "        return argv[0] == 'git'\n"
     "    return argv[:2] == ['git', watch] and (watch != 'grep' or module.SELF_REL in argv)\n"
     "def run(argv, *args, **kwargs):\n"
     "    if watched(argv):\n"
@@ -128,9 +134,10 @@ class Fixture(unittest.TestCase):
         self.serial += 1
         return "lint/test_widgets_%d.py" % self.serial
 
-    def commit(self, subject, files, red=None, verified=VERIFIED):
+    def commit(self, subject, files, red=None, verified=VERIFIED, case=None):
         """Write files (a None value deletes one), commit them, return the full sha. `red` is the Red-run line.
-        `verified` is the Verified line: the default is a valid one, and None leaves the line out."""
+        `verified` is the Verified line: the default is a valid one, and None leaves the line out. `case` is the
+        Case trailer, such as `Case: extended <path>::<case>`; None leaves it out."""
         for rel, text in files.items():
             path = os.path.join(self.tree, *rel.split("/"))
             if text is None:
@@ -141,7 +148,7 @@ class Fixture(unittest.TestCase):
                 f.write(text)
         if files:
             self.git("add", "--", *files)  # only the named paths join the commit
-        body = ([red] if red else []) + ([verified] if verified else []) + ATTRIBUTION
+        body = ([red] if red else []) + ([case] if case else []) + ([verified] if verified else []) + ATTRIBUTION
         self.git("commit", "-q", "--allow-empty", "--cleanup=verbatim", "-F", "-",
                  input=subject + "\n\n" + "\n".join(body) + "\n")
         return self.git("rev-parse", "HEAD")
@@ -255,6 +262,11 @@ class CheckCase(Fixture):
                 self.base()
                 self.commit("add widget tests", {self.new_test_path(): TEST_TEXT}, red=red)
                 self.assertClean()
+        # A new case is allowed with a real red run: the Case trailer says it is new, the Red-run line shows it red.
+        self.base()
+        self.commit("add widget tests", {self.new_test_path(): TEST_TEXT}, red=GOOD,
+                    case="Case: new: none covers widget resolution")
+        self.assertClean()
 
     def test_none_with_a_reason_passes(self):
         self.base()
@@ -285,6 +297,162 @@ class CheckCase(Fixture):
                 rel = self.new_test_path()
                 sha = self.commit("add widget tests", {rel: TEST_TEXT}, red=red)
                 self.assertFlagged(sha, "add widget tests", rel)
+
+    def test_extended_case_that_exists_passes(self):
+        # The cited case is in the parent tree, the tree the commit starts from. test_widget is an uncalled module
+        # function, so it passes only under exists_only (no live-call proof). A section case of the guard runner passes too.
+        rel = "lint/test_widgets_base.py"
+        self.base({rel: TEST_TEXT})
+        self.commit("add widget tests", {rel: TEST_TEXT + "\ndef test_more():\n    assert 2\n"}, red=GOOD,
+                    case="Case: extended %s::test_widget" % rel)
+        self.assertClean()
+        with self.subTest(case="a section case of the guard runner"):
+            self.base({"hooks/test_guard.py": GUARD_TEXT, "tests/guard/test_s0.py": 'add("section_case_0", None)\n'})
+            self.assertNotIn("section_case_0", GUARD_TEXT, "scope: the runner's own text must not name the case")
+            self.assertTrue(self.has_file(self.base_sha, "tests/guard/test_s0.py"), "scope: the section file is in the parent tree")
+            self.commit("add widget tests", {self.new_test_path(): TEST_TEXT}, red=GOOD,
+                        case="Case: extended hooks/test_guard.py::section_case_0")
+            self.assertClean()
+
+    def test_extended_case_that_is_missing_is_flagged(self):
+        self.base()
+        rel = self.new_test_path()
+        cited = rel + "::test_missing"
+        sha = self.commit("add widget tests", {rel: TEST_TEXT}, red=GOOD, case="Case: extended " + cited)
+        rc, out = self.lint()
+        self.assertNotIn("Traceback", out, out)
+        self.assertEqual(rc, 1, "a Case trailer that names no case passed:\n" + out)
+        self.assertTrue(any(sha[:7] in line and cited in line for line in out.splitlines()),
+                        "no line names %s with the cited %s:\n%s" % (sha[:7], cited, out))
+
+    def test_new_case_with_none_is_flagged(self):
+        self.base()
+        rel = self.new_test_path()
+        sha = self.commit("add widget tests", {rel: TEST_TEXT}, red="Red-run: none: skipped the red run",
+                          case="Case: new: none covers widget resolution")
+        rc, out = self.lint()
+        self.assertNotIn("Traceback", out, out)
+        self.assertEqual(rc, 1, "a new case with Red-run none passed:\n" + out)
+        self.assertTrue(any(sha[:7] in line and "Case" in line for line in out.splitlines()),
+                        "no line names %s with the Case and none conflict:\n%s" % (sha[:7], out))
+
+    def test_commit_without_a_case_line_is_observed(self):
+        self.base()
+        rel = self.new_test_path()
+        sha = self.commit("add widget tests", {rel: TEST_TEXT}, red=GOOD)
+        rc, out = self.lint()
+        self.assertNotIn("Traceback", out, out)
+        self.assertEqual(rc, 0, "a missing Case trailer set the exit code:\n" + out)
+        self.assertTrue(any("OBSERVE" in line and sha[:7] in line and "Case" in line for line in out.splitlines()),
+                        "no OBSERVE line names %s with its missing Case trailer:\n%s" % (sha[:7], out))
+
+    def abs_cite(self, rel, name):
+        """A Case cite of the checkout's file `rel` by its absolute path, in forward slashes, as one token."""
+        path = os.path.join(self.tree, *rel.split("/")).replace(os.sep, "/")
+        self.assertNotRegex(path, r"\s", "scope: a path with a space does not parse as a Case trailer")
+        self.assertTrue(os.path.isabs(path), "scope: the cite is absolute")
+        return path + "::" + name
+
+    def non_py_cite(self, cite, base_files=None, disk=None):
+        """One commit that cites `cite` over a parent tree of `base_files`. `disk` writes files to the checkout without
+        committing them. Returns (exit code, output, sha) of the check."""
+        self.base(base_files or {})
+        for rel, text in (disk or {}).items():
+            with open(os.path.join(self.tree, *rel.split("/")), "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+        sha = self.commit("add widget tests", {self.new_test_path(): TEST_TEXT}, red=GOOD, case="Case: extended " + cite)
+        rc, out = self.lint()
+        self.assertNotIn("Traceback", out, out)
+        return rc, out, sha
+
+    def test_case_id_that_is_not_py_is_flagged_when_absent(self):
+        # A non-.py cite resolves in the parent tree: the file must be there, and the literal case name must be in it.
+        cited = "docs/widgets.txt::a case"
+        with self.subTest(case="a file the parent tree lacks"):
+            rc, out, sha = self.non_py_cite(cited)
+            self.assertEqual(rc, 1, "a Case trailer that names a file the parent tree lacks passed:\n" + out)
+            self.assertTrue(any(sha[:7] in line and cited in line for line in out.splitlines()),
+                            "no line names %s with the cited %s:\n%s" % (sha[:7], cited, out))
+        with self.subTest(case="a .mjs file in the parent tree that holds the name"):
+            rc, out, _sha = self.non_py_cite("lint/widgets_cases.mjs::widget case",
+                                             {"lint/widgets_cases.mjs": "test('widget case', () => {});\n"})
+            self.assertEqual(rc, 0, "a Case trailer whose .mjs file holds the name failed:\n" + out)
+        with self.subTest(case="a .sh file in the parent tree that lacks the name"):
+            cited = "lint/widgets_cases.sh::widget case"
+            rc, out, sha = self.non_py_cite(cited, {"lint/widgets_cases.sh": "run_case other\n"})
+            self.assertNotIn("widget case", self.git("show", self.base_sha + ":lint/widgets_cases.sh"), "scope: the name is absent")
+            self.assertEqual(rc, 1, "a Case trailer whose .sh file lacks the name passed:\n" + out)
+            self.assertTrue(any(sha[:7] in line and cited in line for line in out.splitlines()),
+                            "no line names %s with the cited %s:\n%s" % (sha[:7], cited, out))
+        with self.subTest(case="a .sh file only the checkout holds"):
+            cited = "lint/widgets_disk.sh::widget_case"
+            rc, out, sha = self.non_py_cite(cited, disk={"lint/widgets_disk.sh": "run_case widget_case\n"})
+            self.assertTrue(os.path.isfile(os.path.join(self.tree, "lint", "widgets_disk.sh")), "scope: the file is on disk")
+            self.assertFalse(self.has_file(sha, "lint/widgets_disk.sh"), "scope: the commit's tree lacks the file")
+            self.assertEqual(rc, 1, "a Case trailer that resolves only on disk passed:\n" + out)
+
+    def test_case_that_only_the_disk_holds_is_flagged(self):
+        # copy_tracked puts the non-suite files of lint/ on disk, but the commits add only the files a case names.
+        # A Case trailer resolves in the parent tree, never on disk and never in the commit's own additions.
+        self.base()
+        rel = self.new_test_path()
+        cited = "lint/_test_temp.py::run_folder"
+        sha = self.commit("add widget tests", {rel: TEST_TEXT}, red=GOOD, case="Case: extended " + cited)
+        self.assertTrue(os.path.isfile(os.path.join(self.tree, "lint", "_test_temp.py")),
+                        "scope: the cited file must be on disk")
+        self.assertFalse(self.has_file(sha, "lint/_test_temp.py"), "scope: the commit's tree lacks the file")
+        rc, out = self.lint()
+        self.assertEqual(rc, 1, "a Case trailer that resolves only on disk passed:\n" + out)
+        self.assertTrue(any(sha[:7] in line and cited in line for line in out.splitlines()),
+                        "no line names %s with the cited %s:\n%s" % (sha[:7], cited, out))
+        with self.subTest(case="a function only the commit adds to a parent-tree file"):
+            rel = "lint/test_widgets_base.py"
+            self.base({rel: TEST_TEXT})
+            self.assertNotIn("def test_added", self.git("show", self.base_sha + ":" + rel), "scope: the parent lacks the case")
+            cited = rel + "::test_added"
+            sha = self.commit("add a widget test", {rel: TEST_TEXT + "\ndef test_added():\n    assert 3\n"}, red=GOOD,
+                              case="Case: extended " + cited)
+            self.assertIn("def test_added", self.git("show", sha + ":" + rel), "scope: the commit's tree holds the case")
+            rc, out = self.lint()
+            self.assertEqual(rc, 1, "a Case trailer that names a case only its own commit adds passed:\n" + out)
+            self.assertTrue(any(sha[:7] in line and cited in line for line in out.splitlines()),
+                            "no line names %s with the cited %s:\n%s" % (sha[:7], cited, out))
+        with self.subTest(case="a section case only the commit adds"):
+            self.base({"hooks/test_guard.py": GUARD_TEXT})
+            self.assertFalse(self.has_file(self.base_sha, "tests/guard/test_s9.py"), "scope: the parent lacks the section file")
+            cited = "hooks/test_guard.py::section_case_9"
+            sha = self.commit("add a guard section", {"tests/guard/test_s9.py": 'add("section_case_9", None)\n'}, red=GOOD,
+                              case="Case: extended " + cited)
+            rc, out = self.lint()
+            self.assertEqual(rc, 1, "a Case trailer that names a section case only its own commit adds passed:\n" + out)
+            self.assertTrue(any(sha[:7] in line and cited in line for line in out.splitlines()),
+                            "no line names %s with the cited %s:\n%s" % (sha[:7], cited, out))
+        with self.subTest(case="an absolute path to a file only the checkout holds"):
+            self.base()
+            cited = self.abs_cite("lint/_test_temp.py", "run_folder")
+            self.assertTrue(os.path.isfile(os.path.join(self.tree, "lint", "_test_temp.py")), "scope: the file is on disk")
+            self.assertFalse(self.has_file(self.base_sha, "lint/_test_temp.py"), "scope: the parent tree lacks the file")
+            sha = self.commit("add widget tests", {self.new_test_path(): TEST_TEXT}, red=GOOD, case="Case: extended " + cited)
+            rc, out = self.lint()
+            self.assertNotIn("Traceback", out, out)
+            self.assertEqual(rc, 1, "an absolute Case path to a file only the checkout holds passed:\n" + out)
+            self.assertTrue(any(sha[:7] in line and cited in line for line in out.splitlines()),
+                            "no line names %s with the cited %s:\n%s" % (sha[:7], cited, out))
+        with self.subTest(case="an absolute path to a file the parent tree holds"):
+            rel = "lint/test_widgets_base.py"
+            self.base({rel: TEST_TEXT})
+            self.assertTrue(self.has_file(self.base_sha, rel), "scope: the parent tree holds the file")
+            relative = self.commit("add widget tests", {self.new_test_path(): TEST_TEXT}, red=GOOD,
+                                   case="Case: extended %s::test_widget" % rel)  # control: the same cite, relative, passes
+            cited = self.abs_cite(rel, "test_widget")
+            sha = self.commit("add gadget tests", {self.new_test_path(): TEST_TEXT}, red=GOOD, case="Case: extended " + cited)
+            rc, out = self.lint()
+            self.assertNotIn("Traceback", out, out)
+            self.assertFalse(any(relative[:7] in line and "FAIL" in line for line in out.splitlines()),
+                             "control: the relative Case trailer of the same file is flagged:\n" + out)
+            self.assertEqual(rc, 1, "an absolute Case path to a file the parent tree holds passed:\n" + out)
+            self.assertTrue(any(sha[:7] in line and cited in line for line in out.splitlines()),
+                            "no line names %s with the cited %s:\n%s" % (sha[:7], cited, out))
 
     def test_commit_that_only_deletes_test_lines_passes(self):
         rel = "lint/test_trim.py"
@@ -698,6 +866,82 @@ class VerifiedCase(Fixture):
         self.assertEqual(rc, 1, "a Red-run gap keeps the exit at 1 when the Verified read cannot run:\n" + out)
         observe = [line for line in out.splitlines() if "OBSERVE" in line]
         self.assertEqual(len(observe), 1, "one OBSERVE line for the unread Verified read:\n" + out)
+
+    def test_unread_case_read_keeps_an_earlier_fail_and_exits_one(self):
+        """A Case read git cannot finish fails nothing, as the Verified read does, so the FAIL of an earlier commit
+        must still print and keep exit 1. The control is the same range with every read finishing."""
+        base = "lint/test_widgets_base.py"
+        self.base({base: TEST_TEXT})
+        earlier = self.commit("add widget tests", {self.new_test_path(): TEST_TEXT},
+                              red="Red-run: none: skipped the red run", case="Case: new: none covers widget resolution")
+        self.commit("add gadget tests", {self.new_test_path(): TEST_TEXT}, red=GOOD,
+                    case="Case: extended %s::test_widget" % base)
+
+        def earlier_fail(out):
+            return any("FAIL" in line and earlier[:7] in line for line in out.splitlines())
+
+        rc, out, _starts = self.run_probe("show", "count")
+        self.assertTrue(earlier_fail(out), "control: the earlier commit's FAIL is not printed:\n" + out)
+        self.assertEqual(rc, 1, "control: a FAIL line must set exit 1:\n" + out)
+        rc, out, starts = self.run_probe("show", "fail")
+        self.assertGreaterEqual(starts, 1, "the simulated failure never reached the Case read:\n" + out)  # scope before subject
+        self.assertTrue(earlier_fail(out), "the earlier FAIL is dropped when a later Case read cannot finish:\n" + out)
+        self.assertEqual(rc, 1, "an earlier FAIL must keep exit 1 when a later Case read cannot finish:\n" + out)
+        for cite_dir in ("lint/", "tests/guard/"):
+            with self.subTest(case="a Case trailer that names the directory " + cite_dir):
+                self.base({"lint/test_widgets_base.py": TEST_TEXT, "tests/guard/test_s0.py": 'add("section_case_0", None)\n'})
+                self.assertTrue(self.git("ls-tree", "--name-only", self.base_sha, "--", cite_dir).strip(),
+                                "scope: the parent tree holds the directory " + cite_dir)
+                earlier = self.commit("add widget tests", {self.new_test_path(): TEST_TEXT},
+                                      red="Red-run: none: skipped the red run", case="Case: new: none covers widget resolution")
+                dir_sha = self.commit("add gadget tests", {self.new_test_path(): TEST_TEXT}, red=GOOD,
+                                      case="Case: extended %s::x" % cite_dir)
+                rc, out = self.lint()
+                self.assertNotIn("Traceback", out, "a Case trailer that names a directory raised a traceback:\n" + out)
+                self.assertTrue(any("FAIL" in line and earlier[:7] in line for line in out.splitlines()),
+                                "the earlier FAIL is dropped when a Case trailer names a directory:\n" + out)
+                self.assertTrue(any(("FAIL" in line or "OBSERVE" in line) and dir_sha[:7] in line for line in out.splitlines()),
+                                "no FAIL or OBSERVE line names %s with the directory cite:\n%s" % (dir_sha[:7], out))
+                self.assertEqual(rc, 1, "an earlier FAIL must keep exit 1 when a Case trailer names a directory:\n" + out)
+
+    def case_read_starts(self, base_files, cited):
+        """Git starts that one Case cite costs, as (control, cited). The control judges one commit that carries
+        `Case: new`; the cited run judges one commit that cites `cited`. Each commit sits on a branch of its own off the
+        base, so each run judges one commit and the two runs differ only in the cite's reads."""
+        self.base(base_files)
+        base = self.base_sha
+        self.git("checkout", "-q", "-b", "control")
+        self.commit("change widget", {self.new_test_path(): TEST_TEXT}, red=GOOD,
+                    case="Case: new: none covers widget resolution")
+        self.git("checkout", "-q", "-b", "cited", base)
+        self.commit("change widget", {self.new_test_path(): TEST_TEXT}, red=GOOD, case="Case: extended " + cited)
+        counts = []
+        for branch in ("control", "cited"):
+            self.git("checkout", "-q", branch)
+            rc, out, starts = self.run_probe("any", "count", ["--base", base])
+            self.assertEqual(rc, 0, "the cited run must pass, so the reads are the pass path:\n" + out)
+            counts.append(starts)
+        return counts
+
+    def test_hooks_guard_cite_starts_at_most_two_git_reads(self):
+        """The cost of one hooks/test_guard.py cite is at most two git starts: one batch read and one show. With a read
+        pair per section file, the five section files here start 2 + 1 + 2 * 5 = 13."""
+        files = {"hooks/test_guard.py": GUARD_TEXT}
+        for n in range(5):
+            files["tests/guard/test_s%d.py" % n] = 'add("section_case_%d", None)\n' % n
+        control, cited = self.case_read_starts(files, "hooks/test_guard.py::section_case_0")
+        self.assertGreaterEqual(cited - control, 1, "scope: the cite starts no git read")
+        self.assertLessEqual(cited - control, 2,
+                             "one hooks/test_guard.py cite starts %d git processes; its cost is at most 2" % (cited - control))
+
+    def test_plain_py_cite_starts_at_most_two_git_reads(self):
+        """The cost of one plain .py cite is at most two git starts: one show per cite. The ls-tree is per commit, so the
+        control run pays it too."""
+        control, cited = self.case_read_starts({"lint/test_widgets_base.py": TEST_TEXT},
+                                               "lint/test_widgets_base.py::test_widget")
+        self.assertGreaterEqual(cited - control, 1, "scope: the cite starts no git read")
+        self.assertLessEqual(cited - control, 2,
+                             "one plain .py cite starts %d git processes; its cost is at most 2" % (cited - control))
 
     def test_unread_red_run_read_still_exits_two(self):
         """Control for the observe cases: a Red-run read git cannot finish still exits 2, as UNKNOWN."""

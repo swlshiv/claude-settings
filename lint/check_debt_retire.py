@@ -7,8 +7,8 @@ A debt is closed when its file is deleted, or renamed out of the debts folder (l
 check reads that debt's Retire paragraph from the base and runs what it names, on the head:
 
   runnable  a backticked span that is a test file the head tracks (test_*.py, *_test.py, *.test.mjs, test_*.mjs,
-            test_*.sh) runs as one argv, with no shell, from the head folder, under a timeout. Non-zero is red.
-            A missing interpreter, a failed start, or a timeout is unknown.
+            test_*.sh) runs as one argv, with no shell, from the head folder, under a timeout. Non-zero is red, except exit 77.
+            A missing interpreter, a failed start, a timeout, or exit 77 (the test says it could not run here) is unknown.
   prose     a Retire that names no runnable check holds the close, unless the PR body cites a run:
             `Retire-run: <slug> -- <run URL>`, read as the Drops-lines line of check_silent_undo is. The run must be
             green and on the PR head or a commit above it. A cite also clears a check that could not run here (unknown);
@@ -32,12 +32,14 @@ import check_record_slugs as records  # noqa: E402  the one home of the record m
 import check_silent_undo as undo  # noqa: E402  the one home of the PR body's key-line reading
 import layout  # noqa: E402  the one home of where the debts folder is
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py; check_record_slugs puts hooks on the path)
+from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py): on Windows PATH's bash can be the WSL launcher
 
 Unknown = records.Unknown  # a git read failed, so the closes are not known
 CITE = "Retire-run"
+CANNOT_RUN = 77  # a test exits 77 to say it could not run on this machine (the automake skip code): unknown, never red or pass
 TIMEOUT = 1800  # per suite; interim stopgap (owner 12:11 CST Nov 10, decision ci-job-caps; ends with step time-pinned-tests-go)
 # Each runnable suffix with the argv that starts it. The check never runs anything else.
-INTERPRETERS = {".py": ["python3"], ".mjs": ["node", "--test"], ".sh": ["bash"]}
+INTERPRETERS = {".py": ["python3"], ".mjs": ["node"], ".sh": ["bash"]}
 TEST_NAME = re.compile(r"^(?:test_[^/]+\.(?:py|mjs|sh)|[^/]+_test\.py|[^/]+\.test\.mjs)$")
 SPAN = re.compile(r"`([^`\s]+)`")  # no space inside: a lone backtick in prose never swallows the real span after it
 CITE_LINE = re.compile(r"\s*(\S+)\s+--\s+(\S+)\s*$")
@@ -128,9 +130,9 @@ def installed_checkout(wt):
 
 
 def run_span(wt, span, timeout):
-    """(kind, text) for one test: red on a non-zero exit, unknown when it could not run, else None."""
+    """(kind, text) for one test: red on a non-zero exit, unknown when it could not run (exit 77 too), else None."""
     argv = list(INTERPRETERS[os.path.splitext(span)[1]])
-    exe = shutil.which(argv[0])
+    exe = (find_git_bash() if argv[0] == "bash" else shutil.which(argv[0]))
     if not exe:
         return "unknown", "%s is not on PATH, so %s did not run" % (argv[0], span)
     env = {k: v for k, v in os.environ.items() if k not in CHILD_SECRETS}  # the PR head's test code never reads the CLI's token
@@ -142,6 +144,8 @@ def run_span(wt, span, timeout):
         return "unknown", "%s ran past %d s" % (span, timeout)
     except OSError as e:
         return "unknown", "%s did not start: %s" % (span, e)
+    if r.returncode == CANNOT_RUN:
+        return "unknown", "%s could not run here, exit %d" % (span, CANNOT_RUN)
     if r.returncode:
         tail = " | ".join((r.stdout + r.stderr).strip().splitlines()[-5:])
         return "red", "%s exited %d%s" % (span, r.returncode, ": " + tail[:400] if tail else "")
@@ -174,7 +178,7 @@ def parse_run(out):
 
 def gh_run_state(url):
     """(conclusion, head sha) of the run at `url`, read with `gh api` in the current repository. The CLI's run_state; the merge tool reads through its own gh retries and shares run_route and parse_run. Raises when the read fails."""
-    r = _nowindow.run(["gh", "api", "repos/{owner}/{repo}/" + run_route(url)], capture_output=True, encoding="utf-8", errors="replace")
+    r = _nowindow.run([_nowindow.resolve_program("gh"), "api", "repos/{owner}/{repo}/" + run_route(url)], capture_output=True, encoding="utf-8", errors="replace")
     if r.returncode:
         raise RuntimeError(" ".join((r.stdout + r.stderr).split())[:300] or "gh exited %d" % r.returncode)
     return parse_run(r.stdout)

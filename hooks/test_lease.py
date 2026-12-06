@@ -8,13 +8,12 @@ lines are `lease NAME`, `holder:`, `repo:`, `taken:` and `roster:`. Give back an
 `expires: 0` line, and never delete the ref. Each case builds a bare remote and a clone under this run's folder, with no
 network. Roster removal is not built.
 """
-import contextlib
+import argparse
 import getpass
 import hashlib
-import importlib.machinery
 import importlib.util
-import io
 import json
+import math
 import os
 import shutil
 import signal
@@ -23,7 +22,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import types
 import unittest
 from unittest import mock
 
@@ -131,8 +129,10 @@ def tearDownModule():
 
 
 def git(cwd, *args, stdin=None, check=True):
-    """A git call for a fixture. It runs the real git by its absolute path, so a shim on PATH never sees fixture work."""
-    return subprocess.run([REAL_GIT, *GIT_OPTS, *args], cwd=cwd, input=stdin, capture_output=True, text=True, check=check)
+    """A git call for a fixture. It runs the real git by its absolute path, so a shim on PATH never sees fixture work. The hang guard
+    bounds it: a stdin that cannot be written ends the call at the cap, rather than blocking the run."""
+    return subprocess.run([REAL_GIT, *GIT_OPTS, *args], cwd=cwd, input=stdin, capture_output=True, text=True, check=check,
+                          timeout=HANG_S)
 
 
 def write_shim(folder, text, name="git"):
@@ -161,6 +161,35 @@ def count_starts(log):
 def count_fetches(log):
     """How many fetch starts the FLAKY_FETCH_SHIM logged so far."""
     return read_log(log).count("start fetch")
+
+
+def store_config(bare, key):
+    """The value `key` has in the store's own config file, or None when that file does not set it. Only that file is read: no -c
+    setting and no global config, so the case sees what the store was made with."""
+    done = subprocess.run([REAL_GIT, "config", "--file", os.path.join(bare, "config"), "--get", key], capture_output=True, text=True,
+                          timeout=HANG_S)
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def low_gc_env():
+    """The variables that add gc.auto=1 as git's last config entry, for a run's child. Env config outranks a repo's own config, and the CI
+    jobs set gc.auto=0 in the env, so a child that inherits that value never runs gc. Git reads the later entry, so this one wins, and
+    the earlier entries stay as they are."""
+    n = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
+    return {"GIT_CONFIG_COUNT": str(n + 1), "GIT_CONFIG_KEY_%d" % n: "gc.auto", "GIT_CONFIG_VALUE_%d" % n: "1"}
+
+
+def blobs_in_17(count):
+    """`count` blob texts whose sha starts with 17, found by hashing them in Python. git gc --auto estimates the loose count from
+    objects/17 alone, so the case's unreachable objects are chosen to land there, and gc.auto=1 then needs two of them."""
+    found, number = [], 0
+    while len(found) < count:
+        text = "unreachable fixture %d" % number  # no newline: a text-mode stdin on Windows would turn one into CRLF and change the sha
+        data = text.encode("utf-8")
+        if hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest().startswith("17"):
+            found.append(text)
+        number += 1
+    return found
 
 
 class LeaseBase(unittest.TestCase):
@@ -823,17 +852,19 @@ class LeaseCommandTest(LeaseCase):
 # Interface the cases hold the builder to: `run [--repo-dir D] [--remote R] [--wait S] -- CMD...` and `waits`, both as the queue's
 # command. Exit: CMD's code (a signal N ends as 128+N), 1 when a wait passes --wait (stderr names each holder's pid and its slot,
 # compile-<hosthash>-<n>), 2 when the run is refused (a refused push, a ref that keeps changing, a full disk, bad usage).
-# Store: no folder store (COMPILE_QUEUE_HOME goes away). --repo-dir or --remote names a git remote. With neither named, a Mac run that is
-# not a no-op takes a compile cell in sim-lease's state, ${CLAUDE_CONFIG_DIR:-~/.claude}/state/sim-lease/leases.json (bin/sim-lease). Log: $CLAUDE_CONFIG_DIR/state/
-# compile-queue.log, one line per run: `t=<UTC> slot=<name> waited=<whole seconds> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped> exit=<code>`.
+# Store: --repo-dir or --remote names a git remote. With neither named, a run that is not a no-op takes a cell in the default store, the
+# GitStore over a local bare repo at ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.git. Log: $CLAUDE_CONFIG_DIR/state/
+# compile-queue.log, one line per run: `t=<UTC> slot=<name> waited=<whole seconds> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped> exit=<code>`
+# then `work=<label> cpu_s=<CPU seconds of CMD and its tree, or -> wall_s=<seconds CMD ran>`, and on Windows `cpu_src=<job|child|floor>`.
 # Env: COMPILE_SLOTS (a positive integer; the count is floored at 3 and never above the CPU count), COMPILE_SLOT_HELD (set by a run
 # for its CMD), COMPILE_QUEUE_HOST (the host id the queue hashes; the test seam for a second host), COMPILE_QUEUE_CPUS (the CPU count
 # the queue reads in place of os.cpu_count(); the test seam for a small count), CLAUDE_CODE_SESSION_ID, CLAUDE_CODE_REMOTE (cloud),
-# CI and GITHUB_ACTIONS (true: a no-op). A no-op is uname -s not Darwin, or any of those three: CMD runs at once, nothing is taken,
+# CI and GITHUB_ACTIONS (true: a no-op). A no-op is uname -s not Darwin (off Windows), any of those three, or Windows with COMPILE_SLOTS
+# unset: CMD runs at once, nothing is taken,
 # the store stays empty, and the log gets one line with kind=skip. A run that must wait prints one stderr line starting `waiting:`
 # when its wait starts. The queue is strict FIFO, except that a ticket holds back a free slot only while its run is live and waits:
-# a ticket whose run holds a slot, or whose pid has ended, holds back nothing. Liveness of a holder: its pid is alive and `ps -o
-# lstart=` gives the start time its record holds (bin/sim-lease start_time and is_live are the home to reuse). Module hooks/compile_queue.py: slot_count(env, cpus) ->
+# a ticket whose run holds a slot, or whose pid has ended, holds back nothing. Liveness of a holder: its pid is alive and its start time
+# (git_reads._process_start_ms) is the one its record holds. Module hooks/compile_queue.py: slot_count(env, cpus) ->
 # int, and main(argv) -> int, which reads the brake's disk floor as guard.read_load()["disk_free_gb"].
 # A simulator boot (`xcrun simctl boot`) or a test on an iOS Simulator destination exits 2 with one stderr line that names sim-test,
 # unless COMPILE_QUEUE_FROM_SIM_TEST=1: bin/sim-test sets that marker on the queue run it starts, and no other caller does.
@@ -846,47 +877,184 @@ QUEUE_MISSING = "hooks/compile_queue.py is missing: the compile queue does not e
 COMPILE_VARS = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE", "COMPILE_SLOTS", "COMPILE_SLOT_HELD", "COMPILE_QUEUE_HOME",
                 "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_CPUS", "COMPILE_QUEUE_FROM_SIM_TEST", "CI", "GITHUB_ACTIONS")
 HANG_S = 20  # a hang guard well above one case's run; each poll ends the moment its state holds, so no case waits on a clock
-UNAME_DARWIN = "#!/bin/sh\necho Darwin\n"  # every queue case runs as on a Mac (uname -s); the skip case swaps in another name
-UNAME_LINUX = "#!/bin/sh\necho Linux\n"  # the off-Mac cases: uname -s names Linux, so the queue is a no-op
-NO_OP_ENVS = (("ci", {"CI": "true"}), ("actions", {"GITHUB_ACTIONS": "true"}), ("cloud", {"CLAUDE_CODE_REMOTE": "true"}))  # each one a no-op on a Mac
-PS_OTHER_START = "#!/bin/sh\necho 'Thu Jan  1 00:00:00 1970'\n"  # a `ps -o lstart=` that names no holder's start time: a reused pid
+SLOT_WAIT_CAP_S = 60  # a hang guard for a run that waits behind a holder or one store poll (5 s): well above that
 POLL_S = 0.05
-LATCH_SH = ('echo "$1-start" >> "$2"; i=0; while [ ! -e "$3" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done; '
-           'echo "$1-end" >> "$2"; case "$4" in TERM) kill -TERM $$ ;; *) exit "$4" ;; esac')
-PUSH_REFUSED = r'''#!/bin/sh
-case " $* " in
-  *" push "*) echo "fixture: push refused" >&2; exit 1 ;;
-esac
-exec "$REAL_GIT" "$@"
-'''
-# MOVING_SHIM moves every compile slot ref to a fresh commit before each fetch or push, so the queue's push never lands on the sha it read.
-MOVING_SHIM = r'''#!/bin/sh
-case " $* " in
-  *" push "*|*" fetch "*)
-    tree=$("$REAL_GIT" --git-dir="$MOVE_REMOTE" mktree < /dev/null)
-    commit=$("$REAL_GIT" --git-dir="$MOVE_REMOTE" -c user.name=shim -c user.email=shim@localhost commit-tree "$tree" -m "moved $$")
-    for ref in $("$REAL_GIT" --git-dir="$MOVE_REMOTE" for-each-ref --format='%(refname)' 'refs/heads/lease/compile-*'); do
-      "$REAL_GIT" --git-dir="$MOVE_REMOTE" update-ref "$ref" "$commit"
-    done
-    ;;
-esac
-exec "$REAL_GIT" "$@"
-'''
-
-
-# PS_LOG_SHIM logs the parent pid of each ps start, so a case reads how many polls a waiting run has made, with no clock. A poll
-# of a run that waits on a live ticket starts ps for that ticket (hooks/compile_queue.py alive, bin/sim-lease is_live).
-PS_LOG_SHIM = '#!/bin/sh\necho "$PPID" >> "$PS_LOG"\nexec "$REAL_PS" "$@"\n'
+NO_OP_ENVS = (("ci", {"CI": "true"}), ("actions", {"GITHUB_ACTIONS": "true"}), ("cloud", {"CLAUDE_CODE_REMOTE": "true"}))  # each one a no-op on a Mac
+QUEUE_HOST = "host-fixture"  # COMPILE_QUEUE_HOST for a case that seeds a slot ref by name
+OLD_MTIME = 946684800  # a fixed mtime far past any window the queue judges age by: no clock is read to set it
+GC_EXPIRY = "2001-01-01"  # gc.pruneExpire for the gc case: a fixed date, so git's expiry is read with no clock of ours
+MID_MTIME = 1009843200  # a fixed mtime after GC_EXPIRY, so git's gc keeps it; a day older than any run, so the one-day prune drops it
+DEAD_START = "Thu Jan  1 00:00:00 1970"  # a start time no live process has: a dead pid's record, or a reused pid's
+RUN_STARTS_BASE = 13  # git starts of one take and its give back, with no record read (hooks/compile_queue.py module docstring)
+RUN_WAIT_S = 540  # the default --wait (hooks/compile_queue.py DEFAULT_WAIT_S), for a queued run given none
+ITEM7_POLL_S = 5.0  # item 7 of the CPU queue's plan: a waiting run polls the store once per 5 s (pinned here, not read from the queue)
+SIM_BOOT_SKIP = "the case's xcrun, xcodebuild and swift stand-ins are POSIX shell scripts (RAN_SHIM), so the case runs on POSIX only"
+TERM_SKIP = "POSIX only: the command kills itself with TERM, which Windows reports as exit 15, not 143"
+INT_SKIP = "POSIX only: a SIGINT sent with send_signal is not delivered on Windows, which has no console group here"
+TREE_SKIP = "POSIX only: the case reads a grandchild's state with ps and ends a tree with signals, which Windows has no use for here"
 # RAN_SHIM is a stand-in tool (xcrun, xcodebuild, swift): it leaves the file named by $RAN_MARK behind, so a case reads whether the command ran.
 RAN_SHIM = '#!/bin/sh\ntouch "$RAN_MARK"\n'
-QUEUE_HOST = "host-fixture"  # COMPILE_QUEUE_HOST for a case that seeds a slot ref by name
-# POISON_RUN runs the queue module as __main__ in a child, with guard_simulator unimportable: None in sys.modules makes an import of it
-# raise ImportError. argv: the hooks folder, the module's path, then the queue's own arguments.
-POISON_RUN = ('import runpy, sys\n'
-              'sys.path.insert(0, sys.argv[1])\n'
-              'sys.modules["guard_simulator"] = None\n'
-              'sys.argv = sys.argv[2:]\n'
-              'runpy.run_path(sys.argv[0], run_name="__main__")\n')
+# PY_LATCH is one run's command: it leaves `started` behind, writes `<label>-start` to the events file, holds until the latch file exists,
+# writes `<label>-end`, then exits `code`, or kills itself with TERM. A Python command, so the case runs on Windows too.
+PY_LATCH = ("import os, signal, sys, time\n"
+            "label, started, latch, events, code = sys.argv[1:6]\n"
+            "def note(text):\n"
+            "    with open(events, 'a', encoding='utf-8') as handle:\n"
+            "        handle.write(text + '\\n')\n"
+            "open(started, 'w').close()\n"
+            "note(label + '-start')\n"
+            "end = time.monotonic() + 60\n"  # a hang guard for the latch, well above any case's wait
+            "while not os.path.exists(latch) and time.monotonic() < end:\n"
+            "    time.sleep(0.05)\n"
+            "note(label + '-end')\n"
+            "if code == 'TERM':\n"
+            "    os.kill(os.getpid(), signal.SIGTERM)\n"
+            "sys.exit(int(code))\n")
+PY_TOUCH = "import sys\nopen(sys.argv[1], 'w').close()\n"
+# PY_WRAP is a tree case's command: it starts the grandchild argv[2:] (a latch command), writes the grandchild's pid to argv[1] in one
+# step (a reader never sees a part pid), then waits for it. A stop that ends only this wrapper leaves the grandchild running.
+PY_WRAP = ("import os, subprocess, sys\n"
+           "pid_file = sys.argv[1]\n"
+           "grand = subprocess.Popen(sys.argv[2:])\n"
+           "tmp = pid_file + '.tmp'\n"
+           "with open(tmp, 'w', encoding='utf-8') as handle:\n"
+           "    handle.write('%d\\n' % grand.pid)\n"
+           "os.replace(tmp, pid_file)\n"
+           "sys.exit(grand.wait())\n")
+# TERM_IGNORED and TERM_DEFAULT put a command's TERM disposition in front of its code. A child inherits the disposition of its parent at
+# its start, so each level sets its own, before it starts its child.
+TERM_IGNORED = "import signal\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+TERM_DEFAULT = "import signal\nsignal.signal(signal.SIGTERM, signal.SIG_DFL)\n"
+# PY_HOLD starts its child (argv[3:]), writes the child's pid to argv[1] in one step, then holds until the latch argv[2] exists (a hang
+# guard for the hold, well above any case's wait). Unlike PY_WRAP it stays up after its child ends, so a tree's root outlives the child.
+PY_HOLD = ("import os, subprocess, sys, time\n"
+           "pid_file, latch = sys.argv[1:3]\n"
+           "child = subprocess.Popen(sys.argv[3:])\n"
+           "tmp = pid_file + '.tmp'\n"
+           "with open(tmp, 'w', encoding='utf-8') as handle:\n"
+           "    handle.write('%d\\n' % child.pid)\n"
+           "os.replace(tmp, pid_file)\n"
+           "end = time.monotonic() + 60\n"
+           "while not os.path.exists(latch) and time.monotonic() < end:\n"
+           "    time.sleep(0.05)\n")
+# STOP_LANDED_BODY sends a real TERM to the run just after its Popen has started the child, before run_cmd keeps the child. The child
+# starts ignoring TERM (an ignored signal survives exec), so only the KILL after KILL_GRACE_S ends it and its grandchild. The queue's
+# subprocess is swapped for a stand-in whose Popen does this, once; the stand-in is put back before the stop is sent.
+STOP_LANDED_BODY = ("import os, signal, subprocess\n"
+                    "class _StopOnStart:\n"
+                    "    def __getattr__(self, name):\n"
+                    "        return getattr(subprocess, name)\n"
+                    "    def Popen(self, *args, **kwargs):\n"
+                    "        handler = signal.getsignal(signal.SIGTERM)\n"
+                    "        signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                    "        try:\n"
+                    "            proc = subprocess.Popen(*args, **kwargs)\n"
+                    "        finally:\n"
+                    "            signal.signal(signal.SIGTERM, handler)\n"
+                    "        q.subprocess = subprocess\n"
+                    "        tmp = os.environ['STOP_CHILD_FILE'] + '.tmp'\n"
+                    "        with open(tmp, 'w', encoding='utf-8') as handle:\n"
+                    "            handle.write('%d\\n' % proc.pid)\n"
+                    "        os.replace(tmp, os.environ['STOP_CHILD_FILE'])\n"
+                    "        os.kill(os.getpid(), signal.SIGTERM)\n"
+                    "        return proc\n"
+                    "q.subprocess = _StopOnStart()\n")
+# LAUNCH runs one case's call in a child Python process: the queue module as q, argparse, the lease module (a case may patch it).
+LAUNCH = ("import argparse, sys\n"
+          "sys.path.insert(0, %(hooks)r)\n"
+          "import compile_queue as q\n"
+          "import lease\n"
+          "%(body)s\n"
+          "%(call)s\n")
+# QUEUED_LAUNCH runs q.queued, the acquire path, in a child: the store the run names, its command and its wait. Every OS runs it.
+QUEUED_LAUNCH = ("import argparse, sys\n"
+                 "sys.path.insert(0, %(hooks)r)\n"
+                 "import compile_queue as q\n"
+                 "import lease\n"
+                 "%(body)s\n"
+                 "sys.exit(q.queued(argparse.Namespace(repo_dir=%(repo)r, remote=%(remote)r, work='compile'), %(cmd)r, %(wait)r))\n")
+# MAIN_LAUNCH runs q.main, the command path (refusals, the no-op check, signals), in a child. spawn puts host_body(host) before its body.
+MAIN_LAUNCH = ("import sys\n"
+               "sys.path.insert(0, %(hooks)r)\n"
+               "import compile_queue as q\n"
+               "import lease\n"
+               "%(body)s\n"
+               "sys.exit(q.main(%(argv)r))\n")
+# SUBCOMMAND is the git subcommand of a lease._git call: the first argument after any `-c key=value` pairs the store puts first.
+SUBCOMMAND = ("def _subcommand(args):\n"
+              "    skip = False\n"
+              "    for arg in args:\n"
+              "        if skip:\n"
+              "            skip = False\n"
+              "        elif arg == '-c':\n"
+              "            skip = True\n"
+              "        else:\n"
+              "            return arg\n"
+              "    return ''\n")
+# REFUSED_PUSH_BODY refuses every push with a plain rejection, not a `cannot lock ref` (that one reads as unread, not refused).
+REFUSED_PUSH_BODY = (SUBCOMMAND + "_real_git = lease._git\n"
+                     "def _refuse(repo, args, timeout, input=None):\n"
+                     "    if _subcommand(args) == 'push':\n"
+                     "        return 1, '', 'fixture: push refused'\n"
+                     "    return _real_git(repo, args, timeout, input)\n"
+                     "lease._git = _refuse\n")
+# CLOCK_BODY gives the queue a synthetic monotonic clock that moves only when the queue sleeps. A verdict that depends on the wait's
+# elapsed time (the `waiting:` line before the deadline, `waited=`) then reads no real clock.
+CLOCK_BODY = ("import time as _time\n"
+              "_clock = [0.0]\n"
+              "_time.monotonic = lambda: _clock[0]\n"
+              "_time.sleep = lambda seconds: _clock.__setitem__(0, _clock[0] + seconds)\n")
+# SCRIPTED_STORE_BODY runs one acquire() on a store whose takes are scripted: a take of a slot named by LOSE_N loses, and a live rival
+# (this child's own pid) holds that cell after it, as a take another run won does. Each read, take, sleep and give back is logged in
+# order. The call prints the events, then the grant or the timeout, as one JSON line. The prelude sets SLOTS, LOSE_N and WAIT_S first.
+SCRIPTED_STORE_BODY = r'''import json
+import os
+_events = []
+_inner_sleep = _time.sleep
+def _logged_sleep(seconds):
+    _events.append(["sleep", seconds])
+    _inner_sleep(seconds)
+_time.sleep = _logged_sleep
+HOST = "host-fixture"
+LOSE = set(q.cell_name(HOST, str(n)) for n in LOSE_N)
+_start = q.process_start(os.getpid())
+_start = _start if isinstance(_start, str) else "fixture"
+_rival = {"holder": "run-rival", "pid": os.getpid(), "start": _start, "at": "fixture", "seq": 1}
+_me = {"holder": "run-me", "pid": os.getpid(), "start": _start, "at": "fixture"}
+
+
+class _Store:
+    poll_s = q.GitStore.poll_s
+
+    def __init__(self, names):
+        self.cells = dict.fromkeys(names)
+
+    def read(self, host):
+        _events.append(["read"])
+        return {name: q.Cell(entry, name) for name, entry in self.cells.items()}
+
+    def take(self, name, entry, token):
+        won = name not in LOSE
+        _events.append(["take", name, won])
+        self.cells[name] = dict(entry) if won else dict(_rival)
+        return won
+
+    def give(self, name, holder):
+        _events.append(["give", name])
+        self.cells[name] = None
+
+
+names = [q.cell_name(HOST, str(n)) for n in range(1, SLOTS + 1)]
+names += [q.cell_name(HOST, "w%d" % k) for k in range(1, q.WAITER_CELLS + 1)]
+out = {}
+try:
+    grant = q.acquire(_Store(names), HOST, SLOTS, _me, WAIT_S)
+    out["grant"] = [grant.slot, grant.kind]
+except q.Timeout as err:
+    out["timeout"] = err.text
+out["events"] = _events
+print(json.dumps(out))
+'''
 
 
 def slot_name(host, n):
@@ -895,13 +1063,18 @@ def slot_name(host, n):
     return "compile-%s-%d" % (hashlib.sha256(host.encode("utf-8")).hexdigest()[:8], n)
 
 
+def waiter_name(host, k):
+    """The waiter cell a ticket is filed in: compile-<first 8 hex of sha256(host id)>-w<k>, as hooks/compile_queue.py cell_name gives it."""
+    return "compile-%s-w%d" % (hashlib.sha256(host.encode("utf-8")).hexdigest()[:8], k)
+
+
 def queue_path():
     """The queue command the subprocess cases run: the stand-in named by --stand-in, else bin/compile-queue."""
     return os.path.join(ROOT, STAND_IN) if STAND_IN else QUEUE_CMD
 
 
 def module_path():
-    """The queue module the in-process cases load and the poisoned child runs: the stand-in named by --stand-in, else hooks/compile_queue.py."""
+    """The queue module the in-process cases load: the stand-in named by --stand-in, else hooks/compile_queue.py."""
     return os.path.join(ROOT, STAND_IN) if STAND_IN else QUEUE_MODULE
 
 
@@ -912,32 +1085,91 @@ def read_text(path):
         return handle.read()
 
 
+def run_options(args):
+    """The options of a run's command line, parsed as hooks/compile_queue.py parses them."""
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--repo-dir")
+    parser.add_argument("--remote")
+    parser.add_argument("--wait", type=float)
+    parser.add_argument("--work", default="compile")
+    return parser.parse_args(args)
+
+
+def count_body(path):
+    """A patch of lease._git that appends each git start's subcommand to `path`: the run's git starts, counted with no shim."""
+    return SUBCOMMAND + ("_real_git = lease._git\n"
+                         "def _counted(repo, args, timeout, input=None):\n"
+                         "    with open(%r, 'a', encoding='utf-8') as handle:\n"
+                         "        handle.write(_subcommand(args) + '\\n')\n"
+                         "    return _real_git(repo, args, timeout, input)\n"
+                         "lease._git = _counted\n") % (path,)
+
+
+def git_starts(path):
+    """The git subcommand of each start a count_body patch logged, in order."""
+    return read_text(path).split()
+
+
+def moving_body(bare):
+    """A patch that moves every compile cell of `bare` to a fresh commit before each fetch or push, so no take lands on the sha it read."""
+    return SUBCOMMAND + ("_real_git = lease._git\n"
+            "_moves = [0]\n"
+            "def _move(repo, args, timeout, input=None):\n"
+            "    if _subcommand(args) in ('push', 'fetch'):\n"
+            "        _moves[0] += 1\n"
+            "        tree = _real_git(%(bare)r, ['mktree'], 30, input='')[1]\n"
+            "        commit = _real_git(%(bare)r, ['-c', 'user.name=shim', '-c', 'user.email=shim@localhost', 'commit-tree', tree, '-m', 'moved ' + str(_moves[0])], 30)[1]\n"
+            "        for ref in _real_git(%(bare)r, ['for-each-ref', '--format=%%(refname)', 'refs/heads/lease/compile-*'], 30)[1].split():\n"
+            "            _real_git(%(bare)r, ['update-ref', ref, commit], 30)\n"
+            "    return _real_git(repo, args, timeout, input)\n"
+            "lease._git = _move\n") % {"bare": bare}
+
+
+def host_body(host):
+    """A body that makes the command path read `host` as its uname -s, with no shell shim. queue_off reads uname -s only off
+    Windows, so its one call runs with on_windows false and the real platform back after it. The rest of the queue (the log's
+    byte lock, the CPU meter) keeps the real platform, so a Windows child still runs the Windows arms it runs on."""
+    return ("q.uname_s = lambda: %r\n"
+            "_real_queue_off = q.queue_off\n"
+            "def _queue_off_as_off_windows():\n"
+            "    real = q.on_windows\n"
+            "    q.on_windows = lambda: False\n"
+            "    try:\n"
+            "        return _real_queue_off()\n"
+            "    finally:\n"
+            "        q.on_windows = real\n"
+            "q.queue_off = _queue_off_as_off_windows") % (host,)
+
+
+def kill_quiet(pid):
+    """Kill `pid` if it is still there: the cleanup of a child a case leaves running. SIGKILL where the OS has it."""
+    try:
+        os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+    except OSError:
+        pass
+
+
+def alive(pid):
+    """True while `pid` runs. A zombie has ended, so it reads False. Reads the process state with ps; sends no signal."""
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, encoding="utf-8", errors="replace").stdout.strip()
+    return bool(state) and not state.startswith("Z")
+
+
 class CompileCase(LeaseCase):
-    """LeaseCase's bare remote and clone, plus: a config folder for the queue's log and for bin/sim-lease's state
-    (CLAUDE_CONFIG_DIR; the compile cells live in self.sim_state), latch files that hold a run's command, and an events file the
-    commands write `<label>-start` and `<label>-end` to. The queue's own variables are stripped for each case."""
+    """LeaseCase's bare remote and clone, plus the new store: the bare remote is the store, its own --repo-dir with remote `.`, and no
+    clone is used by a queue run. Also a config folder for the queue's log and default store, latch files that hold a run's command, and an
+    events file the commands write `<label>-start` and `<label>-end` to. The queue's own variables are stripped for each case."""
 
     def setUp(self):
         super().setUp()
         for key in COMPILE_VARS:
             os.environ.pop(key, None)
-        self.prepend_path("uname", UNAME_DARWIN)
         self.latch_dir = os.path.join(self.base, "latchs")
         self.events = os.path.join(self.base, "events.txt")
         os.makedirs(self.latch_dir)
         os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(self.base, "config")
-        self.sim_state = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "state", "sim-lease", "leases.json")
         self.procs, self.latch_names = [], []
         self.addCleanup(self.drain)
-
-    def sim_entries(self):
-        """Every entry in sim-lease's leases.json (leases and queue), or [] when the file is absent."""
-        try:
-            with open(self.sim_state, encoding="utf-8") as handle:
-                data = json.load(handle)
-        except FileNotFoundError:
-            return []
-        return [e for key in ("leases", "queue") for e in data.get(key, []) if isinstance(e, dict)]
 
     def need_queue(self):
         self.assertTrue(os.path.isfile(queue_path()), "bin/compile-queue is missing: the compile queue does not exist yet")
@@ -948,9 +1180,15 @@ class CompileCase(LeaseCase):
         os.environ["PATH"] = folder + os.pathsep + os.environ.get("PATH", "")
 
     def slots(self, n):
-        """n slots: the queue reads COMPILE_QUEUE_CPUS for its CPU count, and with fewer than 3 CPUs the floor of 3 cannot lift
-        the count above them, so n CPUs give n slots on any host."""
+        """n slots: COMPILE_SLOTS=n, and COMPILE_QUEUE_CPUS=n, so the cap is n on any host (the floor of 3 cannot lift it above n CPUs)."""
         os.environ["COMPILE_QUEUE_CPUS"] = str(n)
+        os.environ["COMPILE_SLOTS"] = str(n)
+
+    def queue_env(self, **extra):
+        """The queue's variables for a case: one slot, on a host whose id is fixed, so the cell's name is known."""
+        env = {"COMPILE_QUEUE_HOST": QUEUE_HOST, "COMPILE_QUEUE_CPUS": "1", "COMPILE_SLOTS": "1"}
+        env.update(extra)
+        return env
 
     def queue_module(self):
         """The module the in-process cases call: the stand-in named by --stand-in, else hooks/compile_queue.py."""
@@ -961,31 +1199,82 @@ class CompileCase(LeaseCase):
         spec.loader.exec_module(module)
         return module
 
+    def bare_store(self):
+        """The default store's path under this case's config folder: the local bare repo a run with no --repo-dir or --remote takes."""
+        return os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "state", "compile-queue.git")
+
+    def cell_refs(self):
+        """The compile cell refs on this case's bare repo (the new store), sorted."""
+        return git(self.remote, "for-each-ref", "--format=%(refname)", "refs/heads/lease/compile-*").stdout.split()
+
+    def seed_record(self, name, message):
+        """Write a record commit with `message` as the lease ref `name` on this case's bare repo, and return its sha. A fixture: no queue
+        writes it that way."""
+        tree = git(self.remote, "mktree", stdin="").stdout.strip()
+        sha = git(self.remote, "commit-tree", tree, "-m", message).stdout.strip()
+        git(self.remote, "update-ref", "refs/heads/lease/" + name, sha)
+        return sha
+
+    def held(self, name, pid, start, seq=1, holder="run-fixture"):
+        """Seed cell `name` as held by `pid`, with the start text `start`: the record a take writes."""
+        return self.seed_record(name, "lease %s\nholder: %s\npid: %d\nstart: %s\nat: fixture\nseq: %d" % (name, holder, pid, start, seq))
+
+    def released(self, name):
+        """Seed cell `name` as released: the record a give back writes (`expires: 0`)."""
+        return self.seed_record(name, "lease %s\nexpires: 0" % name)
+
     def mark(self, name):
         return os.path.join(self.base, name + ".ran")
 
     def touch_cmd(self, name):
         """A command that leaves a file behind when it runs: the check that a command ran, or did not."""
-        return ["sh", "-c", 'touch "$1"', "sh", self.mark(name)]
+        return self.py_touch_cmd(self.mark(name))
+
+    def py_touch_cmd(self, path):
+        """A Python command that leaves the file `path` behind when it runs: the check that a command ran."""
+        return [sys.executable, "-c", PY_TOUCH, path]
+
+    def ok_cmd(self):
+        return [sys.executable, "-c", "pass"]
 
     def latch_path(self, label):
         return os.path.join(self.latch_dir, label)
 
+    def started_path(self, label):
+        """The file that latch_cmd(label) leaves behind when its command starts."""
+        return os.path.join(self.base, label + ".started")
+
     def latch_cmd(self, label, code="0"):
         """A command that logs its start, holds until its latch opens, logs its end, then exits `code` (or kills itself with TERM)."""
         self.latch_names.append(label)
-        return ["sh", "-c", LATCH_SH, "sh", label, self.events, self.latch_path(label), code]
+        return [sys.executable, "-c", PY_LATCH, label, self.started_path(label), self.latch_path(label), self.events, code]
 
     def open_latch(self, label):
         open(self.latch_path(label), "w").close()
 
-    def spawn(self, label, args, cmd, env=None):
-        """Start the queue under test as `run ARGS -- CMD`, with its stdout and stderr in label.out and label.err."""
+    def spawn(self, label, args, cmd, env=None, body="", via="queued", host="Darwin", store=True, cwd=None):
+        """Start one queued run as a child process, with its stdout and stderr in label.out and label.err. `args` are the run's own options
+        (--wait, --repo-dir, --remote, --work). With `store` and no --repo-dir, the run takes this case's bare repo: the new store, its own
+        --repo-dir with remote `.`. via='queued' runs q.queued (the acquire path, on every OS). via='main' runs q.main (the command path:
+        refusals, the no-op check, signals), with `host` as the uname -s it reads."""
+        args = list(args)
+        if store and "--repo-dir" not in args:
+            args += ["--repo-dir", self.remote, "--remote", "."]
+        if via == "queued":
+            opts = run_options(args)
+            code = QUEUED_LAUNCH % {"hooks": HERE, "body": body, "repo": opts.repo_dir, "remote": opts.remote, "cmd": list(cmd),
+                                    "wait": RUN_WAIT_S if opts.wait is None else opts.wait}
+        else:
+            code = MAIN_LAUNCH % {"hooks": HERE, "body": host_body(host) + "\n" + body, "argv": ["run", *args, "--", *cmd]}
+        return self.launch(label, code, env, cwd)
+
+    def launch(self, label, code, env=None, cwd=None):
+        """Start `code` as `python -c` in a child, with its stdout and stderr in label.out and label.err. Drained at cleanup."""
         out = open(os.path.join(self.base, label + ".out"), "w", encoding="utf-8")
         err = open(os.path.join(self.base, label + ".err"), "w", encoding="utf-8")
         try:
-            proc = subprocess.Popen([sys.executable, queue_path(), "run", *args, "--", *cmd], stdout=out, stderr=err,
-                                    env=dict(os.environ, **(env or {})))
+            proc = subprocess.Popen([sys.executable, "-c", code], stdout=out, stderr=err, stdin=subprocess.DEVNULL,
+                                    env=dict(os.environ, **(env or {})), cwd=cwd)
         finally:
             out.close()
             err.close()
@@ -998,24 +1287,20 @@ class CompileCase(LeaseCase):
     def events_list(self):
         return read_text(self.events).split()
 
-    def ps_starts(self, proc):
-        """How many ps starts the queue run `proc` has made, from PS_LOG_SHIM's log (set by a case that prepends it)."""
-        return read_text(self.ps_log).split().count(str(proc.pid))
-
     def wait_for(self, event):
         self.wait_until(lambda: event in self.events_list(), "%s never happened: %s" % (event, self.events_list()))
 
-    def wait_until(self, check, what):
-        end = time.monotonic() + HANG_S
+    def wait_until(self, check, what, cap_s=HANG_S):
+        end = time.monotonic() + cap_s
         while not check():
             if time.monotonic() > end:
                 self.fail("hang guard: " + what)
             time.sleep(POLL_S)
 
-    def finish(self, proc):
+    def finish(self, proc, cap_s=HANG_S):
         """The run's return code, once it ends. A run past the hang guard fails the case."""
         try:
-            return proc.wait(timeout=HANG_S)
+            return proc.wait(timeout=cap_s)
         except subprocess.TimeoutExpired:
             self.fail("a run ran past the hang guard")
 
@@ -1024,6 +1309,12 @@ class CompileCase(LeaseCase):
 
     def log_lines(self):
         return read_text(self.log_path()).splitlines()
+
+    def last_fields(self):
+        """The fields of the queue's last log line, as a dict."""
+        lines = self.log_lines()
+        self.assertTrue(lines, "the run wrote no compile-queue log line")
+        return dict(part.split("=", 1) for part in lines[-1].split() if "=" in part)
 
     def drain(self):
         """Open every latch and end every run still going, so no command outlives its case."""
@@ -1034,15 +1325,41 @@ class CompileCase(LeaseCase):
                 proc.kill()
                 proc.wait(timeout=HANG_S)
 
+    def child(self, body, call, **env):
+        """Run `call` in a child Python process, after `body`, with the queue's variables set from `env`. A case patches the queue in
+        `body`, so no patch or cache outlives its child. -> the finished process."""
+        code = LAUNCH % {"hooks": HERE, "body": body, "call": call}
+        return subprocess.run([sys.executable, "-c", code], env=dict(os.environ, **env), stdin=subprocess.DEVNULL,
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+
+    def queued_call(self, repo_dir, remote, cmd, wait_s=5):
+        """The call that runs queued() with CMD on the store that --repo-dir and --remote name (both None: the default store)."""
+        return "sys.exit(q.queued(argparse.Namespace(repo_dir=%r, remote=%r, work='lint'), %r, %r))" % (repo_dir, remote, cmd, wait_s)
+
 
 class CompileSlotsTest(CompileCase):
+    def wait_two_polls(self, counted, event, what):
+        """Wait until the run whose git starts `counted` logs two more store polls (one ls-remote each), or `event` happens. The first poll
+        counted after the call may be a take that began before it, so the second settles it. The hang guard is SLOT_WAIT_CAP_S."""
+        polls = git_starts(counted).count("ls-remote")
+        self.wait_until(lambda: git_starts(counted).count("ls-remote") >= polls + 2 or event in self.events_list(),
+                        "%s: %s" % (what, self.events_list()), SLOT_WAIT_CAP_S)
+
+    def ticket_fields(self, name):
+        """The fields of the record a take wrote on waiter cell `name`, with seq as an int."""
+        message = git(self.remote, "show", "-s", "--format=%B", "refs/heads/lease/" + name).stdout
+        fields = dict(line.split(": ", 1) for line in message.splitlines() if ": " in line)
+        fields["seq"] = int(fields["seq"])
+        return fields
+
     def test_a_run_past_the_slots_waits_and_starts_only_after_a_slot_is_given_back(self):
-        """COMPILE_SLOTS=2 and three runs. A and B start at once; C waits, and starts only after A's command has ended."""
+        """COMPILE_SLOTS=2 and three runs. A and B start at once; C waits, and starts only after A's command has ended. Each run starts
+        once the run before it holds its slot, so no two first takes race on the bare repo."""
         self.need_queue()
         self.slots(2)
         a = self.spawn("A", [], self.latch_cmd("A"))
-        b = self.spawn("B", [], self.latch_cmd("B"))
         self.wait_for("A-start")
+        b = self.spawn("B", [], self.latch_cmd("B"))
         self.wait_for("B-start")
         c = self.spawn("C", ["--wait", "30"], self.latch_cmd("C"))
         self.open_latch("A")
@@ -1055,37 +1372,70 @@ class CompileSlotsTest(CompileCase):
         for label, proc in (("A", a), ("B", b), ("C", c)):
             self.assertEqual(self.finish(proc), 0, "run %s did not exit 0: %s" % (label, self.text(label)))
 
-
     def test_the_queue_is_strict_fifo_an_earlier_waiter_gets_the_next_slot(self):
-        """One slot held by H. W1 files its ticket, then W2 files a later one. W1 is stopped, so it cannot poll. Once H has ended,
-        W2 polls (its ps starts count the polls) and must not take the slot: W1's earlier live ticket holds it. Then W1 starts,
-        and W2 starts only after W1's command has ended. Without the order, W2 takes the free slot on its first poll."""
+        """One slot held by H. Waiter W1 files its ticket, then waiter W2 files a later one. Once H has ended, the earlier waiter W1 takes
+        the slot within two of its polls, and W2 starts only after W1 has given it back. A mutant that makes each waiter wait on every other
+        live ticket leaves W1 waiting, so the case fails after two polls, not at the hang guard."""
         self.need_queue()
         self.slots(1)
-        self.ps_log = os.path.join(self.base, "ps.log")
-        os.environ["PS_LOG"] = self.ps_log
-        os.environ["REAL_PS"] = shutil.which("ps")
-        self.prepend_path("ps", PS_LOG_SHIM)
-        holder = self.spawn("H", [], self.latch_cmd("H"))
+        holder = self.spawn("H", [], self.latch_cmd("H"), env=self.queue_env())
         self.wait_for("H-start")
-        first = self.spawn("W1", ["--wait", "60"], self.latch_cmd("W1"))
+        counted = os.path.join(self.base, "w1-git-starts.log")
+        first = self.spawn("W1", ["--wait", "60"], self.latch_cmd("W1"), env=self.queue_env(), body=count_body(counted))
         self.wait_until(lambda: "waiting:" in self.text("W1"), "W1 never printed its waiting: line")
-        os.kill(first.pid, signal.SIGSTOP)  # W1 keeps its ticket, and cannot poll
-        second = self.spawn("W2", ["--wait", "60"], self.latch_cmd("W2"))
+        second = self.spawn("W2", ["--wait", "60"], self.latch_cmd("W2"), env=self.queue_env())
         self.wait_until(lambda: "waiting:" in self.text("W2"), "W2 never printed its waiting: line")
         self.open_latch("H")
-        self.finish(holder)
-        polls = self.ps_starts(second)
-        self.wait_until(lambda: "W2-start" in self.events_list() or self.ps_starts(second) >= polls + 2,
-                        "W2 never polled the free slot twice: %s" % self.events_list())
-        self.assertNotIn("W2-start", self.events_list(), "W2 took the slot ahead of W1, the earlier waiter: %s" % self.events_list())
-        os.kill(first.pid, signal.SIGCONT)
-        self.wait_for("W1-start")
+        self.assertEqual(self.finish(holder), 0, "H did not exit 0: " + self.text("H"))
+        self.wait_two_polls(counted, "W1-start", "W1 never polled twice after the slot was free")
+        self.assertIn("W1-start", self.events_list(),
+                      "the earlier waiter W1 did not take the free slot in two polls: %s; W1 said %r; its git starts %s"
+                      % (self.events_list(), self.text("W1"), git_starts(counted)))
         self.open_latch("W1")
-        self.wait_for("W2-start")
+        self.assertEqual(self.finish(first), 0, "W1 did not exit 0: " + self.text("W1"))
+        self.wait_until(lambda: "W2-start" in self.events_list(), "W2 never took the slot W1 gave back", SLOT_WAIT_CAP_S)
+        events = self.events_list()
+        self.assertLess(events.index("W1-end"), events.index("W2-start"), "W2 started before W1 gave its slot back: %s" % events)
         self.open_latch("W2")
-        for label, proc in (("H", holder), ("W1", first), ("W2", second)):
-            self.assertEqual(self.finish(proc), 0, "run %s did not exit 0: %s" % (label, self.text(label)))
+        self.assertEqual(self.finish(second), 0, "W2 did not exit 0: " + self.text("W2"))
+
+    def test_the_queue_is_strict_fifo_a_seeded_earlier_ticket_holds_a_run_back_and_a_later_one_holds_nothing(self):
+        """One slot held by H. Two live tickets are seeded on this process, with no waiter behind them: E in the first waiter cell, earlier
+        than run R (seq 1), and L in the second, later than R (a seq no clock reads before the year 2255). R files its ticket in the third
+        cell. Once H has ended, R does not start while E is live. Once E is released, R takes the slot within two polls although L is still
+        live: a later ticket holds nothing back. Without the order, R takes the free slot on its first poll after H ends, and the first
+        assertion fails. With `!=`, L holds R back, and the second assertion fails."""
+        self.need_queue()
+        self.slots(1)
+        queue = self.queue_module()
+        pid, start = os.getpid(), queue.start_time(os.getpid())
+        later_seq = 9 * 10 ** 18
+        holder = self.spawn("H", [], self.latch_cmd("H"), env=self.queue_env())
+        self.wait_for("H-start")
+        earlier, later = waiter_name(QUEUE_HOST, 1), waiter_name(QUEUE_HOST, 2)
+        self.held(earlier, pid, start, seq=1, holder="run-earlier")
+        self.held(later, pid, start, seq=later_seq, holder="run-later")
+        self.assertTrue(queue.alive({"pid": pid, "start": start}), "fixture: the seeded live tickets do not read as live")
+        counted = os.path.join(self.base, "r-git-starts.log")
+        run = self.spawn("R", ["--wait", "60"], self.latch_cmd("R"), env=self.queue_env(), body=count_body(counted))
+        self.wait_until(lambda: "waiting:" in self.text("R"), "R never printed its waiting: line")
+        self.assertNotIn("no ticket free", self.text("R"),
+                         "R filed no ticket, so the order has nothing to hold it by: %r" % self.text("R"))
+        mine = self.ticket_fields(waiter_name(QUEUE_HOST, 3))
+        self.assertTrue(1 < mine["seq"] < later_seq, "R's ticket is not between the seeded earlier and later tickets: %s" % mine)
+        self.open_latch("H")
+        self.assertEqual(self.finish(holder), 0, "H did not exit 0: " + self.text("H"))
+        self.wait_two_polls(counted, "R-start", "R never polled twice after the slot was free")
+        self.assertNotIn("R-start", self.events_list(),
+                         "R took the slot ahead of the earlier live ticket: %s; R said %r; its git starts %s"
+                         % (self.events_list(), self.text("R"), git_starts(counted)))
+        self.released(earlier)
+        self.wait_two_polls(counted, "R-start", "R never polled twice after the earlier ticket was released")
+        self.assertIn("R-start", self.events_list(),
+                      "R did not take the slot after the earlier ticket was released, with the later ticket still live: %s; R said %r; "
+                      "its git starts %s" % (self.events_list(), self.text("R"), git_starts(counted)))
+        self.open_latch("R")
+        self.assertEqual(self.finish(run), 0, "R did not exit 0: " + self.text("R"))
 
 
 class CompileWaitTest(CompileCase):
@@ -1095,8 +1445,8 @@ class CompileWaitTest(CompileCase):
         self.need_queue()
         self.slots(2)
         a = self.spawn("A", [], self.latch_cmd("A"))
-        b = self.spawn("B", [], self.latch_cmd("B"))
         self.wait_for("A-start")
+        b = self.spawn("B", [], self.latch_cmd("B"))
         self.wait_for("B-start")
         c = self.spawn("C", ["--wait", "1"], self.touch_cmd("C"))
         rc = self.finish(c)
@@ -1107,12 +1457,96 @@ class CompileWaitTest(CompileCase):
             self.assertIn(str(holder.pid), err, "stderr does not name the holder pid %d: %s" % (holder.pid, err))
         self.assertRegex(err, r"compile-\S+-1\b", "stderr does not name slot 1: " + err)
         self.assertRegex(err, r"compile-\S+-2\b", "stderr does not name slot 2: " + err)
+        self.open_latch("A")
+        self.open_latch("B")
+        self.finish(a)
+        self.finish(b)
+
+
+class CompileLostTakeTest(CompileCase):
+    def lost_takes_run(self, label, burst):
+        """One queued run on the one slot whose first `burst` puts lose their race (slot takes and ticket takes alike): put returns None,
+        and each loss is logged to a file. Each round of losses ends in one poll of the store. The put after the burst lands.
+        -> (the run's return code, the losses served)."""
+        lost = os.path.join(self.base, label + "-lost-takes.txt")
+        body = ("_real_put = lease.put\n"
+                "_lost = [0]\n"
+                "def _lose_then_real_put(*args, **kwargs):\n"
+                "    if _lost[0] < %d:\n"
+                "        _lost[0] += 1\n"
+                "        with open(%r, 'a', encoding='utf-8') as handle:\n"
+                "            handle.write('lost\\n')\n"
+                "        return None\n"
+                "    return _real_put(*args, **kwargs)\n"
+                "lease.put = _lose_then_real_put\n") % (burst, lost)
+        run = self.spawn(label, [], self.touch_cmd(label), env=self.queue_env(), body=body)
+        rc = self.finish(run, SLOT_WAIT_CAP_S)
+        return rc, read_text(lost).splitlines()
+
+    def test_a_burst_of_six_lost_takes_in_a_row_never_refuses_the_run(self):
+        """Six takes lose their race in a row. The served count is read first, so a run that ends before any take cannot pass as a
+        lost-take case. The run then takes the slot, runs its command and exits 0 with a grant that is not refused."""
+        self.need_queue()
+        self.slots(1)
+        rc, served = self.lost_takes_run("L", 6)
+        self.assertTrue(served, "the patch served no lost take: the run ended before its take (exit %s: %s)" % (rc, self.text("L").strip()))
+        self.assertEqual(rc, 0, "a burst of six lost takes refused the run: exit %s: %s" % (rc, self.text("L").strip()))
+        self.assertTrue(os.path.exists(self.mark("L")), "the run's command did not run after six lost takes")
+        self.assertNotEqual(self.last_fields().get("kind"), "refused", "the run's grant is logged as refused after six lost takes")
+        self.assertEqual(len(served), 6, "the patch served %d lost takes, want 6" % len(served))
+
+    def test_a_burst_of_four_lost_takes_in_a_row_takes_the_slot_control(self):
+        """Control: four takes in a row lose their race and the take after them lands. The run takes the slot and exits 0. It shows the
+        lost-take patch reaches the queue's take on this head."""
+        self.need_queue()
+        self.slots(1)
+        rc, served = self.lost_takes_run("C", 4)
+        self.assertTrue(served, "the patch served no lost take: the run ended before its take (exit %s: %s)" % (rc, self.text("C").strip()))
+        self.assertEqual(rc, 0, "four lost takes in a row refused the run: exit %s: %s" % (rc, self.text("C").strip()))
+        self.assertTrue(os.path.exists(self.mark("C")), "the run's command did not run after four lost takes")
+        self.assertEqual(len(served), 4, "the patch served %d lost takes, want 4" % len(served))
+
+    def scripted_acquire(self, slots, lose, wait_s):
+        """One acquire() on a scripted store, in a child on the synthetic clock: `slots` slot cells, and the slots numbered in `lose`
+        lose their take. -> the child's result: `events` in order, then `grant` [slot, kind] or `timeout`."""
+        self.need_queue()
+        body = CLOCK_BODY + ("SLOTS = %d\nLOSE_N = %r\nWAIT_S = %r\n" % (slots, sorted(lose), float(wait_s))) + SCRIPTED_STORE_BODY
+        proc = self.child(body, "")
+        self.assertTrue(proc.stdout.strip(), "the scripted acquire printed no result: %s" % proc.stderr.strip()[-300:])
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+
+    def test_a_lost_take_on_the_first_free_cell_takes_the_second_from_the_same_read(self):
+        """Two free slot cells, read once. The take of the first loses its race, so the run takes the second free cell from that same
+        read: one read in all. A run that reads again after a lost take reads twice."""
+        module = self.queue_module()
+        result = self.scripted_acquire(slots=2, lose=[1], wait_s=60)
+        self.assertIn("grant", result, "the run took no slot: %s" % result.get("timeout"))
+        reads = [event for event in result["events"] if event[0] == "read"]
+        self.assertEqual(len(reads), 1, "a lost take on the first free cell read the store again (%d reads in all), so the run did not "
+                         "take the second free cell from the same read: %s" % (len(reads), result["events"]))
+        self.assertEqual(result["grant"], [module.cell_name("host-fixture", "2"), "taken"],
+                         "the run did not take the second free cell: %s" % result["grant"])
+
+    def test_when_every_free_cell_of_a_read_is_lost_the_run_files_a_ticket_and_reads_again_after_one_poll(self):
+        """One free slot cell, and its take loses. The run files its ticket in a waiter cell, then waits one poll of the store before its
+        next read, as any waiter does. A run that backs off a random time and reads again at once fails here."""
+        module = self.queue_module()
+        slot = module.cell_name("host-fixture", "1")
+        ticket = module.cell_name("host-fixture", "w1")
+        result = self.scripted_acquire(slots=1, lose=[1], wait_s=12)
+        events = result["events"]
+        self.assertIn(["take", slot, False], events, "precondition: the slot's take never lost: %s" % events)
+        after = events[events.index(["take", slot, False]) + 1:]
+        self.assertEqual(after[:1], [["take", ticket, True]],
+                         "after its lost take the run did not file its ticket first: next events %s" % after[:2])
+        self.assertEqual(after[1:2], [["sleep", module.GitStore.poll_s]],
+                         "after its ticket the run did not wait one poll before reading again: next events %s" % after[1:3])
 
 
 class CompileTakeoverTest(CompileCase):
     def test_a_dead_holder_on_this_host_is_taken_over_and_logged_as_takeover(self):
-        """A holder is SIGKILLed while its command runs: its pid is gone, its slot record stays. The next run with one slot takes
-        the slot over, and the log says so."""
+        """A holder is killed while its command runs: its pid is gone, its slot record stays. The next run with one slot takes the slot
+        over, and the log says so."""
         self.need_queue()
         self.slots(1)
         holder = self.spawn("H", [], self.latch_cmd("H"))
@@ -1141,24 +1575,47 @@ class CompileTakeoverTest(CompileCase):
         self.assertIn("kind=taken", log, "host Y's run is not logged as a take: %s" % log)
         self.assertNotIn("kind=takeover", log, "host Y took over another host's holder: %s" % log)
 
-
     def test_a_live_holder_whose_start_time_differs_is_taken_over(self):
-        """A reused pid: the holder's pid is alive, but `ps -o lstart=` gives a start time its record does not hold. Control first:
-        while the start time matches, the live holder keeps the slot."""
+        """A reused pid: the holder's pid is alive, but its record holds another start time. Control first: with the start time the record
+        holds, the live holder keeps the slot. Then the same pid with another start is taken over, and logged as a takeover."""
         self.need_queue()
         self.slots(1)
-        holder = self.spawn("S", [], self.latch_cmd("S"))
-        self.wait_for("S-start")
-        control = self.spawn("K", ["--wait", "1"], self.touch_cmd("K"))
+        queue = self.queue_module()
+        live = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+        self.addCleanup(kill_quiet, live.pid)
+        env = self.queue_env()
+        self.held(slot_name(QUEUE_HOST, 1), live.pid, queue.start_time(live.pid))
+        control = self.spawn("K", ["--wait", "1"], self.touch_cmd("K"), env=env)
         self.assertEqual(self.finish(control), 1, "control: a live holder with its own start time kept no slot: " + self.text("K"))
-        self.prepend_path("ps", PS_OTHER_START)
-        taker = self.spawn("D", ["--wait", "5"], self.touch_cmd("D"))
+        self.held(slot_name(QUEUE_HOST, 1), live.pid, DEAD_START)
+        taker = self.spawn("D", ["--wait", "5"], self.touch_cmd("D"), env=env)
         rc = self.finish(taker)
         self.assertEqual(rc, 0, "a live holder with another start time was not taken over: rc=%s %s" % (rc, self.text("D")))
         self.assertTrue(os.path.exists(self.mark("D")), "the run that took the slot over did not run its command")
         self.assertIn("kind=takeover", "\n".join(self.log_lines()), "the takeover is not logged: %s" % self.log_lines())
-        self.open_latch("S")
-        self.finish(holder)
+
+    def test_an_unreadable_start_read_counts_the_holder_live_and_takes_no_slot_over(self):
+        """The holder is this case's own pid, seeded with a start no live process has, so the start read alone decides it: a read that
+        works says dead, and the slot goes to the run. The patch makes the read for that pid unreadable, and a marker file shows the read
+        was made. The run waits out its one second on the synthetic clock, exits 1, runs no command and logs no takeover."""
+        self.need_queue()
+        self.slots(1)
+        marker = os.path.join(self.base, "unreadable-read.txt")
+        self.held(slot_name(QUEUE_HOST, 1), os.getpid(), DEAD_START)
+        body = CLOCK_BODY + ("import git_reads\n"
+                             "_real_start = git_reads._process_start_ms\n"
+                             "def _unreadable_for_holder(pid):\n"
+                             "    if pid == %d:\n"
+                             "        open(%r, 'w').close()\n"
+                             "        return git_reads.PROCESS_START_UNREADABLE\n"
+                             "    return _real_start(pid)\n"
+                             "git_reads._process_start_ms = _unreadable_for_holder\n") % (os.getpid(), marker)
+        run = self.spawn("U", ["--wait", "1"], self.touch_cmd("U"), env=self.queue_env(), body=body)
+        rc = self.finish(run)
+        self.assertTrue(os.path.exists(marker), "the holder's start was never read (exit %s: %s)" % (rc, self.text("U").strip()))
+        self.assertEqual(rc, 1, "an unreadable start read let the run take the live holder's slot: exit %s: %s" % (rc, self.text("U").strip()))
+        self.assertFalse(os.path.exists(self.mark("U")), "the command ran in a slot whose holder is live")
+        self.assertNotIn("kind=takeover", "\n".join(self.log_lines()), "the live holder's slot was taken over: %s" % self.log_lines())
 
 
 class CompileSessionTest(CompileCase):
@@ -1181,8 +1638,8 @@ class CompileSessionTest(CompileCase):
         self.slots(2)
         same = {"CLAUDE_CODE_SESSION_ID": "session-same"}
         a = self.spawn("A", [], self.latch_cmd("A"), env=same)
-        b = self.spawn("B", [], self.latch_cmd("B"), env=same)
         self.wait_for("A-start")
+        b = self.spawn("B", [], self.latch_cmd("B"), env=same)
         self.wait_for("B-start")
         c = self.spawn("C", ["--wait", "1"], self.touch_cmd("C"), env=same)
         rc = self.finish(c)
@@ -1195,13 +1652,15 @@ class CompileSessionTest(CompileCase):
 
 class CompileNestedTest(CompileCase):
     def test_a_nested_run_takes_nothing_and_gives_nothing_back(self):
-        """COMPILE_SLOT_HELD set: the run starts its command at once and takes no slot. The held slot is still held afterwards."""
+        """COMPILE_SLOT_HELD set: the run starts its command at once and takes no slot, and the held slot is still held afterwards. Run on
+        the command path, and its log line must say kind=nested, so a run that skips for another reason fails here."""
         self.need_queue()
         self.slots(1)
         holder = self.spawn("H", [], self.latch_cmd("H"))
         self.wait_for("H-start")
-        nested = self.spawn("N", ["--wait", "0"], self.touch_cmd("N"), env={"COMPILE_SLOT_HELD": "1"})
+        nested = self.spawn("N", ["--wait", "0"], self.touch_cmd("N"), env={"COMPILE_SLOT_HELD": "1"}, via="main")
         rc = self.finish(nested)
+        self.assertEqual(self.last_fields().get("kind"), "nested", "the nested run is not logged kind=nested: %s" % self.log_lines()[-1:])
         self.assertEqual(rc, 0, "a nested run did not run its command at once: rc=%s %s" % (rc, self.text("N")))
         self.assertTrue(os.path.exists(self.mark("N")), "the nested run did not run its command")
         after = self.spawn("C", ["--wait", "1"], self.touch_cmd("C"))
@@ -1212,12 +1671,59 @@ class CompileNestedTest(CompileCase):
 
 
 class CompileGiveBackTest(CompileCase):
-    def give_back(self, label, code, signal_to_run=None):
-        """Hold the one slot with a run whose command ends as `code` (or is TERMed); check it is held, end it, and check the slot is free."""
+    def tree_cmd(self, label):
+        """The command of a tree case: PY_WRAP, whose child is the latch command, the grandchild. The grandchild writes `<label>-start`,
+        holds until its latch opens, then writes `<label>-end`. Its pid is in grand_path(label)."""
+        return [sys.executable, "-c", PY_WRAP, self.grand_path(label)] + self.latch_cmd(label)
+
+    def grand_path(self, label):
+        return os.path.join(self.base, label + ".grand")
+
+    def grand_pid(self, label):
+        """The pid of `label`'s grandchild, read from its pid file. The case's cleanup ends it if it still runs."""
+        pid = int(read_text(self.grand_path(label)).split()[0])
+        self.addCleanup(kill_quiet, pid)
+        return pid
+
+    def assert_grandchild_gone(self, label, cause):
+        """The grandchild of `label`'s command has ended. See assert_latch_gone."""
+        self.assert_latch_gone(label, self.grand_pid(label), cause)
+
+    def assert_latch_gone(self, label, pid, cause):
+        """The process `pid`, which runs latch_cmd(label) or its ignoring form, has ended. Its latch opens first: a process the run left
+        running writes `<label>-end` as it sees the latch, and a process the stop ended never writes it. A zombie counts as ended."""
+        self.open_latch(label)
+        self.wait_until(lambda: label + "-end" in self.events_list() or not alive(pid),
+                        "the process %d of %s neither ended nor ran on" % (pid, label))
+        self.assertNotIn(label + "-end", self.events_list(), cause)
+
+    def ignoring_latch_cmd(self, label):
+        """latch_cmd(label) with TERM ignored, set before the latch starts: it ends on KILL or on its latch, never on TERM."""
+        cmd = self.latch_cmd(label)
+        cmd[2] = TERM_IGNORED + cmd[2]
+        return cmd
+
+    def orphan_tree_cmd(self, label):
+        """The command of the orphan case: PY_HOLD with TERM ignored (the run's child), whose child is PY_WRAP with TERM at its default (the
+        grandchild, which ends on TERM), whose child is ignoring_latch_cmd(label) (the orphan the grandchild leaves when it ends). The
+        grandchild's pid is in `<label>.mid`, the orphan's in orphan_path(label)."""
+        grandchild = [sys.executable, "-c", TERM_DEFAULT + PY_WRAP, self.orphan_path(label)] + self.ignoring_latch_cmd(label)
+        return [sys.executable, "-c", TERM_IGNORED + PY_HOLD, os.path.join(self.base, label + ".mid"), self.latch_path(label)] + grandchild
+
+    def orphan_path(self, label):
+        return os.path.join(self.base, label + ".orphan")
+
+    def give_back(self, label, code, signal_to_run=None, via="queued", tree=False):
+        """Hold the one slot with a run whose command ends as `code` (or is signalled); check it is held, end it, and check the slot is free.
+        `tree` makes the command tree_cmd(label): its grandchild must run before the signal (the scope check)."""
         self.need_queue()
         self.slots(1)
-        holder = self.spawn(label, [], self.latch_cmd(label, code))
+        command = self.tree_cmd(label) if tree else self.latch_cmd(label, code)
+        holder = self.spawn(label, [], command, via=via)
         self.wait_for(label + "-start")
+        if tree:
+            self.wait_until(lambda: os.path.exists(self.grand_path(label)), "the command never started its grandchild")
+            self.assertTrue(alive(self.grand_pid(label)), "scope: the command's grandchild is not running before the stop")
         blocked = self.spawn(label + "-blocked", ["--wait", "0"], self.touch_cmd(label + "-blocked"))
         rc = self.finish(blocked)
         self.assertEqual(rc, 1, "control: the slot is not held while %s runs: rc=%s" % (label, rc))
@@ -1234,15 +1740,68 @@ class CompileGiveBackTest(CompileCase):
     def test_a_command_that_exits_nonzero_gives_the_slot_back_and_the_run_exits_with_its_code(self):
         self.assertEqual(self.give_back("E", "3"), 3, "the run did not exit with the command's code 3")
 
+    @unittest.skipIf(os.name == "nt", TERM_SKIP)
     def test_a_command_killed_by_term_gives_the_slot_back_and_the_run_exits_128_plus_15(self):
         self.assertEqual(self.give_back("T", "TERM"), 143, "the run did not exit 143 for a command killed by TERM")
 
+    @unittest.skipIf(os.name == "nt", INT_SKIP)
     def test_an_interrupt_to_the_run_gives_the_slot_back_and_the_run_exits_nonzero(self):
-        code = self.give_back("I", "0", signal_to_run=signal.SIGINT)
-        self.assertNotEqual(code, 0, "the run exited 0 after an interrupt")
+        """An INT, then a TERM, to the run: each gives the slot back, the run exits nonzero, and the command's grandchild has ended. The run
+        TERMs its child whatever signal reached it (`_on_signal`), so the grandchild runs on unless the stop ends the whole tree."""
+        for sig, label in ((signal.SIGINT, "I"), (signal.SIGTERM, "T")):
+            name = signal.Signals(sig).name
+            with self.subTest(signal=name):
+                code = self.give_back(label, "0", signal_to_run=sig, via="main", tree=True)
+                self.assertNotEqual(code, 0, "the run exited 0 after %s" % name)
+                self.assert_grandchild_gone(label, "the run took %s and ended its child, but the child's grandchild ran on" % name)
+
+    @unittest.skipIf(os.name == "nt", TREE_SKIP)
+    def test_a_stop_landing_as_the_child_starts_leaves_the_grandchild_to_the_kill_after_the_grace(self):
+        """The grant-to-start window: a real TERM lands in the run after Popen has started its child and before run_cmd keeps the child
+        (STOP_LANDED_BODY sends it). The child and its grandchild ignore TERM, so the run must keep the child and end it with TERM and the
+        KILL after KILL_GRACE_S, which must reach the grandchild too (the same pids the TERM reached). A run that ends at the stop leaves
+        the started child running."""
+        self.need_queue()
+        self.slots(1)
+        child_file = os.path.join(self.base, "S.child")
+        holder = self.spawn("S", [], self.tree_cmd("S"), via="main", body=STOP_LANDED_BODY, env={"STOP_CHILD_FILE": child_file})
+        self.wait_until(lambda: os.path.exists(child_file), "the run never started its child")
+        child = int(read_text(child_file).split()[0])
+        self.addCleanup(kill_quiet, child)
+        self.wait_for("S-start")
+        self.assertTrue(alive(child), "scope: the child the stop landed on is not running before the run ends")
+        rc = self.finish(holder)
+        self.assertFalse(alive(child), "the run ended while the child it started ran on: the stop that landed as the child started did not end it")
+        self.assertEqual(rc, 143, "control: the run did not end 143 after its stop: rc=%s %s" % (rc, self.text("S")))
+        self.assert_grandchild_gone("S", "the KILL after the grace reached the child but not its grandchild, which ran on")
+
+    @unittest.skipIf(os.name == "nt", TREE_SKIP)
+    def test_the_kill_after_the_grace_reaches_an_orphan_the_term_left_running(self):
+        """A TERM to the run reaches a tree of three: the run's child ignores TERM, its grandchild ends on TERM and so orphans its own
+        child, the orphan, which ignores TERM. The KILL after the grace must reach the orphan, which the child's tree no longer holds, so
+        only the pids the TERM reached (`_child['reached']`) can name it."""
+        self.need_queue()
+        self.slots(1)
+        holder = self.spawn("O", [], self.orphan_tree_cmd("O"), via="main")
+        self.wait_for("O-start")
+        self.assertIsNone(holder.poll(), "scope: the run ended before its tree was up")
+        mid, orphan_file = os.path.join(self.base, "O.mid"), self.orphan_path("O")
+        self.wait_until(lambda: os.path.exists(mid) and os.path.exists(orphan_file), "the tree never wrote its pids")
+        grandchild = int(read_text(mid).split()[0])
+        orphan = int(read_text(orphan_file).split()[0])
+        self.addCleanup(kill_quiet, orphan)
+        holder.send_signal(signal.SIGTERM)
+        self.wait_until(lambda: not alive(grandchild), "the TERM did not end the grandchild")
+        self.assertTrue(alive(orphan), "scope: the orphan ended on the TERM, so only the KILL after the grace could have been tested")
+        self.assertIsNone(holder.poll(), "scope: the run ended on the TERM, before the KILL after the grace")
+        rc = self.finish(holder)
+        self.assertEqual(rc, 143, "control: the run did not end 143 after its stop: rc=%s %s" % (rc, self.text("O")))
+        self.assert_latch_gone("O", orphan, "the KILL after the grace did not reach the orphan the TERM left running")
 
 
 class CompileSlotCountTest(CompileCase):
+    """The slot count is a pure function of the environment and the CPU count: no store is read here."""
+
     def test_compile_slots_wins_when_it_is_a_positive_integer_above_the_floor(self):
         queue = self.queue_module()
         self.assertEqual(queue.slot_count({"COMPILE_SLOTS": "5"}, 15), 5, "COMPILE_SLOTS=5 on 15 CPUs did not give 5 slots")
@@ -1272,49 +1831,43 @@ class CompileSlotCountTest(CompileCase):
 
 
 class CompileDiskTest(CompileCase):
-    """The brake's disk floor is read through guard.read_load()["disk_free_gb"]; the case patches that one read."""
+    """The brake's disk floor is read through guard.read_load()["disk_free_gb"]. Each case runs the command path (q.main) in a child,
+    with that one read patched, so the full-disk refusal is probed in a process of its own."""
 
-    def run_in_process(self, reading, args):
-        import guard  # hooks/guard.py, on sys.path because this file sits in hooks/
-        queue = self.queue_module()
-        with mock.patch.object(guard, "read_load", return_value=reading), contextlib.redirect_stderr(io.StringIO()) as err:
-            try:
-                rc = queue.main(args)
-            except SystemExit as stop:
-                rc = stop.code
-        return rc, err.getvalue()
+    def run_main(self, reading, args, cmd):
+        body = host_body("Darwin") + "\nimport guard\nguard.read_load = lambda *a, **k: %r" % (reading,)
+        return self.child(body, "sys.exit(q.main(%r))" % (["run", *args, "--", *cmd],), **self.queue_env())
 
     def test_a_full_disk_refuses_and_the_command_does_not_run(self):
         full = {"memory_pct": 10.0, "disk_free_gb": 0.5, "disk_total_gb": 500.0}
-        rc, err = self.run_in_process(full, ["run", "--wait", "0", "--", *self.touch_cmd("F")])
-        self.assertNotEqual(rc, 0, "a run on a full disk was granted: " + err)
+        done = self.run_main(full, ["--repo-dir", self.remote, "--remote", ".", "--wait", "0"], self.touch_cmd("F"))
+        self.assertNotEqual(done.returncode, 0, "a run on a full disk was granted: " + done.stderr)
         self.assertFalse(os.path.exists(self.mark("F")), "the command ran on a full disk")
-        self.assertIn("disk", err, "the refusal does not name the disk: " + err)
+        self.assertIn("disk", done.stderr, "the refusal does not name the disk: " + done.stderr)
 
     def test_a_healthy_disk_grants_and_the_command_runs(self):
         healthy = {"memory_pct": 10.0, "disk_free_gb": 400.0, "disk_total_gb": 500.0}
-        rc, err = self.run_in_process(healthy, ["run", "--wait", "0", "--", *self.touch_cmd("G")])
-        self.assertEqual(rc, 0, "control: a healthy disk was refused: " + err)
+        done = self.run_main(healthy, ["--repo-dir", self.remote, "--remote", ".", "--wait", "0"], self.touch_cmd("G"))
+        self.assertEqual(done.returncode, 0, "control: a healthy disk was refused: " + done.stderr)
         self.assertTrue(os.path.exists(self.mark("G")), "control: the command did not run on a healthy disk")
 
     def test_a_full_disk_refuses_on_the_unread_grant_path_too(self):
         """Remote-only: a bad remote is the unread grant, and a full disk still refuses before that grant."""
         full = {"memory_pct": 10.0, "disk_free_gb": 0.5, "disk_total_gb": 500.0}
         missing = os.path.join(self.base, "no-such.git")
-        rc, err = self.run_in_process(full, ["run", "--repo-dir", self.repo, "--remote", missing, "--wait", "0", "--",
-                                             *self.touch_cmd("U")])
-        self.assertNotEqual(rc, 0, "a full disk was granted on the unread path: " + err)
+        done = self.run_main(full, ["--repo-dir", self.remote, "--remote", missing, "--wait", "0"], self.touch_cmd("U"))
+        self.assertNotEqual(done.returncode, 0, "a full disk was granted on the unread path: " + done.stderr)
         self.assertFalse(os.path.exists(self.mark("U")), "the command ran on a full disk on the unread path")
 
 
 class CompileUnreadTest(CompileCase):
-    """Remote-only: passes --repo-dir and --remote, and needs git on the remote. Drop it if the home is not a git remote."""
+    """Remote-only: passes --repo-dir and --remote, and needs git on the remote."""
 
     def test_an_unreadable_remote_grants_at_the_first_failed_read_with_one_stderr_line_and_kind_unread(self):
         self.need_queue()
         self.slots(3)
         missing = os.path.join(self.base, "no-such.git")
-        run = self.spawn("U", ["--repo-dir", self.repo, "--remote", missing, "--wait", "5"], self.touch_cmd("U"))
+        run = self.spawn("U", ["--repo-dir", self.remote, "--remote", missing, "--wait", "5"], self.touch_cmd("U"))
         rc = self.finish(run)
         self.assertEqual(rc, 0, "an unreadable remote did not grant: rc=%s %s" % (rc, self.text("U")))
         self.assertTrue(os.path.exists(self.mark("U")), "the granted command did not run")
@@ -1328,26 +1881,26 @@ class CompileUnreadTest(CompileCase):
     def test_a_refused_push_exits_2_and_the_command_does_not_run(self):
         self.need_queue()
         self.slots(1)
-        shim = self.shim_env(PUSH_REFUSED)
-        run = self.spawn("P", ["--repo-dir", self.repo, "--remote", self.remote, "--wait", "5"], self.touch_cmd("P"), env=shim)
+        run = self.spawn("P", ["--wait", "5"], self.touch_cmd("P"), body=REFUSED_PUSH_BODY)
         rc = self.finish(run)
         self.assertEqual(rc, 2, "a refused push did not exit 2: rc=%s %s" % (rc, self.text("P")))
         self.assertFalse(os.path.exists(self.mark("P")), "the command ran after a refused push")
 
-    def test_a_ref_that_keeps_changing_exits_2_and_the_command_does_not_run(self):
-        """The slot's ref is a released record (expires: 0, as hooks/lease.py writes it); every fetch and push moves it. The run
-        names QUEUE_HOST, so the slot the queue reads is the one seeded here."""
+    def test_a_ref_that_keeps_changing_ends_in_the_wait_timeout_and_the_command_does_not_run(self):
+        """The slot's ref is a released record; every fetch and push moves it. A lost take moves on to the ticket and the wait, as a waiter does,
+        so with no slot within the wait it exits 1 with the wait-timeout message, and the command does not run. The run names
+        QUEUE_HOST, so the slot the queue reads is the one seeded here."""
         self.need_queue()
         self.slots(1)
-        sha = self.make_record("holder: fixture\nexpires: 0")  # pushed to the remote, so the ref can name it
-        git(self.remote, "update-ref", "refs/heads/lease/" + slot_name(QUEUE_HOST, 1), sha)
-        shim = self.shim_env(MOVING_SHIM, MOVE_REMOTE=self.remote)
-        run = self.spawn("K", ["--repo-dir", self.repo, "--remote", self.remote, "--wait", "5"], self.touch_cmd("K"),
-                         env=dict(shim, COMPILE_QUEUE_HOST=QUEUE_HOST))
-        rc = self.finish(run)
-        self.assertEqual(rc, 2, "a ref that kept changing did not exit 2: rc=%s %s" % (rc, self.text("K")))
-        self.assertFalse(os.path.exists(self.mark("K")), "the command ran while the ref kept changing")
+        self.released(slot_name(QUEUE_HOST, 1))
+        run = self.spawn("K", ["--wait", "5"], self.touch_cmd("K"), env=self.queue_env(), body=moving_body(self.remote))
+        rc = self.finish(run, SLOT_WAIT_CAP_S)
+        self.assertEqual(rc, 1, "a ref that kept changing did not end at the wait timeout (exit 1): rc=%s %s" % (rc, self.text("K")))
+        self.assertIn("no slot within 5s", self.text("K"), "the run did not print the wait-timeout message: " + self.text("K"))
+        self.assertFalse(os.path.exists(self.mark("K")), "the command ran without a slot while the ref kept changing")
 
+
+@unittest.skipIf(os.name == "nt", SIM_BOOT_SKIP)
 class CompileSimBootTest(CompileCase):
     """A simulator boot (`xcrun simctl boot`) or a test on an iOS Simulator destination is refused unless bin/sim-test started the
     run: exit 2, one stderr line that names sim-test, and the command never runs. The marker is COMPILE_QUEUE_FROM_SIM_TEST=1, set
@@ -1363,12 +1916,12 @@ class CompileSimBootTest(CompileCase):
             self.prepend_path(name, RAN_SHIM)
 
     def run_marked(self, label, cmd, marked=False):
-        """Run `cmd` through the queue, with RAN_MARK naming this label's file; `marked` sets the sim-test marker. -> the exit code."""
+        """Run `cmd` through the command path, with RAN_MARK naming this label's file; `marked` sets the sim-test marker. -> the exit code."""
         self.need_queue()
         env = {"RAN_MARK": self.mark(label)}
         if marked:
             env[self.SIM_MARKER] = "1"
-        return self.finish(self.spawn(label, [], cmd, env=env))
+        return self.finish(self.spawn(label, [], cmd, env=env, via="main"))
 
     def assert_refused(self, label, cmd):
         rc = self.run_marked(label, cmd)
@@ -1482,58 +2035,36 @@ class CompileSimBootTest(CompileCase):
                 self.assertTrue(os.path.exists(self.mark(label)), "%s did not run" % label)
 
 
-_SIM_LEASE = []
-
-
-def sim_lease_module():
-    """bin/sim-lease, loaded by path as hooks/compile_queue.py loads it (no bytecode written): the one home of start_time and is_live."""
-    if not _SIM_LEASE:
-        keep = sys.dont_write_bytecode
-        sys.dont_write_bytecode = True
-        try:
-            loader = importlib.machinery.SourceFileLoader("sim_lease_fixture", os.path.join(ROOT, "bin", "sim-lease"))
-            module = importlib.util.module_from_spec(importlib.util.spec_from_loader("sim_lease_fixture", loader))
-            loader.exec_module(module)
-        finally:
-            sys.dont_write_bytecode = keep
-        _SIM_LEASE.append(module)
-    return _SIM_LEASE[0]
-
-
-def waiter_name(host, k):
-    """The waiter cell a ticket is filed in: compile-<first 8 hex of sha256(host id)>-w<k>, as hooks/compile_queue.py cell_name gives it."""
-    return "compile-%s-w%d" % (hashlib.sha256(host.encode("utf-8")).hexdigest()[:8], k)
-
-
 class CompileStaleTicketTest(CompileCase):
     """A ticket holds back a free slot only while its run is live and waits. A ticket whose run holds a slot, or whose pid has ended,
-    holds back nothing. The cells are seeded in bin/sim-lease's state (leases.json under CLAUDE_CONFIG_DIR). The live holders are this
-    process and its parent, alive for the whole case; each seeded live entry reads as live through bin/sim-lease is_live before a run starts."""
+    holds back nothing. The cells are seeded as records on this case's bare repo. The live holders are this process and its parent, alive
+    for the whole case; each seeded live record reads as live through the queue's alive() before a run starts. Each newcomer runs on the
+    synthetic clock (CLOCK_BODY), so whether its `waiting:` line comes before its deadline reads no real clock."""
 
     def setUp(self):
         super().setUp()
         os.environ["COMPILE_QUEUE_HOST"] = QUEUE_HOST
         self.slots(3)
         self.own, self.parent = os.getpid(), os.getppid()
+        self.queue = self.queue_module()
 
     def live(self, pid, holder, seq):
-        """An entry for a live pid, with the start time bin/sim-lease reads for it, so the queue reads the same start back."""
-        entry = {"holder": holder, "pid": pid, "start": sim_lease_module().start_time(pid), "at": "fixture", "seq": seq}
-        self.assertTrue(sim_lease_module().is_live(entry), "fixture: pid %d does not read as live" % pid)
-        return entry
+        """A record for a live pid, with the start time the queue reads for it, so the queue reads the same start back."""
+        start = self.queue.start_time(pid)
+        self.assertTrue(self.queue.alive({"pid": pid, "start": start}), "fixture: pid %d does not read as live" % pid)
+        return (pid, holder, start, seq)
 
     def ended(self, holder, seq):
-        """An entry whose pid has ended: a process that exited, and a start time that no process has."""
+        """A record for a pid that has ended, with a start time no process has."""
         proc = subprocess.Popen([sys.executable, "-c", "pass"])
         proc.wait(timeout=HANG_S)
-        entry = {"holder": holder, "pid": proc.pid, "start": "Thu Jan  1 00:00:00 1970", "at": "fixture", "seq": seq}
-        self.assertFalse(sim_lease_module().is_live(entry), "fixture: an ended pid reads as live")
-        return entry
+        self.assertFalse(self.queue.alive({"pid": proc.pid, "start": DEAD_START}), "fixture: an ended pid reads as live")
+        return (proc.pid, holder, DEAD_START, seq)
 
     def seed(self, cells):
-        os.makedirs(os.path.dirname(self.sim_state), exist_ok=True)
-        with open(self.sim_state, "w", encoding="utf-8") as handle:
-            json.dump({"leases": [dict(entry, slot=name, device="compile") for name, entry in cells.items()], "queue": []}, handle)
+        """Seed each cell name with its record: `cells` maps a cell name to (pid, holder, start, seq)."""
+        for name, (pid, holder, start, seq) in cells.items():
+            self.held(name, pid, start, seq=seq, holder=holder)
 
     def test_a_newcomer_takes_a_free_slot_at_once_when_the_only_ticket_ahead_belongs_to_a_run_that_holds_a_slot(self):
         """Slot 1 is held by the parent, slot 2 by run X (this process), and X's ticket is still live in w1, ahead of the newcomer.
@@ -1545,7 +2076,7 @@ class CompileStaleTicketTest(CompileCase):
             slot_name(QUEUE_HOST, 2): self.live(self.own, "run-x", 1),
             waiter_name(QUEUE_HOST, 1): self.live(self.own, "run-x", 1),
         })
-        newcomer = self.spawn("N", ["--wait", "1"], self.touch_cmd("N"))
+        newcomer = self.spawn("N", ["--wait", "1"], self.touch_cmd("N"), body=CLOCK_BODY)
         rc = self.finish(newcomer)
         err = self.text("N")
         self.assertEqual(rc, 0, "a free slot was not taken while only a slot-holding run's ticket was ahead: rc=%s %s" % (rc, err))
@@ -1561,7 +2092,7 @@ class CompileStaleTicketTest(CompileCase):
             slot_name(QUEUE_HOST, 1): self.live(self.parent, "run-parent", 0),
             waiter_name(QUEUE_HOST, 1): self.live(self.own, "run-waiter", 1),
         })
-        newcomer = self.spawn("N", ["--wait", "1"], self.touch_cmd("N"))
+        newcomer = self.spawn("N", ["--wait", "1"], self.touch_cmd("N"), body=CLOCK_BODY)
         rc = self.finish(newcomer)
         err = self.text("N")
         self.assertEqual(rc, 1, "the newcomer did not wait behind the earlier ticket: rc=%s %s" % (rc, err))
@@ -1573,7 +2104,7 @@ class CompileStaleTicketTest(CompileCase):
         """Control: the only ticket ahead belongs to a run whose pid has ended, and all three slots are free. The newcomer takes one at once."""
         self.need_queue()
         self.seed({waiter_name(QUEUE_HOST, 1): self.ended("run-ended", 1)})
-        newcomer = self.spawn("N", ["--wait", "1"], self.touch_cmd("N"))
+        newcomer = self.spawn("N", ["--wait", "1"], self.touch_cmd("N"), body=CLOCK_BODY)
         rc = self.finish(newcomer)
         self.assertEqual(rc, 0, "control: an ended run's ticket held back a free slot: rc=%s %s" % (rc, self.text("N")))
         self.assertTrue(os.path.exists(self.mark("N")), "control: the newcomer's command did not run")
@@ -1586,7 +2117,7 @@ class CompileStaleTicketTest(CompileCase):
             slot_name(QUEUE_HOST, 1): self.live(self.parent, "run-parent", 0),
             slot_name(QUEUE_HOST, 2): self.live(self.own, "run-x", 1),
         })
-        newcomer = self.spawn("N", ["--wait", "1"], self.touch_cmd("N"))
+        newcomer = self.spawn("N", ["--wait", "1"], self.touch_cmd("N"), body=CLOCK_BODY)
         rc = self.finish(newcomer)
         err = self.text("N")
         self.assertEqual(rc, 1, "control: a newcomer with every slot held did not wait out --wait: rc=%s %s" % (rc, err))
@@ -1594,33 +2125,31 @@ class CompileStaleTicketTest(CompileCase):
 
 
 class CompileSkipTest(CompileCase):
-    """A no-op off a Mac, in CI, in GITHUB_ACTIONS, and in a cloud session: CMD runs at once, nothing is taken, sim-lease's state
-    holds no compile cell, and each run logs one line with kind=skip."""
+    """A no-op off a Mac, in CI, in GITHUB_ACTIONS, and in a cloud session: CMD runs at once, nothing is taken, no store is written, and
+    each run logs one line with kind=skip. A control runs the same command with no no-op variable on a Mac, and it takes a slot."""
 
     def test_each_no_op_runs_at_once_takes_nothing_and_logs_one_skip_line_per_run(self):
         self.need_queue()
         self.slots(1)
-        base_path = os.environ["PATH"]
-        modes = (("linux", {}, "Linux"),) + tuple((label, env, None) for label, env in NO_OP_ENVS)
-        for label, env, uname in modes:
+        control = self.spawn("C", ["--wait", "0"], self.touch_cmd("C"), via="main")
+        self.assertEqual(self.finish(control), 0, "control: the run did not exit 0: " + self.text("C"))
+        self.assertEqual(self.last_fields().get("kind"), "taken", "control: a Mac run with no no-op variable is not kind=taken")
+        before = self.cell_refs()
+        modes = (("linux", {}, "Linux"),) + tuple((label, env, "Darwin") for label, env in NO_OP_ENVS)
+        for label, env, host in modes:
             with self.subTest(mode=label):
-                os.environ["PATH"] = base_path  # each mode's uname is its own, not the one an earlier mode prepended
-                if uname:
-                    self.prepend_path("uname", "#!/bin/sh\necho %s\n" % uname)
-                holder = self.spawn(label + "-H", [], self.latch_cmd(label + "-H"), env=env)
+                holder = self.spawn(label + "-H", [], self.latch_cmd(label + "-H"), env=env, via="main", host=host)
                 self.wait_for(label + "-H-start")
-                run = self.spawn(label + "-W", ["--wait", "0"], self.touch_cmd(label + "-W"), env=env)
+                run = self.spawn(label + "-W", ["--wait", "0"], self.touch_cmd(label + "-W"), env=env, via="main", host=host)
                 rc = self.finish(run)
                 self.assertEqual(rc, 0, "no-op (%s): the run did not run at once: rc=%s %s" % (label, rc, self.text(label + "-W")))
                 self.assertTrue(os.path.exists(self.mark(label + "-W")), "no-op (%s): the command did not run" % label)
-                self.assertTrue(any("kind=skip" in line for line in self.log_lines()),
-                                "no-op (%s) logged no kind=skip line: %s" % (label, self.log_lines()))
                 self.open_latch(label + "-H")
                 self.finish(holder)
-        cells = [e for e in self.sim_entries() if sim_lease_module().is_compile(e)]
-        self.assertEqual(cells, [], "a no-op left a compile cell in sim-lease's state: %s" % cells)
-        log = self.log_lines()
-        self.assertEqual(len(log), 8, "want one log line per run, 8 runs: %s" % log)
+        self.assertEqual(self.cell_refs(), before, "a no-op run changed the store: %s" % self.cell_refs())
+        self.assertFalse(os.path.exists(self.bare_store()), "a no-op run created the default store")
+        log = self.log_lines()[1:]
+        self.assertEqual(len(log), 2 * len(modes), "want one skip line per run, %d runs: %s" % (2 * len(modes), log))
         self.assertTrue(all("kind=skip" in line for line in log), "a no-op run is not logged as kind=skip: %s" % log)
 
     def test_a_skip_run_runs_at_once_without_importing_guard_simulator(self):
@@ -1628,97 +2157,56 @@ class CompileSkipTest(CompileCase):
         raises, and exits non-zero before CMD runs."""
         self.need_queue()
         self.slots(1)
-        base_path = os.environ["PATH"]
-        modes = (("linux", {}, "Linux"),) + tuple((label, env, None) for label, env in NO_OP_ENVS)
-        for label, env, uname in modes:
+        modes = (("linux", {}, "Linux"),) + tuple((label, env, "Darwin") for label, env in NO_OP_ENVS)
+        for label, env, host in modes:
             with self.subTest(mode=label):
-                os.environ["PATH"] = base_path
-                if uname:
-                    self.prepend_path("uname", "#!/bin/sh\necho %s\n" % uname)
-                child = [sys.executable, "-c", POISON_RUN, os.path.join(ROOT, "hooks"), module_path(), "run", "--wait", "0", "--",
-                         *self.touch_cmd(label + "-P")]
-                done = subprocess.run(child, env=dict(os.environ, **env), capture_output=True, text=True, timeout=HANG_S)
+                body = "sys.modules['guard_simulator'] = None\n" + host_body(host)
+                call = "sys.exit(q.main(%r))" % (["run", "--wait", "0", "--", *self.touch_cmd(label + "-P")],)
+                done = self.child(body, call, **env)
                 self.assertEqual(done.returncode, 0, "a skip run (%s) did not run at once with guard_simulator unimportable: rc=%s %s"
                                  % (label, done.returncode, done.stderr))
                 self.assertTrue(os.path.exists(self.mark(label + "-P")), "the skip run (%s) did not run its command" % label)
-                self.assertTrue(any("kind=skip" in line for line in self.log_lines()), "the skip run (%s) logged no kind=skip line" % label)
+                self.assertEqual(self.last_fields().get("kind"), "skip", "the skip run (%s) is not logged kind=skip" % label)
 
 
 class CompileFaultTest(CompileCase):
     """A fault of the queue itself is logged as kind=error with exit 1: inside the queued run, which also gives the slot back, and
-    before the run's try, which still writes the line. An old sim-lease with no `reap` option reads as kind=unread: one stderr line,
-    and CMD runs. The cases run the queue in this process (main), so each fault is a patch; the log and sim-lease state are CLAUDE_CONFIG_DIR's."""
-
-    def run_in_process(self, module, cmd):
-        """main(["run", "--", *cmd]) of the module under test, in this process. -> (exit code or None, stderr text, the exception that escaped)."""
-        err, rc, raised = io.StringIO(), None, None
-        with contextlib.redirect_stderr(err):
-            try:
-                rc = module.main(["run", "--", *cmd])
-            except Exception as exc:  # a case reads whether the fault escaped; the log line is the verdict
-                raised = exc
-        return rc, err.getvalue(), raised
+    before the run's try, which still writes the line. Each case runs the queue in a child, so each fault is a patch in that child."""
 
     def test_a_fault_inside_the_queued_run_logs_kind_error_exit_1_and_gives_the_slot_back(self):
-        queue = self.queue_module()
+        self.need_queue()
         self.slots(1)
-        with mock.patch.object(queue, "run_cmd", side_effect=RuntimeError("fixture: a fault in the run")):
-            rc, err, raised = self.run_in_process(queue, self.touch_cmd("F"))
+        body = "def _fault(*args, **kwargs):\n    raise RuntimeError('fixture: a fault in the run')\nq.run_cmd = _fault\n"
+        done = self.child(body, self.queued_call(self.remote, ".", self.touch_cmd("F"), wait_s=0), **self.queue_env())
+        self.assertNotEqual(done.returncode, 0, "the fault did not reach the run's caller: " + done.stderr)
         log = self.log_lines()
         self.assertEqual(len(log), 1, "the faulted run did not log exactly one line: %s" % log)
         self.assertRegex(log[0], r"slot=compile-\S+-1 ", "the faulted run took no slot, so the give-back is not probed: " + log[0])
         self.assertIn("kind=error", log[0], "the faulted run is not logged as kind=error: " + log[0])
         self.assertIn("exit=1", log[0], "the faulted run does not log exit 1: " + log[0])
-        cells = [e for e in self.sim_entries() if sim_lease_module().is_compile(e)]
-        self.assertEqual(cells, [], "the faulted run left a compile cell in sim-lease's state: %s" % cells)
+        self.assertTrue(self.cell_refs(), "the faulted run left no slot record to give back")
+        for name in self.cell_refs():
+            message = git(self.remote, "log", "-1", "--format=%B", name).stdout
+            self.assertIn("expires: 0", message, "the faulted run did not give %s back: %s" % (name, message))
 
     def test_a_fault_before_the_queued_try_still_logs_kind_error_exit_1(self):
-        queue = self.queue_module()
+        self.need_queue()
         self.slots(1)
-        with mock.patch.object(queue, "SimLeaseStore", side_effect=RuntimeError("fixture: the store cannot be built")):
-            rc, err, raised = self.run_in_process(queue, self.touch_cmd("S"))
+        body = "def _no_store(*args, **kwargs):\n    raise RuntimeError('fixture: the store cannot be built')\nq.GitStore = _no_store\n"
+        done = self.child(body, self.queued_call(self.remote, ".", self.touch_cmd("S"), wait_s=0), **self.queue_env())
+        self.assertNotEqual(done.returncode, 0, "the fault did not reach the run's caller: " + done.stderr)
         log = self.log_lines()
         self.assertEqual(len(log), 1, "a fault before the queued try wrote no log line: %s" % log)
         self.assertIn("kind=error", log[0], "a fault before the queued try is not logged as kind=error: " + log[0])
         self.assertIn("exit=1", log[0], "a fault before the queued try does not log exit 1: " + log[0])
-
-    def test_an_old_sim_lease_without_reap_reads_as_unread_with_one_stderr_line_and_the_command_runs(self):
-        queue = self.queue_module()
-        self.slots(1)
-        real = sim_lease_module()
-
-        class OldState(real.State):
-            """bin/sim-lease before the reap option: State takes no `reap` keyword."""
-
-            def __init__(self, create):
-                super().__init__(create)
-
-        queue._sim_lease_module.append(types.SimpleNamespace(out=real.out, is_noop=real.is_noop, start_time=real.start_time,
-                                                             is_live=real.is_live, is_compile=real.is_compile, State=OldState))
-        rc, err, raised = self.run_in_process(queue, self.touch_cmd("O"))
-        self.assertIsNone(raised, "an old sim-lease made the run raise: %r" % raised)
-        lines = [line for line in err.splitlines() if line.strip()]
-        self.assertEqual(len(lines), 1, "want one stderr line for the old sim-lease, got %s" % lines)
-        log = self.log_lines()
-        self.assertEqual(len(log), 1, "want one log line for one run: %s" % log)
-        self.assertIn("kind=unread", log[0], "the old sim-lease run is not logged as kind=unread: " + log[0])
-        self.assertEqual(rc, 0, "the old sim-lease run did not exit 0: rc=%s %s" % (rc, lines))
-        self.assertTrue(os.path.exists(self.mark("O")), "the command did not run after the old sim-lease was read as unread")
-
-
-def kill_quiet(pid):
-    """SIGKILL `pid` if it is still there: the cleanup of a child a case leaves running."""
-    try:
-        os.kill(pid, signal.SIGKILL)
-    except OSError:
-        pass
+        self.assertFalse(os.path.exists(self.mark("S")), "the command ran after a fault before the grant")
 
 
 class CompileDefaultStoreTest(CompileCase):
-    """No --repo-dir or --remote named. On a Mac, not a cloud session and not CI, a run takes a compile cell in sim-lease's state
-    (${CLAUDE_CONFIG_DIR:-~/.claude}/state/sim-lease/leases.json) and logs kind=taken; a dead holder's cell is taken over and logged
-    kind=takeover. Off a Mac, or in CI or a cloud session, it is a no-op: kind=skip, and no state is written. --repo-dir or --remote
-    selects the git store. HOME and CLAUDE_CONFIG_DIR are this case's temp folders, never the real ones."""
+    """No --repo-dir or --remote named: the default store is the local bare repo under CLAUDE_CONFIG_DIR. On a Mac, not a cloud session and
+    not CI, a run takes a compile cell in it and logs kind=taken; a dead holder's cell is taken over and logged kind=takeover. Off a Mac, or in
+    CI or a cloud session, it is a no-op: kind=skip, and no store is written. --repo-dir or --remote selects another git store. HOME and
+    CLAUDE_CONFIG_DIR are this case's temp folders, never the real ones."""
 
     def setUp(self):
         super().setUp()
@@ -1730,47 +2218,46 @@ class CompileDefaultStoreTest(CompileCase):
         for key in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
             os.environ[key] = "queue-test@localhost"
 
-    def assert_scope(self, uname):
-        """The scope a case probes, asserted before the state: uname -s names `uname`, the config folder is this run's, no cloud or CI
-        variable is `true`, and sim-lease's state does not exist yet."""
-        named = subprocess.run(["uname", "-s"], capture_output=True, text=True).stdout.strip()
-        self.assertEqual(named, uname, "the case's uname -s is %r, not %r" % (named, uname))
+    def assert_scope(self):
+        """The scope a case probes, asserted before the store: the config folder is this run's, no cloud or CI variable is `true`, and the
+        default store does not exist yet."""
         self.assertTrue(os.environ["CLAUDE_CONFIG_DIR"].startswith(RUN_FOLDER), "CLAUDE_CONFIG_DIR is not this run's folder")
         for key in ("CLAUDE_CODE_REMOTE", "CI", "GITHUB_ACTIONS"):
             self.assertNotEqual(os.environ.get(key), "true", "%s is true in the case, so it is not a plain run" % key)
-        self.assertFalse(os.path.exists(self.sim_state), "sim-lease's state exists before any run")
+        self.assertFalse(os.path.exists(self.bare_store()), "the default store exists before any run")
 
     def test_a_mac_run_with_no_store_named_is_logged_as_taken_not_skip(self):
         self.need_queue()
-        self.assert_scope("Darwin")
+        self.assert_scope()
         self.slots(1)
-        run = self.spawn("R", ["--wait", "0"], self.touch_cmd("R"))
+        run = self.spawn("R", ["--wait", "0"], self.touch_cmd("R"), via="main", store=False, env=self.queue_env())
         self.assertEqual(self.finish(run), 0, "control: the run did not exit 0: " + self.text("R"))
         self.assertTrue(os.path.exists(self.mark("R")), "control: the command did not run")
         log = self.log_lines()
-        self.assertTrue(any("kind=taken" in line for line in log),
-                        "a Mac run with no store named was not logged kind=taken: %s" % log)
+        self.assertTrue(any("kind=taken" in line for line in log), "a Mac run with no store named was not logged kind=taken: %s" % log)
 
-    def test_a_mac_run_with_no_store_named_holds_a_compile_cell_in_the_sim_lease_state(self):
+    def test_a_mac_run_with_no_store_named_holds_a_compile_cell_in_the_local_bare_repo(self):
         self.need_queue()
-        self.assert_scope("Darwin")
+        self.assert_scope()
         self.slots(1)
-        holder = self.spawn("H", [], self.latch_cmd("H"))
+        holder = self.spawn("H", [], self.latch_cmd("H"), via="main", store=False, env=self.queue_env())
         self.wait_for("H-start")
-        cells = [e for e in self.sim_entries() if e.get("pid") == holder.pid]
-        self.assertEqual(len(cells), 1, "the holding run has no cell in %s: %s" % (self.sim_state, self.sim_entries()))
-        self.assertIn("compile", json.dumps(cells[0]), "the holding run's entry is not a compile cell: %s" % cells[0])
+        bare = self.bare_store()
+        self.assertTrue(os.path.isdir(bare), "no local bare repo at %s: the holding run kept its cell elsewhere" % bare)
+        refs = git(bare, "for-each-ref", "--format=%(refname)", "refs/heads/lease/compile-*").stdout.split()
+        self.assertEqual(len(refs), 1, "the local bare repo holds no compile cell for the holding run: %s" % refs)
+        message = git(bare, "log", "-1", "--format=%B", refs[0]).stdout
+        self.assertIn("pid: %d" % holder.pid, message, "the cell does not name the holding run: " + message)
         self.open_latch("H")
         self.assertEqual(self.finish(holder), 0, "the holding run did not exit 0: " + self.text("H"))
 
     def test_a_second_mac_run_with_no_store_named_waits_until_the_first_gives_its_cell_back(self):
         self.need_queue()
-        self.assert_scope("Darwin")
+        self.assert_scope()
         self.slots(1)
-        os.environ["COMPILE_SLOTS"] = "1"  # the count the case names; slots(1) pins the CPU count to 1, since the floor is 3
-        holder = self.spawn("H", [], self.latch_cmd("H"))
+        holder = self.spawn("H", [], self.latch_cmd("H"), via="main", store=False, env=self.queue_env())
         self.wait_for("H-start")
-        second = self.spawn("W", ["--wait", "10"], self.touch_cmd("W"))
+        second = self.spawn("W", ["--wait", "10"], self.touch_cmd("W"), via="main", store=False, env=self.queue_env())
         self.wait_until(lambda: "waiting:" in self.text("W") or second.poll() is not None,
                         "W neither waited nor ended while H held the only cell")
         self.assertIn("waiting:", self.text("W"), "the second run did not wait: it ended while the first held the only cell")
@@ -1781,29 +2268,27 @@ class CompileDefaultStoreTest(CompileCase):
         self.assertEqual(self.finish(holder), 0, "the first run did not exit 0: " + self.text("H"))
         self.assertIn("kind=taken", "\n".join(self.log_lines()), "the queued run is not logged kind=taken: %s" % self.log_lines())
 
-    def test_a_named_repo_dir_and_remote_select_the_git_store_and_write_no_sim_lease_state(self):
+    def test_a_named_repo_dir_and_remote_select_the_git_store_and_leave_the_default_store_alone(self):
         self.need_queue()
-        self.assert_scope("Darwin")
+        self.assert_scope()
         self.slots(1)
-        holder = self.spawn("R", ["--repo-dir", self.repo, "--remote", self.remote], self.latch_cmd("R"))
+        holder = self.spawn("R", ["--repo-dir", self.remote, "--remote", "."], self.latch_cmd("R"), via="main", env=self.queue_env())
         self.wait_for("R-start")
-        refs = git(self.remote, "for-each-ref", "--format=%(refname)", "refs/heads/lease/compile-*").stdout.split()
-        self.assertEqual(len(refs), 1, "the named remote holds no slot record while R holds it: %s" % refs)
-        self.assertEqual(self.sim_entries(), [], "a run with a named remote also wrote a cell to the sim-lease state")
+        self.assertEqual(len(self.cell_refs()), 1, "the named store holds no slot record while R holds it: %s" % self.cell_refs())
+        self.assertFalse(os.path.exists(self.bare_store()), "a run with a named store also made the default store")
         self.open_latch("R")
         self.assertEqual(self.finish(holder), 0, "the run did not exit 0: " + self.text("R"))
 
     def test_off_darwin_with_no_store_named_skips_at_once_and_writes_no_state(self):
         self.need_queue()
-        self.prepend_path("uname", UNAME_LINUX)
-        self.assert_scope("Linux")
+        self.assert_scope()
         self.slots(1)
-        holder = self.spawn("H", [], self.latch_cmd("H"))
+        holder = self.spawn("H", [], self.latch_cmd("H"), via="main", host="Linux", store=False, env=self.queue_env())
         self.wait_for("H-start")
-        run = self.spawn("W", ["--wait", "0"], self.touch_cmd("W"))
+        run = self.spawn("W", ["--wait", "0"], self.touch_cmd("W"), via="main", host="Linux", store=False, env=self.queue_env())
         self.assertEqual(self.finish(run), 0, "a run off Darwin with no store named waited for a cell: " + self.text("W"))
         self.assertTrue(os.path.exists(self.mark("W")), "the command did not run off Darwin")
-        self.assertEqual(self.sim_entries(), [], "a run off Darwin wrote a cell to the sim-lease state")
+        self.assertFalse(os.path.exists(self.bare_store()), "a run off Darwin wrote the default store")
         self.open_latch("H")
         self.assertEqual(self.finish(holder), 0, "the holder did not exit 0: " + self.text("H"))
         log = self.log_lines()
@@ -1812,36 +2297,39 @@ class CompileDefaultStoreTest(CompileCase):
 
     def test_cloud_and_ci_with_no_store_named_skip_at_once_and_write_no_state(self):
         self.need_queue()
-        self.assert_scope("Darwin")
+        self.assert_scope()
         self.slots(1)
         for label, env in NO_OP_ENVS:
             with self.subTest(mode=label):
-                holder = self.spawn(label + "-H", [], self.latch_cmd(label + "-H"), env=env)
+                mode_env = dict(self.queue_env(), **env)
+                holder = self.spawn(label + "-H", [], self.latch_cmd(label + "-H"), via="main", store=False, env=mode_env)
                 self.wait_for(label + "-H-start")
-                run = self.spawn(label + "-W", ["--wait", "0"], self.touch_cmd(label + "-W"), env=env)
+                run = self.spawn(label + "-W", ["--wait", "0"], self.touch_cmd(label + "-W"), via="main", store=False, env=mode_env)
                 rc = self.finish(run)
                 self.assertEqual(rc, 0, "no-op (%s) with no store named waited for a cell: rc=%s %s" % (label, rc, self.text(label + "-W")))
                 self.assertTrue(os.path.exists(self.mark(label + "-W")), "no-op (%s): the command did not run" % label)
                 self.open_latch(label + "-H")
                 self.assertEqual(self.finish(holder), 0, "no-op (%s): the holder did not exit 0: %s" % (label, self.text(label + "-H")))
-        self.assertEqual(self.sim_entries(), [], "a no-op run with no store named wrote a cell to the sim-lease state")
+        self.assertFalse(os.path.exists(self.bare_store()), "a no-op run with no store named wrote the default store")
         log = self.log_lines()
         self.assertEqual(len(log), 2 * len(NO_OP_ENVS), "want one kind=skip line per run, %d runs: %s" % (2 * len(NO_OP_ENVS), log))
         self.assertTrue(all("kind=skip" in line for line in log), "a no-op run is not logged as kind=skip: %s" % log)
 
     def test_a_dead_compile_cell_holder_is_taken_over_and_logged_as_takeover(self):
-        """The holder's run is SIGKILLed while its command runs: its pid is gone, and its cell stays with that pid in sim-lease's state.
-        The next run with one cell takes the cell over, and the log says so."""
+        """The holder's run is killed while its command runs: its pid is gone, and its cell stays with that pid in the default store. The
+        next run with one cell takes the cell over, and the log says so."""
         self.need_queue()
-        self.assert_scope("Darwin")
+        self.assert_scope()
         self.slots(1)
         pidfile = os.path.join(self.base, "holder.pid")
-        holder = self.spawn("H", [], ["sh", "-c", 'echo $$ > "$1"; exec sleep 600', "sh", pidfile])
+        command = [sys.executable, "-c", "import os, time\nwith open(%r, 'w') as handle:\n    handle.write(str(os.getpid()))\n"
+                   "time.sleep(600)\n" % (pidfile,)]
+        holder = self.spawn("H", [], command, via="main", store=False, env=self.queue_env())
         self.wait_until(lambda: read_text(pidfile).strip() != "", "the holder's command never started")
         self.addCleanup(kill_quiet, int(read_text(pidfile).strip()))  # the sleep the command became outlives its run
         holder.kill()
         holder.wait(timeout=HANG_S)
-        d = self.spawn("D", ["--wait", "5"], self.touch_cmd("D"))
+        d = self.spawn("D", ["--wait", "5"], self.touch_cmd("D"), via="main", store=False, env=self.queue_env())
         rc = self.finish(d)
         self.assertEqual(rc, 0, "a dead compile holder's cell was not taken over: rc=%s %s" % (rc, self.text("D")))
         self.assertTrue(os.path.exists(self.mark("D")), "the run that took the cell over did not run its command")
@@ -1850,17 +2338,19 @@ class CompileDefaultStoreTest(CompileCase):
 
 class CompileRecordTest(CompileCase):
     def test_the_taken_record_on_the_remote_holds_no_hostname_user_path_or_calling_repo(self):
-        """Remote-only: a held slot's record on the bare remote. Its message names no host, user, path or calling repo."""
+        """The slot's record on the bare remote. Its message names no host, user, path, store name or calling repo: the run is started in
+        a clone named zz-caller, so there is a calling repo for it to leak."""
         self.need_queue()
         self.slots(1)
         caller = self.clone("zz-caller")
-        held = self.spawn("R", ["--repo-dir", caller, "--remote", self.remote], self.latch_cmd("R"))
+        held = self.spawn("R", [], self.latch_cmd("R"), cwd=caller)
         self.wait_for("R-start")
-        refs = git(self.remote, "for-each-ref", "--format=%(refname)", "refs/heads/lease/compile-*").stdout.split()
+        refs = self.cell_refs()
         self.assertEqual(len(refs), 1, "no compile slot record on the remote while the slot is held: %s" % refs)
         message = git(self.remote, "log", "-1", "--format=%B", refs[0]).stdout
         for word, what in ((socket.gethostname(), "hostname"), (getpass.getuser(), "user name"), (caller, "repo path"),
-                           (self.base, "case path"), ("zz-caller", "calling repo name")):
+                           (self.base, "case path"), ("zz-caller", "calling repo name"),
+                           (os.path.basename(self.remote), "store name")):
             self.assertNotIn(word, message, "the record holds the %s: %s" % (what, message))
         self.open_latch("R")
         self.finish(held)
@@ -1875,7 +2365,7 @@ class CompileLogTest(CompileCase):
     def test_one_log_line_per_run_with_slot_waited_kind_and_exit(self):
         self.need_queue()
         self.slots(1)
-        run = self.spawn("L", ["--wait", "0"], self.touch_cmd("L"))
+        run = self.spawn("L", ["--wait", "0"], self.touch_cmd("L"), body=CLOCK_BODY)
         self.assertEqual(self.finish(run), 0, "control: the run did not exit 0: " + self.text("L"))
         log = self.log_lines()
         self.assertEqual(len(log), 1, "want one log line for one run: %s" % log)
@@ -1903,32 +2393,312 @@ class CompileLogTest(CompileCase):
 
 
 class CompileCostTest(CompileCase):
-    """Git starts per take and per wait, pinned as LeaseReadCost pins a read. A home with no git counts zero starts, so the
-    ceilings still hold for it; the take must also log its line, so the case is never green on a run that took nothing."""
+    """Git starts per take and per wait, counted by a patch of lease._git in the run's child, on the acquire path (q.queued) that the new
+    store runs. Item 7 of the CPU queue's plan, as refuter R1 amended it: a no-wait run starts git 13 + 2R times, R being the records it
+    reads (one fetch and one log each). A waiting run adds 13 for its ticket and one ls-remote per poll. This re-points the old pin of 3
+    (the take alone, on sim-lease), which no longer holds once the take runs through the store."""
 
-    def test_a_take_starts_git_at_most_three_times(self):
+    def test_a_take_starts_git_at_most_13_plus_2R_times(self):
         self.need_queue()
         self.slots(1)
-        count = os.path.join(self.base, "git-starts.log")
-        run = self.spawn("T", ["--wait", "0"], self.touch_cmd("T"), env=self.shim_env(COUNT_SHIM, COUNT_LOG=count))
+        counted = os.path.join(self.base, "git-starts.log")
+        run = self.spawn("T", ["--wait", "0"], self.touch_cmd("T"), env=self.queue_env(), body=count_body(counted))
         self.assertEqual(self.finish(run), 0, "control: the take did not exit 0: " + self.text("T"))
         self.assertTrue(any("kind=taken" in line for line in self.log_lines()), "the take is not logged: %s" % self.log_lines())
-        starts = count_starts(count)
-        self.assertLessEqual(starts, 3, "a take started git %d times, the pin is 3" % starts)
+        starts = git_starts(counted)
+        reads = starts.count("fetch")
+        self.assertGreaterEqual(len(starts), 1, "the take started no git at all: the store did not run")
+        self.assertLessEqual(len(starts), RUN_STARTS_BASE + 2 * reads, "a take started git %d times with %d records read, the pin is 13 + 2R: %s"
+                             % (len(starts), reads, starts))
 
-    def test_a_waiting_run_starts_git_at_most_two_per_second_of_wait_plus_three(self):
+    def test_a_take_that_reads_seeded_records_starts_git_within_13_plus_2R(self):
+        """Two released cells on the store are records the run reads (R = 2): a fetch and a log for each, on top of the take's 13."""
         self.need_queue()
         self.slots(1)
-        holder = self.spawn("H", [], self.latch_cmd("H"))
+        seeded = (slot_name(QUEUE_HOST, 2), waiter_name(QUEUE_HOST, 1))
+        for name in seeded:
+            self.released(name)
+        counted = os.path.join(self.base, "git-starts.log")
+        run = self.spawn("T", ["--wait", "0"], self.touch_cmd("T"), env=self.queue_env(), body=count_body(counted))
+        self.assertEqual(self.finish(run), 0, "control: the take did not exit 0: " + self.text("T"))
+        starts = git_starts(counted)
+        reads = starts.count("fetch")
+        self.assertEqual(reads, len(seeded), "the take read %d records, want the %d seeded: %s" % (reads, len(seeded), starts))
+        self.assertLessEqual(len(starts), RUN_STARTS_BASE + 2 * reads, "a take started git %d times with %d records read: %s"
+                             % (len(starts), reads, starts))
+
+    def test_a_waiting_run_starts_git_within_13_plus_2R_plus_one_per_poll(self):
+        """A 12 s wait behind one holder, on the synthetic clock (CLOCK_BODY), so the poll count is exact: its ticket adds 13, the holder's
+        record is read, and each poll is one ls-remote. Polls are one at the start and one per ITEM7_POLL_S (5 s) after it, at most."""
+        self.need_queue()
+        self.slots(1)
+        holder = self.spawn("H", [], self.latch_cmd("H"), env=self.queue_env())
         self.wait_for("H-start")
-        count = os.path.join(self.base, "git-starts.log")
-        waiter = self.spawn("W", ["--wait", "2"], self.touch_cmd("W"), env=self.shim_env(COUNT_SHIM, COUNT_LOG=count))
+        counted = os.path.join(self.base, "git-starts.log")
+        wait_s = 12
+        waiter = self.spawn("W", ["--wait", str(wait_s)], self.touch_cmd("W"), env=self.queue_env(),
+                            body=count_body(counted) + CLOCK_BODY)
         rc = self.finish(waiter)
-        self.assertEqual(rc, 1, "control: the waiting run did not exit 1 after its 2 s: rc=%s" % rc)
-        starts = count_starts(count)
-        self.assertLessEqual(starts, 3 + 2 * 2, "a 2 s wait started git %d times, the pin is 7" % starts)
+        self.assertEqual(rc, 1, "control: the waiting run did not exit 1 after its %d s: rc=%s %s" % (wait_s, rc, self.text("W")))
+        starts = git_starts(counted)
+        reads = starts.count("fetch")
+        polls = starts.count("ls-remote")
+        self.assertGreaterEqual(reads, 1, "the waiting run read no record of the holder: %s" % starts)
+        self.assertLessEqual(polls, 1 + math.ceil(wait_s / ITEM7_POLL_S), "a %d s wait polled the store %d times, the pin is one per 5 s: %s"
+                             % (wait_s, polls, starts))
+        self.assertLessEqual(len(starts), RUN_STARTS_BASE + 2 * reads + polls, "a %d s wait started git %d times with %d records read and %d polls: %s"
+                             % (wait_s, len(starts), reads, polls, starts))
         self.open_latch("H")
         self.finish(holder)
+
+
+class CompileLocalStoreTest(CompileCase):
+    """Step G of the CPU queue. The default store is a local bare repo at CLAUDE_CONFIG_DIR/state/compile-queue.git, used as its own
+    --repo-dir with remote `.`. A run on the default store loads no sim-lease. Windows queues only with COMPILE_SLOTS. A stale .lock is
+    removed and the run takes; a young .lock reads unread and stays. A give back runs git gc --auto, and git's own thresholds decide what
+    it drops. Each run is a child
+    Python process with no shell shim, so these cases run on Windows as well.
+    """
+
+    def run_store(self, cmd, body="", **extra):
+        """One queued run on the fixture bare repo, as its own --repo-dir with remote `.`: the shape of the default store. `extra` adds
+        variables to the run's environment (queue_env)."""
+        return self.child(body, self.queued_call(self.remote, ".", cmd), **self.queue_env(**extra))
+
+    def cell_dir(self):
+        return os.path.join(self.remote, "refs", "heads", "lease")
+
+    def cell_name(self):
+        return slot_name(QUEUE_HOST, 1)
+
+    def plant_lock(self, old):
+        """The .lock a writer leaves on the cell's ref in the fixture bare repo. Old: its mtime is OLD_MTIME; young: its mtime is the write."""
+        path = os.path.join(self.cell_dir(), self.cell_name() + ".lock")
+        os.makedirs(self.cell_dir(), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("held by another writer\n")
+        if old:
+            os.utime(path, (OLD_MTIME, OLD_MTIME))
+        return path
+
+    def extra_files(self):
+        """The files a run leaves beside the cell's ref: in the cell's ref folder, a .lock other than the cell's ref; in the bare repo's
+        root, the renamed copy of a stale .lock, named `<cell>.stale.<pid>.<hex>` when the store moves it away."""
+        beside = [name for name in os.listdir(self.cell_dir()) if name != self.cell_name()]
+        moved = [name for name in os.listdir(self.remote) if name.startswith(self.cell_name() + ".stale.")]
+        return beside + moved
+
+    def test_default_run_keeps_cells_in_local_bare_repo(self):
+        """The default store of a queued run is the local bare repo under CLAUDE_CONFIG_DIR, and its lease ref is there. The launcher sets
+        queue_off False, so the run queues on any host; on Windows COMPILE_SLOTS is the switch."""
+        call = "q.queue_off = lambda: False\nsys.exit(q.main(['run', '--', *%r]))" % (self.ok_cmd(),)
+        proc = self.child("", call, **self.queue_env())
+        self.assertEqual(proc.returncode, 0, "exit %s: %s" % (proc.returncode, proc.stderr.strip()))
+        bare = self.bare_store()
+        self.assertTrue(os.path.isdir(bare), "no local bare repo at %s: the default run kept its cell elsewhere" % bare)
+        refs = git(bare, "for-each-ref", "--format=%(refname)", "refs/heads/lease/").stdout.split()
+        self.assertTrue(any(ref.startswith("refs/heads/lease/compile-") for ref in refs),
+                        "the local bare repo holds no compile cell: %s" % refs)
+
+    def test_mac_run_loads_no_sim_lease(self):
+        """A run on the default store writes no state/sim-lease/ folder. The case calls queued() in a child, not main(): main() skips on
+        Windows, so on a Windows host the store is the one a Mac run would use. The local bare repo is checked first, so the run is shown
+        to have taken the default store, and the folder's absence means something."""
+        proc = self.child("", self.queued_call(None, None, self.ok_cmd()), **self.queue_env())
+        self.assertEqual(proc.returncode, 0, "exit %s: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertTrue(os.path.isdir(self.bare_store()),
+                        "the run did not take the default store: no local bare repo at %s" % self.bare_store())
+        sim_dir = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "state", "sim-lease")
+        self.assertFalse(os.path.exists(sim_dir), "a run on the default store made %s: its cells belong in the local bare repo" % sim_dir)
+
+    @unittest.skipUnless(os.name == "nt", "the Windows queue: COMPILE_SLOTS on Windows is the switch this case names")
+    def test_windows_compile_slots_1_second_run_waits(self):
+        """On Windows with COMPILE_SLOTS=1, a run that finds the one slot held waits (it prints `waiting:`) and runs its command only after
+        the holder gives the slot back. Latches hold each run's command, so the order is fixed by the files, not by a clock."""
+        self.spawn("holder", ["--wait", "120"], self.latch_cmd("holder"), env=self.queue_env(), via="main")
+        self.wait_until(lambda: os.path.exists(self.started_path("holder")), "the holder's command never started", SLOT_WAIT_CAP_S)
+        waiter = self.spawn("waiter", ["--wait", "120"], self.latch_cmd("waiter"), env=self.queue_env(), via="main")
+        self.wait_until(lambda: "waiting:" in self.text("waiter") or os.path.exists(self.started_path("waiter")),
+                        "the second run neither waited nor started its command", SLOT_WAIT_CAP_S)
+        self.assertIn("waiting:", self.text("waiter"), "the second run started its command at once: no slot was held for it")
+        self.open_latch("holder")
+        self.wait_until(lambda: os.path.exists(self.started_path("waiter")), "the second run never took the slot the holder gave back",
+                        SLOT_WAIT_CAP_S)
+        self.open_latch("waiter")
+        self.assertEqual(self.finish(waiter, SLOT_WAIT_CAP_S), 0, "the second run did not exit 0: %s" % self.text("waiter").strip())
+        self.assertEqual(self.last_fields().get("kind"), "taken", "the second run's grant is not kind=taken: %s" % self.log_lines()[-1:])
+
+    @unittest.skipUnless(os.name == "nt", "the Windows skip is the one this control names")
+    def test_windows_without_compile_slots_skips_no_store(self):
+        """Control: on Windows a run with no COMPILE_SLOTS takes the skip path at once, logs kind=skip with no slot, and creates no store."""
+        proc = self.spawn("noslots", [], self.ok_cmd(), env={"COMPILE_QUEUE_HOST": QUEUE_HOST}, via="main", store=False)
+        self.assertEqual(self.finish(proc), 0, "exit %s: %s" % (proc.returncode, self.text("noslots").strip()))
+        fields = self.last_fields()
+        self.assertEqual(fields.get("kind"), "skip", "kind=%s: a Windows run with no COMPILE_SLOTS, want skip" % fields.get("kind"))
+        self.assertEqual(fields.get("slot"), "-", "slot=%s: a slot was taken with no COMPILE_SLOTS" % fields.get("slot"))
+        self.assertFalse(os.path.exists(self.bare_store()), "a Windows run with no COMPILE_SLOTS created the local store")
+
+    def test_stale_lock_is_removed_and_the_run_takes(self):
+        """A .lock on the cell's ref with an mtime far older than PUSH_TIMEOUT_S is one a dead writer left: the run removes it, takes the
+        slot, and leaves no copy of it behind."""
+        lock = self.plant_lock(old=True)
+        proc = self.run_store(self.ok_cmd())
+        self.assertEqual(proc.returncode, 0, "exit %s: the stale .lock refused the take: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertFalse(os.path.exists(lock), "the stale .lock is still there after the run")
+        self.assertEqual(self.extra_files(), [], "a copy of the stale .lock was left behind")
+        self.assertEqual(self.last_fields().get("kind"), "taken", "kind=%s: a stale .lock, want taken" % self.last_fields().get("kind"))
+
+    def test_a_young_lock_swapped_in_before_the_stale_rename_is_kept(self):
+        """The stale-lock race. Run A stats a stale .lock. Before A renames it, run B renames that lock away and deletes it, and writer C
+        leaves a young .lock at the same path. The patch makes that happen between A's stat and A's rename: on the first rename of the
+        lock's path it swaps the lock. A's rename then moves C's young lock, so the young lock must still be on the cell's ref afterwards."""
+        lock = self.plant_lock(old=True)
+        swapped = os.path.join(self.base, "swapped")
+        body = ("import os\n"
+                "real_rename = os.rename\n"
+                "def swap_then_rename(src, dst, *args, **kwargs):\n"
+                "    if os.path.basename(src) == %r and not os.path.exists(%r):\n"
+                "        open(%r, 'w').close()\n"
+                "        os.remove(src)\n"
+                "        with open(src, 'w', encoding='utf-8') as handle:\n"
+                "            handle.write('young writer\\n')\n"
+                "    return real_rename(src, dst, *args, **kwargs)\n"
+                "os.rename = swap_then_rename\n") % (os.path.basename(lock), swapped, swapped)
+        proc = self.run_store(self.ok_cmd(), body=body)
+        self.assertTrue(os.path.exists(swapped), "the race did not run: no rename of the stale .lock was reached (exit %s: %s)"
+                        % (proc.returncode, proc.stderr.strip()))
+        self.assertTrue(os.path.exists(lock), "a run renamed away a young .lock that a writer left after its stale check (exit %s)"
+                        % proc.returncode)
+
+    def loose_path(self, sha):
+        return os.path.join(self.remote, "objects", sha[:2], sha[2:])
+
+    def plant_loose(self, text, mtime):
+        """An unreachable blob in the fixture bare repo, written as a loose object dated `mtime`. -> the blob's sha."""
+        sha = git(self.remote, "hash-object", "-w", "--stdin", stdin=text).stdout.strip()
+        os.utime(self.loose_path(sha), (mtime, mtime))
+        return sha
+
+    def cell_message(self, name):
+        """The message of the record that the cell's ref names in the fixture bare repo."""
+        return git(self.remote, "log", "-1", "--format=%B", "refs/heads/lease/" + name).stdout
+
+    def test_a_new_default_store_turns_off_receive_autogc_and_ref_packing(self):
+        """A new default store turns receive.autogc off, so no push starts a gc in it, and gc.packRefs off, so a gc does not pack the
+        lease refs. Read from the store's own config file."""
+        self.need_queue()
+        self.assertFalse(os.path.exists(self.bare_store()), "precondition: the default store exists before its first use")
+        self.queue_module().default_store()
+        bare = self.bare_store()
+        autogc = store_config(bare, "receive.autogc")
+        self.assertEqual(autogc, "false", "a new default store does not turn receive.autogc off: %r" % autogc)
+        pack_refs = store_config(bare, "gc.packRefs")
+        self.assertEqual(pack_refs, "false", "a new default store does not turn gc.packRefs off, so a gc packs the lease refs: %r" % pack_refs)
+
+    def test_a_new_default_store_does_not_set_gc_auto_to_zero(self):
+        """A new default store leaves gc.auto to git, so git's own threshold decides when a give back's gc --auto runs."""
+        self.need_queue()
+        self.assertFalse(os.path.exists(self.bare_store()), "precondition: the default store exists before its first use")
+        self.queue_module().default_store()
+        self.assertNotEqual(store_config(self.bare_store(), "gc.auto"), "0",
+                            "a new default store sets gc.auto=0, so git gc --auto never runs on it")
+
+    def test_a_give_back_runs_git_gc_which_drops_what_is_past_the_expiry_and_keeps_the_rest(self):
+        """A give back runs git gc --auto on the store, and git's own thresholds decide what it drops. The fixture sets a low gc.auto, so
+        gc runs, and a fixed gc.pruneExpire, so no clock of ours is read. Two unreachable loose objects, both in objects/17: one older
+        than the expiry, which gc drops; one newer than it and older than a day, which gc keeps and the old one-day prune drops. The live
+        lease ref and its commit stay."""
+        bare = self.remote
+        for key, value in (("gc.auto", "1"), ("gc.autoDetach", "false"), ("gc.packRefs", "false"),
+                           ("gc.pruneExpire", GC_EXPIRY), ("receive.autogc", "false")):
+            git(bare, "config", key, value)
+        old_text, mid_text = blobs_in_17(2)
+        old = self.plant_loose(old_text, OLD_MTIME)
+        mid = self.plant_loose(mid_text, MID_MTIME)
+        self.assertTrue(old.startswith("17") and mid.startswith("17"),
+                        "precondition: the planted objects did not land in objects/17 (%s, %s), so gc --auto has no reason to run" % (old, mid))
+        live = self.seed_record(NAME, "lease %s\nholder: session_alpha\npid: 1\nstart: 1\nat: fixture\nseq: 1" % NAME)
+        os.utime(self.loose_path(live), (OLD_MTIME, OLD_MTIME))
+        proc = self.run_store(self.ok_cmd(), **low_gc_env())
+        self.assertEqual(proc.returncode, 0, "exit %s: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertIn("expires: 0", self.cell_message(self.cell_name()), "precondition: the give back did not release the cell")
+        self.assertNotEqual(git(bare, "cat-file", "-e", old, check=False).returncode, 0,
+                            "an unreachable object older than the expiry survived the give back's gc")
+        self.assertEqual(git(bare, "cat-file", "-e", mid, check=False).returncode, 0,
+                         "an unreachable object newer than gc.pruneExpire was dropped: the give back used a one-day expiry, not git's")
+        self.assertEqual(git(bare, "rev-parse", "-q", "--verify", "refs/heads/lease/" + NAME, check=False).stdout.strip(), live,
+                         "the live lease ref moved or was dropped by the give back")
+        self.assertEqual(git(bare, "cat-file", "-e", live, check=False).returncode, 0, "the live lease's commit was dropped")
+
+    def test_a_give_back_runs_its_gc_in_the_foreground(self):
+        """A give back starts `git gc --auto` with gc.autoDetach=false on the command line, so the gc ends before the run does. The child
+        logs each git command the queue starts, through the no-window runner."""
+        calls = os.path.join(self.base, "git-calls.txt")
+        body = ("real_run = q._nowindow.run\n"
+                "def logged_run(cmd, *args, **kwargs):\n"
+                "    with open(%r, 'a', encoding='utf-8') as handle:\n"
+                "        handle.write(' '.join(map(str, cmd)) + '\\n')\n"
+                "    return real_run(cmd, *args, **kwargs)\n"
+                "q._nowindow.run = logged_run\n") % calls
+        proc = self.run_store(self.ok_cmd(), body)
+        self.assertEqual(proc.returncode, 0, "exit %s: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertIn("expires: 0", self.cell_message(self.cell_name()), "precondition: the give back did not release the cell")
+        logged = read_log(calls).splitlines()
+        gc_calls = [line for line in logged if line.endswith(" gc --auto")]
+        self.assertTrue(gc_calls, "the give back started no git gc --auto: %s" % logged)
+        self.assertIn("git -c gc.autoDetach=false gc --auto", gc_calls,
+                      "the give back's git gc --auto ran without -c gc.autoDetach=false, so git may fork it: %s" % gc_calls)
+
+    def test_a_give_back_writes_no_compile_queue_pruned_marker(self):
+        """A give back writes no compile-queue.pruned marker: the queue keeps no daily prune of its own, so no marker holds one off."""
+        proc = self.run_store(self.ok_cmd())
+        self.assertEqual(proc.returncode, 0, "exit %s: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertIn("expires: 0", self.cell_message(self.cell_name()), "precondition: the give back did not release the cell")
+        marker = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "state", "compile-queue.pruned")
+        self.assertFalse(os.path.exists(marker), "a give back wrote %s: the queue still runs a daily prune" % marker)
+
+    def test_cannot_lock_ref_unmoved_is_unread_not_refused(self):
+        """A push that reports `cannot lock ref` while the ref is unmoved means another writer holds the ref's lock. The run reads the store
+        as unread and runs its command with no slot. The patch makes the first push fail that way, and leaves the lock such a writer
+        leaves, so no real race is needed."""
+        lock = os.path.join(self.cell_dir(), self.cell_name() + ".lock")
+        os.makedirs(self.cell_dir(), exist_ok=True)
+        mark = os.path.join(self.base, "ran")
+        body = ("real = lease._git\n"
+                "refused = []\n"
+                "def refuse_first_push(repo, args, timeout, input=None):\n"
+                "    if 'push' in args and not refused:\n"
+                "        refused.append(1)\n"
+                "        open(%r, 'w').close()\n"
+                "        return 1, '', \"error: cannot lock ref 'refs/heads/lease/x': Unable to create the lock: File exists.\"\n"
+                "    return real(repo, args, timeout, input)\n"
+                "lease._git = refuse_first_push\n") % lock
+        proc = self.child(body, self.queued_call(self.remote, ".", self.py_touch_cmd(mark)), **self.queue_env())
+        self.assertEqual(proc.returncode, 0, "exit %s: a `cannot lock ref` push with the ref unmoved refused the run: %s"
+                         % (proc.returncode, proc.stderr.strip()))
+        self.assertTrue(os.path.exists(mark), "the run's command did not run")
+        kind = self.last_fields().get("kind")
+        self.assertEqual(kind, "unread", "kind=%s: a `cannot lock ref` push with the ref unmoved, want unread" % kind)
+
+    def test_young_lock_never_removed(self):
+        """Control: a young .lock on the cell's ref stays where it is, with no copy beside it. The run may refuse or read unread; it never
+        removes the lock."""
+        lock = self.plant_lock(old=False)
+        self.run_store(self.ok_cmd())
+        self.assertTrue(os.path.exists(lock), "a young .lock was removed by the run")
+        self.assertEqual(self.extra_files(), [os.path.basename(lock)], "the run left a copy beside the young .lock: %s" % self.extra_files())
+
+    def test_young_lock_reads_unread(self):
+        """A young .lock on the cell's ref, with the ref unmoved, reads the store as unread: the run takes no slot, runs its command, logs
+        kind=unread, and leaves the lock where it is."""
+        lock = self.plant_lock(old=False)
+        mark = os.path.join(self.base, "ran")
+        proc = self.run_store(self.py_touch_cmd(mark))
+        self.assertEqual(proc.returncode, 0, "exit %s: a young .lock refused the run: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertTrue(os.path.exists(mark), "the run's command did not run")
+        kind = self.last_fields().get("kind")
+        self.assertEqual(kind, "unread", "kind=%s: a young .lock with the ref unmoved, want unread" % kind)
+        self.assertTrue(os.path.exists(lock), "the young .lock was removed")
 
 
 class LeaseReadRefsTest(LeaseCase):
@@ -1952,6 +2722,439 @@ class LeaseUnknownKindTest(LeaseCase):
         self.need()
         with self.assertRaises(lease.Unknown, msg="a bad remote on a non-compile lease name did not raise Unknown"):
             lease.read(self.repo, os.path.join(self.base, "no-such.git"), NAME)
+
+
+# The act a case runs writes its marker, so the marker is the proof the command ran. Its exit is the code the case asks for.
+ACT_MARK_CODE = "import sys\nwith open(sys.argv[1], 'w') as handle:\n    handle.write('ran')\nsys.exit(int(sys.argv[2]))\n"
+# The act copies the lease record as it stands while the act runs: the record `lease run` made, with its holder, pid and child lines. Then
+# it adds `self:` and `parent:`, its own pid and its parent's pid, so the case can compare the child line with the process that is the act,
+# or with the stand-in that started it (Windows has no same-pid exec).
+ACT_RECORD_CODE = (
+    "import os, subprocess, sys\n"
+    "remote, name, out, git = sys.argv[1:5]\n"
+    "text = subprocess.run([git, '--git-dir', remote, 'log', '-1', '--format=%B', 'refs/heads/lease/' + name],\n"
+    "                      capture_output=True, text=True).stdout\n"
+    "with open(out, 'w', encoding='utf-8') as handle:\n"
+    "    handle.write(text + '\\nself: %d\\nparent: %d\\n' % (os.getpid(), os.getppid()))\n"
+)
+# The remote's pre-receive hook: it refuses a push whose record names a child, the line the run's second record adds. A shell script, which
+# git runs on POSIX and on Windows alike.
+ACT_REFUSE_CHILD_HOOK = (
+    "#!/bin/sh\n"
+    "while read old new ref; do\n"
+    "    if git cat-file commit \"$new\" | grep -q '^child: '; then\n"
+    "        echo 'fixture: the remote refuses a record that names a child' >&2\n"
+    "        exit 1\n"
+    "    fi\n"
+    "done\n"
+    "exit 0\n"
+)
+# The remote's pre-receive hook for the window between a run's handler and its `go`. On a record that names a child it writes the child's pid
+# to the file in ACT_SIGNAL_MARK, sends the run a TERM (the run's pid is the record's pid line), and waits until the stand-in is a zombie, so
+# the stand-in is down before the push returns. Other pushes pass. The poll ends the moment the stand-in is down; 400 polls bound a case whose
+# TERM never lands.
+ACT_SIGNAL_CHILD_HOOK = (
+    "#!/bin/sh\n"
+    "while read old new ref; do\n"
+    "    record=$(git cat-file commit \"$new\")\n"
+    "    child=$(printf '%s\\n' \"$record\" | sed -n 's/^child: //p')\n"
+    "    if [ -n \"$child\" ]; then\n"
+    "        run=$(printf '%s\\n' \"$record\" | sed -n 's/^pid: //p')\n"
+    "        echo \"$child\" > \"$ACT_SIGNAL_MARK\"\n"
+    "        kill -TERM \"$run\"\n"
+    "        n=0\n"
+    "        while [ \"$n\" -lt 400 ]; do\n"
+    "            state=$(ps -o stat= -p \"$child\" 2>/dev/null)\n"
+    "            case \"$state\" in ''|Z*) break ;; esac\n"
+    "            n=$((n + 1))\n"
+    "            sleep 0.05\n"
+    "        done\n"
+    "    fi\n"
+    "done\n"
+    "exit 0\n"
+)
+# The act writes its pid and its parent's pid where the case can read them, then sleeps until the case ends it. The 60 s only bounds a case
+# whose kill never comes.
+ACT_SLEEP_CODE = (
+    "import os, sys, time\n"
+    "tmp = sys.argv[1] + '.tmp'\n"
+    "with open(tmp, 'w') as handle:\n"
+    "    handle.write('%d %d' % (os.getpid(), os.getppid()))\n"
+    "os.replace(tmp, sys.argv[1])\n"
+    "time.sleep(60)\n"
+)
+
+
+# The act writes its pid and its parent's pid where the case can read them, then waits. A TERM writes the marker at argv[2] and ends the act
+# with code 7.
+ACT_TERM_CODE = (
+    "import os, signal, sys, time\n"
+    "def on_term(number, frame):\n"
+    "    with open(sys.argv[2], 'w') as handle:\n"
+    "        handle.write('term')\n"
+    "    sys.exit(7)\n"
+    "signal.signal(signal.SIGTERM, on_term)\n"
+    "tmp = sys.argv[1] + '.tmp'\n"
+    "with open(tmp, 'w') as handle:\n"
+    "    handle.write('%d %d' % (os.getpid(), os.getppid()))\n"
+    "os.replace(tmp, sys.argv[1])\n"
+    "time.sleep(60)\n"
+)
+
+
+class LeaseActLeaseTest(LeaseCase):
+    """An act lease: `lease run NAME -- CMD` holds NAME while CMD runs and gives it back when CMD ends, on pass and on fail. Its record names
+    the run's pid, so a lease whose recorded pid is dead reads free to take and to run. A plain take keeps no pid and never expires."""
+
+    def act_argv(self, holder, cmd):
+        """The `lease run` argv for this case's clone. Its options come before `--`, so none of them lands in the act's command."""
+        return [sys.executable, LEASE_CMD, "run", NAME, "--holder", holder, "--repo-dir", self.repo, "--remote", "origin", "--", *cmd]
+
+    def run_act(self, holder, cmd):
+        return subprocess.run(self.act_argv(holder, cmd), cwd=self.repo, capture_output=True, text=True, timeout=HANG_S)
+
+    def marker(self, label):
+        """The file the act `label` writes when it runs."""
+        return os.path.join(self.base, label + ".mark")
+
+    def mark_cmd(self, label, code=0):
+        return [sys.executable, "-c", ACT_MARK_CODE, self.marker(label), str(code)]
+
+    def is_free(self):
+        """True when the lease reads free: no ref, or a released record."""
+        record = lease.read(self.repo, "origin", NAME)
+        return record is None or record.released
+
+    def reads_held(self):
+        """True when the lease reads held the way `take` and `show` read it: a record that is live. A released record, or one whose recorded
+        pid is dead, reads free."""
+        record = lease.read(self.repo, "origin", NAME)
+        return record is not None and lease.live(record, NAME)
+
+    def wait_dead(self, pid):
+        """Poll until no process has `pid`. An orphan that a kill ended is reaped by its init at that process's own pace, so the case waits for it."""
+        deadline = time.monotonic() + HANG_S
+        while _test_temp.pid_alive(pid):
+            if time.monotonic() > deadline:
+                self.fail("pid %d is still alive %d s after it was killed" % (pid, HANG_S))
+            time.sleep(0.05)
+
+    def wait_child_recorded(self, act_pid):
+        """Poll until the lease record names the act as its child: `act_pid` on POSIX, where the stand-in becomes the act. On Windows the stand-in
+        runs the act as its child and its pid is the one named, so the act's parent (`self.act_parent`) is accepted there only. Each poll is
+        one read; no clock sets the pace."""
+        allowed = {str(act_pid)}
+        if os.name == "nt":
+            allowed.add(str(self.act_parent))
+        deadline = time.monotonic() + HANG_S
+        while True:
+            record = lease.read(self.repo, "origin", NAME)
+            if record is not None and record.fields.get("child") in allowed:
+                return
+            if time.monotonic() > deadline:
+                self.fail("the lease record never named the act's pid %d as its child (accepted: %s)" % (act_pid, sorted(allowed)))
+            time.sleep(0.05)  # time-pinned-ok: a poll of the remote's record; it ends the moment the child line lands, and HANG_S caps it
+
+    def install_pre_receive(self, text):
+        """Write `text` as this case's remote's pre-receive hook. A fixture: the hook runs on every push the case makes to the remote."""
+        hook = os.path.join(self.remote, "hooks", "pre-receive")
+        with open(hook, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+        os.chmod(hook, 0o755)
+
+    def refuse_child_records(self):
+        """Install ACT_REFUSE_CHILD_HOOK as this case's remote's pre-receive hook, and check it refuses a record that names a child and takes a
+        plain one. A fixture."""
+        self.install_pre_receive(ACT_REFUSE_CHILD_HOOK)
+        self.assertIsNotNone(self.make_record("lease %s\nholder: %s" % (NAME, BETA)), "control: the hook refused a plain record")
+        with self.assertRaises(subprocess.CalledProcessError, msg="control: the hook took a record that names a child"):
+            self.make_record("lease %s\nholder: %s\nchild: 1" % (NAME, ALPHA))
+
+    def put_act_record(self, holder, pid, host=None):
+        """The record a live act makes, with `pid` as its holder pid, and `host` as its host line when one is given. A fixture: the case plants it on the remote."""
+        message = "lease %s\nholder: %s\nrepo: fixture\ntaken: fixture\npid: %d" % (NAME, holder, pid)
+        if host is not None:
+            message += "\nhost: " + host
+        return self.put_record(message)
+
+    def dead_pid(self):
+        """The pid of a child that has ended and been reaped, so no live process holds it."""
+        child = subprocess.Popen([sys.executable, "-c", "pass"])
+        child.wait(timeout=HANG_S)
+        self.assertFalse(_test_temp.pid_alive(child.pid), "control: the reaped child's pid still reads alive")
+        return child.pid
+
+    def reap(self, proc):
+        """Cleanup: end a `lease run` that the case left running."""
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=HANG_S)
+
+    def start_sleeping_act(self):
+        """Start `lease run` for ALPHA over a command that sleeps, and leave both running. -> (the run, the act's pid)."""
+        return self.start_act(ACT_SLEEP_CODE)
+
+    def start_act(self, code, *args):
+        """Start `lease run` for ALPHA over `python -c CODE PIDFILE ARGS...`, and leave both running. -> (the run, the act's pid). The act writes its
+        pid and its parent's pid to PIDFILE; the parent's pid is left in `self.act_parent`. Waits by polling for that file: the poll ends the
+        moment the file appears, and a run that ends first fails the case."""
+        pid_file = os.path.join(self.base, "act.pid")
+        err_path = os.path.join(self.base, "act.err")
+        with open(os.path.join(self.base, "act.out"), "w") as out, open(err_path, "w") as err:
+            proc = subprocess.Popen(self.act_argv(ALPHA, [sys.executable, "-c", code, pid_file, *args]), cwd=self.repo, stdout=out,
+                                    stderr=err)
+        self.addCleanup(self.reap, proc)
+        deadline = time.monotonic() + HANG_S
+        while not os.path.exists(pid_file):
+            if proc.poll() is not None:
+                self.fail("lease run ended (rc=%s) before its command started: %s" % (proc.returncode, read_log(err_path)))
+            if time.monotonic() > deadline:
+                self.fail("the command never started within %d s" % HANG_S)
+            time.sleep(0.05)
+        act_pid, self.act_parent = map(int, read_log(pid_file).split())
+        self.addCleanup(kill_quiet, act_pid)
+        record = lease.read(self.repo, "origin", NAME)
+        self.assertIsNotNone(record, "control: the lease is not held while its act runs")
+        self.assertEqual(record.fields.get("holder"), ALPHA, "control: the lease is not held by the run's holder while its act runs")
+        return proc, act_pid
+
+    def test_run_takes_the_lease_before_cmd_and_its_record_names_the_holder_host_and_the_run_pid(self):
+        self.need()
+        marker = self.marker("record")
+        proc = subprocess.Popen(self.act_argv(ALPHA, [sys.executable, "-c", ACT_RECORD_CODE, self.remote, NAME, marker, REAL_GIT]),
+                                cwd=self.repo, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        out, err = proc.communicate(timeout=HANG_S)
+        self.assertEqual(proc.returncode, 0, "lease run did not exit 0 for a passing command: " + out + err)
+        lines = read_log(marker).splitlines()
+        self.assertIn("holder: " + ALPHA, lines, "the lease was not held by the run's holder while its command ran")
+        self.assertIn("pid: %d" % proc.pid, lines, "the lease record does not name the pid of the run that holds it")
+        self.assertIn("host: " + " ".join(socket.gethostname().split()), lines, "the act's lease record does not name the host its pid is on")
+        own = [line.split(": ", 1)[1] for line in lines if line.startswith("self: ")]
+        parent = [line.split(": ", 1)[1] for line in lines if line.startswith("parent: ")]
+        self.assertEqual(len(own), 1, "the command did not write its own pid: " + read_log(marker))
+        self.assertEqual(len(parent), 1, "the command did not write its parent's pid: " + read_log(marker))
+        recorded = [line.split(": ", 1)[1] for line in lines if line.startswith("child: ")]
+        self.assertEqual(len(recorded), 1, "the record the command read before it ran has no child line: " + read_log(marker))
+        # On Windows the command's parent is the stand-in that the run starts, so that pid is the child too. On POSIX the parent is the run,
+        # which the record already names as its pid, so only the command's own pid is the child there.
+        allowed = [own[0], parent[0]] if os.name == "nt" else [own[0]]
+        self.assertIn(recorded[0], allowed, "the record the command read before it ran names child %s, which is not one of %s: %s" % (recorded[0], allowed, read_log(marker)))
+
+    def test_run_gives_the_lease_back_when_cmd_passes(self):
+        self.need()
+        done = self.run_act(ALPHA, self.mark_cmd("pass", 0))
+        self.assertEqual(done.returncode, 0, "lease run did not exit 0 for a passing command: " + done.stdout + done.stderr)
+        self.assertTrue(os.path.isfile(self.marker("pass")), "the passing command did not run")
+        self.assertTrue(self.is_free(), "the lease was not given back when the command passed")
+        other = self.clone("other")
+        self.assertEqual(lease.take(other, "origin", NAME, BETA).status, "taken", "the lease given back by a pass could not be taken")
+
+    def test_run_gives_the_lease_back_and_exits_with_the_command_code_when_cmd_fails(self):
+        self.need()
+        done = self.run_act(ALPHA, self.mark_cmd("fail", 3))
+        self.assertEqual(done.returncode, 3, "lease run did not exit with the command's code 3: " + done.stdout + done.stderr)
+        self.assertTrue(os.path.isfile(self.marker("fail")), "the failing command did not run")
+        self.assertTrue(self.is_free(), "the lease was not given back when the command failed")
+
+    def test_a_record_the_remote_refuses_stops_the_command_and_the_run_exits_2(self):
+        """The record that names the command's pid is refused: the command never runs, the run exits 2, and the lease is given back."""
+        self.need()
+        self.refuse_child_records()
+        done = self.run_act(ALPHA, self.mark_cmd("refused"))
+        self.assertEqual(done.returncode, 2, "a run whose record the remote refused did not exit 2: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
+        self.assertFalse(os.path.exists(self.marker("refused")), "the command ran although the record that names its pid was refused")
+        self.assertTrue(self.is_free(), "the lease was not given back after the remote refused its act's record")
+
+    def test_a_run_under_the_standing_holder_refuses_and_keeps_its_plain_take(self):
+        """A run never treats a held lease as its own, even under the holder that holds it."""
+        self.need()
+        self.assertEqual(self.command("take", NAME, "--holder", ALPHA).returncode, 0, "control: the plain take did not take the lease")
+        before = self.ref_sha()
+        done = self.run_act(ALPHA, self.mark_cmd("standing"))
+        self.assertEqual(done.returncode, 1, "a run under the standing holder did not refuse the lease it already holds: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
+        self.assertFalse(os.path.exists(self.marker("standing")), "the command ran under a lease its holder already held")
+        self.assertEqual(self.ref_sha(), before, "the refused run changed the standing take")
+        other = self.clone("other")
+        self.assertEqual(lease.take(other, "origin", NAME, BETA).status, "held", "the standing take could be taken over after a refused run under its holder")
+
+    def test_a_second_run_while_its_act_holds_the_lease_refuses_and_never_runs_its_command(self):
+        """The holder's second run while its own act is live refuses, as a run under another holder does."""
+        self.need()
+        self.start_sleeping_act()
+        before = self.ref_sha()
+        done = self.run_act(ALPHA, self.mark_cmd("second"))
+        self.assertEqual(done.returncode, 1, "a second lease run under the holder of a live act did not refuse: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
+        self.assertFalse(os.path.exists(self.marker("second")), "the second run's command ran while its own live act held the lease")
+        self.assertEqual(self.ref_sha(), before, "the refused second run changed the lease record")
+        self.assertTrue(self.reads_held(), "the refused second run ended the lease its live act holds")
+
+    def test_run_refuses_a_lease_another_live_holder_holds_and_never_runs_cmd(self):
+        self.need()
+        self.assertEqual(lease.take(self.repo, "origin", NAME, ALPHA).status, "taken", "control: the plain take did not take the lease")
+        before = self.ref_sha()
+        done = self.run_act(BETA, self.mark_cmd("held"))
+        self.assertEqual(done.returncode, 1, "lease run did not refuse a lease another live holder holds: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
+        self.assertIn(ALPHA, done.stdout + done.stderr, "the refusal did not name the holder")
+        self.assertFalse(os.path.exists(self.marker("held")), "the command ran although another live holder held the lease")
+        self.assertEqual(self.ref_sha(), before, "the refused run changed the lease record")
+
+    def test_a_take_reads_free_when_the_recorded_pid_is_dead_and_a_live_pid_still_holds(self):
+        self.need()
+        self.assertEqual(self.command("take", NAME, "--holder", ALPHA).returncode, 0, "control: the plain take did not take the lease")
+        self.assertEqual(lease.take(self.repo, "origin", NAME, BETA).status, "held",
+                         "control: a plain take was freed by its taker's exit")
+        self.put_act_record(ALPHA, os.getpid())
+        self.assertEqual(lease.take(self.repo, "origin", NAME, BETA).status, "held",
+                         "control: a record whose recorded pid is alive did not hold against a take")
+        dead = self.dead_pid()
+        self.put_act_record(ALPHA, dead)
+        result = lease.take(self.repo, "origin", NAME, BETA)
+        self.assertEqual(result.status, "taken", "a lease whose recorded pid is dead reads held to take: status %s" % result.status)
+
+    def test_a_run_takes_a_lease_whose_recorded_pid_is_dead(self):
+        self.need()
+        self.put_act_record(ALPHA, self.dead_pid())
+        done = self.run_act(BETA, self.mark_cmd("dead-pid"))
+        self.assertEqual(done.returncode, 0, "lease run refused a lease whose recorded pid is dead: " + done.stdout + done.stderr)
+        self.assertTrue(os.path.isfile(self.marker("dead-pid")), "the command did not run over a lease whose recorded pid is dead")
+
+    def test_show_reads_free_for_an_act_lease_whose_pid_is_dead(self):
+        self.need()
+        self.put_act_record(ALPHA, os.getpid())
+        live = self.command("show", NAME)
+        self.assertEqual(live.returncode, 0, "control: show did not exit 0 for a live act lease: " + live.stdout + live.stderr)
+        self.assertIn("held by " + ALPHA, live.stdout, "control: show did not name the holder of a live act lease: " + live.stdout)
+        self.put_act_record(ALPHA, self.dead_pid())
+        done = self.command("show", NAME)
+        self.assertEqual(done.returncode, 0, "show on a dead act lease did not exit 0: " + done.stdout + done.stderr)
+        self.assertNotIn("held", done.stdout, "show reads a dead act lease as held, where take reads it free: " + done.stdout)
+        self.assertIn("free", done.stdout, "show does not say a dead act lease is free: " + done.stdout)
+
+    def test_give_by_another_holder_on_a_dead_act_lease_reads_free_and_changes_nothing(self):
+        self.need()
+        self.put_act_record(ALPHA, self.dead_pid())
+        before = self.ref_sha()
+        done = self.command("give", "back", NAME, "--holder", BETA)
+        self.assertEqual(done.returncode, 0, "give by another holder on a dead act lease was refused, where take reads it free: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
+        self.assertIn("free", done.stdout, "give did not read the dead act lease as free: " + done.stdout)
+        self.assertEqual(self.ref_sha(), before, "a give on a dead act lease moved its record")
+
+    def test_show_reads_unknown_for_an_act_lease_held_on_another_host(self):
+        self.need()
+        here = " ".join(socket.gethostname().split())
+        self.put_act_record(ALPHA, os.getpid(), host=here)
+        live = self.command("show", NAME)
+        self.assertEqual(live.returncode, 0, "control: show did not exit 0 for a live act lease on this host: " + live.stdout + live.stderr)
+        self.assertIn("held by " + ALPHA, live.stdout, "control: show did not name the holder of a live act lease on this host: " + live.stdout)
+        self.put_act_record(ALPHA, self.dead_pid(), host="other-host.example")
+        done = self.command("show", NAME)
+        self.assertEqual(done.returncode, 2, "show did not read an act lease held on another host as UNKNOWN: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
+        self.assertNotIn("free", done.stdout + done.stderr, "show read an act lease held on another host as free: " + done.stdout + done.stderr)
+
+    def test_take_and_run_refuse_an_act_lease_held_on_another_host_and_run_nothing(self):
+        self.need()
+        self.put_act_record(ALPHA, self.dead_pid(), host="other-host.example")
+        before = self.ref_sha()
+        took = self.command("take", NAME, "--holder", BETA)
+        self.assertEqual(took.returncode, 2, "take took an act lease held on another host: rc=%s %s" % (took.returncode, took.stdout + took.stderr))
+        self.assertIn("UNKNOWN", took.stdout + took.stderr, "take did not read the act lease on another host as UNKNOWN: " + took.stdout + took.stderr)
+        done = self.run_act(BETA, self.mark_cmd("other-host"))
+        self.assertEqual(done.returncode, 2, "run did not refuse an act lease held on another host: rc=%s %s" % (done.returncode, done.stdout + done.stderr))
+        self.assertFalse(os.path.exists(self.marker("other-host")), "the command ran over an act lease held on another host")
+        self.assertEqual(self.ref_sha(), before, "a refused take or run changed the lease record on another host's act lease")
+
+    def test_holds_is_false_for_an_act_lease_whose_recorded_pids_are_dead(self):
+        self.need()
+        self.put_act_record(ALPHA, os.getpid())
+        self.assertTrue(lease.holds(self.repo, "origin", NAME, ALPHA), "control: holds did not pass the holder of a live act lease")
+        self.put_act_record(ALPHA, self.dead_pid())
+        self.assertFalse(lease.holds(self.repo, "origin", NAME, ALPHA), "holds passed the holder of an act lease whose recorded pid is dead")
+
+    def test_holds_raises_unknown_for_an_act_lease_recorded_on_another_host(self):
+        self.need()
+        here = " ".join(socket.gethostname().split())
+        self.put_act_record(ALPHA, os.getpid(), host=here)
+        self.assertTrue(lease.holds(self.repo, "origin", NAME, ALPHA), "control: holds did not pass the holder of a live act lease on this host")
+        self.put_act_record(ALPHA, self.dead_pid(), host="other-host.example")
+        with self.assertRaises(lease.Unknown, msg="holds did not raise Unknown for an act lease held on another host"):
+            lease.holds(self.repo, "origin", NAME, ALPHA)
+
+    def test_a_killed_run_keeps_its_lease_while_its_act_lives_and_frees_it_once_both_are_dead(self):
+        self.need()
+        proc, act_pid = self.start_sleeping_act()
+        if os.name == "nt":
+            self.addCleanup(kill_quiet, self.act_parent)  # the stand-in the record names on Windows: a failed case must not leak it
+        self.assertTrue(_test_temp.pid_alive(act_pid), "scope: the act is not running when its run is killed")
+        self.wait_child_recorded(act_pid)
+        proc.kill()
+        proc.wait(timeout=HANG_S)
+        self.assertTrue(_test_temp.pid_alive(act_pid), "scope: the act ended with its run; the case needs the act still alive")
+        self.assertTrue(self.reads_held(), "a lease whose run was killed reads free while its act still lives")
+        other = self.clone("other")
+        self.assertEqual(lease.take(other, "origin", NAME, BETA).status, "held", "a take by another holder got a lease whose act still lives")
+        kill_quiet(act_pid)
+        self.wait_dead(act_pid)
+        if os.name == "nt":
+            # On Windows the record names the stand-in, not the act. It exits once its act has, but not at once, so the case ends it too.
+            kill_quiet(self.act_parent)
+            self.wait_dead(self.act_parent)
+        self.assertFalse(self.reads_held(), "the lease still reads held after its run and its act are both dead")
+
+    def test_a_plain_take_by_the_act_holder_makes_its_lease_standing_so_it_stays_held_after_the_act(self):
+        """A plain take by the holder over its own live act lease makes it a standing take: the record loses its pid, so the lease
+        stays held after its act ends."""
+        self.need()
+        proc, act_pid = self.start_sleeping_act()
+        self.assertIn("pid", lease.read(self.repo, "origin", NAME).fields, "control: the act's lease record has no pid line before the plain take")
+        taken = self.command("take", NAME, "--holder", ALPHA)
+        self.assertEqual(taken.returncode, 0, "the plain take by the act's own holder was refused: " + taken.stdout + taken.stderr)
+        self.assertNotIn("pid", lease.read(self.repo, "origin", NAME).fields, "the plain take by the act's own holder kept the act's pid: the lease is not standing")
+        kill_quiet(act_pid)
+        proc.wait(timeout=HANG_S)
+        other = self.clone("other")
+        self.assertEqual(lease.take(other, "origin", NAME, BETA).status, "held", "the standing take could be taken over after its act ended")
+        self.assertFalse(self.is_free(), "the standing take read free after its act ended")
+        self.assertTrue(lease.holds(self.repo, "origin", NAME, ALPHA), "holds did not pass the holder of a standing lease after its act ended")
+
+    @unittest.skipIf(os.name == "nt", "a TERM sent to one process is a POSIX signal: the Windows run is stopped another way")
+    def test_a_term_to_the_run_reaches_its_act_and_the_lease_is_given_back(self):
+        self.need()
+        term_mark = self.marker("term")
+        proc, act_pid = self.start_act(ACT_TERM_CODE, term_mark)
+        self.assertTrue(_test_temp.pid_alive(act_pid), "scope: the act is not running when the run is sent its TERM")
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=HANG_S)
+        self.assertTrue(os.path.isfile(term_mark), "the act did not get the TERM sent to its run")
+        self.assertEqual(proc.returncode, 7, "the run did not exit with its act's code after a TERM: rc=%s" % proc.returncode)
+        self.assertTrue(self.is_free(), "the lease was not given back after a TERM ended its act")
+
+    @unittest.skipIf(os.name == "nt", "the hook's TERM to the run is a POSIX signal: on Windows a signal to the run is a CTRL_BREAK to the "
+                                      "stand-in's group, so this window is not forced there")
+    def test_a_term_between_the_handler_and_go_gives_the_lease_back_and_the_command_never_runs(self):
+        """The TERM lands while the run pushes its child record: its handler is installed and `go` has not run. The pre-receive hook sends the
+        TERM when that record arrives, and waits for the stand-in to be down before it accepts the push, so the order is forced, not raced."""
+        self.need()
+        signal_mark = os.path.join(self.base, "signalled")
+        os.environ["ACT_SIGNAL_MARK"] = signal_mark
+        self.install_pre_receive(ACT_SIGNAL_CHILD_HOOK)
+        result = self.run_act(ALPHA, self.mark_cmd("never"))
+        self.assertTrue(os.path.isfile(signal_mark), "scope: no TERM landed while the child record was in flight, so the window was not reached: "
+                        + result.stderr)
+        self.assertEqual(result.returncode, 128 + signal.SIGTERM,
+                         "the run did not exit 128 plus SIGTERM after a TERM stopped it before its command started: rc=%s" % result.returncode)
+        self.assertIn("the command never ran", result.stderr,
+                      "the run did not say the command never ran after a TERM stopped it before the command started")
+        self.assertNotIn("Traceback", result.stderr, "the run died with a traceback when a TERM stopped it before its command started")
+        self.assertFalse(os.path.exists(self.marker("never")), "the command ran after a TERM that landed before it started")
+        self.assertTrue(self.is_free(), "the lease was not given back after a TERM stopped the run before its command started")
+
+    def test_a_killed_act_gives_its_lease_back_when_the_run_ends(self):
+        self.need()
+        proc, act_pid = self.start_sleeping_act()
+        self.assertTrue(_test_temp.pid_alive(act_pid), "scope: the act is not running when it is killed")
+        kill_quiet(act_pid)
+        proc.wait(timeout=HANG_S)
+        self.assertTrue(self.is_free(), "the lease was not given back when its killed act ended")
 
 
 if __name__ == "__main__":

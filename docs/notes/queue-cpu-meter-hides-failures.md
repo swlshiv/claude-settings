@@ -1,0 +1,1 @@
+- queue-cpu-meter-hides-failures: CpuMeter.look in hooks/compile_queue.py (lines 594 to 598) suppresses every exception. A failed snapshot still logs cpu_src=job. Seen: 2026-12-01 x1

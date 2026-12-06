@@ -1,0 +1,1 @@
+- refusal-text-read-list-narrow: PR 4190's read-only list gives write text to reads such as git branch, git blame, git grep and wc; only `--output=` is pinned, not `--output <file>`. Seen: 2026-12-02 x1

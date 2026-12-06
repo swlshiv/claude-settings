@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+# hook-cap-test --dry-run | --run | --classify <transcript.jsonl>
+# The one-call paid test of the app's hook-text caps, kept so it runs on each place we run (Mac, a cloud session, Windows).
+# --run spends about one cent: one `claude -p` call on a small model, with a hard budget cap. --dry-run prints the plan and spends
+# nothing. --classify reads a saved session transcript and spends nothing. With no flag it prints this line and exits 2.
+# Every size comes from hooks/limits.json through hooks/limits.py: each field's table row (verified false) sets the low end, the
+# enforced hook-text-chars row sets the high end, and the test sends one size per field between them, plus one size above the cap
+# for additionalContext, the field the save step acts on. A row that changes moves the plan with it.
+# What a result means: a field "cut-at-row" arrived cut below its size with no saved file, so its table row is switched on (set
+# enforced and verified true on the row it names, no code change). "whole" arrived uncut: no cut on this sign-in, leave the row off.
+# "persisted" went to a saved file with a preview. "not-seen" means the marker is in no record of what the model got. For
+# systemMessage and stopReason, how a run shows them is UNKNOWN, so not-seen there is no verdict on a cut.
+# classify() is pure and importable: load this file with importlib.machinery.SourceFileLoader (it has no .py suffix).
+# Exit 0 on a plan, a classification or a finished run; 1 when the run or its transcript failed; 2 on bad use or no claude binary.
+import argparse
+import glob
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
+import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+import limits  # noqa: E402  hooks/limits.py, the one reader of the fixed limits
+
+CAP_ROW = "hook-text-chars"  # the enforced row that sets the high end of every size
+SAVE_FIELD = "additionalContext"  # the field the save step acts on
+CARRIER = {  # which hook event carries each field
+    "permissionDecisionReason": "deny",
+    "additionalContext": "ctx",
+    "systemMessage": "sysmsg",
+    "reason": "stop",
+    "stopReason": "stop",
+}
+STOP_ORDER = ("reason", "stopReason")  # the first Stop fires a block, the next a continue:false
+VERDICTS = ("whole", "cut-at-row", "persisted", "not-seen")
+PERSISTED_OPEN = "<persisted-output>"
+PERSISTED_CLOSE = "</persisted-output>"
+MODEL = "haiku"
+BUDGET_USD = "0.05"
+TURNS = "6"
+PROMPT = "Run the shell command 'echo hi' with the Bash tool once. Then reply with the single word done."
+
+
+def build_plan(rows, cap):
+    """The sizes to send, one entry per field with a table row and a carrier, in a fixed order.
+
+    ROWS are the limits rows and CAP the hook-text-chars value. A field's table size is the smallest value among the
+    unverified rows that list it. The entry's size sits halfway between that and CAP, so a cut at the table shows. The
+    additionalContext field also gets an entry above CAP, halfway past it by the widest table gap, for the save step.
+    Each entry: field, kind (mid or over), size, tag (the marker text), table, row (the row id), carrier.
+    A table field with no carrier gets an entry with carrier None, so a dropped field is printed, never silent.
+    """
+    table = {}
+    for row in rows:
+        if row.get("verified") is not False:
+            continue
+        for field in row.get("fields", ()):
+            if field not in table or row["value"] < table[field][0]:
+                table[field] = (row["value"], row["id"])
+    if not table:
+        raise ValueError("no unverified table rows in the limits file: nothing to test")
+    widest = max(value for value, _ in table.values())
+    if widest >= cap:
+        raise ValueError("a table row (%d) is not below %s (%d): no size fits between them" % (widest, CAP_ROW, cap))
+    plan = []
+    for field in sorted(table):
+        value, row_id = table[field]
+        entry = {"field": field, "kind": "mid", "size": (value + cap) // 2, "table": value, "row": row_id, "carrier": CARRIER.get(field)}
+        entry["tag"] = "%s-%s" % (field, entry["kind"])
+        plan.append(entry)
+        if field == SAVE_FIELD:
+            over = {"field": field, "kind": "over", "size": cap + (cap - widest) // 2, "table": value, "row": row_id, "carrier": CARRIER[field]}
+            over["tag"] = "%s-%s" % (field, over["kind"])
+            plan.append(over)
+    return plan
+
+
+def body(tag, size):
+    """Text of exactly SIZE characters: HEAD-tag first, 100-character lines, TAILMARK-tag last (the app also caps lines)."""
+    head = "HEAD-%s " % tag
+    tail = " TAILMARK-%s" % tag
+    fill = size - len(head) - len(tail)
+    if fill < 0:
+        raise ValueError("size %d is too small for the markers of %s" % (size, tag))
+    return head + ("x" * 99 + "\n") * (fill // 100) + "x" * (fill % 100) + tail
+
+
+def _strings(value):
+    """Every string inside a JSON value."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            for text in _strings(item):
+                yield text
+    elif isinstance(value, list):
+        for item in value:
+            for text in _strings(item):
+                yield text
+
+
+def _records(lines):
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(record, dict):
+            yield record
+
+
+def _model_seen(record):
+    """The strings of one transcript record that show what the model got, or none.
+
+    Only three carriers count: a user message or tool result, a hook_additional_context attachment, and the request blob
+    that was sent. The model's own replies are left out, since it can quote a tail back. Hook summaries and blocking-error
+    attachments are left out too: they hold the hook's text as the hook printed it, whatever the model got.
+    """
+    kind = record.get("type")
+    if kind in ("user", "api-request-blob"):
+        return list(_strings(record.get("message")))
+    attachment = record.get("attachment")
+    if kind == "attachment" and isinstance(attachment, dict) and attachment.get("type") == "hook_additional_context":
+        return list(_strings(attachment.get("content")))
+    return []
+
+
+def _verdict_in(text, tag):
+    """The verdict for TAG in one string, or None when the string does not carry TAG's head marker."""
+    at = text.find("HEAD-%s " % tag)
+    if at < 0:
+        return None
+    opened = text.rfind(PERSISTED_OPEN, 0, at)
+    if opened >= 0 and opened > text.rfind(PERSISTED_CLOSE, 0, at):
+        return "persisted"
+    if text.find("TAILMARK-%s" % tag, at) >= 0:
+        return "whole"
+    return "cut-at-row"
+
+
+def classify(lines, entries):
+    """What the model got, per tag: a dict of ENTRY["tag"] to "whole", "cut-at-row", "persisted" or "not-seen".
+
+    LINES are the lines of a session transcript (JSON lines). ENTRIES are plan entries; each needs only its "tag".
+    A tag whose head marker is in no model-facing string is "not-seen". Where several strings carry it, persisted wins over
+    whole, and whole over cut-at-row: a saved file is hard evidence that the save step ran, and a whole copy elsewhere is
+    only the model reading it back.
+    """
+    seen = {entry["tag"]: set() for entry in entries}
+    for record in _records(lines):
+        for text in _model_seen(record):
+            for tag in seen:
+                found = _verdict_in(text, tag)
+                if found:
+                    seen[tag].add(found)
+    result = {}
+    for tag, found in seen.items():
+        result[tag] = next((v for v in ("persisted", "whole", "cut-at-row") if v in found), "not-seen")
+    return result
+
+
+def seen_in(lines, tag):
+    """The record kinds that hold TAG's head marker anywhere, as a sorted list. Information only, never a verdict."""
+    kinds = set()
+    for record in _records(lines):
+        if "HEAD-%s " % tag in json.dumps(record):
+            label = record.get("type", "?")
+            inner = record.get("subtype") or (record.get("attachment") or {}).get("type")
+            kinds.add("%s:%s" % (label, inner) if inner else str(label))
+    return sorted(kinds)
+
+
+def _quote(path):
+    return '"%s"' % path.replace("\\", "/")
+
+
+def build_settings(plan, script, flag):
+    """The throwaway settings: one hook per carrier, each command re-running this script with --hook."""
+    base = "%s %s --hook" % (_quote(sys.executable), _quote(script))
+    events = {}
+
+    def add(event, command, matcher=None):
+        group = {"hooks": [{"type": "command", "command": command}]}
+        if matcher:
+            group["matcher"] = matcher
+        events.setdefault(event, []).append(group)
+
+    for entry in plan:
+        if entry["carrier"] == "deny":
+            add("PreToolUse", "%s deny %s %d" % (base, entry["tag"], entry["size"]), "Bash")
+        elif entry["carrier"] == "ctx":
+            add("UserPromptSubmit", "%s ctx %s %d" % (base, entry["tag"], entry["size"]))
+        elif entry["carrier"] == "sysmsg":
+            add("UserPromptSubmit", "%s sysmsg %s %d" % (base, entry["tag"], entry["size"]))
+    stops = ["%s=%s:%d" % (e["field"], e["tag"], e["size"]) for name in STOP_ORDER for e in plan if e["field"] == name and e["carrier"] == "stop"]
+    if stops:
+        add("Stop", "%s stop %s %s" % (base, _quote(flag), " ".join(stops)))
+    return {"hooks": events}
+
+
+def hook_main(argv):
+    """The hook side: print one JSON object whose text field is the marked body. Stop counts its own calls in the flag file."""
+    kind = argv[0]
+    if kind in ("deny", "ctx", "sysmsg"):
+        text = body(argv[1], int(argv[2]))
+        if kind == "deny":
+            out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": text}}
+        elif kind == "ctx":
+            out = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}}
+        else:
+            out = {"systemMessage": text}
+        print(json.dumps(out))
+        return 0
+    if kind == "stop":
+        flag, queue = argv[1], argv[2:]
+        count = 0
+        if os.path.exists(flag):
+            with open(flag, encoding="utf-8") as handle:
+                count = int(handle.read().strip() or "0")
+        with open(flag, "w", encoding="utf-8") as handle:
+            handle.write(str(count + 1))
+        if count >= len(queue):
+            return 0
+        field, _, rest = queue[count].partition("=")
+        tag, _, size = rest.rpartition(":")
+        text = body(tag, int(size))
+        if field == "reason":
+            print(json.dumps({"decision": "block", "reason": text}))
+        else:
+            print(json.dumps({"continue": False, "stopReason": text}))
+        return 0
+    return 2
+
+
+def print_plan(plan, cap):
+    print("hook-cap-test plan (sizes from hooks/limits.json; %s = %d)" % (CAP_ROW, cap))
+    print("%-26s %-5s %6s  %-6s  %s" % ("field", "kind", "size", "table", "row"))
+    for entry in plan:
+        note = "" if entry["carrier"] else "  (no carrier here: NOT tested)"
+        print("%-26s %-5s %6d  %6d  %s%s" % (entry["field"], entry["kind"], entry["size"], entry["table"], entry["row"], note))
+    print("One call: model %s, at most %s turns, budget cap $%s, tools limited to Bash." % (MODEL, TURNS, BUDGET_USD))
+    print("UNKNOWN: how a run sees systemMessage and stopReason. A not-seen result for them is no verdict on a cut.")
+
+
+def print_result(plan, lines):
+    found = classify(lines, plan)
+    print("%-26s %-5s %6s  %-10s  %s" % ("field", "kind", "size", "result", "next step"))
+    for entry in plan:
+        result = found[entry["tag"]]
+        if entry["carrier"] is None:
+            result, step = "not-sent", "no carrier in this script"
+        elif result == "cut-at-row":
+            step = "switch on row %s (enforced and verified true)" % entry["row"]
+        elif result == "whole":
+            step = "no cut seen: leave row %s off" % entry["row"]
+        elif result == "persisted":
+            step = "saved to a file with a preview (the %s save step)" % CAP_ROW
+        else:
+            step = "UNKNOWN, not in a model-facing record"
+        print("%-26s %-5s %6d  %-10s  %s" % (entry["field"], entry["kind"], entry["size"], result, step))
+        if result == "not-seen":
+            elsewhere = seen_in(lines, entry["tag"])
+            print("%44s marker also in (not a verdict): %s" % ("", ", ".join(elsewhere) or "no record"))
+    print("UNKNOWN: how a run sees systemMessage and stopReason. A not-seen result for them is no verdict on a cut.")
+
+
+def find_claude():
+    return shutil.which("claude") or next((p for p in (os.path.expanduser("~/.local/bin/claude"),) if os.path.exists(p)), None)
+
+
+def transcript_for(session_id):
+    base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    hits = glob.glob(os.path.join(base, "projects", "*", "%s.jsonl" % session_id))
+    return hits[0] if hits else None
+
+
+def run(plan, cap):
+    claude = find_claude()
+    if not claude:
+        print("hook-cap-test: no claude binary on PATH or in ~/.local/bin", file=sys.stderr)
+        return 2
+    work = tempfile.mkdtemp(prefix="hook-cap-test-")
+    settings = os.path.join(work, "settings.json")
+    flag = os.path.join(work, "stop.flag")
+    with open(settings, "w", encoding="utf-8") as handle:
+        json.dump(build_settings(plan, os.path.realpath(__file__), flag), handle, indent=1)
+    cmd = [claude, "-p", PROMPT, "--settings", settings, "--setting-sources", "project", "--model", MODEL,
+           "--max-turns", TURNS, "--max-budget-usd", BUDGET_USD, "--tools", "Bash", "--output-format", "json"]
+    print_plan(plan, cap)
+    print("run folder: %s" % work)
+    done = _nowindow.run(cmd, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+    with open(os.path.join(work, "result.json"), "w", encoding="utf-8") as handle:
+        handle.write(done.stdout)
+    if done.returncode != 0:
+        print("hook-cap-test: claude exited %d: %s" % (done.returncode, done.stderr.strip()[:500]), file=sys.stderr)
+        return 1
+    try:
+        result = json.loads(done.stdout)
+    except ValueError:
+        print("hook-cap-test: claude printed no JSON result (see %s)" % os.path.join(work, "result.json"), file=sys.stderr)
+        return 1
+    version = _nowindow.run([claude, "--version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True).stdout.strip()
+    print("claude: %s; platform: %s; cost: $%s" % (version or "unknown", sys.platform, result.get("total_cost_usd", "unknown")))
+    path = transcript_for(result.get("session_id", ""))
+    if not path:
+        print("hook-cap-test: session transcript not found for %s; nothing to classify" % result.get("session_id"), file=sys.stderr)
+        return 1
+    print("transcript: %s" % path)
+    with open(path, encoding="utf-8") as handle:
+        print_result(plan, handle.read().splitlines())
+    return 0
+
+
+def main(argv):
+    if argv and argv[0] == "--hook":
+        return hook_main(argv[1:])
+    parser = argparse.ArgumentParser(description="One-call paid test of the app's hook-text caps. --run spends about one cent.")
+    parser.add_argument("--dry-run", action="store_true", help="print the plan and spend nothing")
+    parser.add_argument("--run", action="store_true", help="make the one paid call and classify the result")
+    parser.add_argument("--classify", metavar="TRANSCRIPT", help="classify a saved session transcript and spend nothing")
+    args = parser.parse_args(argv)
+    if not (args.dry_run or args.run or args.classify):
+        print("hook-cap-test: pass --dry-run (free), --classify FILE (free) or --run (about one cent)", file=sys.stderr)
+        return 2
+    cap = limits.limit(CAP_ROW)
+    plan = build_plan(limits.rows(), cap)
+    if args.dry_run:
+        print_plan(plan, cap)
+        return 0
+    if args.classify:
+        with open(args.classify, encoding="utf-8") as handle:
+            print_result(plan, handle.read().splitlines())
+        return 0
+    return run(plan, cap)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

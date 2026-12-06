@@ -1,0 +1,1 @@
+- heal-and-repair-one-act: Heal and repair name one act. heal_page's page_conflict form is called repair in page_repair, repair_shape, REPAIR_UNCHANGED and the messages. Kept as is; not renamed. Seen: 2026-12-01 x1

@@ -17,13 +17,14 @@ a turn end in these cases:
     (KIND_WORDS: the home each kind without a file home takes);
   - a ruling or task item, open or closed, whose home is not a file under a home of its kind
     (HOME_KINDS, paths from lint/layout.py for the repo of the hook's cwd) that some branch's tree
-    holds (ruling_home.value_resolves). Memory and the handoff hold only in-flight notes, so they
+    holds (a ledger branch does not count; ruling_home.value_resolves). Memory and the handoff hold only in-flight notes, so they
     never count for these two kinds (rule building-memory-is-short-term). A home outside them is
     reported as "<path> is not a tracked <kind> home", with the homes listed (kind_homes). A task item,
     open or closed, may instead name `step:<slug>`: it passes when roadmap/data/steps/<slug>.json is a blob
     on some ref, resolved as a closed note's step home is (Homes._held). A ruling never names a step. Cost:
-    the rev-parse, for-each-ref and cat-file reads a closed note runs, inside the Stop process, once per
-    task item homed to a step. When the cwd is in no git repo, or the layout cannot be read, these homes
+    the Stop's homes share the reads of Homes.prefetch (a ruling, a task and a closed note alike), inside the
+    Stop process: per repo at most 3 git starts, plus one rev-parse per distinct folder an absolute home names,
+    however many items. When the cwd is in no git repo, or the layout cannot be read, these homes
     pass unchecked and a systemMessage says so;
   - an open page item (`[page] -> page:<n>`: the owner answers waiting-page item n; checked in
     every block that holds one, burst or not; a `[closed]` one is never checked) has a home that is not
@@ -43,7 +44,11 @@ a turn end in these cases:
     case (REPO_HOME, _names_repo). A sentence period or a URL path after the name still counts;
     `acme/widgets.v2` and `acme/widgets-x` are other names. It needs no handoff id. It shares the
     transcript read and the anchoring of the page check (Pages.sent takes the proof). Its stand-down systemMessage reads
-    "Feedback guard: repo sends not checked" and the page one reads "page sends not checked";
+    "Feedback guard: repo sends not checked" and the page one reads "page sends not checked". A pause holds the
+    item with no send: after the home, `paused: owner <date> <time> <zone>, "<ruling>"` (REPO_PAUSED,
+    repo_paused; the comma after `owner` is optional, date and time come in either order, only `owner`
+    decides). Any other `paused:`, one before the `->` too, is ignored: the item still blocks, and the reason
+    says so and points to the form in decision owner-feedback-inbox (paused_ignored);
   - page-filed-check. A page item whose send is proved also needs its number filed: the waiting copy at
     origin/<record branch> (layout.record_branch, then the copy folder of layout.artifacts' waiting-page
     export, else layout.path "waiting-data") holds an item under `items/` whose field n equals the number
@@ -96,16 +101,21 @@ a turn end in these cases:
     shared template). Cost: one regex per block plus the transcript read the guard already makes, and one
     cat-file per step home, inside the Stop process. No process, timer or file. A repo, layout or git read that
     fails passes the block;
-  - inbox-close-needs-home. A closed note needs a home that is a file some branch tracks,
+  - inbox-close-needs-home. A closed note needs a home that is a file some branch tracks (a ledger branch does not count),
     `step:<slug>` (roadmap/data/steps/<slug>.json, resolved by ruling_home.value_resolves), `page:<n>`
-    or `not-a-grant`. `noted` and `process-only` are not one. An item is closed by `[closed]` as a
+    or `not-a-grant`. `noted` and `process-only` are not one. The refusal says a ledger sheet is not a home. An item is closed by `[closed]` as a
     whole token after the home, with trailing text allowed (CLOSED_TOKEN), or by `[closed]` at the
     line end. A closed `[question] -> answered` is never checked. Risk kind: likely risk. F88 (a
     closed note with no step, record or answer behind it) is the related incident, not a measured
-    one. Cost: git rev-parse, for-each-ref and cat-file, inside the Stop process, per closed note
-    homed to a file or a step. When the cwd is in no git repo, the check passes and a systemMessage
+    one. Cost: the shared reads of Homes.prefetch, inside the Stop process: per repo at most 3 git
+    starts, plus one rev-parse per distinct folder an absolute home names, however many closed notes. When the cwd is in no git repo, the check passes and a systemMessage
     says so;
   - an open standing item has an id that is not a whole token in the handoff;
+  - audit-hold-defer (decision owner-feedback-inbox; decision precompact-handoff, item 16). While the compaction-audit hold
+    reads held (reread_check.audit_held), none of the cases above blocks: the reasons go out as a systemMessage that says the
+    Stop defers them, and the turns file keeps the burst set, so the first Stop after the hold opens blocks. Owed audit and no
+    flag behave as before. Cost: at most one flag-file read per Stop, and a transcript read only while the flag
+    reads sent;
   - the inbox cannot be read. The block names the file: a Stop hook's stderr never reaches the owner,
     so a silent pass would drop feedback. This stays advisory, per decision guard-hooks-fail-closed:
     `stop_hook_active` true exits with no output, so the block costs one turn at most;
@@ -142,7 +152,7 @@ Repeats (decision owner-feedback-inbox, "Repeats"): on every Stop, `stop_hook_ac
 guard judges the well-formed, open items, except `[repo]` items (feedback for another repo), whose ids
 the turn state's `judged` list does not hold. A
 state file that predates the key counts every item there as judged. One model call per Stop covers
-all new items (`invoke_model`, model REPEAT_MODEL, REPEAT_TIMEOUT seconds, no effort). The model
+all new items (`invoke_model`, model REPEAT_MODEL, the command-hook-timeout row's time left less limits row judge-margin-repeat-check, no effort). The model
 compares each item's owner message by meaning with at most REPEAT_MAX candidates (REPEAT_SHARES per
 source) of REPEAT_CUT
 characters: roadmap steps at the local ref (one `git grep`, never fetched), the layout's backlog files
@@ -164,6 +174,8 @@ import os
 import posixpath
 import re
 import sys
+import time
+from datetime import datetime
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 if HERE not in sys.path:
@@ -181,8 +193,13 @@ import report_guard  # noqa: E402  the one home of the Stop output and its corre
 import override  # noqa: E402  the one home of the roadmap record ref and folder
 import ruling_home  # noqa: E402  the one home of "a branch's tree holds this file"
 import precompact_handoff  # noqa: E402  the one home of the handoff path
+import reread_check  # noqa: E402  the one home of the compaction-audit hold's reading (audit_held)
 from shared_names import MACHINE_TAGS, PRE_MOVE_SETTINGS_REPOS, SETTINGS_REPO, TEMPLATE_DIR  # noqa: E402  the one home of the machine notice tags, the repo, and the template dir
 from guard_core import SHELL_TOOLS  # noqa: E402  the one home of the shell tool names (Bash, PowerShell)
+
+# The Stop's reminder while the compaction-audit hold reads held (inbox_stop). One `%s`: the reasons found.
+HOLD_DEFER = ("Feedback inbox (decision owner-feedback-inbox): the compaction-audit hold is on, so this Stop will defer"
+              " the inbox items. File them once the hold opens; the first Stop after that blocks until they are filed: %s.")
 
 ITEM = re.compile(r"- (fb-\S+)(?:\s+(.*))?$")
 KINDS = ("ruling", "task", "question", "note", "standing", "page", "repo")
@@ -194,6 +211,17 @@ _tool_verb = _transcript.tool_verb
 _writes_n = _transcript.writes_n
 _is_n = _transcript.is_n
 REPO_HOME = re.compile(r"repo:([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)")
+# A repo item's pause, after its home: `paused: owner <date> <time> <zone>, "<ruling>"`. The comma after `owner`
+# is optional; date and time come in either order, the zone right after the time. Only `owner` decides.
+_PAUSE_DATE = r"\d{4}-\d{2}-\d{2}"
+_PAUSE_TIME = r"\d{2}:\d{2}"
+_PAUSE_ZONE = r"(?:CST|CDT|UTC|[+-](?:0\d|1[0-4]):[0-5]\d)"  # an offset runs to 14 hours, minutes to 59
+# The ruling's quote needs one character that is neither blank nor a quote mark, so a blank quote cannot borrow a
+# later quote on the same item to close it.
+REPO_PAUSED = re.compile(
+    r'(?<!\S)paused:\s+owner,?\s+(?:(?P<d1>%s)\s+(?P<t1>%s)|(?P<t2>%s))\s+%s(?(t2)\s+(?P<d2>%s)),\s+"[^"\n]*[^\s"][^"\n]*"'
+    % (_PAUSE_DATE, _PAUSE_TIME, _PAUSE_TIME, _PAUSE_ZONE, _PAUSE_DATE))
+REPO_PAUSED_FIELD = re.compile(r"(?<!\S)paused:")
 STEP_HOME = re.compile(r"step:([A-Za-z0-9_-]+)")
 STEP_PATH = override.STEP_DIR + "%s.json"  # where a `step:<slug>` home resolves, as a blob on some ref
 NOT_A_GRANT = "not-a-grant"  # the home of a [note] that says its grant word is no grant
@@ -442,10 +470,28 @@ class Homes:
         self._filed = None  # (numbers or None, branch, folder), read once per Stop
         self._top = None  # (the cwd's repo top or None,), read once per Stop
         self._templated = {}  # (branch, slug) -> whether the step file holds TEMPLATE_DIR, read once per Stop
+        self._roots = {}  # folder -> its repo top or None, one rev-parse per folder per Stop
+        self._unread = {}  # repo top -> the _GitFailure its prefetch hit; its homes stand down as main's per-item reads do
 
     def _root(self, where):
-        run = ruling_home._run_git(where, ["rev-parse", "--show-toplevel"])
-        return os.path.realpath(run.stdout.strip()) if run.returncode == 0 and run.stdout.strip() else None
+        if where not in self._roots:  # a read that fails raises before this stores anything
+            run = ruling_home._run_git(where, ["rev-parse", "--show-toplevel"])
+            self._roots[where] = os.path.realpath(run.stdout.strip()) if run.returncode == 0 and run.stdout.strip() else None
+        return self._roots[where]
+
+    def _absolute_place(self, found):
+        """(repo top, repo-relative path) of an absolute path, or None when its folder is in no git repo."""
+        parent = os.path.dirname(found)
+        root = self._root(parent) if os.path.isdir(parent) else None
+        if root is None:
+            return None
+        return root, os.path.relpath(os.path.realpath(found), root).replace(os.sep, "/")
+
+    def _read_ok(self, root):
+        """Raises the failure the Stop's prefetch of `root` hit. Main reads each home in its own git call, so a git
+        that cannot answer there stands the check down."""
+        if root in self._unread:
+            raise self._unread[root]
 
     def _repos(self):
         """The repo tops a relative home is judged in: the one the inbox sidecar binds (where the session worked)
@@ -464,11 +510,10 @@ class Homes:
         when it is in no repo. A relative path gives one pair per repo of `_repos`; none, with no error,
         when the session's folder and the Stop's cwd are both in none: the check stands down."""
         if os.path.isabs(found):
-            parent = os.path.dirname(found)
-            root = self._root(parent) if os.path.isdir(parent) else None
-            if root is None:
+            place = self._absolute_place(found)
+            if place is None:
                 return [], "names %s, which is in no git repo" % found
-            return [(root, os.path.relpath(os.path.realpath(found), root).replace(os.sep, "/"))], None
+            return [place], None
         roots = self._repos()
         if not roots:
             self._stand_down("the session's folder is in no git repo", closed)
@@ -486,6 +531,7 @@ class Homes:
         held, read, failed = not places, not places, None
         for root, rel in places:  # a repo git cannot read is skipped; a readable one still decides
             try:
+                self._read_ok(root)
                 held = ruling_home.value_resolves(rel, root) or held
                 read = True
             except ruling_home._GitFailure as e:
@@ -516,7 +562,11 @@ class Homes:
             reasons, failed = [], None
             for root, rel in places:  # a repo whose read fails is skipped; a readable one still decides
                 try:
-                    reasons.append(self._judge(layout, item_id, kind, root, rel, grant))
+                    reason = self._form_reason(layout, item_id, kind, root, rel, grant)  # reads no git
+                    if reason is None:  # only a home that needs a git answer stands down on a failed read
+                        self._read_ok(root)
+                        reason = self._judge(layout, item_id, kind, root, rel, grant)
+                    reasons.append(reason)
                 except (layout.LayoutError, ruling_home._GitFailure) as e:
                     failed = failed or e
             if not reasons:  # no repo could be read (or none resolved): stand down
@@ -528,6 +578,17 @@ class Homes:
     @staticmethod
     def _judge(layout, item_id, kind, root, rel, grant):
         """None when the home `rel` is good in the repo at `root`, else the reason text."""
+        reason = Homes._form_reason(layout, item_id, kind, root, rel, grant)
+        if reason:
+            return reason
+        if not ruling_home.value_resolves(rel, root):
+            return "%s [%s]: its home is not a file that any non-ledger branch tracks" % (item_id, kind)
+        return None
+
+    @staticmethod
+    def _form_reason(layout, item_id, kind, root, rel, grant):
+        """The reason text when the home `rel` is the wrong kind of path for `kind` in the repo at `root`, else
+        None. It reads no branch, so a home that fails here never reaches the git read."""
         if kind == "task" and OLD_NOTES_KEY in layout.kinds(root) and rel == layout.path(root, OLD_NOTES_KEY).strip("/"):
             return ("%s [task]: %s is the frozen old notes file, which takes deletes only. A new note is a file in the "
                     "notes folder, or name a todo or debt file or `step:<slug>`" % (item_id, rel))
@@ -541,9 +602,66 @@ class Homes:
                 return ("%s [%s]: %s is not a tracked %s home. %s homes: %s. The handoff and memory are no home%s"
                         % (item_id, kind, rel, kind, kind.capitalize(), ", ".join(homes),
                            ". A task may instead name `step:<slug>`" if kind == "task" else ""))
-        if not ruling_home.value_resolves(rel, root):
-            return "%s [%s]: its home is not a file that git tracks on any branch" % (item_id, kind)
         return None
+
+    def prefetch(self, blocks):
+        """Reads every home the Stop will check in one go, so each later `value_resolves` answers from the
+        memo. Per repo at most 3 git starts when every read completes: one cat-file for the homes on main or
+        the record branch, then one for-each-ref and one all-refs cat-file for the rest, however many items.
+        Beyond that, one rev-parse per distinct folder an absolute home names. A home the per-item check
+        would not reach (a bad form) is not read. A git that cannot answer ends the prefetch: a repo whose
+        read fails is remembered, and its homes stand the Stop down without a second git start."""
+        try:
+            import layout  # lint/layout.py, the one home of where each kind lives
+        except ImportError:
+            return
+        try:
+            wanted = self._wanted_homes(layout, blocks)  # repo top -> homes to read
+        except ruling_home._GitFailure:
+            return  # the per-item reads meet the same failure and stand the check down
+        for root, paths in wanted.items():
+            try:
+                ruling_home.resolve_values(paths, root)
+            except ruling_home._GitFailure as failure:
+                self._unread[root] = failure
+
+    def _wanted_homes(self, layout, blocks):
+        """{repo top: homes} for each ruling, task and closed-note home that the per-item check reads from git."""
+        wanted = {}
+        for b in blocks:
+            grant = is_grant(norm(b["text"]))
+            for ln in b["items"]:
+                it = item(ln)
+                if it is None or not it[2] or not home_word(it[1]):
+                    continue
+                if it[1].startswith(("[ruling]", "[task]")):
+                    kind = it[1][1:it[1].index("]")]
+                    step = step_home(it[1]) if kind == "task" else None
+                    path = STEP_PATH % step.group(1) if step else home_path(it[1])
+                    form = not step
+                elif it[3] and it[1].startswith("[note]"):  # a closed note: the file or step a close names
+                    word = home_word(it[1])
+                    if (PAGE_HOME.fullmatch(word) or word in (NOT_A_GRANT, NOT_PAGE_FORM)
+                            or ruling_home._unwrap(word) == ruling_home.PROCESS_ONLY):
+                        continue
+                    step = step_home(it[1])
+                    path, kind, form = STEP_PATH % step.group(1) if step else home_path(it[1]), None, False
+                else:
+                    continue
+                if os.path.isabs(path):  # an absolute path is read in its own repo
+                    place = self._absolute_place(path)
+                    places = [place] if place else []
+                else:
+                    rel = os.path.normpath(path).replace(os.sep, "/")
+                    places = [(root, rel) for root in self._repos()]
+                for root, rel in places:
+                    try:
+                        if form and self._form_reason(layout, "", kind, root, rel, grant):
+                            continue
+                    except layout.LayoutError:
+                        continue
+                    wanted.setdefault(root, []).append(rel)
+        return wanted
 
     def closed_problem(self, item_id, rest):
         """None when a closed note's home is a page, a not-a-grant or not-page-form verdict, a `step:<slug>` whose step file
@@ -567,7 +685,8 @@ class Homes:
     @staticmethod
     def _closed_reason(item_id):
         return ("%s [note] is closed with no home: a closed note needs a tracked file, `step:<slug>` naming a"
-                " step file that some branch holds, `page:<n>`, `not-a-grant` or `not-page-form`" % item_id)
+                " step file that some branch holds, `page:<n>`, `not-a-grant` or `not-page-form`."
+                " A ledger sheet is not a home: a file that only a ledger branch holds does not count" % item_id)
 
     def step_names_template(self, root, branch, slug):
         """True when the step file `slug` at origin/<branch> holds TEMPLATE_DIR, False when it holds none. None when
@@ -881,16 +1000,47 @@ def _names_repo(use, owner, name):
         msg, re.IGNORECASE) is not None
 
 
+def _after_home(rest):
+    """The text after the item's home word (the first word after `->`)."""
+    after = rest.split("->", 1)[1].split(None, 1) if "->" in rest else []
+    return after[1] if len(after) > 1 else ""
+
+
+def repo_paused(rest):
+    """True when the text after a repo item's home holds a valid pause: the owner, a date and a time that
+    parse, a zone, and a ruling in quotes with a non-blank word (REPO_PAUSED). Any other `paused:` is no pause."""
+    for m in REPO_PAUSED.finditer(_after_home(rest)):
+        try:
+            datetime.strptime("%s %s" % (m.group("d1") or m.group("d2"), m.group("t1") or m.group("t2")),
+                              "%Y-%m-%d %H:%M")
+        except ValueError:
+            continue
+        return True
+    return False
+
+
+def paused_ignored(rest):
+    """The sentence that says a present `paused:` field was ignored, else "". Reads the whole item text, so a
+    field placed before the `->` counts as present too."""
+    if REPO_PAUSED_FIELD.search(rest) is None:
+        return ""
+    return ". The `paused:` field was ignored: it counts only after the home, in the form that decision owner-feedback-inbox gives"
+
+
 def repo_problem(item_id, rest, text, k, stamp, pages):
-    """None when the repo item's home is repo:<owner>/<name> and the send is proved, or the check stood down."""
+    """None when the repo item's home is repo:<owner>/<name> and the item is paused by the owner or the send is
+    proved, or the check stood down."""
     m = REPO_HOME.fullmatch(home_path(rest))
     if m is None:
         return "%s [repo] has a malformed repo home: it needs `repo:<owner>/<name>`" % item_id
+    if repo_paused(rest):
+        return None
     slug = "%s/%s" % m.groups()
     if pages is None or pages.sent(text, k, lambda use: _names_repo(use, *m.groups()), stamp, "repo"):
         return None
     return ("%s [repo] repo:%s: the transcript shows no send naming %s after the owner's message; send the"
-            " owner's message to that repo's triage session (send_message naming %s)" % (item_id, slug, slug, slug))
+            " owner's message to that repo's triage session (send_message naming %s)%s"
+            % (item_id, slug, slug, slug, paused_ignored(rest)))
 
 
 def answer_numbers(text):
@@ -1036,6 +1186,8 @@ def page_form_problem(text, items, homes, pages, session):
 
 def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", session=None):
     out, seen = [], {}
+    if homes is not None:
+        homes.prefetch(blocks)
     for n, b in enumerate(blocks):
         text = norm(b["text"])
         seen[text] = seen.get(text, 0) + 1
@@ -1052,7 +1204,8 @@ def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", sessio
             if it is None:
                 out.append("the item line `%s` is malformed: it needs `- <id> [kind] -> home`" % ln[2:])
             elif not it[2]:
-                out.append("%s needs `[kind] -> home`, kind one of %s" % (it[0], ", ".join(KINDS)))
+                out.append("%s needs `[kind] -> home`, kind one of %s%s" % (
+                    it[0], ", ".join(KINDS), paused_ignored(it[1]) if it[1].startswith("[repo]") else ""))
             elif it[1].startswith("[page]"):
                 found = None if it[3] else page_problem(it[0], it[1], text, seen[text], b["stamp"], pages, homes)
                 if found:
@@ -1077,7 +1230,8 @@ def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", sessio
 
 # ---------------------------------------------------------------------------- repeats
 REPEAT_MODEL = "claude-haiku-5-5"
-REPEAT_TIMEOUT = 45  # the settings.json row allows 60
+REPEAT_MARGIN_ROW = "judge-margin-repeat-check"
+HOOK_STARTED = []  # [the hook's time.monotonic reading at the start of main()]: the repeat check waits the time left after it
 REPEAT_CUT = 300  # characters of one candidate in the prompt
 REPEAT_MAX = 400  # candidates in the prompt: roadmap, backlog, inbox blocks; open steps and newest first
 REPEAT_SHARES = {"roadmap": 200, "backlog": 100, "inbox": 100}  # per source, so one cannot crowd out the rest
@@ -1335,8 +1489,10 @@ def judge(homes, inbox, blocks, new):
                                          "  never for this item: %s\n" % ", ".join(drop) if drop else "")
                         for i, n, drop in asked)
               + "\nCANDIDATES\n" + "".join("[%s] %s\n" % (ref, text) for ref, _, text in found if ref in used))
-    answer, err = invoke_model(prompt, model=REPEAT_MODEL, timeout=REPEAT_TIMEOUT, shape=REPEAT_SHAPE,
-                               effort=None)
+    import limits  # the one home of the judge's time left
+    started = HOOK_STARTED[0] if HOOK_STARTED else time.monotonic()
+    answer, err = invoke_model(prompt, model=REPEAT_MODEL, timeout=limits.judge_seconds_left(REPEAT_MARGIN_ROW, started),
+                               shape=REPEAT_SHAPE, effort=None, log_as=("Stop", sid))
     if err is not None or not isinstance(answer, dict) or not isinstance(answer.get("repeats"), list):
         return [], " ".join(str(err or "odd answer").split())
     hits = {}
@@ -1645,6 +1801,14 @@ def page_link_check(cwd, transcript_path, session_id, last_message=None):
 
 
 def main():
+    HOOK_STARTED[:] = [time.monotonic()]
+    try:
+        return _stop_hook()
+    finally:
+        HOOK_STARTED.clear()  # a later call in the same process (a test) counts from its own start
+
+
+def _stop_hook():
     try:
         hook = json.load(sys.stdin)
         try:  # before the inbox read, so a session with no inbox file is checked too
@@ -1673,6 +1837,16 @@ def main():
     except Exception as e:  # advisory: a crash passes, and says so on stderr
         print("feedback_guard: %s" % e, file=sys.stderr)
     return 0
+
+
+def fit_text(head, items, pointer):
+    """The systemMessage: HEAD first, then ITEMS, fitted to the systemMessage row. That row is not enforced, so nothing
+    is cut today. A broken helper must not silence the message, so it falls back to a plain join."""
+    try:
+        import hook_text
+        return hook_text.fit(head, items, "", pointer, "systemMessage")
+    except Exception:
+        return "\n".join([head] + list(items))
 
 
 def inbox_stop(hook):
@@ -1724,13 +1898,19 @@ def inbox_stop(hook):
                 notes.append(FAIL_OPEN_FORM % homes.skip_form)
             if notes:
                 out["systemMessage"] = " ".join(notes)
+        if reasons and reread_check.audit_held(hook)[0] == "held":
+            # The hold refuses the Edits and sends that would file the items, so a block here could never clear.
+            # The hold's line leads: it is the remedy. Any note the Stop already carries follows it.
+            out["systemMessage"] = fit_text(HOLD_DEFER % "; ".join(r.rstrip(".") for r in reasons),
+                                            [out["systemMessage"]] if out.get("systemMessage") else [], inbox)
+            return out
         if reasons:
             out.update(decision="block", reason="Feedback inbox (decision owner-feedback-inbox): "
+                       + ("Send each page ruling to the page writer, each repo item's message to that repo's triage"
+                          " session, and put open standing ids in the handoff. Reasons: " if found else "")
                        + "; ".join(r.rstrip(".") for r in reasons)
-                       + (". The check reads the inbox file at each Stop, so items added in any later turn count,"
-                          " and no new heading is needed. Send each page ruling to the page writer, each repo item's"
-                          " message to that repo's triage session, and put open standing ids in the handoff."
-                          if found else "."))
+                       + (". The check reads the feedback log at each Stop, so items added in any later turn count,"
+                          " and no new heading is needed." if found else "."))
         return out
     except Exception as e:  # advisory: a crash passes, and says so on stderr
         print("feedback_guard: %s" % e, file=sys.stderr)

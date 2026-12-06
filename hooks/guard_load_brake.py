@@ -12,6 +12,7 @@ import re
 import shlex
 import sys
 
+import limits
 from guard_checkout import AGENT_ID
 from guard_core import SHELL_TOOLS, WRITE_TOOLS, is_cloud, strip_heredoc_bodies
 from guard_handoff import AUDIT_SPAWN_PASSED
@@ -22,7 +23,8 @@ from shared_names import LANE_TAG
 
 # THE MACHINE-LOAD BRAKE (decision machine-load-brake). A start call (a call that starts a lane or an agent) reads the machine's load once. Memory in
 # use is a share of this machine's memory; disk free on the home drive is in GB (2**30 bytes) against the drive's
-# size. Busy (memory over 85%, or disk free under the smaller of 10% of the disk and 15 GB) refuses a Workflow and an
+# size. Busy (memory over 85%, or disk free under the smaller of 10% of the disk and 15 GB, or the CPU over its limit
+# on a platform that has a CPU row: judge_cpu below) refuses a Workflow and an
 # explicit background Agent or Task call. An Agent or Task call passes at busy only when it leaves
 # run_in_background out or sets it false. (In the desktop harness a left-out call still runs in the background
 # and the field is not offered, so busy does not slow an Agent call there.) Full (memory over 95%, disk free
@@ -54,6 +56,61 @@ LOAD_LINT_CITE = "(decision machine-load-brake, a full machine starts no lint)"
 LOAD_LINT_REASON = "the machine is full (%s). No lint starts until the load drops. Wait, then retry. " + LOAD_LINT_CITE
 LOAD_LINT_DISK_REASON = ("the disk is full (%s). No lint starts until space is freed. Free it with " + LOAD_SWEEP
                          + " (preview first, then add --confirm), then retry. " + LOAD_LINT_CITE)
+
+
+# THE CPU READ (owner B1 a, 18:02 CST Dec 3 2026, scoped to darwin at 18:03 CST; decision machine-load-brake). The one home of the
+# CPU limit and of what each caller does when the CPU is over it. The limit is the row `load-per-cpu-<platform>` of
+# hooks/limits.json; a platform with no row judges no CPU. The reading is the 5-minute load average per CPU (the
+# 1-minute value is a burst, not a load). Over is at or above the limit. A caller names itself, and the table holds its
+# word for an over CPU: the callers act on that word and keep no copy of the limit.
+CPU_LIMIT_BASE = "load-per-cpu"
+CPU_ACTIONS = {"agent": "refuse", "lint": "wait", "combine": "merge alone", "compile-queue": "wait", "sim-lease": "wait",
+               "session-start": "none"}
+CPU_NO_ACTION = "none"
+
+
+def read_load_per_cpu():
+    """The 5-minute load average per CPU, or None where it cannot be read (Windows has no load average)."""
+    try:
+        return os.getloadavg()[1] / (os.cpu_count() or 1)
+    except (AttributeError, OSError):
+        return None
+
+
+def cpu_limit(platform=None):
+    """The load per CPU at which the CPU is over, for `platform` (this machine's sys.platform when none is given), or None
+    when that platform has no row."""
+    return limits.platform_limit(CPU_LIMIT_BASE, platform or sys.platform)
+
+
+def _judge(per_cpu, limit, caller) -> dict:
+    if limit is None or isinstance(per_cpu, bool) or not isinstance(per_cpu, (int, float)) or per_cpu < limit:
+        return {"cpu": "ok", "action": CPU_NO_ACTION}
+    return {"cpu": "over", "action": CPU_ACTIONS.get(caller, CPU_NO_ACTION)}
+
+
+def judge_cpu(per_cpu, caller, platform=None) -> dict:
+    """{"cpu": "over" or "ok", "action": the caller's word} for a load per CPU a caller already holds, judged by the row of
+    `platform` (this machine's when none is given). "action" is CPU_NO_ACTION unless the CPU is over. A load that is unread
+    (None), a platform with no row and a limits file that cannot be read all judge "ok"."""
+    try:
+        limit = cpu_limit(platform)
+    except Exception:
+        limit = None
+    return _judge(per_cpu, limit, caller)
+
+
+def judge_reading(reading, caller) -> dict:
+    """judge_cpu for a read_load() reading. The reading carries the limit it was read under (`cpu_limit`), so the judge
+    needs no platform of its own. A reading with no CPU keys judges "ok"."""
+    if not isinstance(reading, dict):
+        return _judge(None, None, caller)
+    return _judge(reading.get("load_per_cpu"), _load_value(reading, "cpu_limit"), caller)
+
+
+def load_verdict(caller) -> dict:
+    """The one reading judged for a caller: {"cpu", "action"} (judge_reading). Reads the load once, as read_load does."""
+    return judge_reading(read_load(), caller)
 
 
 def _read_memory():
@@ -106,10 +163,17 @@ def _read_disk(path=None):
 
 
 def read_load() -> dict:
-    """The readings: memory_pct (percent in use, clamped to 0-100) and disk_free_gb
-    and disk_total_gb (GB, not clamped). No child process and no file. A reading that fails or cannot be read
-    is None, and one failure hides no other."""
+    """The readings: memory_pct (percent in use, clamped to 0-100), disk_free_gb
+    and disk_total_gb (GB, not clamped), load_per_cpu (the 5-minute load average per CPU, not clamped) and cpu_limit (the
+    limit it is judged by). No child
+    process and no file. A reading that fails or cannot be read is None, and one failure hides no other. The load is read
+    only on a platform that has a CPU row, so the reading itself says whether a CPU is judged."""
     out = {}
+    try:
+        out["cpu_limit"] = cpu_limit()
+        out["load_per_cpu"] = read_load_per_cpu() if out["cpu_limit"] is not None else None
+    except Exception:
+        out["cpu_limit"] = out["load_per_cpu"] = None
     for key, read in (("memory_pct", _read_memory),):
         try:
             value = read()
@@ -200,7 +264,10 @@ def load_hit(tool: str, tool_input) -> tuple:
     if tool == SESSION_TOOL or (tool in SPAWN_TOOLS and (
             "run_in_background" not in tool_input or tool_input["run_in_background"] is False)):
         return "", ""
+    per_cpu, cpu_limit_now = _load_value(reading, "load_per_cpu"), _load_value(reading, "cpu_limit")
+    cpu_over = judge_reading(reading, "agent")["cpu"] == "over"
     busy = [t for t in (memory is not None and memory > LOAD_BUSY_MEMORY and "memory %.1f%% in use" % memory,
+                        cpu_over and "CPU load %.1f per CPU over 5 minutes, limit %.1f" % (per_cpu, cpu_limit_now),
                         disk_under(LOAD_BUSY_DISK_SHARE, LOAD_BUSY_DISK_GB) and disk_text) if t]
     if busy:
         # The remedy matches the reading: load drops by waiting, disk space comes back only when it is freed.

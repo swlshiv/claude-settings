@@ -53,15 +53,16 @@ except ImportError:  # a hook never dies for a missing helper (it lands a moment
 
 READER_PARTS = ("mods", "session-board", "hooks", "receiver-state.mjs")
 OK_SHAPE = {"ok": (True, False)}
-# THE TIME BUDGET. The board read (READER_TIMEOUT, plus up to 5 s for kill_tree) then the busy call
-# (MODEL_TIMEOUT) run beside the wording call (WORDING_TIMEOUT, joined 5 s later at most), so the
-# longest path is 12 + 5 + 25 = 42 s, plus RULINGS_TIMEOUT = 5 s for the past-ruling read before them (one
-# shared deadline) = 47 s plus start-up. The settings.json PreToolUse entry for this hook
-# carries "timeout": 50.
+# THE TIME BUDGET. One deadline for the whole hook: the settings.json PreToolUse entry's "timeout", the
+# command-hook-timeout row, less limits row BUSY_MARGIN_ROW, counted from the start of main(). The board read
+# (READER_TIMEOUT, plus up to 5 s for kill_tree) then the busy call run beside the wording call. The busy call waits
+# the deadline's time left; the wording call is given a limit limits row WORDING_MARGIN_ROW shorter, and the join waits
+# until the deadline. The wording check can hold a refusal while the busy call runs, so a cut at the app's limit would
+# lose that refusal: every call ends, and the refusal prints, before it.
 READER_TIMEOUT = 12
-MODEL_TIMEOUT = 25
 RULINGS_TIMEOUT = 5  # one deadline for the whole past-ruling read (ref list, then one grep of about 150 small files)
-WORDING_TIMEOUT = 30  # a prompt hook's default timeout
+BUSY_MARGIN_ROW = "judge-margin-send-busy"
+WORDING_MARGIN_ROW = "judge-margin-send-wording"
 WORDING_MODEL = "claude-sonnet-5-5"  # at the model's default effort (docs/decisions/agent-model-cap.md)
 RULE = "parallelism-no-mid-task-talk"
 # The cite names the record, not the rule: the deny prefix already carries the rule id once.
@@ -297,8 +298,9 @@ def past_ruling_hit(payload, message):
     return None
 
 
-def refuse(payload, to, reason, rule=RULE):
-    """Refuse through guard_core.refuse(), which lets an owner override lift it. refuse() exits."""
+def refuse(payload, to, reason, rule=RULE, verdict=None):
+    """Refuse through guard_core.refuse(), which lets an owner override lift it. refuse() exits. A refusal a model gave
+    passes its `verdict`, whose durations open the line's matched field (decision_watch.with_durations)."""
     reason = reason.strip()
     if reason.startswith(rule):
         reason = reason[len(rule):].lstrip(" :-")
@@ -308,9 +310,13 @@ def refuse(payload, to, reason, rule=RULE):
     try:
         import guard_core
         guard_core.set_log_session(payload.get("session_id"))
-        guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"))
+        guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"), hook="sendmessage_state.py")
         guard_core.set_override_veto(lambda: False)  # a SendMessage holds no act that no override lifts
-        guard_core.refuse("SendMessage", "deny", rule, text, to)
+        matched = to
+        if verdict:  # a refusal made before any model call imports nothing more, so an import error cannot cost it its override check or log line
+            from decision_watch import with_durations
+            matched = with_durations(verdict, to)
+        guard_core.refuse("SendMessage", "deny", rule, text, matched)
     except Exception:  # no guard_core: no override can be read, so the refusal stands
         pass
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
@@ -320,6 +326,7 @@ def refuse(payload, to, reason, rule=RULE):
 
 
 def main():
+    started = time.monotonic()
     try:
         payload = json.load(sys.stdin)
         tool_input = payload.get("tool_input") or {}
@@ -337,18 +344,35 @@ def main():
         return refuse(payload, to if isinstance(to, str) else "",
                       "decision %s is superseded by ruling %s. Re-check the later ruling before you settle this; "
                       "an owner override lifts this refusal." % (slug, rid), PAST_RULE)
+    try:
+        import limits  # the one home of the judge's time left
+        wording_margin = limits.limit(WORDING_MARGIN_ROW)
+        if limits.hook_budget(BUSY_MARGIN_ROW) is None:
+            raise ValueError("the row %s or the command-hook-timeout row cannot be read" % BUSY_MARGIN_ROW)
+    except Exception as exc:  # no limits, no deadline the judges can answer by: the send is held, never passed unjudged
+        print("sendmessage state judge cannot read its limits: %s" % " ".join(("%s: %s" % (type(exc).__name__, exc)).split()),
+              file=sys.stderr)
+        return refuse(payload, to if isinstance(to, str) else "",
+                      "the judges' time limits (hooks/limits.json) could not be read, so this message cannot be judged. "
+                      "Fix the limits file, then send it again; an owner override lifts this refusal.")
+    log_as = ("SendMessage", payload.get("session_id"))
+
+    def left():  # seconds to the deadline: the row less the busy margin, from the start of main()
+        return limits.judge_seconds_left(BUSY_MARGIN_ROW, started, time.monotonic)
+
     answers = {}
     wording = threading.Thread(target=ask, daemon=True, args=(answers, "wording", build_wording_prompt(tool_input, message)),
-                               kwargs={"model": WORDING_MODEL, "timeout": WORDING_TIMEOUT, "effort": None})
+                               kwargs={"model": WORDING_MODEL, "effort": None, "log_as": log_as,
+                                       "timeout": max(0.0, left() - wording_margin)})
     wording.start()
     try:
         if plain and receiver_state(to) == "busy":
-            ask(answers, "busy", build_prompt(to, message), timeout=MODEL_TIMEOUT)
+            ask(answers, "busy", build_prompt(to, message), timeout=left(), log_as=log_as)
     except Exception as exc:
         answers["busy"] = (None, "%s: %s" % (type(exc).__name__, exc))
-    wording.join(WORDING_TIMEOUT + 5)
+    wording.join(left())
     answers.setdefault("wording", (None, "the wording call did not return"))
-    reasons = []
+    reasons, judged = [], []
     for key, label in (("wording", "sendmessage wording judge"), ("busy", "sendmessage state judge")):
         if key not in answers:
             continue
@@ -358,8 +382,10 @@ def main():
         elif verdict.get("ok") is False:
             reason = verdict.get("reason")
             reasons.append(reason if isinstance(reason, str) else "")
+            judged.append(verdict)
     if reasons:
-        return refuse(payload, to if isinstance(to, str) else "", next((r for r in reasons if r.strip()), ""))
+        pick = next((i for i, r in enumerate(reasons) if r.strip()), 0)  # the verdict that gave the reason the refusal prints
+        return refuse(payload, to if isinstance(to, str) else "", reasons[pick], verdict=judged[pick])
     return 0
 
 

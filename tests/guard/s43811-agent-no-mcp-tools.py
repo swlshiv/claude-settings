@@ -44,10 +44,28 @@ add("agent-no-mcp-tools: an agent's MCP refusal cites decision agent-no-remote-t
     raw=mcp_call(UNLISTED_MCP_CALLS[0][0], UNLISTED_MCP_CALLS[0][1], AGENT_ID_VALUE, "general-purpose"),
     rule=AGENT_NO_MCP, carries=HOME_CITE, lacks=OLD_CITE)
 
+# The refusal says what the spawner does next: it reads the source itself with its own tools, writes what the agent needs to a
+# file, and passes that file's path in the brief. "file" alone is already on main ("shell and file tools"), so the case asserts
+# "to a file", which only the new next step adds.
+MCP_NEXT_STEP = ("reads the source", "to a file")
+add("agent-no-mcp-tools: a refused MCP call from a general-purpose agent tells the spawner to read the source and write the file",
+    "deny", raw=mcp_call(UNLISTED_MCP_CALLS[0][0], UNLISTED_MCP_CALLS[0][1], AGENT_ID_VALUE, "general-purpose"),
+    rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES + MCP_NEXT_STEP)
+
 # An agent's call to an MCP tool the allow list covers passes, from either agent shape.
 for _shape, _id, _type in AGENT_SHAPES:
     add("agent-no-mcp-tools: %s from %s is allowed, the allow list covers it" % (LISTED_MCP_CALL[0], _shape), "allow",
         raw=mcp_call(LISTED_MCP_CALL[0], LISTED_MCP_CALL[1], _id, _type))
+
+# The Microsoft 365 connector's read tools are on the allow list and its delete tool is not. The case runs the repo's own guard,
+# which reads the repo's settings.json (mcp_allow_entries), so it holds no copy of the list.
+M365_SERVER = "mcp__8e242131-516f-4278-a2bc-5b984a015917"
+add("agent-no-mcp-tools: %s from a general-purpose agent is allowed, the allow list covers it" % (M365_SERVER + "__get_me"),
+    "allow", raw=mcp_call(M365_SERVER + "__get_me", {}, AGENT_ID_VALUE, "general-purpose"))
+add("agent-no-mcp-tools: %s from a general-purpose agent is refused, the allow list does not cover it"
+    % (M365_SERVER + "__sharepoint_delete_item"), "deny",
+    raw=mcp_call(M365_SERVER + "__sharepoint_delete_item", {}, AGENT_ID_VALUE, "general-purpose"),
+    rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES)
 
 # A remote-server tool that the allow list names is still refused by agent-no-remote-tools, which judges it before this rule.
 add("agent-no-mcp-tools: send_message from a general-purpose agent is still refused by agent-no-remote-tools", "deny",
@@ -112,14 +130,20 @@ COST_ROOT = os.path.join(ROOT, "agent-mcp-cost")
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
 PROBE_ENV_DROPS = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_REMOTE", "CLAUDE_PROJECT_DIR",
                    "CS_SESSION_ROLE", "CLAUDE_SCRATCHPAD_BASE")
-# The probe body, run with -c. It records (mode, flags, path) of every open event until the guard returns, then writes
-# the list to PROBE_OUT. Its own write happens after the hook is switched off, so it is not counted.
+# The probe body, run with -c. It records each event named by PROBE_EVENT until the guard returns, then writes the list to
+# PROBE_OUT: (mode, flags, path) for an open, [argv] for a subprocess.Popen start. Its own write happens after the hook is
+# switched off, so it is not counted.
 AUDIT_PROBE = (
     "import json, os, runpy, sys\n"
     "events, done = [], []\n"
+    "want = os.environ.get('PROBE_EVENT', 'open')\n"
     "def hook(event, args):\n"
-    "    if event == 'open' and not done and args and isinstance(args[0], str):\n"
+    "    if event != want or done or not args:\n"
+    "        return\n"
+    "    if event == 'open' and isinstance(args[0], str):\n"
     "        events.append([args[1] if len(args) > 1 else None, args[2] if len(args) > 2 else None, args[0]])\n"
+    "    elif event == 'subprocess.Popen':\n"
+    "        events.append([args[1]])\n"
     "sys.addaudithook(hook)\n"
     "try:\n"
     "    sys.argv = [os.environ['PROBE_GUARD']]\n"
@@ -139,10 +163,11 @@ def is_write_open(event):
     return isinstance(flags, int) and bool(flags & WRITE_FLAGS)
 
 
-def probe_run(label, guard, payload):
-    """Run one payload through `guard` under the audit probe, with a fresh config folder. Returns (stdout, opens, log_lines),
-    where opens is every recorded open and log_lines is what the run left in that folder's guard.log. None when the probe
-    did not finish, so a check reads that as a failure rather than as no opens."""
+def probe_run(label, guard, payload, event="open"):
+    """Run one payload through `guard` under the audit probe, with a fresh config folder. `event` is the audit event the probe
+    records: "open" (the default) or "subprocess.Popen". Returns (stdout, opens, log_lines), where opens is every recorded
+    event and log_lines is what the run left in that folder's guard.log. None when the probe did not finish, so a check
+    reads that as a failure rather than as no events."""
     folder = os.path.join(COST_ROOT, label)
     shutil.rmtree(folder, ignore_errors=True)
     cfg = os.path.join(folder, "cfg")
@@ -152,7 +177,7 @@ def probe_run(label, guard, payload):
     for name in PROBE_ENV_DROPS:
         env.pop(name, None)
     env.update({"CLAUDE_CONFIG_DIR": cfg, "CLAUDE_GUARD_ROOT_PID": str(os.getpid()), "PYTHONDONTWRITEBYTECODE": "1",
-                "PROBE_GUARD": guard, "PROBE_OUT": out_path})
+                "PROBE_GUARD": guard, "PROBE_OUT": out_path, "PROBE_EVENT": event})
     try:
         done = subprocess.run([sys.executable, "-c", AUDIT_PROBE], input=payload, capture_output=True, text=True,
                               env=env, cwd=folder, timeout=120)

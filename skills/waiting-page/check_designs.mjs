@@ -13,7 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 
-const CAP_MS = 20_000; // under the 60 s timeout of the guard hook that runs this
+const CAP_MS = 20_000; // well under the guard hook's timeout (row command-hook-timeout in hooks/limits.json)
 const ORIGIN = "http://waiting.test/";
 const WIDTH = 390; // a phone: the width where a wide design scales to a strip
 // The floor reads only a picture the page scaled below this. Incident strips sat near 0.1; a good full-width focus sits near 0.75.

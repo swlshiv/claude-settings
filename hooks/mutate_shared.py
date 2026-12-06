@@ -94,6 +94,13 @@ def module_files(folder: str):
                   if name.endswith(".py") and not name.startswith(("test_", "mutate_", "prove_")))
 
 
+def data_files(folder: str):
+    """Every JSON file directly in `folder`: the data a hook reads beside itself, such as limits.json (read by
+    limits.py), route_rows.json and ci_wait_cap.json. A copy takes this listing with its modules, so a new data file
+    cannot be missing from the copy and fail a read only in the mutation shards."""
+    return sorted(os.path.join(folder, name) for name in os.listdir(folder) if name.endswith(".json"))
+
+
 class MutantFileError(Exception):
     """A file in the mutant folder that cannot supply rows. Its message names the file, so a run that would drop rows ends."""
 
@@ -143,11 +150,16 @@ def assemble_mutations(table, folder: str):
 
 
 def guard_tree(dest: str) -> None:
-    """Copy every module in HOOKS_DIR (module_files) into `dest`, so a copied guard.py finds its
-    siblings beside it, never the real ones, and a module they import cannot be left out."""
+    """Copy every module in HOOKS_DIR (module_files) and every data file beside them (data_files) into `dest`, so a
+    copied guard.py finds its siblings beside it, never the real ones, and a module they import or a file they read
+    cannot be left out."""
     os.makedirs(dest, exist_ok=True)
-    for path in module_files(HOOKS_DIR):
+    for path in module_files(HOOKS_DIR) + data_files(HOOKS_DIR):
         shutil.copy(path, dest)
+    # precompact_handoff reads its section names from this file; a copy without it makes no stand reads.
+    prompt = os.path.join(HOOKS_DIR, "precompact_handoff_prompt.md")
+    if os.path.isfile(prompt):
+        shutil.copy(prompt, dest)
 
 
 def find_anchor(folder: str, old: str, files=None):
@@ -183,6 +195,14 @@ def apply_mutant(tree: str, old: str, new: str, files=None) -> str:
     return path
 
 
+# The longest base of a name on each platform. On Windows a guard mutant's root is `<run folder>\<stem>_<name>\<tracked
+# path>`, and Windows refuses a path past 259 characters without LongPathsEnabled. With the 60-character base that root
+# runs to 275 characters here (a 100-character run folder, the sim_lease stem, the 94-character skills file). At 24 it
+# runs to 239. Posix has no such limit, so its names keep the 60-character base.
+WINDOWS_BASE = 24
+POSIX_BASE = 60
+
+
 def safe_name(label: str) -> str:
     """Turn a mutation label into a filesystem stem that stays unique, even case-insensitively.
 
@@ -193,8 +213,13 @@ def safe_name(label: str) -> str:
     racing to write it. The digest covers the exact label text. It does not depend on letter
     case, and it does not depend on where the mutation sits in a MUTATIONS list. Two different
     labels collide here only if their digests also collide.
+
+    The base is cut to WINDOWS_BASE characters on Windows, not POSIX_BASE, because the name is a folder in a
+    guard mutant's path, and Windows refuses a path past 259 characters (see WINDOWS_BASE). The digest is the
+    same on every platform, so the names stay unique at either length.
     """
-    base = "".join(ch if ch.isalnum() else "_" for ch in label)[:60]
+    base_len = WINDOWS_BASE if os.name == "nt" else POSIX_BASE
+    base = "".join(ch if ch.isalnum() else "_" for ch in label)[:base_len]
     digest = hashlib.sha1(label.encode("utf-8")).hexdigest()[:8]
     return "%s_%s" % (base, digest)
 
@@ -290,6 +315,13 @@ def control_verdict(code, red, seen=(), ran=None):
 def names_required(red, required: str) -> bool:
     """True when a FAIL line names the mutation's required case, or a distinctive fragment of its name."""
     return any(required in line for line in red)
+
+
+def case_lines(lines):
+    """The case lines of one suite's stdout: those that start PASS, FAIL or `ok ` (test_call_judge.py's pass). Every suite
+    here prints its case lines with one of the three; a SKIP line is no case the run counts. The runner's `ran` list and the
+    names check (.github/scripts/mutation-names.py) both read it from here."""
+    return [line for line in lines if line.startswith(("PASS", "FAIL", "ok "))]
 
 
 def clean_verdict(code, red, required: str) -> bool:
@@ -1279,6 +1311,15 @@ def _make_checkout(repo: str, sha: str, dest: str, skip, overrides: dict, deps, 
     _link_deps(dest, deps, profile)
 
 
+def _same_path(found: str, target: str) -> bool:
+    """True when `found`, a link's read-back, names `target`. Windows reads an absolute link back with the extended-length
+    prefix, which the link was not made with, and a Windows name folds case and separators. So the prefix goes first on
+    Windows, then both sides are normcased. On POSIX the prefix never occurs and normcase does nothing."""
+    if os.name == "nt" and found.startswith("\\\\?\\"):
+        found = found[4:]
+    return os.path.normcase(found) == os.path.normcase(target)
+
+
 def _link_deps(dest: str, deps, profile: dict) -> None:
     """Link the install folder `deps` into checkout `dest` beside the profile's lockfile, as `link`. Nothing to link for no
     folder or no `link`. A link already there to the same target stays: two parts with one lockfile and one install share one
@@ -1288,7 +1329,7 @@ def _link_deps(dest: str, deps, profile: dict) -> None:
         link = os.path.join(dest, os.path.dirname(profile.get("lockfile", "package-lock.json")), link_name)
         target = os.path.join(deps, link_name)
         if os.path.lexists(link):
-            if os.path.islink(link) and os.readlink(link) == target:
+            if os.path.islink(link) and _same_path(os.readlink(link), target):
                 return
             raise OSError("%s exists and is not a link to %s" % (link, target))
         os.makedirs(os.path.dirname(link), exist_ok=True)

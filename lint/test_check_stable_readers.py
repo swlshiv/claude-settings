@@ -3,7 +3,7 @@
 
 The PR-only step "Stable readers accept this tree" runs the stable copy's readers against the PR head's tree. Each case builds
 two throwaway git trees in its own folder under this run's temp root (decision test-temp-standard): a stable tree and a head
-tree. Both hold this checkout's merge/, lint/ and hooks/, copied at run time and never committed here, plus a fixture config,
+tree. Both hold this checkout's git-tracked merge/, lint/, hooks/ and actions/ files, copied at run time and never committed here, plus a fixture config,
 workflow and, where a case needs it, a records page. A case that needs an older reader patches its stable copy at one named
 anchor; the patch asserts the anchor occurs once, so a changed anchor fails the fixture, not the case.
 
@@ -12,7 +12,7 @@ pins exit 1 exactly, so a script that is missing (exit 2) fails the case and nev
 "control" method is a green check on the same fixture: it shows the fixture reaches the reader the step calls.
 No case reads the network, the real config, or the clock.
 """
-import atexit, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, unittest
+import atexit, fnmatch, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -29,7 +29,8 @@ os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, GI
                   GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
 
 CODE_DIRS = ("merge", "lint", "hooks", "actions")  # merge/ reads actions/ too (ci-alarm's events file), one level up
-SKIP_NAMES = shutil.ignore_patterns("__pycache__", "test_*.py", "*.pyc")
+SKIP_PATTERNS = ("__pycache__", "test_*.py", "*.pyc")
+SKIP_NAMES = shutil.ignore_patterns(*SKIP_PATTERNS)
 # A records page needs a layout that lists the decisions folder (as the debt fixture's rolled-out repo does) and one record to list.
 RECORDS_FIXTURE = {
     ".claude/layout-extras.json": '{"kinds": {}, "rolled-out": true}\n',
@@ -76,11 +77,37 @@ def commit_all(root, message):
     git(root, "commit", "-q", "-m", message)
 
 
+def tracked_code(d):
+    """The paths git tracks under code dir `d`, in git's forward slashes. A git-ignored file is never among them."""
+    r = subprocess.run(["git", "-C", REPO, "ls-files", "-z", "--", d], capture_output=True)
+    assert r.returncode == 0, r.stderr
+    return [p for p in r.stdout.decode("utf-8").split("\0") if p]
+
+
+def copy_code(root):
+    """Copy this checkout's code under CODE_DIRS into `root`: its git-tracked files, so a git-ignored local file (a node_modules
+    whose paths pass MAX_PATH) stays out, as it does in CI's checkout. A copy with no .git (bin/red-run's export of a commit)
+    holds tracked files only already, so it is copied whole."""
+    if not os.path.exists(os.path.join(REPO, ".git")):
+        for d in CODE_DIRS:
+            shutil.copytree(os.path.join(REPO, d), os.path.join(root, d), ignore=SKIP_NAMES)
+        return
+    for d in CODE_DIRS:
+        for rel in tracked_code(d):
+            parts = rel.split("/")
+            if any(fnmatch.fnmatch(part, pat) for part in parts for pat in SKIP_PATTERNS):
+                continue
+            src = os.path.join(REPO, *parts)
+            if os.path.isfile(src):  # tracked but deleted from this checkout: nothing to copy
+                dst = os.path.join(root, *parts)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copy2(src, dst)
+
+
 def build_tree(root, config=None, patches=(), records=False):
     """A fixture tree at `root`: this checkout's code (each patch applied once at its anchor), the config and the workflow, committed.
     `records=True` adds the layout and one record, so the generator writes a records page."""
-    for d in CODE_DIRS:
-        shutil.copytree(os.path.join(REPO, d), os.path.join(root, d), ignore=SKIP_NAMES)
+    copy_code(root)
     for rel, old, new in patches:
         path = os.path.join(root, rel)
         with open(path, encoding="utf-8") as f:

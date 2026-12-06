@@ -1,0 +1,1 @@
+- widening-rests-on-plan-a2-10: The widening of lane-brief-from-step rests on plan A2.10 (ledger agent-brief-templates-plan), which is not on main and carries no owner words. Seen: 2026-12-05 x1

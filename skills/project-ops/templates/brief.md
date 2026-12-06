@@ -15,7 +15,7 @@ Run `git fetch origin +refs/heads/roadmap:refs/remotes/origin/roadmap` before an
 
 Why: {{why}}
 Source: {{source}}
-Prior work: <#N|branch|none found>
+Prior work: <#N (state)|branch|none found for words>
 Fences: <coordinator names what not to change, by intent, with each exception>
 For test or merge changes, read decisions `test-practices` and `merge-practices`.
 
@@ -29,8 +29,8 @@ For test or merge changes, read decisions `test-practices` and `merge-practices`
 
 ## Failure classes
 
-Sort each failing test into class a, b, c or d (rule `outcomes-tests-are-statements`). Class d covers only a ruling quoted above.
-The test-author writes new cases red first.
+Sort each failing test into class a-d (rule `outcomes-tests-are-statements`). Class d covers only a ruling quoted above.
+Extend before add, red first (test-practices P12).
 Round 1 follows the store's round-1 review ruling. Round 3 is not automatic; that ruling says when.
 
 ## Done-check
@@ -45,7 +45,7 @@ A coordinator-started lane hands in a draft PR to the batch runner. Only in clau
 
 ## Report cap
 
-Time: `~/.claude/bin/now-central`. Cap {{cap}} lines: Done, Deviations, Input Needed, Next, "Port to other repos: yes or no, and why". Send questions to triage, and the green head and branch to the coordinator.
+Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next, "Port to other repos: yes or no, and why". Send questions to triage, and the green head and branch to the coordinator.
 
 End archive-ready (operating model, Lane bullet).
 

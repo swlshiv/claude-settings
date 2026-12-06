@@ -1,0 +1,1 @@
+- wording-commit-no-assert-change: A wording commit in PR 4135 came from a test-author and changed no assertion. Process finding. Seen: 2026-12-01 x1

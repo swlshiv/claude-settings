@@ -48,6 +48,7 @@ class Fixture(unittest.TestCase):
         self.put("CLAUDE.md", CLAUDE_MD)
         self.put("docs/handoff.md", "# Handoff\n")
         self.put("GLOSSARY.md", HEAD + ROWS)
+        self.symlinks_made = False
 
     def put(self, rel, text="x\n"):
         path = os.path.join(self.tree, *rel.split("/"))
@@ -66,9 +67,21 @@ class Fixture(unittest.TestCase):
     def git(self, *args):
         return subprocess.run(["git", *args], cwd=self.tree, check=True, capture_output=True, encoding="utf-8").stdout
 
+    def make_symlink(self, target, rel):
+        """A symlink at rel. git on Windows defaults core.symlinks to false, which stores it as a plain file, so the repo turns it on."""
+        try:
+            os.symlink(target, os.path.join(self.tree, *rel.split("/")))
+        except (OSError, NotImplementedError):
+            self.skipTest("the file system refuses symlinks")
+        self.symlinks_made = True
+        if os.path.isdir(os.path.join(self.tree, ".git")):
+            self.git("config", "core.symlinks", "true")
+
     def base_repo(self):
         """Commit the tree as origin/main, then return; later puts are the change."""
         self.git("init", "-q")
+        if self.symlinks_made:
+            self.git("config", "core.symlinks", "true")
         self.git("-c", "user.email=t@t", "-c", "user.name=t", "add", "-A")
         self.git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "base")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
@@ -711,6 +724,7 @@ class KeptNameTests(Fixture):
         rows_ = {term: list(names) for term, _homes, names in load_check().rows(text)}
         self.assertIn("review record", rows_.get("review log", []), "scope: the review log row lacks 'review record'")
         self.put("GLOSSARY.md", text)
+        return text
 
     def problems_of(self, out, rel):
         """The problems the check gives for one changed file, without the prefix. The temp tree holds no homes of
@@ -744,6 +758,18 @@ class KeptNameTests(Fixture):
             "a = P.parse_args()\nif a.review_record:\n    pass\n")
         self.assertEqual(self.problems_of(out, "merge/merge_probe.py"), [],
                          "the kept flag's attribute a.review_record was flagged")
+
+    def test_a_stamp_call_in_an_mjs_file_passes_by_the_real_glossary(self):
+        """The Verified line row keeps `stamp` as the name of the tool in actions/stamp, so a stamp call in an .mjs
+        file passes. A kept name unflags nothing else: `gate` in the same file still refuses."""
+        kept = "`stamp` stays as the name of the tool in actions/stamp"
+        text = self.real_glossary()
+        row = next(line for line in text.splitlines() if line.startswith("| Verified line |"))
+        self.assertIn(kept, row, "scope: the Verified line row does not keep `stamp` as the tool's name")
+        _code, out = self.change("actions/probe_call.mjs", "stamp(root, config);\nconst g = 'gate';\n")
+        found = self.problems_of(out, "actions/probe_call.mjs")
+        self.assertTrue(found, out)
+        self.assertTrue(all(p.startswith("actions/probe_call.mjs:2:") for p in found), found)
 
     def test_a_kept_flag_read_as_an_attribute_of_any_object_passes(self):
         code, out = self.change(
@@ -1032,10 +1058,7 @@ class UncommittedTests(Fixture):
         self.assertNotIn("UNKNOWN", out)
 
     def test_tracked_symlink_replaced_by_a_file_with_an_avoided_slug_fails(self):
-        try:
-            os.symlink("handoff.md", os.path.join(self.tree, "docs", "link.md"))
-        except (OSError, NotImplementedError):
-            self.skipTest("the file system refuses symlinks")
+        self.make_symlink("handoff.md", "docs/link.md")
         self.base_repo()
         os.remove(os.path.join(self.tree, "docs", "link.md"))
         self.put("docs/link.md", "Fix in `block-the-act-early`.\n")
@@ -1111,10 +1134,7 @@ class UncommittedTests(Fixture):
         self.assertLessEqual(starts, 4, "the check started %d git processes with no arguments; the budget is 4" % starts)
 
     def test_clean_symlink_to_file_type_change_is_read_without_unknown_in_ci(self):
-        try:
-            os.symlink("handoff.md", os.path.join(self.tree, "docs", "link.md"))
-        except (OSError, NotImplementedError):
-            self.skipTest("the file system refuses symlinks")
+        self.make_symlink("handoff.md", "docs/link.md")
         self.base_repo()
         os.remove(os.path.join(self.tree, "docs", "link.md"))
         self.put("docs/link.md", "Fine.\n")
@@ -1127,10 +1147,7 @@ class UncommittedTests(Fixture):
         self.put("docs/plain.md", "Fine.\n")
         self.base_repo()
         os.remove(os.path.join(self.tree, "docs", "plain.md"))
-        try:
-            os.symlink("handoff.md", os.path.join(self.tree, "docs", "plain.md"))
-        except (OSError, NotImplementedError):
-            self.skipTest("the file system refuses symlinks")
+        self.make_symlink("handoff.md", "docs/plain.md")
         self.assertState(" T docs/plain.md")
         code, out = self.run_check(ci=True)
         self.assertNotIn("UNKNOWN", out, "a clean file-to-symlink type change printed UNKNOWN\n" + out)

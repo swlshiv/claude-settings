@@ -1,0 +1,1 @@
+- js-hit-comment-writes: hooks/guard_frozen.py _js_hit reads the raw node -e body, comments included. So a path named only in a comment is refused as a protected-path write. Over-refusal only. On main; no PR head. Seen: 2026-12-03 x1

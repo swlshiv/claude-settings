@@ -274,6 +274,8 @@ FIXTURE_NAMES = {
     "CLAUDE.md": "a fixture file written into a temp config or repo",
     "README.md": "a fixture repo file and a command string",
     "docs/records.md": "a fixture records page written into temp repos",
+    ".gitignore": "a fixture .gitignore written into temp lanes, read as the command repo's copy (hooks/guard_merge.py:1176)",
+    "docs/catalog.md": "a name inside a fixture's .gitignore text (tests/guard/s16689-records-page.py:130)",
     "docs/decisions/premise-format.md": "a record name inside a fixture's text",
     ".github/dependabot.yml": "a fixture file written into a temp repo",
     ".github/workflows/checks.yml": "a fixture file written into a temp repo; ci-scope.sh's own rule turns on for the real file",

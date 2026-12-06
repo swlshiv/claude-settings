@@ -6,7 +6,7 @@ Rule: brief-checks-answered-claims-match-page (decision answered-claims-match-pa
 answered_claim_hit(tool, tool_input, cwd) before a send_message, a SendMessage or a create_session. It returns
 (matched, reason) for a refusal and None for everything else. Standard library only.
 
-Judged text: `message` of the claude-code-remote send_message and of SendMessage, `prompt` of create_session.
+Judged text: `message` of the claude-code-remote and ccd_session_mgmt send_message tools and of SendMessage, `prompt` of create_session.
 
 A claim is one sentence that holds an item reference (`item <n>`, `items <n> and <m>`, `item #<n>`, `page:<n>`),
 the whole word answered, approved or ruled, and no negator before that word in its clause (lint/report_guard.py
@@ -40,6 +40,7 @@ from shared_names import REMOTE_SERVER  # noqa: E402  the one home of the remote
 
 RULE = "brief-checks-answered-claims-match-page"
 TEXT_FIELDS = {"SendMessage": "message", REMOTE_SERVER + "__send_message": "message",
+               "mcp__ccd_session_mgmt__send_message": "message",
                REMOTE_SERVER + "__create_session": "prompt"}
 GIT_DEADLINE = 5  # seconds for the whole page read: the ref list, then the one grep
 CLAIM_WORD = re.compile(r"(?<![\w-])(?:answered|approved|ruled)(?![\w-])", re.I)

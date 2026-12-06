@@ -51,6 +51,21 @@ def names_env_file(name: str) -> bool:
     """
     return name.startswith(ENV_PREFIX) and name != ENV_ALLOWED
 
+
+# A secret file by name, outside the `.env` family: a private key, a certificate bundle, a cloud credentials file.
+SECRET_FILE_PATTERNS = (
+    "id_rsa*", "id_ed25519*", "id_ecdsa*", "id_dsa*", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore",
+    "credentials.json", "*service-account*.json", ".netrc", ".pypirc", ".git-credentials", "kubeconfig",
+    "terraform.tfstate*",
+)
+
+
+def names_secret_file(name: str) -> bool:
+    """True when the BASENAME names a secret file: an environment file (`names_env_file`, so `.env.example`
+    is no secret) or one of SECRET_FILE_PATTERNS. The janitor's dirty-tree archive (janitor/sweep.py) asks
+    it, so the name lists stay in this one home. The guard's own forms still ask `names_env_file` alone."""
+    return names_env_file(name) or any(fnmatch.fnmatchcase(name.lower(), pattern) for pattern in SECRET_FILE_PATTERNS)
+
 # A word prefix that is a PATH, for deciding whether a backslash before `.env` is a separator or a
 # regex escape. `.\.env` and `C:\Users\me\.env` are paths. The `process\.env` in a grep pattern is
 # not. A separator is followed by a path segment, while `\.` and `\\` are regex escapes.
@@ -518,18 +533,35 @@ _STRING = r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`"""
 _STRINGS = re.compile(r"\[\s*(?:(?:" + _STRING + r")\s*(?:,\s*(?:" + _STRING + r")\s*)*,?\s*)?\]|" + _STRING)
 _INTERPOLATION = {"js": r"\$\{", "perl": r"[$@]", "ruby": r"#\{"}
 # Node reaches a shell through child_process. A name bound to it is read only as `name.call(`.
-_JS_CALLS = r"(?:execSync|execFileSync|spawnSync|execFile|spawn|exec)"
+_JS_CALL_NAMES = ("execSync", "execFileSync", "spawnSync", "execFile", "spawn", "exec")
+_JS_CALLS = r"(?:" + "|".join(_JS_CALL_NAMES) + ")"
 _JS_MODULE = r"""require\s*\(\s*(?P<quote>['"`])(?:node:)?child_process(?P=quote)\s*\)"""
 _JS_BIND = re.compile(r"(?<![\w$.])(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*" + _JS_MODULE + r"\s*(?=[;\n]|$)")
 _JS_DIRECT = re.compile(_JS_MODULE + r"\." + _JS_CALLS + r"\s*\(")
+# `const {execSync, spawn: run} = require("child_process")`, and the ES forms `import cp from`, `import * as cp from`
+# and `import {exec as run} from`: each binds names to the module or to one of its calls.
+_JS_NAME = r"[A-Za-z_$][\w$]*"
+_JS_DESTRUCTURE = re.compile(r"(?<![\w$.])(?:const|let|var)\s*\{([^{}]*)\}\s*=\s*" + _JS_MODULE + r"\s*(?=[;\n]|$)")
+_JS_IMPORT = re.compile(r"""(?<![\w$.])import\s+([^'"`;]*?)\s*from\s*(['"`])(?:node:)?child_process\2""")
+_JS_MEMBER = re.compile(r"(" + _JS_NAME + r")(?:\s*(?::|\bas\b)\s*(" + _JS_NAME + r"))?")
+# The word a shell reads as a value it cannot tell. Inline code that hands a shell text a part it cannot read (a
+# variable, an f-string field, a `${}`) keeps its static words and puts this in the part's place, so a rule reads the
+# line as it reads the typed `pkill -f $NAME`. A line that is only this, or starts with it, is not read.
+INLINE_UNREAD = "$unread"
+# The word for the home folder read from the environment (`process.env.HOME`, `os.environ["HOME"]`): as typed `$HOME`, which
+# the delete rules read as the home. Any other environment name stays `INLINE_UNREAD`.
+INLINE_HOME = "$HOME"
 
 
-def _call_args(script: str, at: int, parens: bool):
+def _call_args(script: str, at: int, parens: bool, shape: str = "", sep: str = ","):
     """The arguments of the call that starts at `at`, split at the commas outside quotes and brackets. A call
-    with parens ends at its own close paren, one without at the end of its statement."""
+    with parens ends at its own close paren, one without at the end of its statement. With `shape`, a copy of
+    `script` as long as it (`js_views`), the splits and the end are read in `shape` and the arguments cut from
+    `script`: a comment or the text inside a string cannot move them. `sep` is the character the split is at."""
     args, depth, quote, start, i = [], 0, "", at, at
-    while i < len(script):
-        char = script[i]
+    read = shape or script
+    while i < len(read):
+        char = read[i]
         if quote:
             if char == "\\":
                 i += 2
@@ -543,7 +575,7 @@ def _call_args(script: str, at: int, parens: bool):
             if depth == 0:
                 break
             depth -= 1
-        elif char == "," and depth == 0:
+        elif char == sep and depth == 0:
             args.append(script[start:i])
             start = i + 1
         elif not parens and depth == 0 and char in ";\n":
@@ -583,36 +615,83 @@ def _literal_arg(arg: str, lang: str) -> bool:
                    for each in re.findall(_STRING, arg))
 
 
+def _js_members(body: str):
+    """[(member, bound name)] for the inside of a destructuring or an import list (`execSync, spawn: run` or
+    `exec as run`), or None for an item it cannot tell: a default value, a spread, a nested pattern."""
+    out = []
+    for item in body.split(","):
+        if item.strip():
+            found = _JS_MEMBER.fullmatch(item.strip())
+            if not found:
+                return None
+            out.append((found.group(1), found.group(2) or found.group(1)))
+    return out
+
+
 def _js_module_names(script: str):
-    """The names a node script binds to child_process (`const cp = require('child_process')`), or None when it
-    names the module any other way: a destructured or imported name, a call held in a variable or handed on,
-    or a name used other than as `name.call(`. Those calls cannot be told."""
-    names, told = [], [found.span() for found in _JS_DIRECT.finditer(script)]
+    """(module names, call names) a node script binds to child_process, or None when it names the module any
+    other way: a call held in a variable or handed on, a spread, or a name used other than as `name.call(` for
+    a module name and `name(` for a call name. Those calls cannot be told. A module name comes from
+    `const cp = require('child_process')`, `import cp from`, `import * as cp from`. A call name comes from
+    `const {execSync, spawn: run} = require('child_process')` and `import {execSync as run} from`. `script`
+    is the code view of the script (`js_views`): a comment or a string that only names the module is no mention.
+    `child_process` is also a module name: `node -e` holds it as a global, so `child_process.execSync(` needs no
+    require."""
+    names, calls, told = ["child_process"], [], [found.span() for found in _JS_DIRECT.finditer(script)]   # `node -e` holds child_process as a global
     for bind in _JS_BIND.finditer(script):
         names.append(bind.group(1))
         told.append(bind.span())
-    for name in names:
+    for found in _JS_DESTRUCTURE.finditer(script):
+        members = _js_members(found.group(1))
+        if members is None:
+            return None
+        calls += [bound for member, bound in members if member in _JS_CALL_NAMES]
+        told.append(found.span())
+    for found in _JS_IMPORT.finditer(script):
+        clause = found.group(1).strip()
+        braces = re.search(r"\{([^{}]*)\}", clause)
+        members = _js_members(braces.group(1)) if braces else []
+        if members is None:
+            return None
+        for member, bound in members:
+            if member in _JS_CALL_NAMES:
+                calls.append(bound)
+            elif member == "default":
+                names.append(bound)
+        rest = clause[:braces.start()] + clause[braces.end():] if braces else clause
+        for part in rest.split(","):
+            if part.strip():
+                bound = re.fullmatch(r"(?:\*\s*as\s+)?(" + _JS_NAME + ")", part.strip())
+                if not bound:
+                    return None
+                names.append(bound.group(1))
+        told.append(found.span())
+    for name in names + calls:
         for use in re.finditer(r"(?<![\w$.])" + re.escape(name) + r"(?![\w$])", script):
             if any(start <= use.start() < end for start, end in told):
                 continue
-            call = re.compile(re.escape(name) + r"\." + _JS_CALLS + r"\s*\(").match(script, use.start())
+            call = re.compile(re.escape(name) + (r"\s*\(" if name in calls else r"\." + _JS_CALLS + r"\s*\(")).match(
+                script, use.start())
             if not call:
                 return None
             told.append(call.span())
     for mention in re.finditer("child_process", script):
         if not any(start <= mention.start() < end for start, end in told):
             return None
-    return names
+    return names, calls
 
 
-def script_spots(script: str, lang: str = ""):
+def script_spots(script: str, lang: str = "", unread: bool = False):
     """The shell text of each spot of a script where it hands a string to a shell: the call text of each shell
     call, and the command of each perl or ruby backtick span, `qx` and `%x`. `lang` is "py", "js", "perl" or
     "ruby", or '' for a script of unknown language (every language is tried). Python is read with `ast`
     (`guard_frozen.py_spots`): an alias resolves, a comment and a plain string are text, and a script it cannot
-    tell reads whole. In the other languages, a call whose arguments hold no quote, a variable handed to a
+    tell reads whole. A node script is read in two views (`guard_mask_script.js_views`): a call is found in the
+    code outside every comment, string and template text, and its string arguments are cut from the text
+    without comments. In the other languages, a call whose arguments hold no quote, a variable handed to a
     shell, reads the whole script: the string it holds cannot be told. So does a node script that names
-    child_process other than as `name.call(` (`_js_module_names`)."""
+    child_process other than as `name.call(` (`_js_module_names`). With `unread`, a node call whose arguments are no
+    literal is still a call text, with its arguments as they stand, for the reader of lines."""
     langs = [lang] if lang else list(_SPOT_CALLS)
     out = []
     if lang in ("", "py"):
@@ -628,34 +707,41 @@ def script_spots(script: str, lang: str = ""):
             langs = [each for each in langs if each != "py"]
     for each in langs:
         calls = _SPOT_CALLS[each]
+        text, shape = script, ""   # the text the arguments are cut from, and the text the calls are found in
         if each == "js":
-            names = _js_module_names(script)
-            if names is None:
-                return _whole_script(script, each)
-            calls += "".join(r"|(?<=(?<![\w$.])" + re.escape(name) + r"\.)exec" for name in names)
+            from guard_mask_script import js_views   # a leaf module that imports only re, loaded by guard.py
+            text, shape = js_views(script)
+            told = _js_module_names(shape)
+            if told is None:
+                return _whole_script(script, each, text)
+            calls += "".join(r"|(?<=(?<![\w$.])" + re.escape(name) + r"\.)exec" for name in told[0])
+            calls += "".join(r"|(?<![\w$.])" + re.escape(name) for name in told[1])
         tail = _SPOT_PAREN + (_SPOT_BARE if each in ("perl", "ruby") else "")
-        for call in re.finditer("(?:" + calls + ")(?:" + tail + ")", script):
+        for call in re.finditer("(?:" + calls + ")(?:" + tail + ")", shape or script):
             parens = call.group(0).rstrip().endswith("(")
-            args = [arg.strip() for arg in _call_args(script, call.end(), parens)
+            args = [arg.strip() for arg in _call_args(text, call.end(), parens, shape)
                     if arg.strip() and not _KEYWORD_ARG.match(arg) and not arg.lstrip().startswith("{")]
-            if not any(mark in arg for arg in args for mark in "'\"`") or (
+            if unread and each == "js":
+                pass   # the reader of lines (`_js_shell_lines`) gives each argument it cannot tell a placeholder
+            elif not any(mark in arg for arg in args for mark in "'\"`") or (
                     each != "py" and not all(_literal_arg(arg, each) for arg in args)):
-                return _whole_script(script, each)
+                return _whole_script(script, each, text)
             out.append(re.sub(r"\s*\($", "", call.group(0).rstrip()) + "(" + ", ".join(args) + ")")
     if lang in ("", "perl", "ruby"):
         out += _command_spans(script)
     return out
 
 
-def _whole_script(script: str, lang: str):
+def _whole_script(script: str, lang: str, stripped: str = ""):
     """The shell texts that stand for a script whose shell spots cannot be told: the script, and for js each
     of its string literals as the target of a write (`tee`). A node script joins a path into a command with
     `+`, so the path sits in a literal beside the call, and the script as shell text names it nowhere a write
-    reads. This refuses more, never less."""
+    reads. This refuses more, never less. `stripped` is the js script without its comments: a literal in a
+    comment is no target."""
     if lang != "js":
         return [script]
     return [script] + ["tee " + shlex.quote(text) for text in (
-        found.group(0)[1:-1] for found in re.finditer(_STRING, script)) if text.strip()]
+        found.group(0)[1:-1] for found in re.finditer(_STRING, stripped or script)) if text.strip()]
 
 
 def _elide_substitutions(text: str) -> str:

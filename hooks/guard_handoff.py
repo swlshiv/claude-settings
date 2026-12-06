@@ -62,6 +62,18 @@ Rule index, in check order:
                        one more small read of the prompt, and for a Write the handoff on disk; no new log,
                        hook, file or process start. A Bash call that puts content on the session handoff is judged
                        too (see handoff-sections). (precompact-handoff, item 15)
+  handoff-item-desc    deny. A Write, Edit or MultiEdit to a session handoff, on every write (no baseline, no REST read),
+                       that leaves a line holding a `step:` or `lane:` id with no description: fewer than 4 words outside
+                       the ids, no pointer (a path, `#N`, `page:N`, or a `step:` id whose step file some branch holds) and
+                       no lead-in (the text line directly above ends with `:` and has 4 or more words; a heading never
+                       counts). One shared description on a line of several ids counts for the line. An Edit or MultiEdit
+                       is refused only for a line it adds. A Bash write is judged as a Write of its text. The reason
+                       names no line. A failed import, or a git read that fails, allows. An override lifts it. Cost: a
+                       scan of the text; for a line that fails the cheap tests and holds a `step:` id, at most 3
+                       git starts per text judged (one ruling_home.resolve_values call over the distinct slugs; an Edit
+                       judges two texts), at most ITEM_DESC_RESOLVES slugs per text.
+                       Mistake it stops: a rewrite that kept four lanes' ids and lost their descriptions.
+                       (precompact-handoff, rule 4)
   handoff-shell-write
                        deny. A Bash or PowerShell call that writes a session handoff whose text the guard cannot
                        read before the command runs (a pipe, computed text, `perl -pi -e`, `sed -i`, a python
@@ -73,6 +85,8 @@ Rule index, in check order:
                        that does, the readers' parse and a read of the source file.
                        (precompact-handoff, "a Bash write onto the handoff is judged too")
 """
+import importlib
+import json
 import os
 import re
 
@@ -269,9 +283,105 @@ def handoff_stamp_hit(tool, tool_input, target, cwd, transcript, result):
     return "\n".join(lines), ", ".join(pid for pid, _tokens in unbacked)
 
 
-def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False):
-    """Refuse a write to a session handoff that the three handoff rules refuse, in their order: a missing section
-    (handoff-sections), a size over the limit (handoff-too-big), an unbacked restamp (handoff-checked-stamp). `result` is
+HANDOFF_ITEM_DESC_REASON = (
+    "Rule (handoff-item-desc): this write leaves a line in the session handoff that names a step: or lane: id and "
+    "says nothing about it. Remedy: add a description of 4 words or a pointer (a file path, #N or page:N) to each such "
+    "line, then repeat the call. Each such line needs words or a pointer of its own, or a lead-in directly above it: a "
+    "text line that ends with a colon and says what the line lists. For a long list, put the ids on one line with one "
+    "shared description. "
+    "(decision precompact-handoff, a handoff item keeps its description)"
+)
+ITEM_DESC_WORDS = 4   # words outside the ids that describe an item, or that a lead-in line needs
+ITEM_DESC_RESOLVES = 10   # distinct step slugs one write may look up with git; a slug past it is let pass
+HANDOFF_ITEM_ID = re.compile(r"(?<![\w/-])(?:step|lane):[\w-]+")
+# A pointer beside an id: a path with an extension (dir/file.ext, or file.ext of a known kind), `#N`, `page:N`.
+HANDOFF_POINTER = re.compile(
+    r"[\w.-]+(?:/[\w.-]+)+\.[A-Za-z][A-Za-z0-9]{1,4}\b"
+    r"|(?<![\w/.-])[\w-]+\.(?:md|py|json|ya?ml|js|ts|sh|toml|html|css)\b"
+    r"|(?<![\w&#])#\d{1,6}\b|(?<![\w/])page:\d+")
+HANDOFF_HEADING = re.compile(r"^[ \t]{0,3}#{1,6}(?:[ \t]|$)")
+HANDOFF_FENCE = re.compile(r"^[ \t]{0,3}(?:`{3,}|~{3,})")
+
+
+def _desc_words(text):
+    """The words of `text` (the caller has cut the ids out): each whitespace-split piece that holds a letter or digit."""
+    return [w for w in text.replace("`", " ").split() if re.search(r"[^\W_]", w)]
+
+
+def handoff_item_desc_lines(text, cwd):
+    """The lines of `text` that hold a `step:` or `lane:` id and describe none, in order. A line describes its ids when
+    it has ITEM_DESC_WORDS or more words outside them, a pointer (HANDOFF_POINTER), a `step:` id whose step file some
+    branch holds (ruling_home.resolve_values on override.STEP_DIR), or a lead-in: the line directly above is text (no
+    heading, blank line, fence, or line that holds a `step:` or `lane:` id itself), ends with `:` and has ITEM_DESC_WORDS or
+    more words. Fenced code is not read, but only a fence that closes: an unclosed fence hides nothing, so the lines after
+    it are judged as if it never opened. Each line is judged alone. A git read that fails lets the line pass. Reads no
+    file."""
+    found, above, bare = [], "", []   # bare: (line, its step slugs) for each line the cheap tests leave undescribed
+    lines = text.replace("\r\n", "\n").split("\n")
+    fenced, opened = set(), None
+    for number, line in enumerate(lines):
+        if HANDOFF_FENCE.match(line):
+            if opened is None:
+                opened = number
+            else:
+                fenced.update(range(opened, number + 1))
+                opened = None
+    for number, line in enumerate(lines):
+        previous, above = above, line
+        if number in fenced or HANDOFF_FENCE.match(line):
+            above = ""
+            continue
+        if not HANDOFF_ITEM_ID.search(line):
+            continue
+        rest = HANDOFF_ITEM_ID.sub(" ", line)
+        if len(_desc_words(rest)) >= ITEM_DESC_WORDS or HANDOFF_POINTER.search(rest):
+            continue
+        lead = previous.strip()
+        if (lead and not HANDOFF_HEADING.match(previous) and not HANDOFF_ITEM_ID.search(lead) and lead.endswith(":")
+                and len(_desc_words(lead)) >= ITEM_DESC_WORDS):
+            continue
+        slugs = [m.group(0)[len("step:"):] for m in HANDOFF_ITEM_ID.finditer(line) if m.group(0).startswith("step:")]
+        bare.append((line, slugs))
+    if not bare:
+        return found
+    try:
+        ruling_home, override = importlib.import_module("ruling_home"), importlib.import_module("override")
+    except Exception:
+        return found   # an import that fails lets every line pass: a refusal needs a read that worked
+    distinct = list(dict.fromkeys(slug for _line, slugs in bare for slug in slugs))[:ITEM_DESC_RESOLVES]
+    try:  # one read for every slug; a slug past ITEM_DESC_RESOLVES is not in `resolved` and lets its line pass
+        steps = {slug: override.STEP_DIR + slug + ".json" for slug in distinct}
+        held = ruling_home.resolve_values(list(steps.values()), cwd) if steps else {}
+        resolved = {slug: held[path] for slug, path in steps.items()}
+    except Exception:
+        resolved = None   # a git read that fails lets each line with a slug pass
+    for line, slugs in bare:
+        if slugs and (resolved is None or any(resolved.get(slug, True) for slug in slugs)):
+            continue
+        found.append(line)
+    return found
+
+
+def handoff_item_desc_hit(result, cwd):
+    """The first line of an unfinished item a write to a session handoff would leave, else "". `result` is the
+    (before, after) pair of texts. A Write has no before: every such line of its text counts. An Edit or MultiEdit counts
+    only the lines it adds (the before text's own such lines are taken out of the result's), so an old bare line elsewhere
+    in the file never refuses an edit that leaves it alone."""
+    if not (isinstance(result, tuple) and len(result) == 2 and isinstance(result[1], str)):
+        return ""
+    after = handoff_item_desc_lines(result[1], cwd)
+    if after and isinstance(result[0], str):
+        for old in handoff_item_desc_lines(result[0], cwd):
+            if old in after:
+                after.remove(old)
+    return after[0] if after else ""
+
+
+def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False, session_id=""):
+    """Refuse a write to a session handoff that the handoff rules refuse, in their order: a missing section
+    (handoff-sections), a size over the limit (handoff-too-big), an unbacked restamp (handoff-checked-stamp), an item
+    with no description (handoff-item-desc). A write the rules let through, while the session's rewrite flag exists,
+    gathers the drop proofs for Stop (reread_check.gather_proofs) and queues its warnings (HANDOFF_WARNINGS). `result` is
     the (before, after) pair of texts the write leaves, as handoff_sections_result gives it; False asks that function
     (a Write, Edit or MultiEdit), and a Bash write passes the pair it built (`handoff_shell_judge`). Cost: a path
     compare for any other file; the stat of the handoff on disk only for a Write whose text is over the limit."""
@@ -288,6 +398,17 @@ def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False)
     stamped = handoff_stamp_hit(tool, tool_input, target, cwd, transcript, result)  # glossary-ok: main's name for the rule, moved unchanged
     if stamped:
         refuse(tool, "deny", "handoff-checked-stamp", HANDOFF_STAMP_REASON % stamped[0], stamped[1])  # glossary-ok: the rule's fixed id and its reason, moved unchanged
+    if result:
+        bare = handoff_item_desc_hit(result, cwd)
+        if bare:
+            refuse(tool, "deny", "handoff-item-desc", HANDOFF_ITEM_DESC_REASON, cap_safe(bare, 100))
+        if session_id and isinstance(result[1], str):
+            HANDOFF_WARNINGS.extend(reread_check.gather_proofs(session_id, result[1], cwd))
+
+
+# Warnings a write that passed carries (a merged `#N` kept under the stand section). audit_flag_clear_after_allow prints
+# them as one systemMessage once judge() has let the call through.
+HANDOFF_WARNINGS: list = []
 
 
 HANDOFF_SHELL_WRITE_REASON = (
@@ -621,7 +742,7 @@ def handoff_shell_judge(tool, raw, cwd, transcript, session_id=""):
             refuse(tool, "deny", "handoff-shell-write", HANDOFF_SHELL_WRITE_REASON, path or "shell write")
         before = _read_text(path) if append else None
         result = (None, text) if before is None else (before, before + text)
-        judge_handoff_write(tool, {}, path, cwd, transcript, result)
+        judge_handoff_write(tool, {}, path, cwd, transcript, result, session_id)
 
 
 SCRATCHPAD_REDIRECT_WORD = re.compile(r"(?:\d*[<>]+&?|&>>?)")
@@ -718,6 +839,7 @@ def audit_flag_clear_after_allow(payload) -> None:
     an ask or an override lift all end judge() in sys.exit). When the call was the Audit: spawn, mark the audit flag
     sent: the hold keeps the session until the audit agent ends (audit_hold_judge). When it was the session's own write
     to its handoff while the rewrite flag is set, owe the one whole read of the rewrite (reread_check.rewrite_read_owed).
+    Then print the write's warnings (HANDOFF_WARNINGS) as one systemMessage.
     The name stays: guard.py main() calls it on both paths. Never raises."""
     try:
         if AUDIT_SPAWN_PASSED:
@@ -725,6 +847,12 @@ def audit_flag_clear_after_allow(payload) -> None:
         reread_check.rewrite_read_owed(payload)
     except Exception:
         pass
+    if HANDOFF_WARNINGS:
+        try:
+            print(json.dumps({"systemMessage": "Handoff: " + " ".join(HANDOFF_WARNINGS)}))
+        except Exception:
+            pass
+        del HANDOFF_WARNINGS[:]
 
 
 # The refusal for a call while the audit agent runs: `%s` is the Central time the hold opens by itself. It ends with the
@@ -732,8 +860,9 @@ def audit_flag_clear_after_allow(payload) -> None:
 COMPACTION_AUDIT_HELD_REASON = (
     "Rule (compaction audit): the handoff audit agent you sent is still running. "
     "Remedy: end your turn now. No other call runs until the audit reports, and the agent's end wakes you. Then rewrite "
-    "the handoff whole from its report (step 3 and 4 of the handoff prompt). Reading the handoff, the audit helper, a "
-    "disk cleanup and a second Audit: spawn still pass. If the agent never reports, this hold opens by itself at %s. "
+    "the handoff whole from its report (step 3 and 4 of the handoff prompt). Reading the handoff, the audit-brief command, a "
+    "disk cleanup and a second Audit: spawn still pass. The audit-brief command should run alone, in its own call: "
+    "not chained, and not beside another call. If the agent never reports, this hold opens by itself at %s. "
     "(decision precompact-handoff, item 16)"
 )
 

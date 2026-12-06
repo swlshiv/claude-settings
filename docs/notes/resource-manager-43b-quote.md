@@ -1,0 +1,1 @@
+- resource-manager-43b-quote: decision `resource-manager`, line 15, puts the label "43b: " inside the quoted option text. Quote only the option text, and put the label outside the quotes. Seen: 2026-12-03 x1

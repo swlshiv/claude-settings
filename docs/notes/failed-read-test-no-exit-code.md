@@ -1,0 +1,1 @@
+- failed-read-test-no-exit-code: The failed-read test (lint/test_hook_catalog.py, ConceptPage.test_a_git_read_that_failed_once_does_not_mark_the_next_page_unknown, line 3333) asserts output lines, not the exit code. Decision hook-catalog-page. Seen: 2026-12-01 x1

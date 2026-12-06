@@ -9,7 +9,7 @@ Stable follows each green push run of main. Owner, 12:59 CST Nov 16: "Just keep 
 - Trigger: `workflow_run` on the checks workflow's completion, for a run on main that ends in success. Two events count: `push` and `schedule` (the daily). A manual (`workflow_dispatch`) run moves nothing, since a manual run may not be the daily's head. Home of the move: `actions/stable-mover/run.sh`.
 - Move: fast-forward `stable` to that run's head sha. A move that is not a fast-forward is refused. The job never force-pushes.
 - A red, cancelled or unknown run leaves `stable` where it is.
-- A green push run covers the Linux fast jobs only (decision `push-skip-on-proven-tree`, which lets a push skip checks a passing PR run covered). So `stable` can sit on a commit whose Windows and mutation jobs have not run. The next daily covers them. The owner accepted this for now.
+- A green push run covers the Linux fast jobs only (decision `push-skip-on-proven-tree`, which lets a push skip checks a passing PR run covered). So `stable` can sit on a commit whose Windows and mutation jobs have not run. The next daily covers them. The owner accepted this until the second half of ruling 70a lands (section "Owner ruling 70a").
 - Installers and the merge tool read `stable`. Their fallback is decision `stable-fallback-warn`: they fall back to main when stable is missing.
 
 Alternative not taken: a last job in the checks workflow, on push to main, in place of a separate workflow file. Refuter, 2026-11-11 22:58 CST, simpler route. The design names the `workflow_run` trigger.
@@ -43,6 +43,16 @@ Why: stable keeps sessions off changes that are not vetted. Stable moves on a pu
 Incident: PR #3863 (branch `confirm-needs-proof`) and PR #3871 (branch `lint-runs-listed-suites`) each put a stamp value on main together with its reader. Stable refused main's stamp until stable moved. Debt `old-merge-tool-refuses-stamp`: an old merge tool refuses main's `stamp.json`. <!-- glossary-ok: the debt's real id, as docs/records.md lists it -->
 
 Cost per PR run, as measured: 2.8 s, or 7.8 s with the page proof (n=1 each). At most six python starts: four without the page proof (this script, a probe of each tree's readers, and the stable records generator), and two more with it, one in each probe.
+
+## Owner ruling 70a: make the full run green and faster first, then switch stable to full runs
+
+Owner, 11:46 CST Dec 3, 2026, ruling 70a, in reply to the option "70a (my pick, and both agents' order): first make the full run stay green and get faster: fix the guard shards that stay red, split the three slowest jobs. Stable keeps following push runs until then. Then switch stable to full runs only. Gain: you get both halves you asked for, and stable never freezes. Lose: stable stays partly vetted until the fixes land.": "approved".
+
+- First half: fix the guard shards that stay red, and split the three slowest full-run jobs for wall time. Lane `win-rest-split` takes the Windows part: it splits `checks-windows-rest-2` into `checks-windows-rest-2` and `checks-windows-rest-3`. It touches no macOS job.
+- Stable keeps following each green push run, as the sections above say, until the second half lands. The ruling orders that switch once the first half is done. `stable.yml` and `actions/stable-mover` are untouched until the second half.
+- Second half: switch stable to full runs only. Not built yet.
+
+Owner, 13:05 CST Dec 3, 2026, on how the full run starts: "id say for now still just the overnight run" and "i have plans for expanding but ask me them later". The full run stays the daily schedule. No per-merge starter is added, and the schedule triggers in `checks.yml` do not change.
 
 ## The guard
 

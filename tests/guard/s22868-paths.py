@@ -290,7 +290,7 @@ def rw_diff_logs_case():
     problems = []
     if out:
         problems.append("expected silent allows, got %r" % out[:60])
-    hits = [r for r in rows if len(r) == 6 and r[2] == "noted" and r[3] == "writer-diff"]  # six
+    hits = [r for r in rows if len(r) in (6, 7) and r[2] == "noted" and r[3] == "writer-diff"]  # session is field six; an agent id may follow
     if len(hits) != 3:
         problems.append("expected 3 noted/writer-diff lines, found %d" % len(hits))
     return (not problems), ("; ".join(problems) or "non-.md diff logged at commit, push and stop")
@@ -325,7 +325,7 @@ def dz_diff_case(name, want):
     def case():
         out, rows = _diff_log_run(os.path.join(ROOT, "difflog-dz-" + name),
                                   os.path.join(DIFFROOT, "dz-" + name), "designer", "dz1")
-        hits = [r for r in rows if len(r) == 6 and r[2] == "noted" and r[3] == "designer-diff"]
+        hits = [r for r in rows if len(r) in (6, 7) and r[2] == "noted" and r[3] == "designer-diff"]  # session is field six; an agent id may follow
         if out or len(hits) != want:
             return False, "expected %d noted/designer-diff lines and silent allows, got %d, %r" % (
                 want, len(hits), out[:60])

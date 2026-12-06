@@ -1,0 +1,1 @@
+- board-measure-catch-silent: PR 4341 (session-board usage brake, `mods/session-board/hooks/register.mjs`), review finding F5. The `session.measure` handler sets `usage` to null when `brakeLevel` throws, and writes no note. A null reading turns the brake off until the next measure. Seen: 2026-12-05 x1

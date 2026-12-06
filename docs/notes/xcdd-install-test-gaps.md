@@ -1,0 +1,1 @@
+- xcdd-install-test-gaps: PR 4054's install step has no failed-write case; its linux and cloud cases pass when the step never runs; a corrupt-plist read is unmeasured. Seen: 2026-12-02 x1

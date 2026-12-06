@@ -26,6 +26,8 @@ sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
 
 # The store helpers. A store is the folder roadmap/rulings on origin/roadmap, one JSON file per ruling. The helpers
 # point refs with git plumbing only (hash-object, update-index on a temp index, write-tree, commit-tree, update-ref),
@@ -644,6 +646,91 @@ class SessionLinesTests(RepoCase):
         }))
         listed = [line.split()[0] for line in entry_lines(ruled_store.session_lines(repo))]
         self.assertEqual(listed, ["cst", "cdt"], "newest first by instant, got %r" % listed)
+
+
+# The cut cases. The fixture cap is small, so five whole entry lines overrun it; each ref is over REF_CUT, so it shows cut.
+SESSION_CAP = 5200
+CUT_ENTRIES = 7  # open entries: more than SESSION_ENTRIES, so the header counts the five not shown
+CUT_REFS = 11
+CUT_REF = "lint/test_ruled_store.py::case_" + "x" * 70  # 101 characters: shown as REF_CUT characters and "..."
+CUT_AT = "2026-11-%02dT09:00:00-06:00"
+PRINTED = "p" * 2100  # text the session start printed before this block, as its ss_seen holds it
+POINTER = re.compile(r"^\[(\d+) more not shown: the command below\]$")
+
+
+class SessionLineCapTests(RepoCase):
+    """`--session-line REPO SHARE` cuts its entry lines to one share of the room the stdin text leaves (hooks/hook_text.py
+    fit, through the stdout cap of hooks/limits.json). The cases run the copy of lint/ruled_store.py in a fixture tree
+    (testing/capped_tree.py), whose limits file caps stdout at SESSION_CAP, so the live limits file is never read."""
+
+    def setUp(self):
+        super().setUp()
+        self.tree = capped_tree.make_tree(run_folder(), [capped_tree.stdout_row(SESSION_CAP)], self.addCleanup)
+        self.module = os.path.join(self.tree, "lint", "ruled_store.py")
+
+    def session_block(self, repo, stdin="", share=None):
+        """The lines the CLI prints. `share` is its SHARE argument, and `stdin` is the text the session start pipes in."""
+        argv = [sys.executable, self.module, "--session-line", repo]
+        if share is not None:
+            argv.append(str(share))
+        answer = subprocess.run(argv, input=stdin.encode("utf-8"), capture_output=True, env=fixture.ENV, timeout=120)
+        self.assertEqual(answer.returncode, 0, "--session-line exited %d: %s"
+                         % (answer.returncode, answer.stderr.decode("utf-8", "replace")))
+        return answer.stdout.decode("utf-8").splitlines()
+
+    @staticmethod
+    def room(stdin, share):
+        """The characters one part may print: the cap, less the stdin text and the newline a print adds, one share of it.
+        This is the budget hooks/hook_text.py fit works out, written here so the case checks it rather than calls it."""
+        return (SESSION_CAP - len(stdin) - 1) // share
+
+    def assert_cut_block(self, lines, cause):
+        """The block keeps the newest entries first, from one up to SESSION_ENTRIES, then the pointer line, then the command."""
+        newest = ["cut-%d" % day for day in range(CUT_ENTRIES, 0, -1)]
+        self.assertEqual(lines[0], HEADER % (CUT_ENTRIES, 0), "%s: header is %r" % (cause, lines[0]))
+        self.assertTrue(lines[-1].startswith("  read them in full"), "%s: the command line is missing: %r" % (cause, lines[-1]))
+        found = POINTER.match(lines[-2])
+        self.assertIsNotNone(found, "%s: the line before the command is not the pointer: %r" % (cause, lines[-2]))
+        kept = [line.split()[0] for line in lines[1:-2]]
+        self.assertGreaterEqual(len(kept), 1, "%s: no entry line was kept: %r" % (cause, lines))
+        self.assertEqual(kept, newest[:len(kept)], "%s: the kept entries are not the newest ones, first: %r" % (cause, kept))
+        self.assertEqual(len(kept) + int(found.group(1)), ruled_store.SESSION_ENTRIES,
+                         "%s: the kept and not-shown entries do not add up to the five the block shows" % cause)
+
+    def test_a_block_over_its_room_is_cut_and_keeps_the_first_entries(self):
+        repo = self.make_repo("cut", store=fixture.ruling_files({
+            "cut-%d" % day: fixture.entry("cut-%d" % day, at=CUT_AT % day,
+                                          supersedes=[{"kind": "test", "ref": CUT_REF} for _ in range(CUT_REFS)])
+            for day in range(1, CUT_ENTRIES + 1)}))
+        uncut = "\n".join(ruled_store.session_lines(repo))
+        self.assertGreater(len(uncut), SESSION_CAP,
+                           "scope: the block is %d characters uncut, within the fixture cap of %d, so no cut is due"
+                           % (len(uncut), SESSION_CAP))
+        # The hook's own call, with no text before it: the block must fit the whole room.
+        lines = self.session_block(repo)
+        text = "\n".join(lines)
+        self.assertLessEqual(len(text), self.room("", 1),
+                             "the block with no text before it is %d characters, over the %d the cap leaves: no cut"
+                             % (len(text), self.room("", 1)))
+        self.assert_cut_block(lines, "no text before the block")
+        # One share of the room that PRINTED leaves: the first of two parts cannot take all of it.
+        lines = self.session_block(repo, PRINTED, share=2)
+        text = "\n".join(lines)
+        self.assertLessEqual(len(text), self.room(PRINTED, 2),
+                             "the block is %d characters, over its share of %d after %d characters printed: "
+                             "the printed text is not taken off the room, or the share is not taken"
+                             % (len(text), self.room(PRINTED, 2), len(PRINTED) + 1))
+        self.assert_cut_block(lines, "one share after printed text")
+        # Control: two entries print whole in the same room.
+        pair = self.make_repo("pair", store=fixture.ruling_files({
+            "pair-1": fixture.entry("pair-1", at=CUT_AT % 1),
+            "pair-2": fixture.entry("pair-2", at=CUT_AT % 2),
+        }))
+        lines = self.session_block(pair, PRINTED, share=2)
+        self.assertEqual(len(lines), 4, "control: two entries did not print whole: %r" % lines)
+        self.assertEqual([line.split()[0] for line in lines[1:3]], ["pair-2", "pair-1"],
+                         "control: the two entries are not newest first: %r" % lines)
+        self.assertFalse(any("more not shown" in line for line in lines), "control: a pointer line printed: %r" % lines)
 
 
 def step_file(slug, status):
@@ -1398,6 +1485,45 @@ class ReadStoreAtCommitTests(RepoCase):
                              "scope: the second missing commit did not read as absent")
         self.assertLessEqual(len(fetches), 1, "two missing commits on two pages started %d fetches, want at most 1: %r"
                              % (len(fetches), fetches))
+
+
+class FilesAtCommitStates(RepoCase):
+    """files_at_commit's three states, which the reads of the concept pages depend on: an absent path is left out and the
+    state is ok; a path whose blob is lost reads unreadable beside the paths that came back; a lost root tree reads
+    unreadable. The concept cases in test_hook_catalog.py depend on these states, so a batched reader must keep them."""
+
+    def commit_of(self, name, files):
+        """(repo, commit): a fixture repo whose one commit holds `files`, pointed at by refs/heads/states."""
+        repo = self.make_repo(name)
+        return repo, fixture.point_ref(repo, "refs/heads/states", files, self.root)
+
+    def drop_object(self, repo, sha):
+        """Remove the loose object `sha`: git still names it, but cannot read it."""
+        loose = os.path.join(repo, ".git", "objects", sha[:2], sha[2:])
+        self.assertTrue(os.path.isfile(loose), "scope: %s is not a loose object, so this case cannot remove it" % sha)
+        os.chmod(loose, 0o666)  # git writes loose objects read-only, which Windows will not let os.remove take
+        os.remove(loose)
+        done = _nowindow.run([VCS, "-C", repo, "cat-file", "-e", sha], capture_output=True, env=ENV, timeout=60)
+        self.assertNotEqual(done.returncode, 0, "scope: %s is still readable after the removal" % sha)
+
+    def test_an_absent_path_is_left_out_and_the_state_is_ok(self):
+        repo, commit = self.commit_of("absent", {"docs/a.md": "# A\n"})
+        found, state = ruled_store.files_at_commit(repo, commit, ["docs/a.md", "docs/absent.md"])
+        self.assertEqual(state, "ok", "an absent path gave state %r, want ok" % state)
+        self.assertEqual(found, {"docs/a.md": b"# A\n"}, "the absent path should be left out and the present one returned: %r" % found)
+
+    def test_a_lost_blob_is_unreadable_and_the_readable_path_still_comes_back(self):
+        repo, commit = self.commit_of("lost-blob", {"docs/a.md": "# A\n", "docs/b.md": "# B, the lost one\n"})
+        self.drop_object(repo, fixture.git(repo, "rev-parse", "%s:docs/b.md" % commit))
+        found, state = ruled_store.files_at_commit(repo, commit, ["docs/a.md", "docs/b.md"])
+        self.assertEqual(state, "unreadable", "a lost blob gave state %r, want unreadable" % state)
+        self.assertEqual(found.get("docs/a.md"), b"# A\n", "the readable path did not come back: %r" % found)
+
+    def test_a_lost_root_tree_is_unreadable(self):
+        repo, commit = self.commit_of("lost-tree", {"docs/a.md": "# A\n"})
+        self.drop_object(repo, fixture.git(repo, "rev-parse", "%s^{tree}" % commit))
+        found, state = ruled_store.files_at_commit(repo, commit, ["docs/a.md"])
+        self.assertEqual(state, "unreadable", "a lost tree gave state %r, want unreadable" % state)
 
 
 def tearDownModule():

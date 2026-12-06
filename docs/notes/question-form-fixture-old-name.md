@@ -1,0 +1,1 @@
+- question-form-fixture-old-name: Fixture strings in `hooks/test_question_form.py` (~:2100 and ~:2139) still use the retired name "gate" for a guard or check. Glossary row `guard` names the term. Decision `question-form` governs the tests. Seen: 2026-12-03 x1

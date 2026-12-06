@@ -40,10 +40,11 @@ Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per 
       call until the agent's report, its own end notice or AUDIT_HOLD_CAP_SECONDS. A Stop while it holds prints nothing.
       rewrite_read_owed(payload) sets the read flag once on the session's first own write to its handoff after the open.
   --stop (Stop), with the audit flag cleared and the rewrite flag set: judges the rewritten handoff (rewrite_check).
-      Required: each `#N` and `fb-` id the handoff held at PreCompact (the baseline in the state file), each
-      token the audit's MISSING list names, and each job or agent that still runs (stall_watch.scan_jobs). A token
-      the audit's DONE or STALE list names may go. It stays quiet while the audit agent itself still runs. A passing
-      check, or a baseline that is unreadable, clears the rewrite flag. It reads no PR state.
+      Required: each `#N`, `fb-`, `step:` and `lane:` id the handoff held at PreCompact (the baseline in the state file),
+      each token the audit's MISSING list names, and each job or agent that still runs (stall_watch.scan_jobs). A token
+      the audit's DONE or STALE list names may go, and so may a `#N` or `fb-` id the guard proved done at the write
+      (<sid>.gone: gather_proofs; REST shows the PR merged or closed, the owner-feedback inbox marks the id closed). It stays quiet while the audit agent
+      itself still runs. A passing check, or a baseline that is unreadable, clears the rewrite flag. It makes no REST call.
   --stop (Stop)  with the flag set and the handoff file present, prints
       {"decision": "block", "reason": ...} naming the handoff path. Exits quietly on
       stop_hook_active, so it cannot loop. The flag stays set until the handoff is read,
@@ -60,6 +61,7 @@ import os
 import re
 import shlex
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 
 try:
@@ -473,7 +475,8 @@ def audit_helper_allows(command, handoff):
 
 
 AUDIT_REMEDY = (
-    "Remedy: print the brief with `" + _esc(AUDIT_HELPER_HEAD) + "%s\"`, then spawn one Explore agent on Sonnet with "
+    "Remedy: print the brief with `" + _esc(AUDIT_HELPER_HEAD) + "%s\"`. That command should run alone, in its own call: not chained, "
+    "and not beside another call. Then spawn one Explore agent on Sonnet with "
     "exactly that brief, whose first line is `" + _esc(EXPLORE_AUDIT_MARKER or "Audit:") + "` (step 3 of the handoff "
     "prompt). The brief names this session's transcript path, and a spawn whose brief does not name it clears nothing. "
     "That spawn clears this check. Then repeat the call.")
@@ -643,9 +646,14 @@ def audit_state(transcript):
 
 
 def _held(text, token):
-    """True when `text` holds `token` as a whole word: `#38731` does not hold `#3873`."""
-    lead = "(?<!&)" if token.startswith("#") else r"(?<!\w)"
-    return re.search(lead + re.escape(token) + r"(?!\w)", text) is not None
+    """True when `text` holds `token` as a whole word: `#38731` does not hold `#3873`. A `step:` or `lane:` token also ends
+    and starts at a hyphen, so `step:foo-bar` does not hold `step:foo` and `cs-step:foo` does not hold it either. Every
+    other token reads as it always did: a hyphen beside it still holds it (`lease-brake` holds `lease`)."""
+    if token.startswith(("step:", "lane:")):
+        lead, end = r"(?<![\w-])", r"(?![\w-])"
+    else:
+        lead, end = "(?<!&)" if token.startswith("#") else r"(?<!\w)", r"(?!\w)"
+    return re.search(lead + re.escape(token) + end, text) is not None
 
 
 # The rewrite flag holds the time of the text the last Stop block judged ("1" before any), and, on a second line, this
@@ -693,16 +701,216 @@ REWRITE_WHY = {"base": "in the handoff at compaction", "missing": "the audit lis
                "live": "a job or agent that still runs"}
 REWRITE_SHOWN = 12
 
+# The drop proofs the guard gathers at a rewrite write (gather_proofs). One REST read per distinct dropped `#N`, run
+# PROOF_WORKERS at a time, at most PROOF_MAX_IDS ids per write (an id past the cap is UNKNOWN and stays), all within
+# PROOF_BUDGET seconds. The PreToolUse guard's own timeout is 60 seconds (settings.json), so the budget leaves it room.
+PROOF_WORKERS = 8
+PROOF_MAX_IDS = 24
+PROOF_BUDGET = 30
+# One more read, once per write that has a `#N` to classify: the names of the repos of this repo's owner
+# (`gh repo list OWNER --limit PROOF_NAMES_LIMIT --json name`, one gh call, made beside the PR reads). A bare name of another
+# repo among a `#N`'s words makes the id foreign, so it is kept. A failed read, or an owner it cannot name, is UNKNOWN: a
+# dropped `#N` stays. A list that is known to name no other repo frees the id as before.
+PROOF_NAMES_TIMEOUT = 10
+PROOF_NAMES_LIMIT = 1000   # gh lists 30 repos unless told more
+def baseline(sid):
+    """(tokens, foreign, words) PreCompact stored for the session: the ids the handoff held, the `#N` ids with a line that
+    names another repository, and {`#N`: words} for the other `#N` ids that fit the caps (an id with no entry is UNKNOWN).
+    None when the state file is missing, unreadable or not a good run."""
+    try:
+        with open(ph.state_path(sid), "r", encoding="utf-8") as f:
+            state = json.load(f)
+        base = state["tokens"] if state.get("ok") is True else None
+        base = base if isinstance(base, list) and all(isinstance(t, str) for t in base) else None
+        foreign = state.get("foreign")
+        foreign = foreign if isinstance(foreign, list) and all(isinstance(t, str) for t in foreign) else []
+        words = state.get("words")
+        words = {k: {x for x in v if isinstance(x, str)} for k, v in words.items() if isinstance(v, list)} \
+            if isinstance(words, dict) else {}
+        return None if base is None else (base, foreign, words)
+    except Exception:
+        return None
+
+
+def absent_items(base, after_text, gone=()):
+    """The baseline tokens `after_text` lacks and `gone` does not free, in baseline order."""
+    return [t for t in base if t not in gone and not _held(after_text, t)]
+
+
+def judge_items(base, after_text, gone, resolve):
+    """The baseline tokens a rewrite may not drop, in baseline order: those `after_text` lacks that neither `gone` (the
+    audit's DONE and STALE tokens) nor a proof frees. `resolve(absent)` returns the subset of the absent tokens that a
+    proof frees; it is called only when something is absent. The one judge: Stop calls it with the proofs the guard
+    gathered at the write (read_proofs)."""
+    absent = absent_items(base, after_text, gone)
+    freed = resolve(absent) if absent else set()
+    return [t for t in absent if t not in freed]
+
+
+def read_proofs(sid):
+    """The set of tokens the session's .gone file holds: ids a proof frees. Empty when the file is missing or unreadable."""
+    try:
+        with open(ph.gone_path(sid), "r", encoding="utf-8") as f:
+            found = json.load(f)
+        return {t for t in found if isinstance(t, str)} if isinstance(found, list) else set()
+    except Exception:
+        return set()
+
+
+def write_proofs(sid, tokens):
+    """Write the .gone file, a JSON list of `tokens`, through a temp file."""
+    path = ph.gone_path(sid)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(sorted(tokens), f)
+    os.replace(tmp, path)
+
+
+def read_pr_states(numbers, cwd, max_ids=PROOF_MAX_IDS, budget=PROOF_BUDGET, repo=None):
+    """{number: OPEN, CLOSED, MERGED, NOTPR or None (unknown)} from one REST read of each number, run PROOF_WORKERS at a
+    time and within `budget` seconds, by precompact_handoff's one PR read with a cache of its own (no state file). A
+    number past `max_ids` is None. `repo` ("OWNER/NAME") names the repo to read; with none, gh fills it from GH_REPO or the
+    checkout. Never raises."""
+    numbers = list(dict.fromkeys(numbers))
+    out = {n: None for n in numbers}
+    todo = numbers[:max_ids]
+    if not todo:
+        return out
+    try:
+        importlib.import_module("ci_wake")   # by name, and before the threads: one import, no race
+        from concurrent.futures import ThreadPoolExecutor
+        cache, now, deadline = {}, time.time(), time.monotonic() + budget
+
+        def read(number):
+            try:
+                return number, ph._goal_pr_state(number, cwd, cache, now, deadline, repo)
+            except Exception:
+                return number, None
+
+        with ThreadPoolExecutor(max_workers=min(PROOF_WORKERS, len(todo))) as pool:
+            out.update(dict(pool.map(read, todo)))
+    except Exception as e:
+        sys.stderr.write("reread_check: cannot read PR states: %s\n" % e)
+    return out
+
+
+def inbox_closed(sid, tokens):
+    """The `fb-` ids of `tokens` that the session's owner-feedback inbox marks closed, on every line that holds them: an
+    id with an open twin, one the inbox lacks, and an unreadable inbox free none. "Closed" is feedback_guard.item's reading."""
+    try:
+        paths = importlib.import_module("local_time").inbox_paths(sid)
+        item = importlib.import_module("feedback_guard").item
+        with open(paths[0], "r", encoding="utf-8") as f:
+            text = f.read()
+    except Exception:
+        return set()
+    state = {}
+    for line in text.split("\n"):
+        line = line.rstrip("\r")
+        if not line.startswith("- fb-"):
+            continue
+        found = item(line)
+        ids = [found[0]] if found else re.findall(r"\bfb-\d+(?:-\d+)+\b", line)
+        for each in ids:
+            state[each] = state.get(each, True) and bool(found and found[3])
+    return {t for t in tokens if state.get(t) is True}
+
+
+def repo_names(own, cwd):
+    """The lowercase bare names of the repos of `own`'s owner (an (owner, repo) pair), minus `own`'s own, from one gh read:
+    a set, empty when the list names no other repo. None (UNKNOWN) when `own` is unknown or the read fails. Never raises."""
+    try:
+        if not own:
+            return None
+        rc, out, _err = importlib.import_module("ci_wake").gh(
+            ["repo", "list", own[0], "--limit", str(PROOF_NAMES_LIMIT), "--json", "name"], cwd, PROOF_NAMES_TIMEOUT)
+        if rc != 0:
+            return None
+        found = json.loads(out)
+        names = {each["name"].lower() for each in found if isinstance(each, dict) and isinstance(each.get("name"), str)}
+        return names - {own[1].lower()}
+    except Exception:
+        return None
+
+
+def names_a_repo(words, names):
+    """True when `words` (precompact_handoff.line_words of a line, or the words PreCompact stored) hold the bare name of a repo
+    in `names` (repo_names). A repo named like a common word keeps a `#N` on a line that holds it: the doubt keeps."""
+    return not names.isdisjoint(words)
+
+
+def gather_proofs(sid, after_text, cwd):
+    """Called by the guard on a write to the session's handoff, only while the rewrite flag exists. Looks up each baseline
+    `#N` the text drops (a REST read, in parallel) and each `fb-` id (the inbox), and keeps the ids a proof frees in the
+    .gone file, which Stop reads (judge_items). A `#N` with a line that names another repository is not freed: by an
+    owner/repo pair or a URL (PreCompact's `foreign` list), or by the bare name of another of the owner's repos (the
+    repo_names read, made once beside the PR reads). Returns the
+    warnings for the write: each distinct `#N` the text keeps under the stand section that REST shows merged. Cost: 0 gh
+    calls when nothing is dropped and the stand section holds no `#N`; else one REST read per distinct `#N` dropped or
+    kept under the stand section (none for an id already proved, at most PROOF_MAX_IDS), plus one repo_names read. A
+    failed read frees nothing and warns of nothing. Never raises."""
+    try:
+        if ph is None or not os.path.isfile(ph.rewrite_flag_path(sid)):
+            return []
+        base, foreign, words = baseline(sid) or ([], [], {})
+        known = read_proofs(sid)
+        dropped = [t for t in absent_items(base, after_text) if t not in known]
+        prs = [t for t in dropped if t.startswith("#") and t not in foreign]
+        fbs = [t for t in dropped if t.startswith("fb-")]
+        own = ph.own_repo(cwd)
+        stand, name = {}, ph.stand_section()
+        for line in ph.section_lines(after_text, name) if name else []:
+            if not ph.names_other_repo(line, own):
+                for m in ph._KEPT_PR.finditer(line):
+                    stand.setdefault(m.group(0), []).append(line)
+        numbers = [int(t[1:]) for t in prs + list(stand)]
+        if numbers:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=1) as one:
+                asked = one.submit(repo_names, own, cwd)   # beside the PR reads, so it adds no wait of its own
+                states = read_pr_states(numbers, cwd)
+                names = asked.result()
+        else:
+            states, names = {}, None
+        done = [t for t in prs if states.get(int(t[1:])) in ("MERGED", "CLOSED")]
+        merged = [t for t in stand if states.get(int(t[1:])) == "MERGED"]
+
+        def foreign_words(found):
+            return names_a_repo(found, names)
+
+        # A dropped `#N` is freed only when the names are known and the words PreCompact stored for it name no other repo.
+        # No names (a failed read, an unknown owner) or no stored words (past a cap) is UNKNOWN: the id stays.
+        proven = {t for t in done if names is not None and t in words and not foreign_words(words[t])}
+        proven |= inbox_closed(sid, fbs) if fbs else set()
+        if proven:
+            write_proofs(sid, known | proven)
+        return ["%s shows merged on GitHub, yet the handoff still keeps it under `%s`. Move it to what is done, or say it "
+                "is merged." % (t, name) for t in merged
+                if names is None or not any(foreign_words(ph.line_words(line)) for line in stand[t])]
+    except Exception as e:
+        sys.stderr.write("reread_check: drop proofs: %s\n" % e)
+        return []
+
+
+def _remove(path):
+    """Delete one file; a file that is already gone, or cannot be removed, is no error here."""
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
 
 def rewrite_check(payload):
     """Judge the rewritten handoff once the audit spawn has set the rewrite flag. Returns the Stop block's reason, or
-    "" to pass. Required in the handoff: the `#N` and `fb-` ids it held at PreCompact (the state file's baseline), the
-    tokens the audit's MISSING list names, and the jobs and agents that still run (stall_watch.scan_jobs). A token the
-    audit's DONE or STALE list names may go. An audit reply the transcript cannot give leaves the baseline and the
-    live jobs, and no token may go. It stays quiet while the audit agent itself runs. A state file with no usable
-    baseline passes and clears the flag, with one line on stderr. A pass clears the flag. A block stamps the flag with
+    "" to pass. Required in the handoff: the `#N`, `fb-`, `step:` and `lane:` ids it held at PreCompact (the state file's
+    baseline), the tokens the audit's MISSING list names, and the jobs and agents that still run (stall_watch.scan_jobs).
+    A baseline token may go when the audit's DONE or STALE list names it, or when the guard's proof at the write frees
+    it (the .gone file; judge_items is the one judge). An audit reply the transcript cannot give leaves the baseline and the
+    live jobs, and no token may go on the audit's word. It stays quiet while the audit agent itself runs. A state file with no usable
+    baseline passes and clears the flag, with one line on stderr. A pass clears the flag and the .gone file. A block stamps the flag with
     the handoff's hash, and a Stop with stop_hook_active true on that same text passes. So it blocks once per Stop
-    chain: a Stop without stop_hook_active judges the text again, and a changed text blocks again. Reads no PR state.
+    chain: a Stop without stop_hook_active judges the text again, and a changed text blocks again. Makes no REST call.
     Never raises."""
     try:
         sid = payload["session_id"]
@@ -719,18 +927,13 @@ def rewrite_check(payload):
                     return ""   # one block per chain: this handoff is the one the last block judged
             except OSError:
                 pass
-        try:
-            with open(ph.state_path(sid), "r", encoding="utf-8") as f:
-                state = json.load(f)
-            base = state["tokens"] if state.get("ok") is True else None
-            base = base if isinstance(base, list) and all(isinstance(t, str) for t in base) else None
-        except Exception:
-            base = None
-        if base is None:
+        found = baseline(sid)
+        if found is None:
             os.remove(flag)
             sys.stderr.write("reread_check: the handoff baseline that PreCompact stores is unreadable, "
                              "so the rewrite is not judged\n")
             return ""
+        base = found[0]
         path = payload.get("transcript_path")
         agent, parsed, live = None, None, []
         if isinstance(path, str) and path:
@@ -743,13 +946,14 @@ def rewrite_check(payload):
                 sys.stderr.write("reread_check: cannot read the running jobs: %s\n" % e)
         if agent and agent in live:
             return ""   # the audit has not reported: nothing to judge against yet
-        gone = {t for key in ("DONE", "STALE") for t in (parsed or {}).get(key, [])}
-        need = [(t, "base") for t in base if t not in gone]
+        audit_gone = {t for key in ("DONE", "STALE") for t in (parsed or {}).get(key, [])}
+        need = [(t, "base") for t in judge_items(base, text, audit_gone, lambda _absent: read_proofs(sid))]
         need += [(t, "missing") for t in (parsed or {}).get("MISSING", [])]
         need += [(t, "live") for t in live if t != agent]
         lacking = list(dict.fromkeys((t, REWRITE_WHY[why]) for t, why in need if not _held(text, t)))
         if not lacking:
             os.remove(flag)
+            _remove(ph.gone_path(sid))
             return ""
         marked = rewrite_state(flag)[1]
         with open(flag, "w", encoding="utf-8") as f:
@@ -759,9 +963,10 @@ def rewrite_check(payload):
         why_none = "" if parsed else " (the audit's reply could not be read, so none may go on its account)"
         return ("The handoff you rewrote after compaction leaves out %d item(s) that must stay: %s%s. "
                 "Remedy: write the whole handoff again and keep each token, in a few words on its line. A token may go "
-                "only when the audit's DONE or STALE list names it%s, or when it is a job that no longer runs. "
-                "If the audit missed that, keep the token for this one rewrite. If the size limit leaves no room, "
-                "summarize text, never drop a token. (decision precompact-handoff)"
+                "only when the audit's DONE or STALE list names it%s, when the guard proved it done at your write (GitHub "
+                "shows its pull request merged or closed, or the owner-feedback inbox marks it closed), or when it is a "
+                "job that no longer runs. If none of that holds, keep the token for this one rewrite. If the size limit "
+                "leaves no room, summarize text, never drop a token. (decision precompact-handoff)"
                 % (len(lacking), shown, more, why_none))
     except Exception as e:
         sys.stderr.write("reread_check: rewrite check: %s\n" % e)
@@ -822,7 +1027,7 @@ def main():
                 f.write("1")
             with open(audit_flag, "w", encoding="utf-8") as f:
                 f.write("1")
-            for stale in (ph.rewrite_flag_path(sid), ph.checkpoint_flag_path(sid)):
+            for stale in (ph.rewrite_flag_path(sid), ph.gone_path(sid), ph.checkpoint_flag_path(sid)):
                 try:   # the last compaction's rewrite flag would judge against a baseline this compaction replaces; a
                     os.remove(stale)   # checkpoint left before the compaction must not exempt a write after it
                 except OSError:

@@ -1,0 +1,1 @@
+- page-proof-comment-wrong-runs: From PR 4285. The comment at merge/test_merge.py line 13718 says page proofs run "the plain run or --concepts". `pages_generated` in merge/merge.py runs the records-only mode or the plain run. It never runs --concepts. Decision `records-index-at-merge` holds the page proofs. Seen: 2026-12-04 x1

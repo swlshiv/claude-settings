@@ -11,6 +11,7 @@ the page cannot drift from it.
     python3 lint/hook_catalog.py --print    write the catalog page to stdout, exit 1 while a problem stands
     python3 lint/hook_catalog.py --check    exit 0 and print nothing when each page is current
     python3 lint/hook_catalog.py --records-only   write docs/records.md alone (with --check, check it alone); the merge tool runs this
+    python3 lint/hook_catalog.py --out DIR  write the pages under DIR, and change no file under the root
 
 The root is `--root DIR`, else the folder in the environment variable HOOK_CATALOG_ROOT, else the repo
 this script is in. It is never the working folder.
@@ -24,6 +25,10 @@ The merge tool (merge/merge.py) writes the records page on the pull request head
 `--check` waives a stale or missing records page on a pull request run (GITHUB_BASE_REF set, or GITHUB_REF
 under refs/pull/) and on a dispatched run of a branch other than main (GITHUB_EVENT_NAME workflow_dispatch,
 GITHUB_REF under refs/heads/ with a branch name that is not empty and not main). It fails on any other run: a dispatch of main, a push to main, a bare run.
+A page moved off the tree is the exception: the check passes when it is missing, or exists only as a local copy that git
+does not track, on every run. A page is moved off the tree when it is listed: the root .gitignore, tracked by git, has an exact line
+for its path and no later `!` line for it. A pattern, a comment, a nested .gitignore, .git/info/exclude, an untracked .gitignore and
+a root outside git never list a page. A page that git tracks and that is stale is refused, listed or not.
 
 Sources, all read from the root:
   settings.json `hooks`   one row per registration (event, matcher, `if`, command or prompt).
@@ -47,6 +52,8 @@ Sources, all read from the root:
                           README takes the `description` in its .claude-plugin/plugin.json,
                           and must hold a SOURCE.md (repo, commit, licence), which the page omits.
   skills                  the `description` in the frontmatter of skills/<name>/SKILL.md.
+  fixed limits            hooks/limits.json, read through hooks/limits.py: one row of the "Outsider fixed
+                          numbers" section each. A root with no such file has no section. A bad row is a problem.
   model and effort        the row of the model table whose first cell names the script. A row whose
                           first cell also names an event gives its model to that event's rows only.
 
@@ -63,8 +70,10 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
 sys.path.insert(0, HERE)
 from check_skill_model_rows import skill_names  # noqa: E402  one home for "a skill is a folder with SKILL.md"
+import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.json) and its reader
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
 import ruled_store  # noqa: E402  the one home of the ruled store's reader and the roadmap steps' status
 
@@ -81,23 +90,74 @@ MODE_LINE = re.compile(r"-\s+(\S+?):\s+(.*)$")
 TABLE_PATH = re.compile(r"`([\w./-]+\.(?:py|sh|mjs|js))`")
 BLOCK_CLAUSE = "Block only on a clear breach"
 NO_MODEL = ("no model", "n/a")
+LIMITS = "hooks/limits.json"  # the one home of the fixed limits
+LIMITS_TITLE = "Outsider fixed numbers"
+LIMITS_COLUMNS = ["Id", "Value", "Unit", "Imposer", "Source", "Date"]
+LIMITS_INTRO = ("These numbers are imposed on our runs by an outsider, or picked by the owner. "
+                "`%s` is the one home: each number is listed there. A script reads one through `hooks/limits.py`. "
+                "Some code still holds a copy of a number. A later step moves each copy to the home." % LIMITS)
 
 
 class Unreadable(Exception):
     """An input the generator needs cannot be read. The message is its path."""
 
 
-def read(rel):
-    """Text of a file under the root, BOM and CRLF removed."""
+def read(rel, base=None):
+    """Text of a file under `base` (the root by default), BOM and CRLF removed."""
     try:
-        with open(os.path.join(ROOT, *rel.split("/")), encoding="utf-8-sig") as handle:
+        with open(os.path.join(base or ROOT, *rel.split("/")), encoding="utf-8-sig") as handle:
             return handle.read().replace("\r\n", "\n")
     except (OSError, UnicodeDecodeError) as err:
         raise Unreadable(rel) from err
 
 
+def tracked_files():
+    """The set of paths git tracks under ROOT, or None when ROOT is not itself the top level of a git repo or git cannot
+    answer. A root inside an outer repo is outside git: the outer repo never answers. Asked once per run."""
+    if _reads is not None and ROOT in _reads.tracked:
+        return _reads.tracked[ROOT]
+    found = None
+    code, prefix = ruled_store._git(ROOT, ["rev-parse", "--show-prefix"])
+    if code == 0 and not prefix.strip():
+        code, out = ruled_store._git(ROOT, ["ls-files", "--cached", "-z"])
+        if code == 0:
+            found = frozenset(out.decode("utf-8", "replace").split("\0"))
+    if _reads is not None:
+        _reads.tracked[ROOT] = found
+    return found
+
+
 def has_file(rel):
     return os.path.isfile(os.path.join(ROOT, *rel.split("/")))
+
+
+def gitignore_lists(text, rel):
+    """True when root .gitignore text `text` has an exact line for the path `rel` and no later `!` line for it. The one
+    reader of that rule: page_listed_off_tree and the records-page guard (hooks/guard_merge.py) both call it."""
+    listed = False
+    for line in text.lstrip("\ufeff").replace("\r\n", "\n").split("\n"):
+        line = line.rstrip(" \r")
+        negated = line.startswith("!")
+        entry = line[1:] if negated else line
+        if entry.startswith("/"):
+            entry = entry[1:]
+        if entry == rel:
+            listed = not negated
+    return listed
+
+
+def page_listed_off_tree(rel):
+    """True when the page `rel` is moved off the tree: the root .gitignore has an exact line for it and no later `!` line
+    for it, git tracks that .gitignore, and the page is missing or git does not track it. The .gitignore text is read from
+    disk, so git is asked (once per run, by tracked_files) only for a page that the text lists."""
+    try:
+        text = read(".gitignore")
+    except Unreadable:
+        return False
+    if not gitignore_lists(text, rel):
+        return False
+    held = tracked_files()
+    return held is not None and ".gitignore" in held and (rel not in held or not has_file(rel))
 
 
 def flat(text):
@@ -362,6 +422,17 @@ def table(title, rows):
     return "\n".join(out) + "\n\n"
 
 
+def limits_table(rows):
+    """The "Outsider fixed numbers" section: one row per fixed limit, in the file's order. An owner-picked row says so in its imposer cell."""
+    out = ["## " + LIMITS_TITLE, "", LIMITS_INTRO, "", "| " + " | ".join(LIMITS_COLUMNS) + " |", "|" + "---|" * len(LIMITS_COLUMNS)]
+    for row in rows:
+        imposer = row["imposer"] + (" (owner-picked)" if row.get("owner_picked") else "")
+        cells = [key_cell(row["id"]), cell(str(row["value"])), cell(row["unit"]), cell(imposer),
+                 cell(row["source"], CELL_CAP), cell(row["date"])]
+        out.append("| " + " | ".join(cells) + " |")
+    return "\n".join(out) + "\n\n"
+
+
 def label_of(event, matcher, cond):
     return event + ("" if matcher == "-" else " matcher=" + matcher) + ("" if cond == "-" else " if=" + cond)
 
@@ -495,6 +566,14 @@ def render():
 
     page = INTRO % {"regen": REGEN}
     page += table("Hooks and judges", hook_rows) + table("Mods", mod_rows) + table("Skills", skill_rows)
+    limit_rows = []
+    if has_file(LIMITS):
+        try:
+            limit_rows = limits.rows(os.path.join(ROOT, *LIMITS.split("/")))
+        except (limits.LimitsError, OSError) as err:
+            problems.append("%s: %s" % (LIMITS, err))
+    if limit_rows:
+        page += limits_table(limit_rows)
     if external:
         page += ("## External plugins\n\nThese plugins are enabled in `settings.json`. They are not in this repo, "
                  "so this page gives no description.\n\n" + "".join("- %s: not in this repo\n" % n for n in external))
@@ -907,19 +986,87 @@ class RecordsUnreadable(Exception):
     """git cannot read the records commit's files: the check is unknown, not stale."""
 
 
+class _Reads:
+    """What one run of run_concepts has read, so the run asks layout and git once. It holds the record folders per root
+    and the state of each (root, commit, path) read at a commit: bytes, ruled_store.ABSENT or ruled_store.UNREADABLE.
+    Only a 40-hex commit is held, since a ref such as HEAD can move. Outside a run (`_reads` is None) nothing is held."""
+
+    def __init__(self):
+        self.folders = {}
+        self.states = {}
+        self.unsettled = {}
+        self.commits = set()
+        self.tracked = {}
+
+
+_reads = None
+
+
+def _begin_reads():
+    """Start a run with nothing held. run_concepts and main call it first, so one run never sees another's reads."""
+    global _reads
+    _reads = _Reads()
+
+
+def _begin_page():
+    """Drop the states of a failed git read, which hold for one page only, so the next page asks git again."""
+    if _reads is not None:
+        _reads.unsettled.clear()
+
+
+def _end_reads():
+    global _reads
+    _reads = None
+
+
+def _record_folders(root):
+    """The folder of each listed record kind, then its layout candidates, in layout order and with any repeat, as every
+    record lookup walks them. Read on first use and held for the run, so a layout error still comes where the first lookup is."""
+    held = _reads.folders if _reads is not None else {}
+    if root not in held:
+        held[root] = tuple(folder for kind, _folder in listed_folders(root) for folder in layout.candidates(root, kind))
+    return held[root]
+
+
+def _commit_held(root, commit):
+    """True when `root` holds `commit` (a rev-parse), asked once per commit in a run. A miss is asked again."""
+    if _reads is not None and (root, commit) in _reads.commits:
+        return True
+    found = bool(ruled_store.store_commit(root, commit))
+    if found and _reads is not None and ruled_store.SHA.fullmatch(commit):
+        _reads.commits.add((root, commit))
+    return found
+
+
+def _states_at(root, commit, paths):
+    """{path: state} for `paths` at `commit`, with the paths this run has not read yet read in one batch."""
+    if _reads is None or not ruled_store.SHA.fullmatch(commit):
+        return ruled_store.states_at_commit(root, commit, paths)
+    held = _reads.states
+    new = [path for path in dict.fromkeys(paths) if (root, commit, path) not in held and (root, commit, path) not in _reads.unsettled]
+    if new:
+        failed = []
+        read = ruled_store.states_at_commit(root, commit, new, failed)
+        # A batch with a failed git start is held for this page only, so the page reads one answer, not a mix.
+        where = _reads.unsettled if failed else held
+        for path, state in read.items():
+            where[(root, commit, path)] = state
+    return {path: held[(root, commit, path)] if (root, commit, path) in held else _reads.unsettled[(root, commit, path)] for path in paths}
+
+
 def _record_text(slug, root, records_commit):
     """(found, text) of the record `slug`: the first listed record folder that holds it, read from the working tree, or
     from `records_commit` when one is given. found is False when no folder holds it; text is None when it is there and
     cannot be read. Raises RecordsUnreadable when git cannot read the commit's files."""
-    paths = ["%s/%s.md" % (folder, slug) for kind, _folder in listed_folders(root) for folder in layout.candidates(root, kind)]
+    paths = ["%s/%s.md" % (folder, slug) for folder in _record_folders(root)]
     if records_commit:
-        blobs, state = ruled_store.files_at_commit(root, records_commit, paths)
-        if state != "ok":
+        states = _states_at(root, records_commit, paths)
+        if any(state == ruled_store.UNREADABLE for state in states.values() if isinstance(state, str)):
             raise RecordsUnreadable(records_commit)
         for rel in paths:
-            if rel in blobs:
+            if isinstance(states[rel], bytes):
                 try:
-                    return True, blobs[rel].decode("utf-8-sig").replace("\r\n", "\n")
+                    return True, states[rel].decode("utf-8-sig").replace("\r\n", "\n")
                 except UnicodeDecodeError:
                     return True, None
         return False, None
@@ -973,6 +1120,12 @@ def concept_block_span(page_text):
     return begin, end
 
 
+def text_outside_block(page_text):
+    """`page_text` without its generated block, markers included: the hand-kept text of a concept page. Raises ConceptError as concept_block_span does."""
+    begin, end = concept_block_span(page_text)
+    return page_text[:begin] + page_text[end + len(CONCEPT_END):]
+
+
 def recorded_commit(page_text):
     """The store commit a page records on its `Built from store commit <40-hex>` line inside the block, or None."""
     begin, end = concept_block_span(page_text)
@@ -1013,10 +1166,35 @@ def render_concept(page_text, repo_root, entries=None, steps=None, commit=None, 
     return page_text[:begin + len(CONCEPT_BEGIN)] + "\n" + built + "".join(line + "\n" for line in lines) + page_text[end:]
 
 
+def _without_built_from_lines(text):
+    """`text` with each `Built from store commit` and `Built from records commit` line, and the blank line after it, removed."""
+    return re.sub(r"^Built from (?:store|records) commit [0-9a-f]{40}\n\n", "", text, flags=re.M)
+
+
+def concept_write_needed(on_disk, rendered):
+    """True when write mode must write a concept page: its generated lines differ from the file's other than in the two
+    `Built from` lines, or the file lacks the `Built from store commit` line that `rendered` carries (--check needs it).
+    A page whose rulings lines are unchanged keeps its bytes, old `Built from` lines included (a page with no `Built
+    from records commit` line stays without one), so a store-tip move alone makes no diff."""
+    if on_disk == rendered:
+        return False
+    lacks_store_line = recorded_commit(on_disk) is None and recorded_commit(rendered) is not None
+    return lacks_store_line or _without_built_from_lines(on_disk) != _without_built_from_lines(rendered)
+
+
 def is_concept_page(rel):
     """True for a concept page: a .md file directly under CONCEPTS_DIR, but not its README.md. `rel` is a repo-relative path."""
     folder, _, name = rel.replace("\\", "/").rpartition("/")
     return folder == CONCEPTS_DIR and name.endswith(".md") and name != "README.md"
+
+
+GENERATED_PAGES = (RECORDS_PAGE, PAGE)  # the pages the generator writes whole; a concept page holds hand text outside its block, so is_generated_page asks is_concept_page for those
+
+
+def is_generated_page(rel):
+    """True for a page the generator writes: a path in GENERATED_PAGES, or a concept page (is_concept_page). The one list the merge tool's
+    page-only commit reads (decision records-index-at-merge). `docs/concepts/README.md` is hand-written, so it is none. `rel` is a repo-relative path."""
+    return rel.replace("\\", "/") in GENERATED_PAGES or is_concept_page(rel)
 
 
 def concept_pages():
@@ -1037,7 +1215,7 @@ def listed_record_paths(pages):
 
 def record_paths_of(slugs):
     """The repo-relative path of each record file that could hold one of `slugs`, in each listed record folder."""
-    folders = dict.fromkeys(folder for kind, _folder in listed_folders(ROOT) for folder in layout.candidates(ROOT, kind))
+    folders = dict.fromkeys(_record_folders(ROOT))
     return ["%s/%s.md" % (folder, slug) for slug in dict.fromkeys(slugs) for folder in folders]
 
 
@@ -1052,15 +1230,26 @@ def _deleted_members(page_text):
 
 
 def run_concepts(check):
+    """The exit code of `--concepts` (see _run_concepts), with the run's layout and git reads held for its length only."""
+    _begin_reads()
+    try:
+        return _run_concepts(check)
+    finally:
+        _end_reads()
+
+
+def _run_concepts(check):
     """The exit code of `--concepts`: rewrite each concept page from the store's tip commit and, per page, from the
     newest commit on HEAD that touched one of that page's own `- record:` member files (a page with no record member
-    records none), or with `check` render each page from the commits it records and compare. 1 on a stale page, a page
-    that cannot render, a page with no recorded store commit, a page whose member record is gone from the working tree
-    since its recorded records commit (deleted or renamed), or listed record files with uncommitted changes (write
-    mode: HEAD would not hold what the write read), 2 when the ruled store or HEAD cannot be read, EXIT_UNKNOWN when a
-    recorded commit cannot be read, and, in write mode, when the clone is shallow and a page lists records (git log
-    would name the boundary commit, not the last toucher) or when a page's git log of its member files fails. A page whose recorded commits are behind the store's tip or the live records
-    passes, with a note. A page with no records commit line reads the live record files."""
+    records none), writing a page only when concept_write_needed says so, or with `check` render each page from the
+    commits it records and compare. 1 on a stale page, a page that cannot render, a page with no recorded store
+    commit, a page whose member record is gone from the working tree since its recorded records commit (deleted or
+    renamed), or listed record files with uncommitted changes (write mode: HEAD would not hold what the write read),
+    2 when the ruled store or HEAD cannot be read, EXIT_UNKNOWN when a recorded commit cannot be read, and, in write
+    mode, when the clone is shallow and a page lists records (git log would name the boundary commit, not the last
+    toucher) or when a page's git log of its member files fails. A page whose recorded commits are behind the
+    store's tip or the live records passes, with a note. A page with no records commit line reads the live record
+    files."""
     pages = concept_pages()
     if not pages:
         return 0
@@ -1092,6 +1281,7 @@ def run_concepts(check):
                 return ruled_store.EXIT_UNKNOWN
     code, stores = 0, {}
     for rel in pages:
+        _begin_page()
         text = read(rel)
         try:
             records_commit, note_records = None, False
@@ -1110,14 +1300,16 @@ def run_concepts(check):
                     code = max(code, ruled_store.EXIT_UNKNOWN)
                     continue
                 records_commit = recorded_records_commit(text)
-                if records_commit and not ruled_store.store_commit(ROOT, records_commit):
+                if records_commit and not _commit_held(ROOT, records_commit):
                     # No fetch: the store's fetch reads the roadmap ref, which cannot hold a main commit.
                     emit("unknown: %s records records commit %s, which cannot be read here\n" % (rel, records_commit))
                     code = max(code, ruled_store.EXIT_UNKNOWN)
                     continue
                 if records_commit:
                     slugs = list(dict.fromkeys(i for kind, i in concept_members(text) if kind == "record"))
-                    gone = [slug for slug in slugs if _record_text(slug, ROOT, records_commit)[0] and not _record_text(slug, ROOT, None)[0]]
+                    if slugs:  # one batch for the page's records: each read below answers from it
+                        _states_at(ROOT, records_commit, ["%s/%s.md" % (folder, slug) for slug in slugs for folder in _record_folders(ROOT)])
+                    gone =[slug for slug in slugs if _record_text(slug, ROOT, records_commit)[0] and not _record_text(slug, ROOT, None)[0]]
                     if gone:
                         emit("%s: member record %s was in the records commit %s and is gone from the working tree (deleted or renamed): "
                              "fix the page's members, then run %s --concepts\n" % (rel, ", ".join(gone), records_commit, REGEN))
@@ -1158,7 +1350,7 @@ def run_concepts(check):
             if note_records:
                 emit("note: %s was built from records commit %s, and the records in the working tree have moved since: run %s --concepts to catch up\n"
                      % (rel, records_commit, REGEN))
-        elif text != page:
+        elif concept_write_needed(text, page):
             with open(os.path.join(ROOT, *rel.split("/")), "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(page)
             emit("wrote %s\n" % rel)
@@ -1172,6 +1364,16 @@ def pull_request_run():
     branch = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else ""
     dispatched_lane = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch" and branch not in ("", "main")
     return bool(os.environ.get("GITHUB_BASE_REF")) or ref.startswith("refs/pull/") or dispatched_lane
+
+
+def inside_root(folder):
+    """True when `folder` resolves to the root or a place under it, through any `..` or symlink. A folder that does not
+    exist yet resolves by its nearest existing parent."""
+    root, target = os.path.normcase(os.path.realpath(ROOT)), os.path.normcase(os.path.realpath(folder))
+    try:
+        return os.path.commonpath([root, target]) == root
+    except ValueError:
+        return False
 
 
 def has_catalog_parts():
@@ -1194,12 +1396,18 @@ def main(argv):
     parser.add_argument("--concepts", action="store_true", help="rewrite the block of each docs/concepts page; with --check, exit 1 when one is stale. It writes no other page")
     parser.add_argument("--records-only", action="store_true", help="write or check docs/records.md alone: no catalog, no settings.json read. The merge tool runs this mode")
     parser.add_argument("--root", help="the repo root. The default is the environment variable HOOK_CATALOG_ROOT, else the repo this script is in")
+    parser.add_argument("--out", metavar="DIR", help="write the pages under DIR, creating its folders. DIR must be outside the root: a folder that resolves inside it is refused")
     args = parser.parse_args(argv)
+    if args.out is not None and (args.check or args.show or args.concepts):
+        parser.error("--out writes the pages under DIR, so it cannot go with --check, --print or --concepts")
     if args.records_only and args.show:
         parser.error("--records-only and --print cannot go together: --print writes the catalog")
     if args.concepts and (args.show or args.records_only):
         parser.error("--concepts writes the concept pages alone, so it cannot go with --print or --records-only")
     ROOT = os.path.abspath(args.root or os.environ.get("HOOK_CATALOG_ROOT") or os.path.dirname(HERE))
+    if args.out is not None and (not args.out.strip() or inside_root(args.out)):
+        parser.error("--out %r resolves inside the repo root, so the pages would overwrite the tree. Give a folder outside it" % args.out)
+    _begin_reads()
     try:
         if args.concepts:
             return run_concepts(args.check)
@@ -1216,6 +1424,8 @@ def main(argv):
             pages[RECORDS_PAGE] = records
         if not problems and args.check:
             for rel, page in pages.items():
+                if page_listed_off_tree(rel):
+                    continue
                 state = "missing" if not has_file(rel) else "stale" if read(rel) != page else ""
                 # The merge tool rewrites the records page on the pull request head, so a pull request run or a dispatched lane run waives it.
                 if state and not (rel == RECORDS_PAGE and pull_request_run()):
@@ -1226,10 +1436,12 @@ def main(argv):
             emit("".join(p + "\n" for p in problems))
             return max(1, concept_code)
         if not args.check:
+            base = os.path.abspath(args.out) if args.out is not None else ROOT
             for rel, page in pages.items():
-                if has_file(rel) and read(rel) == page:
+                target = os.path.join(base, *rel.split("/"))
+                # Compare with the file on disk, tracked or not, so a current ignored copy is not rewritten on every run.
+                if os.path.isfile(target) and read(rel, base) == page:
                     continue
-                target = os.path.join(ROOT, *rel.split("/"))
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 with open(target, "w", encoding="utf-8", newline="\n") as handle:
                     handle.write(page)
@@ -1241,6 +1453,8 @@ def main(argv):
     except layout.LayoutError as err:
         emit("hook_catalog: cannot read the layout: %s\n" % err)
         return 2
+    finally:
+        _end_reads()
 
 
 if __name__ == "__main__":

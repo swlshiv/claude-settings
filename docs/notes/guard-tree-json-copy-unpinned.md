@@ -1,0 +1,1 @@
+- guard-tree-json-copy-unpinned: From PR 4277. The guard-copy case in hooks/test_mutate_shared.py (lines 306 to 318) pins only limits.json. The other data files that `guard_tree` copies are not pinned by that case. Seen: 2026-12-04 x1

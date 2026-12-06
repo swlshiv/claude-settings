@@ -1,0 +1,1 @@
+- later-line-weak-assert: From PR 4269. The `--cheap-first` case in lint/test_ci_job.py reads the Later line only to rule out one text. It never reads Later's verdict, though it reads the verdicts of Cheap and First with `by_step`. Seen: 2026-12-04 x1

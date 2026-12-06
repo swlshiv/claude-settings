@@ -21,7 +21,7 @@ stays in the clone. The mods install from the marketplace instead (decision
 | `skills/` | The shipped skills, one folder each. |
 | `output-styles/` | The `shiv-stylisms` output style. |
 | `docs/design/` | The house UX rules. |
-| `bin/` | The command launchers: `merge`, `verdict`, `ste-changed`, `cheap-lints` (the repo's ready checks on this checkout, for a builder to run before it reports), `claude-janitor`, `outline`, which prints one line per unit of a file with its line range, so a reader takes one section, and `ci-job`, which runs every step of one workflow job here and prints one verdict per step. Also `ios-ship`, the shared tool that ships iOS apps from the Mac (see "Shipping iOS apps"), `sim-test`, which runs `xcodebuild test` on one phone simulator, and `sim-lease`, the queue and lease it takes first (see "Simulator tests"), `duo-fold`, which folds the iPhone Duo and reads the angle back, and `shoot`, which takes one screenshot per route, width and theme from a repo's `.claude/shoot.json` and prints one verdict line. |
+| `bin/` | The command launchers: `merge`, `verdict`, `ste-changed`, `cheap-lints` (the repo's ready checks on this checkout; `--diff <base>` runs only the ones that go red from the change's own lines, for a builder to run before it reports), `claude-janitor`, `outline`, which prints one line per unit of a file with its line range, so a reader takes one section, and `ci-job`, which runs every step of one workflow job here and prints one verdict per step. Also `ios-ship`, the shared tool that ships iOS apps from the Mac (see "Shipping iOS apps"), `sim-test`, which runs `xcodebuild test` on one phone simulator, and `sim-lease`, the queue and lease it takes first (see "Simulator tests"), `duo-fold`, which folds the iPhone Duo and reads the angle back, and `shoot`, which takes one screenshot per route, width and theme from a repo's `.claude/shoot.json` and prints one verdict line. |
 | `janitor/` | The machine-wide sweep for orphaned worktrees, branches, and listeners. See `janitor/GUIDE.md`. |
 | `merge/` | The code of the `merge` command. It runs from the clone, and nothing installs a copy. `bin/merge` starts it. `combine_train.py` is a standalone dry tool beside it: it folds a queue file's batches on temporary trees and never pushes. |
 | `actions/` | Composite GitHub Actions this repo publishes (`stamp`, `ste-lint`, `playwright-setup`). Callers pin them by commit SHA. |
@@ -136,7 +136,7 @@ threads is not measured.
   it prints nothing, set the variable as an environment variable, as above.
 * On Windows in copy mode, check `~\.claude\claude-settings-install.log` for a dated line from
   the last run.
-  The line reads `settings.json=<mode> agents/lint=<mode>`. A mode is `symlink`, `copy`, or `kept`.
+  The line reads `settings.json=<mode> agents/lint=<mode>`. `settings.json` is `file` (written in place) or `kept`; agents/lint is `symlink`, `copy`, or `kept`.
   `kept` means that a replace failed (a file lock, say) and nothing was copied, so the old files
   stay in place. `copy+failed` (agents/lint only) means that some files were copied and at least
   one replace failed; that file keeps its old copy. The run prints why. Run `install.ps1` again
@@ -228,10 +228,12 @@ A flag prefix is an error, not the flag it starts (`merge 5 --conf` fails; write
   16:56 CST in a cloud auto-mode session: the foreground call matched the allow rule and ran. The
   same call in the background went to the auto-mode classifier, which refused it. In a cloud
   session the guard reads the checkout from the flag, else the `cd`, else the working directory
-  (read `hooks/guard_merge.py` `_merge_target_repo`). It allows `--confirm` only when a `cs-repo`
+  (read `hooks/guard_merge.py` `_merge_target_repo`). It allows `--confirm` when a `cs-repo`
   tag of the session's own newest `get_session` record names that checkout's repo, and no
   `set_session_tags` call follows that record (read `hooks/guard_merge.py` `repo_proof_hit`; its
-  tag reader is `hooks/shared_names.py` `repo_tag_names`). Guard rule `merge-confirm-repo` (read
+  tag reader is `hooks/shared_names.py` `repo_tag_names`). In a cloud session it also allows
+  `--confirm` when the session holds `lease/batch-runner` on that checkout's origin (read
+  `hooks/guard_merge.py` `_unproved_confirm`, its lease arm). Guard rule `merge-confirm-repo` (read
   `hooks/guard.py` `judge_shell`) refuses a merge that fails the check. Decision
   `merge-confirm-repo`: a cloud merge confirm acts only in a repo its own record names. A `-C`
   value that names no folder stops the merge tool before any read. A `-C` value that is no git
@@ -367,8 +369,9 @@ The app repos need no wrapper script. `install` refuses `PHONE_APPS_JSON` (exit 
 Run it from the folder that holds the project: `sim-test <xcodebuild test args without -destination>`.
 It runs on the Duo by default, or on the iPhone 18 Pro with `--device pro`. It reuses the first booted device of that role. With none booted, it boots the role's device, runs the tests, and shuts that simulator down, also on failure, INT and TERM. With the other phone kind booted, it boots nothing and exits 1. `--hold [--for S] [-- CMD]` keeps the device for S seconds (default 300, max 900) under the same lock, with no xcodebuild.
 Before that boot it applies the guard's cap itself: with 2 devices of any kind booted, it boots nothing, names them, and exits 1.
-It never shuts down a simulator it did not boot. Before its own boot it deletes that device's PosterBoard store (`PRBPosterExtensionDataStore`), which the simulator runtime never frees. The exit code is xcodebuild's. It holds one Mac-wide lock for the whole run (`state/sim-test.lock` under the config folder). A second run waits for it, up to `SIM_TEST_LOCK_WAIT` seconds (default 300), then exits 1. It also stops a simulator whose SpringBoard crash-loops.
-On its own boot it first takes the role's lease from `bin/sim-lease`, the Mac-wide simulator queue: `sim-lease take --device duo|pro [--udid]`, `give` and `status`. After the grant it checks the booted list again before it boots. A take waits for its turn and the load bars (5-minute load under 100, 1-minute load under 60; slot 2 under 60), up to `SIM_LEASE_WAIT` seconds (default 300), then exits 1. A holder that dies is reaped by pid. It does nothing off macOS or under `CI`.
+It never shuts down a simulator it did not boot. Before its own boot it deletes that device's PosterBoard store (`PRBPosterExtensionDataStore`), which the simulator runtime never frees. The exit code is xcodebuild's. It holds the lock of its device for the whole run (`state/sim-test.lock.<UDID>` under the config folder), so two runs on two devices, such as the two Duos, run at once. A second run on one device waits for it, up to `SIM_TEST_LOCK_WAIT` seconds (default 300), then exits 1. It also stops a simulator whose SpringBoard crash-loops.
+On its own boot it first takes the role's lease from `bin/sim-lease`, the Mac-wide simulator queue: `sim-lease take --device duo|pro [--udid] [--avoid UDID]`, `give` and `status`. After the grant it takes the machine-wide cap lock and checks the booted list again before it boots, so the 2-device cap holds across runs. A take waits for its turn and the load brake's CPU limit (5-minute load per CPU under the row `load-per-cpu-darwin`; owner ruling 92a), up to `SIM_LEASE_WAIT` seconds (default 300), then exits 1. A holder that dies is reaped by pid. It does nothing off macOS or under `CI`.
+
 After its own boot it tries to disable the Siri, intelligence, Mail and Spotlight daemons that crash on every boot; the list lives in `bin/sim-noise-services`.
 
 ## Session tiers and a roadmap record for a repo

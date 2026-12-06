@@ -1743,4 +1743,316 @@ sh("builder-refuse: the same tracked src/pytest.ini edit, committed from the top
    COMMIT, "deny", rule=BDIFF, cwd=_bd_src_ini_t, agent_id="bld1", agent_type="builder")
 
 
+# ---- role marks (decision builders-cannot-edit-tests, the known gap for a builder after a test-author in one worktree).
+# A test-author's start and stop mark the window of its own commits, so a builder that commits after it is judged on its
+# own commits only. Each row is one check that runs the whole hand-off: the start hook (hooks/agent_brief.py), the guard's
+# commit and stop judges, and the git commits between them. One check per row keeps its calls in one shard. Every guard
+# verdict is read by decide(), the suite's own reader.
+ROLEMARK_LABEL = "builder-refuse: role marks: "
+ROLEMARK_START_HOOK = os.path.join(HERE, "agent_brief.py")
+ROLEMARK_SCRUB = ("CLAUDE_CODE_REMOTE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE_SESSION_ID",
+                  "CLAUDE_PROJECT_DIR", "CLAUDE_SCRATCHPAD_BASE", "CS_SESSION_ROLE")
+ROLEMARK_AUTHOR_TEST = BASE_FILES["tests/test_a.py"] + "def test_rolemark_author():\n    assert 1\n"
+ROLEMARK_BUILDER_TEST = "def test_rolemark_builder():\n    assert 2\n"
+ROLEMARK_PRODUCT = "x = 2\n"
+
+
+def _rolemark_fixture(name):
+    """The worktree of one row, built on first use by diff_repo (the one home of a worktree fixture)."""
+    where = diff_repo(name, lambda w: None)
+    materialize(where)
+    return where
+
+
+def _rolemark_start(cwd, agent_type, agent_id):
+    """One SubagentStart through the start hook that settings.json wires. "" when it printed a brief, else the problem."""
+    body = {"hook_event_name": "SubagentStart", "cwd": cwd, "agent_type": agent_type, "agent_id": agent_id}
+    env = dict(os.environ)
+    for name in ROLEMARK_SCRUB:
+        env.pop(name, None)
+    env["CLAUDE_CONFIG_DIR"] = CFG
+    done = subprocess.run([sys.executable, ROLEMARK_START_HOOK], input=json.dumps(body), capture_output=True,
+                          text=True, env=env, timeout=120)
+    if done.returncode != 0:
+        return "the %s start hook exited %d" % (agent_type, done.returncode)
+    try:
+        event = json.loads(done.stdout)["hookSpecificOutput"]["hookEventName"]
+    except (ValueError, KeyError, TypeError):
+        return "the %s start hook printed no brief" % agent_type
+    return "" if event == "SubagentStart" else "the %s start hook answered for %r" % (agent_type, event)
+
+
+def _rolemark_judge(**fields):
+    """One guard verdict through decide(), with the fields a row names. Returns (decision, reason)."""
+    case = {"name": ROLEMARK_LABEL, "raw": None, "tool": "Bash", "tool_input": {}, "cwd": None, "session": None,
+            "env_path": None, "transcript": None, "config": None, "agent_id": None, "agent_type": None,
+            "event": None, "stop_active": False, "guard": None, "env": None, "temp": TEMP_DIR,
+            "max_seconds": None, "no_root": False, "crash": False}
+    case.update(fields)
+    return decide(case)
+
+
+def _rolemark_stop(cwd, agent_type, agent_id):
+    return _rolemark_judge(event="SubagentStop", cwd=cwd, agent_id=agent_id, agent_type=agent_type)
+
+
+def _rolemark_commit_judge(cwd, agent_id):
+    return _rolemark_judge(tool="Bash", tool_input={"command": COMMIT}, cwd=cwd, agent_id=agent_id,
+                           agent_type="builder")
+
+
+def _rolemark_commit(w, files, message):
+    """Write `files` (path -> text) and commit them with git itself. A fixture commit, not a judged one: the guard
+    refuses a builder's test commit at commit, so the fixture makes that commit the way a bypass would."""
+    for rel, text in files.items():
+        write(os.path.join(w, rel), text)
+    _must(w, "add", "-A")
+    _must(w, *IDENT, "commit", "-q", "-m", message)
+
+
+def _rolemark_product(w):
+    """The builder's product change, staged as it is before its commit."""
+    write(os.path.join(w, "src/app.py"), ROLEMARK_PRODUCT)
+    _must(w, "add", "-A")
+
+
+def _rolemark_commits(w):
+    """The commits `work` holds past main. A row checks this before it judges the subject, so a pass cannot come from
+    a window that is missing or empty."""
+    done = run_vcs(w, "rev-list", "--count", "HEAD", "^main")
+    if done.returncode != 0:
+        sys.exit("fixture setup failed: rev-list in %r: %s" % (w, done.stderr.strip()))
+    return int(done.stdout.strip())
+
+
+def _rolemark_allowed(decision, reason):
+    return "" if decision == "allow" else "want allow, got %s (%s)" % (decision, reason[:90])
+
+
+def _rolemark_refused(decision, reason):
+    """"" when the verdict is a deny that names builder-diff, else the problem."""
+    if decision != "deny":
+        return "want deny, got %s (%s)" % (decision, reason[:90])
+    if printed_rule(reason) != BDIFF:
+        return "want rule %s, got %r" % (BDIFF, printed_rule(reason))
+    return ""
+
+
+def _rolemark_allowed_case(name, spaced):
+    """The false refusal. A test-author starts, commits a test file and stops. A builder in the same worktree then starts,
+    commits product code and stops. No judged step refuses: on main the author's commit counts as the builder's.
+    `spaced` checks that the worktree's git folder path holds a space, since that path is under the fixture name."""
+    w = _rolemark_fixture(name)
+    if spaced:
+        folder = run_vcs(w, "rev-parse", "--absolute-git-dir").stdout.strip()
+        if " " not in folder:
+            return False, "scope: the git folder %r holds no space, so this row tests no space" % folder
+    problem = _rolemark_start(w, "test-author", "auth1")
+    if problem:
+        return False, problem
+    _rolemark_commit(w, {"tests/test_a.py": ROLEMARK_AUTHOR_TEST}, "test-author case")
+    if _rolemark_commits(w) != 1:
+        return False, "scope: the author's commit is not the one commit past main"
+    decision, reason = _rolemark_stop(w, "test-author", "auth1")
+    if _rolemark_allowed(decision, reason):
+        return False, "the author's stop: " + _rolemark_allowed(decision, reason)
+    problem = _rolemark_start(w, "builder", "bld1")
+    if problem:
+        return False, problem
+    _rolemark_product(w)
+    decision, reason = _rolemark_commit_judge(w, "bld1")
+    if _rolemark_allowed(decision, reason):
+        return False, "the builder's commit: " + _rolemark_allowed(decision, reason)
+    _must(w, *IDENT, "commit", "-q", "-m", "product work")
+    decision, reason = _rolemark_stop(w, "builder", "bld1")
+    if _rolemark_allowed(decision, reason):
+        return False, "the builder's stop: " + _rolemark_allowed(decision, reason)
+    return True, "the author's commit is not the builder's: the builder's commit and stop are allowed"
+
+
+def _rolemark_before_window_case():
+    """A builder's own test commit made before a test-author starts stays counted. The author starts and stops with no
+    commit of its own, so its start and its stop both name the builder's commit as HEAD. A window that counted its own
+    boundary would skip that commit, and the builder's stop would wrongly allow."""
+    w = _rolemark_fixture("rolemark-before-window")
+    problem = _rolemark_start(w, "builder", "bld1")
+    if problem:
+        return False, problem
+    _rolemark_commit(w, {"tests/test_b.py": ROLEMARK_BUILDER_TEST}, "builder test")
+    if _rolemark_commits(w) != 1:
+        return False, "scope: the builder's commit is not the one commit past main"
+    problem = _rolemark_start(w, "test-author", "auth1")
+    if problem:
+        return False, problem
+    decision, reason = _rolemark_stop(w, "test-author", "auth1")
+    if _rolemark_allowed(decision, reason):
+        return False, "the author's stop: " + _rolemark_allowed(decision, reason)
+    decision, reason = _rolemark_stop(w, "builder", "bld1")
+    problem = _rolemark_refused(decision, reason)
+    if problem:
+        return False, "the builder's stop: " + problem
+    return True, "the builder's test commit, made before the author's start, is refused at its stop"
+
+
+def _rolemark_stop_without_start_case():
+    """A test-author's stop with no start before it skips nothing: the author's commit stays counted for the builder."""
+    w = _rolemark_fixture("rolemark-stop-no-start")
+    _rolemark_commit(w, {"tests/test_a.py": ROLEMARK_AUTHOR_TEST}, "test-author case")
+    if _rolemark_commits(w) != 1:
+        return False, "scope: the author's commit is not the one commit past main"
+    decision, reason = _rolemark_stop(w, "test-author", "auth1")
+    if _rolemark_allowed(decision, reason):
+        return False, "the author's stop: " + _rolemark_allowed(decision, reason)
+    problem = _rolemark_start(w, "builder", "bld1")
+    if problem:
+        return False, problem
+    _rolemark_product(w)
+    _must(w, *IDENT, "commit", "-q", "-m", "product work")
+    decision, reason = _rolemark_stop(w, "builder", "bld1")
+    problem = _rolemark_refused(decision, reason)
+    if problem:
+        return False, "the builder's stop: " + problem
+    return True, "a test-author's stop with no start leaves its commit counted; the builder's stop is refused"
+
+
+def _rolemark_ids_differ_case():
+    """A start and a stop that name different test-author agent ids form no pair, so the author's commit stays counted."""
+    w = _rolemark_fixture("rolemark-ids-differ")
+    problem = _rolemark_start(w, "test-author", "auth1")
+    if problem:
+        return False, problem
+    _rolemark_commit(w, {"tests/test_a.py": ROLEMARK_AUTHOR_TEST}, "test-author case")
+    if _rolemark_commits(w) != 1:
+        return False, "scope: the author's commit is not the one commit past main"
+    decision, reason = _rolemark_stop(w, "test-author", "auth2")
+    if _rolemark_allowed(decision, reason):
+        return False, "the author's stop under another id: " + _rolemark_allowed(decision, reason)
+    problem = _rolemark_start(w, "builder", "bld1")
+    if problem:
+        return False, problem
+    _rolemark_product(w)
+    _must(w, *IDENT, "commit", "-q", "-m", "product work")
+    decision, reason = _rolemark_stop(w, "builder", "bld1")
+    problem = _rolemark_refused(decision, reason)
+    if problem:
+        return False, "the builder's stop: " + problem
+    return True, "a start and a stop with different agent ids skip nothing; the builder's stop is refused"
+
+
+def _rolemark_window_end_case():
+    """A builder's test commit made after a test-author's stop is counted at the builder's stop. The skip window ends at
+    the author's stop mark, so the builder's commit past that mark stays in the window the guard judges. A window that
+    ran on past its stop would skip this commit too, and the builder's stop would wrongly allow."""
+    w = _rolemark_fixture("rolemark-window-end")
+    problem = _rolemark_start(w, "test-author", "auth1")
+    if problem:
+        return False, problem
+    _rolemark_commit(w, {"tests/test_a.py": ROLEMARK_AUTHOR_TEST}, "test-author case")
+    if _rolemark_commits(w) != 1:
+        return False, "scope: the author's commit is not the one commit past main"
+    decision, reason = _rolemark_stop(w, "test-author", "auth1")
+    if _rolemark_allowed(decision, reason):
+        return False, "the author's stop: " + _rolemark_allowed(decision, reason)
+    problem = _rolemark_start(w, "builder", "bld1")
+    if problem:
+        return False, problem
+    _rolemark_commit(w, {"tests/test_b.py": ROLEMARK_BUILDER_TEST}, "builder test")
+    if _rolemark_commits(w) != 2:
+        return False, "scope: the builder's commit is not the second commit past main"
+    decision, reason = _rolemark_stop(w, "builder", "bld1")
+    problem = _rolemark_refused(decision, reason)
+    if problem:
+        return False, "the builder's stop: " + problem
+    return True, "a builder's test commit after a test-author's stop is refused at the builder's stop"
+
+
+def _rolemark_tree(folder):
+    """{path: (size, mtime_ns)} for every file under `folder`, so a write anywhere in it changes the map."""
+    marks = {}
+    for dirpath, _dirs, names in os.walk(folder):
+        for name in names:
+            path = os.path.join(dirpath, name)
+            info = os.stat(path)
+            marks[os.path.relpath(path, folder)] = (info.st_size, info.st_mtime_ns)
+    return marks
+
+
+def _rolemark_git_calls(path):
+    """The git subcommand of each git process a GIT_TRACE file records; [] when the file was never written."""
+    calls = []
+    if not os.path.exists(path):
+        return calls
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            for marker in ("trace: built-in: ", "trace: run_command: ", "trace: exec: "):
+                if marker in line:
+                    text = line.split(marker, 1)[1].strip()
+                    calls.append(text[4:] if text.startswith("git ") else text)
+                    break
+    return calls
+
+
+# The git reads an ordinary tool call makes on main, two each (measured on Windows, git 2.x, one worktree).
+ROLEMARK_ORDINARY_READS = ("rev-parse --show-toplevel", "rev-parse --git-common-dir")
+ROLEMARK_ORDINARY_CAP = 4
+
+
+def _rolemark_ordinary_case():
+    """An ordinary tool call, not a start or a stop, starts no git read beyond the ones main makes on it, and writes
+    nothing in the worktree's git folder or the common one, where a mark would sit. GIT_TRACE is the counter: git traces
+    each process it starts, and a guard run passes its environment on to git. The stand-in git of s04342 skips on
+    Windows, so this counter runs here and on CI. The control is a builder's stop, which reads git: the same trace must
+    see that git, so an empty trace cannot pass for a clean call."""
+    w = _rolemark_fixture("rolemark-ordinary")
+    gitdir = run_vcs(w, "rev-parse", "--absolute-git-dir").stdout.strip()
+    common = os.path.normpath(os.path.join(w, run_vcs(w, "rev-parse", "--git-common-dir").stdout.strip()))
+    folders = (gitdir, common)
+    before = [_rolemark_tree(folder) for folder in folders]
+    folder = os.path.join(ROOT, "rolemark-ordinary")
+    os.makedirs(folder, exist_ok=True)
+    trace = os.path.join(folder, "ls.trace")
+    decision, reason = _rolemark_judge(tool="Bash", tool_input={"command": "ls"}, cwd=w, agent_id="auth1",
+                                       agent_type="test-author", env={"GIT_TRACE": trace})
+    if _rolemark_allowed(decision, reason):
+        return False, "an ordinary ls: " + _rolemark_allowed(decision, reason)
+    calls = _rolemark_git_calls(trace)
+    extra = [call for call in calls if call not in ROLEMARK_ORDINARY_READS]
+    if extra:
+        return False, "an ordinary ls starts a git read that main does not make: %r" % extra[0]
+    if len(calls) > ROLEMARK_ORDINARY_CAP:
+        return False, "an ordinary ls starts %d git processes, main starts at most %d" % (len(calls),
+                                                                                       ROLEMARK_ORDINARY_CAP)
+    if [_rolemark_tree(folder) for folder in folders] != before:
+        return False, "an ordinary ls wrote a file in a git folder"
+    control = os.path.join(folder, "control.trace")
+    _rolemark_judge(event="SubagentStop", cwd=w, agent_id="bld1", agent_type="builder", env={"GIT_TRACE": control})
+    if not _rolemark_git_calls(control):
+        return False, "control: a builder's stop started no git process that the trace sees"
+    return True, "an ordinary ls starts only main's %d git reads and writes no git-folder file; the control's git is seen" % len(calls)
+
+
+def rolemark_allowed_case():
+    return _rolemark_allowed_case("rolemark-allowed", spaced=False)
+
+
+def rolemark_spaced_case():
+    return _rolemark_allowed_case("rolemark spaced", spaced=True)
+
+
+LOG_CHECKS_EXTRA.append((ROLEMARK_LABEL + "a test-author's start, commit and stop leave the builder's commit and stop "
+                         "allowed", rolemark_allowed_case))
+LOG_CHECKS_EXTRA.append((ROLEMARK_LABEL + "the same allow, in a worktree whose git folder path holds a space",
+                         rolemark_spaced_case))
+LOG_CHECKS_EXTRA.append((ROLEMARK_LABEL + "a builder's test commit made before a test-author's start is refused at "
+                         "its stop", _rolemark_before_window_case))
+LOG_CHECKS_EXTRA.append((ROLEMARK_LABEL + "a test-author's stop with no start skips nothing, and the builder's stop is "
+                         "refused", _rolemark_stop_without_start_case))
+LOG_CHECKS_EXTRA.append((ROLEMARK_LABEL + "a test-author's start and stop with different agent ids skip nothing, and the "
+                         "builder's stop is refused", _rolemark_ids_differ_case))
+LOG_CHECKS_EXTRA.append((ROLEMARK_LABEL + "a builder's test commit after a test-author's stop is refused at the builder's "
+                         "stop, so the skip window ends at the stop", _rolemark_window_end_case))
+LOG_CHECKS_EXTRA.append((ROLEMARK_LABEL + "an ordinary tool call starts no git read beyond main's and writes no file in a "
+                         "git folder", _rolemark_ordinary_case))
+
+
 # =========================================================================== failing open

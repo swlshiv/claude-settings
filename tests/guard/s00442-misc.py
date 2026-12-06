@@ -59,6 +59,7 @@ GITWT = os.path.join(ROOT, "lane")         # a linked worktree of that checkout
 # outside, and (where the platform allows it) a symlink doing the same. DECOYMAIN is the MAIN
 # checkout, whose own folder happens to be nested under a path spelled like the agent layout.
 AGENTWT = os.path.join(GITMAIN, ".claude", "worktrees", "agent-x")
+TRACKED_SCRATCH_REL = os.path.join("docs", "notes", "pr-body-powershell-session.md")   # tracked in GITMAIN and AGENTWT
 FARWT = os.path.join(ROOT, "worktrees", "stray")
 SYMWT = os.path.join(GITMAIN, ".claude", "worktrees", "linked-agent")
 DECOYMAIN = os.path.join(ROOT, "decoyhost", ".claude", "worktrees", "decoy")
@@ -91,7 +92,7 @@ GHCWD = os.path.join(ROOT, "ghcwd")        # green, but only for a call run insi
 WFREPO = os.path.join(ROOT, "wfrepo")      # a folder that holds one workflow file
 GHSLOW = os.path.join(ROOT, "ghslow")      # green, but every call takes longer than the guard waits
 HANG_MARGIN_S = 3      # what a read may run past MERGE_READ_TIMEOUT: process start and the kill landing
-HANG_CEILING_S = 45    # the most MERGE_READ_TIMEOUT plus its margin may be: well inside the hook's 60s
+HANG_CEILING_S = 45    # the most MERGE_READ_TIMEOUT plus its margin may be: well inside the guard hook's timeout
 HOOK_BUDGET_S = 60     # the hook's own time budget
 GHWARM = os.path.join(ROOT, "ghwarm")      # green, each call as slow as a real gh measured locally
 GHHANG = os.path.join(ROOT, "ghhang")      # green, but every call never answers at all
@@ -921,9 +922,16 @@ else:
                 api_error(404, "Not Found")
             print("<html>a page that is not JSON</html>")
             sys.exit(0)
-        others = [dict(state["pr"], number=o["number"], draft=o.get("draft", False), head={"ref": o.get("ref", "feat%d" % o["number"]), "sha": o["head"]},
-                       base={"ref": o.get("base", "main"), "repo": {"default_branch": o.get("default_branch", "main")}},
-                       state=o.get("state", "open"), merged=o.get("merged", False)) for o in state["others"]]
+        full = state.get("repo_name")  # a case that names the repos gives each row its full name; an unnamed fake keeps the old rows
+        others = []
+        for o in state["others"]:
+            row = dict(state["pr"], number=o["number"], draft=o.get("draft", False), state=o.get("state", "open"), merged=o.get("merged", False))
+            row["head"] = {"ref": o.get("ref", "feat%d" % o["number"]), "sha": o["head"]}
+            row["base"] = {"ref": o.get("base", "main"), "repo": {"default_branch": o.get("default_branch", "main")}}
+            if full:
+                row["head"]["repo"] = {"full_name": o.get("head_repo", full)}
+                row["base"]["repo"]["full_name"] = full
+            others.append(row)
         rows = ([] if state.get("repo_mode") else [dict(state["pr"], number=state["number"])]) + others  # a repo scope holds its own rows only
         if fields.get("state") == "open":  # GitHub lists a closed or merged pull request only when the read asks for it
             rows = [row for row in rows if row["state"] == "open"]
@@ -973,6 +981,8 @@ else:
         prefix = rel[len("git/matching-refs/heads/"):]
         print(json.dumps([{"ref": "refs/heads/" + name, "object": {"sha": state["tips"].get(name, "f" * 40), "type": "commit"}}
                           for name in state["refs"] if name.startswith(prefix)]))
+    elif re.fullmatch(r"actions/runs/\d+/jobs", rel) and state.get("jobs") is not None:  # a run's jobs, each with its steps: one read answers both
+        print(listing(state["jobs"], "jobs", fields, flags, {"total_count": len(state["jobs"])}, rel=rel))
     elif re.fullmatch(r"branches/.+", rel):  # a branch's tip: its commit sha, at f * 40 unless the fixture names one
         name = rel[len("branches/"):]
         print(json.dumps({"name": name, "commit": {"sha": state["tips"].get(name, "f" * 40)}}))
@@ -984,8 +994,11 @@ else:
 def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broken=False, need=(),
                  cwd_name="", statuses=None, page_cap=100, others=(), required=("checks",), protection=None,
                  count_file=None, compares=None, repos=None, refs=(), tips=None, head_sha=None, head_ref=None,
-                 draft=False):
+                 draft=False, repo_name=None, jobs=None):
     """Put a stand-in for the pull request tool in its own folder on PATH.
+
+    `jobs`, when given, is the list of a run's jobs (each with its `steps`) that `actions/runs/<id>/jobs` answers, in the REST
+    form GitHub sends. Unnamed, that route answers 404 as before, so no other case sees it.
 
     `count_file`, when given, is a path the stand-in appends one line to per call (the call's argv as
     JSON), before it answers. Only a case that counts calls names one; every other fake writes nothing.
@@ -1008,6 +1021,10 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
     check runs of its head and the commit statuses of its head. `statuses` are commit statuses in
     the check-row form; a head with none has the combined state "pending" on GitHub, as here.
     `page_cap` is the page size GitHub gives: a list read takes one page unless it asks for all.
+
+    `repo_name`, when given, is the full name ("owner/name") of the repo the pull requests sit in. Each pull request then
+    names it as its head and base repo, the two fields a fork check reads. An `others` row may name its own `head_repo`
+    (a fork's full name). Unnamed, the rows carry no repo, as they always did.
 
     `delay_s` is a plain float number of seconds, slept inside the fake's own Python process
     before it answers. It needs no external `sleep`/`ping` and so has none of the whole-second or
@@ -1062,10 +1079,15 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
         "repos": None if repos is None else dict(repos),  # None: one repo, the top-level answers; a map: see the docstring
         "refs": list(refs),  # branch names the repo holds: the matching-refs read answers the ones under its prefix
         "tips": dict(tips or {}),  # branch name -> the sha of its tip; a branch not listed is at f * 40
+        "jobs": None if jobs is None else [dict(job) for job in jobs],  # the run's jobs; None: the jobs route answers 404
     }
     if head_sha:  # the pull request's own head, when a case names a real commit (records-page-ready); its draft flag too
         state["pr"]["head"] = {"ref": head_ref or "feat", "sha": head_sha}
         state["pr"]["draft"] = draft
+    if repo_name:  # a case that tells a fork from its own repo names the repo: Host.info reads head.repo and base.repo
+        state["repo_name"] = repo_name
+        state["pr"]["head"]["repo"] = {"full_name": repo_name}
+        state["pr"]["base"]["repo"] = {"full_name": repo_name}
     write(os.path.join(folder, "state.json"), json.dumps(state))
     write(os.path.join(folder, "ghfake.py"), FAKE_GH_PY)
     fake_py = os.path.join(folder, "ghfake.py")
@@ -1491,6 +1513,8 @@ def _build_gitmain():
     # branch, and staged-note, which is staged in the shared checkout only.
     write(os.path.join(GITMAIN, "hotfix"), "base\n")
     write(os.path.join(GITMAIN, "staged-note"), "base\n")
+    # The agent-tree-scratch case edits a tracked pr-body file. It is committed here, so AGENTWT's HEAD tracks it.
+    write(os.path.join(GITMAIN, TRACKED_SCRATCH_REL), "tracked\n")
     run_vcs(GITMAIN, "add", "-A")
     run_vcs(GITMAIN, *IDENT, "commit", "-q", "-m", "files")
     run_vcs(GITMAIN, "branch", "hotfix")
@@ -1501,6 +1525,10 @@ def _build_gitmain():
     # path's PREFIX, not just test for the substring.
     run_vcs(GITMAIN, "worktree", "add", "-q", AGENTWT, "-b", "agent-x-branch")
     run_vcs(GITMAIN, "worktree", "add", "-q", FARWT, "-b", "stray-branch")
+    # A tracked-file case reads AGENTWT's index, so the fixture must track the file there first. Without this check a
+    # broken fixture reads as a refused tracked edit, which is the wrong cause.
+    if run_vcs(AGENTWT, "ls-files", "--error-unmatch", TRACKED_SCRATCH_REL).returncode:
+        raise RuntimeError("AGENTWT does not track %s" % TRACKED_SCRATCH_REL)
     for _tree in (GITMAIN, GITWT, AGENTWT, FARWT):
         write(os.path.join(_tree, "docs", "DEBTS.md"), "uncommitted\n")
         write(os.path.join(_tree, "f.txt"), "uncommitted\n")
@@ -2013,6 +2041,8 @@ def pr2015__build_push():
     run_vcs(PUSHOWNREF, "remote", "add", "origin", PUSHREMOTE)
     run_vcs(PUSHOWNREF, "update-ref", "refs/remotes/origin/batch-1", "HEAD")
     run_vcs(PUSHOWNREF, "update-ref", "refs/remotes/origin/lane-x", "HEAD")
+    # lane-x's head is also on an archive branch, so a delete of lane-x is covered (archive-push-gates-delete).
+    run_vcs(PUSHOWNREF, "update-ref", "refs/remotes/origin/archive/lane-x", "HEAD")
     run_vcs(PUSHOWNREF, "checkout", "-q", "-b", "lane-x")
     run_vcs(PUSHOWNREF, "branch", "--set-upstream-to=origin/batch-1", "lane-x")
 
@@ -2033,9 +2063,11 @@ def pr2015__build_push():
         sys.exit("fixture setup failed in build_fixtures: PUSHSTRAY needs remotes fork and origin "
                  "and push.default simple")
     # Scope before subject (P7). The stray controls need origin/mylocal absent in PUSHSTRAY, and the ruling 432 a
-    # red rows need origin/lane-x present in PUSHOWNREF. Each is read back, so no case judges a fixture without it.
+    # red rows need origin/lane-x present in PUSHOWNREF, and the lane-x delete row needs origin/archive/lane-x there.
+    # Each is read back, so no case judges a fixture without it.
     for where, ref, present in ((PUSHSTRAY, "refs/remotes/origin/mylocal", False),
-                                (PUSHOWNREF, "refs/remotes/origin/lane-x", True)):
+                                (PUSHOWNREF, "refs/remotes/origin/lane-x", True),
+                                (PUSHOWNREF, "refs/remotes/origin/archive/lane-x", True)):
         if (run_vcs(where, "rev-parse", "-q", "--verify", ref).returncode == 0) != present:
             sys.exit("fixture setup failed in build_fixtures: %r needs %s %s"
                      % (where, ref, "present" if present else "absent"))
@@ -2303,6 +2335,8 @@ def _build_push():
     run_vcs(PUSHOWNREF, "remote", "add", "origin", PUSHREMOTE)
     run_vcs(PUSHOWNREF, "update-ref", "refs/remotes/origin/batch-1", "HEAD")
     run_vcs(PUSHOWNREF, "update-ref", "refs/remotes/origin/lane-x", "HEAD")
+    # lane-x's head is also on an archive branch, so a delete of lane-x is covered (archive-push-gates-delete).
+    run_vcs(PUSHOWNREF, "update-ref", "refs/remotes/origin/archive/lane-x", "HEAD")
     run_vcs(PUSHOWNREF, "checkout", "-q", "-b", "lane-x")
     run_vcs(PUSHOWNREF, "branch", "--set-upstream-to=origin/batch-1", "lane-x")
 
@@ -2323,9 +2357,11 @@ def _build_push():
         sys.exit("fixture setup failed in build_fixtures: PUSHSTRAY needs remotes fork and origin "
                  "and push.default simple")
     # Scope before subject (P7). The stray controls need origin/mylocal absent in PUSHSTRAY, and the ruling 432 a
-    # red rows need origin/lane-x present in PUSHOWNREF. Each is read back, so no case judges a fixture without it.
+    # red rows need origin/lane-x present in PUSHOWNREF, and the lane-x delete row needs origin/archive/lane-x there.
+    # Each is read back, so no case judges a fixture without it.
     for where, ref, present in ((PUSHSTRAY, "refs/remotes/origin/mylocal", False),
-                                (PUSHOWNREF, "refs/remotes/origin/lane-x", True)):
+                                (PUSHOWNREF, "refs/remotes/origin/lane-x", True),
+                                (PUSHOWNREF, "refs/remotes/origin/archive/lane-x", True)):
         if (run_vcs(where, "rev-parse", "-q", "--verify", ref).returncode == 0) != present:
             sys.exit("fixture setup failed in build_fixtures: %r needs %s %s"
                      % (where, ref, "present" if present else "absent"))

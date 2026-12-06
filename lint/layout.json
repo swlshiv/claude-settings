@@ -83,12 +83,6 @@
     "docs/plans": "plans"
   },
   "legacy-repos": {
-    "shivinate7/q_max": {
-      "todo": "specs/todo.md"
-    },
-    "shivinate7/home": {
-      "todo": "records"
-    },
     "swlshiv/q_max": {
       "todo": "specs/todo.md"
     },
@@ -145,7 +139,7 @@
       ],
       "acts": [
         "Read each file before you commit it or publish it.",
-        "Keep tokens, passwords, keys and personal data out of commits, pull requests and artifacts.",
+        "Keep tokens, passwords, keys and personal data out of commits, pull requests and artifacts. A local folder path or a machine user name is not personal data here (decision public-paths-no-scrub).",
         "Ask the owner for the repo's visibility and never guess it, then name \"visibility\" in .claude/layout-extras.json to set the level."
       ]
     },
@@ -156,7 +150,7 @@
       ],
       "acts": [
         "Read each file before you commit it or publish it.",
-        "Keep tokens, passwords, keys and personal data out of commits, pull requests and artifacts."
+        "Keep tokens, passwords, keys and personal data out of commits, pull requests and artifacts. A local folder path or a machine user name is not personal data here (decision public-paths-no-scrub)."
       ]
     },
     "private-solo": {

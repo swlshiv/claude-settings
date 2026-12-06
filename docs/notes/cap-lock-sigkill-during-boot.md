@@ -1,0 +1,1 @@
+- cap-lock-sigkill-during-boot: PR 4253 (sim-test lock per device), round 2 review F6 (Nit, the crash case): a SIGKILL during boot lets the next run take over the dead cap lock and list devices before that boot lands. Cheap hardening: re-list, bounded, before `drop_cap`. Seen: 2026-12-03 x1

@@ -38,7 +38,7 @@ Interface the hook must match:
   Today's prompt hook fails open the same way (a hook that errors is a non-blocking error), and a
   judge outage must not stop every edit of a Markdown file.
 - Malformed stdin, or no file_path: allow, no model call, exit 0.
-- settings.json: the row's `timeout` exceeds MODEL_TIMEOUT.
+- settings.json: the row's `timeout` equals MODEL_TIMEOUT, the command-hook-timeout row (ruling 86e; no margin for a fail-open judge).
 """
 import contextlib
 import io
@@ -59,6 +59,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import _test_ruling_kind_fixture as fx  # noqa: E402  the fixture record text (lint/_test_ruling_kind_fixture.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
 import lift_line  # noqa: E402  the one reader of the lift line (tests/lift_line.py)
 
@@ -220,16 +221,25 @@ def case_b_model_call_shape_and_timeout():
     _, _, stub = run(edit("decisions/a.md"))
     kw = stub.kwargs[0] if stub.kwargs else {}
     check("b: shape is the ok/not-ok verdict", kw.get("shape") == {"ok": (True, False)}, kw)
-    check("b: timeout is MODEL_TIMEOUT", isinstance(getattr(pj, "MODEL_TIMEOUT", None), int)
-          and kw.get("timeout") == pj.MODEL_TIMEOUT, kw)
+    # The call ends before the app's cut: below the command-hook-timeout row by judge-margin-prose. The settings row stays
+    # the row (ruling 86e), checked below.
+    want = limits.limit("command-hook-timeout")
+    timeout = kw.get("timeout")
+    check("b: timeout is below the command-hook-timeout row (%r s)" % want,
+          isinstance(timeout, (int, float)) and timeout < want, kw)
+    ids = [found["id"] for found in limits.rows()]
+    check("b: limits.json has the row judge-margin-prose", "judge-margin-prose" in ids, ids)
+    margin = limits.limit("judge-margin-prose") if "judge-margin-prose" in ids else 0
+    check("b: timeout is at most the row less judge-margin-prose (%r s)" % (want - margin),
+          isinstance(timeout, (int, float)) and timeout <= want - margin, kw)
     try:
         with open(SETTINGS, encoding="utf-8") as f:
             rows = [h for e in json.load(f)["hooks"]["PreToolUse"] for h in e["hooks"]
                     if "prose_judge.py" in h.get("command", "")]
     except Exception:
         rows = []
-    check("b: settings row timeout exceeds MODEL_TIMEOUT",
-          len(rows) == 1 and rows[0].get("timeout", 0) > pj.MODEL_TIMEOUT, rows)
+    check("b: settings row timeout is the same row (%r s)" % want,
+          len(rows) == 1 and rows[0].get("timeout") == want, rows)
 
 
 # (c) a decisions folder deeper in the path is judged too.
@@ -384,9 +394,9 @@ sys.exit(prose_judge.main())
 OV_FUTURE, OV_PAST = "2099-01-01T00:00:00+00:00", "2000-01-01T00:00:00+00:00"
 
 
-def ov_run(payload, override=None, session="ses00001"):
-    """Run the hook once with a model that always blocks. override is (session id, file body) or None.
-    Return (exit_code, stdout, guard.log text)."""
+def ov_run(payload, override=None, session="ses00001", service=None):
+    """Run the hook once with a model that always blocks. override is (session id, file body) or None; service is
+    (hook or rule name, file body) for an in service grant, or None. Return (exit_code, stdout, guard.log text)."""
     import shutil
     import tempfile
     cfg = tempfile.mkdtemp(prefix="prose_judge_cfg_")
@@ -397,6 +407,11 @@ def ov_run(payload, override=None, session="ses00001"):
             body = override[1]
             with open(os.path.join(folder, override[0] + ".json"), "w", encoding="utf-8") as f:
                 f.write(body if isinstance(body, str) else json.dumps(body))
+        if service is not None:  # the in service grant's folder (hooks/override.py), a name's own file
+            folder = os.path.join(cfg, "state", "override", "service")
+            os.makedirs(folder, exist_ok=True)
+            with open(os.path.join(folder, service[0] + ".json"), "w", encoding="utf-8") as f:
+                f.write(json.dumps(service[1]))
         env = dict(os.environ, CLAUDE_CONFIG_DIR=cfg, OV_REASON=REASON,
                    OV_PAYLOAD=json.dumps(dict(payload, session_id=session)))
         env.pop("CLAUDE_CODE_SESSION_ID", None)
@@ -444,6 +459,26 @@ def case_f_an_override_lifts_the_refusal():
           and reason.rstrip().endswith(offer("prose-judge").strip()), reason[-160:])
     code, out, log, err = ov_run(edit("src/app.ts"), ("ses00001", {"kind": "once", "until": OV_FUTURE, "id": "1" * 32}))
     check("f: a path that is not judged spends no override", out == "" and "override" not in log, (out, log))
+
+
+# (h) an in service grant for this hook's file name lifts this hook's refusal (decision in-service). The grant is a file of
+# its own under state/override/service/, named by the name the owner typed. A grant for another name lifts nothing here.
+def case_h_in_service_names_the_hook():
+    if not need_module():
+        return
+    edit_payload = edit("decisions/a.md")
+    code, out, log, err = ov_run(edit_payload,
+                                 service=("prose_judge.py", {"kind": "service", "name": "prose_judge.py"}))
+    check("h: in service prose_judge.py lifts the prose-judge refusal: one stdout line that reads in service: "
+          "prose_judge.py, and one in-service log line",
+          code == 0 and lift_line.names_service(out.strip(), "prose_judge.py")
+          and log.count("\tin-service\tprose-judge\t") == 1 and "\tdeny\t" not in log,
+          (code, out[:120], log, err[-120:]))
+    code, out, log, err = ov_run(edit_payload, service=("guard.py", {"kind": "service", "name": "guard.py"}))
+    hso = (json_or_none(out) or {}).get("hookSpecificOutput") or {}
+    check("h: a grant for guard.py leaves the prose-judge refusal standing, with one deny log line",
+          code == 0 and hso.get("permissionDecision") == "deny" and log.count("\tdeny\tprose-judge\t") == 1,
+          (code, out[:120], log, err[-120:]))
 
 
 # (g) rulings-declare-kind: the judge refuses an edit that adds a second ruling section to a record, and
@@ -509,9 +544,9 @@ class CostTests(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.folder, ignore_errors=True)
 
-    def fire(self, payload, answers=None):
+    def fire(self, payload, answers=None, env=None):
         folder = tempfile.mkdtemp(dir=self.folder)
-        return cost_probe.run_hook(os.path.join(HERE, "prose_judge.py"), json.dumps(payload), folder, answers)
+        return cost_probe.run_hook(os.path.join(HERE, "prose_judge.py"), json.dumps(payload), folder, answers, env=env)
 
     def test_a_path_outside_decisions_starts_nothing(self):
         run = self.fire(edit("README.md"))
@@ -523,29 +558,68 @@ class CostTests(unittest.TestCase):
         self.assertEqual((run["code"], run["models"], run["children"], run["files"], run["out"]), (0, [], [], [], ""))
 
     def test_an_allowed_decision_edit_costs_one_model_call_and_nothing_else(self):
-        run = self.fire(edit("docs/decisions/x.md"), [[{"ok": True}, None]])
+        # The call ends before the app's cut: the row less judge-margin-prose, less the time spent (zero on this clock).
+        clock = {"COST_CLOCK": "1000", "COST_CLOCK_STEP": "0"}
+        run = self.fire(edit("docs/decisions/x.md"), [[{"ok": True}, None]], env=clock)
         self.assertEqual(len(run["models"]), 1, "one decisions edit makes one model call, got %r" % run["models"])
-        self.assertEqual(run["models"][0]["timeout"], pj.MODEL_TIMEOUT)
-        self.assertEqual((run["children"], run["files"], run["out"]), ([], [], ""),
-                         "an allow starts no child and writes no file")
+        row = limits.limit("command-hook-timeout")
+        self.assertLess(run["models"][0]["timeout"], row,
+                        "the one call waits %r s, the whole command-hook-timeout row, so the app's cut can come first"
+                        % run["models"][0]["timeout"])
+        self.assertIn("judge-margin-prose", [found["id"] for found in limits.rows()],
+                      "limits.json has no row judge-margin-prose for the prose judge's margin")
+        margin, spent = limits.limit("judge-margin-prose"), run["models"][0]["now"] - 1000.0
+        self.assertEqual(run["models"][0]["timeout"], row - margin - spent,
+                         "the one call waits %r s, want the row %r s less the margin %r s less the time spent %r s"
+                         % (run["models"][0]["timeout"], row, margin, spent))
+        self.assertEqual((run["children"], run["out"]), ([], ""), "an allow starts no child and prints nothing")
+        # Pick 94b: the one judge call writes its judge-call line, after its verdict, and that line is the only file written.
+        self.assertEqual((run["files"], [line.split("\t")[3] for line in run["log"]]), (["guard.log"], ["judge-call"]),
+                         "an allow writes its judge-call line and no other file; got %r, %r" % (run["files"], run["log"]))
 
     def test_an_allowed_decision_write_costs_one_model_call_and_nothing_else(self):
         run = self.fire(write("docs/decisions/x.md"), [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "one decisions write makes one model call, got %r" % run["models"])
-        self.assertEqual((run["children"], run["files"]), ([], []))
+        self.assertEqual((run["children"], run["files"]), ([], ["guard.log"]),
+                         "an allowed write starts no child and writes its judge-call line only; got %r" % run["files"])
 
     def test_a_refusal_adds_the_guard_log_line_and_no_other_file(self):
         reason = "speak-rewrite-superseded-in-place: rewrite the ruling in place."
-        run = self.fire(edit("docs/decisions/x.md"), [[{"ok": False, "reason": reason}, None]])
+        # The verdict carries the envelope's durations, as decision_watch.invoke_model returns them (ruling 86e).
+        verdict = dict({"ok": False, "reason": reason}, **cost_probe.ENVELOPE_DURATIONS)
+        folder = tempfile.mkdtemp(dir=self.folder)
+        run = cost_probe.run_hook(os.path.join(HERE, "prose_judge.py"), json.dumps(edit("docs/decisions/x.md")),
+                                  folder, [[verdict, None]])
         self.assertEqual(len(run["models"]), 1)
         self.assertEqual(run["children"], [], "a refusal starts no child; got %r" % run["children"])
         self.assertEqual(run["files"], ["guard.log"], "a refusal writes the guard log only; got %r" % run["files"])
         self.assertIn("permissionDecision", run["out"], "a refusal denies")
+        # Pick 94b: the refusal writes two lines, the judge-call line first (the verdict's line) and the refusal after it.
+        deny = [line for line in run["log"] if line.split("\t")[2:3] == ["deny"]]
+        self.assertEqual((len(run["log"]), len(deny)), (2, 1),
+                         "a refusal writes its deny line and one judge-call line (pick 94b); got %r" % run["log"])
+        fields = deny[0].split("\t") if deny else []
+        self.assertTrue(len(fields) >= 5 and fields[4].startswith(cost_probe.LINE_DURATIONS),
+                        "the refusal line's matched field opens with the durations %r: %r"
+                        % (cost_probe.LINE_DURATIONS, fields))
 
-    def test_the_one_call_fits_the_settings_row_timeout(self):
+    def test_the_one_call_waits_the_settings_row_less_its_margin(self):
+        # The settings row is the command-hook-timeout row (ruling 86e). The one call ends before it: the row less
+        # judge-margin-prose, less the time spent (ruling 92), so the call's own answer lands before the app's kill.
         row = cost_probe.settings_timeout("prose_judge.py", "PreToolUse")
         self.assertIsNotNone(row, "settings.json has a PreToolUse row for prose_judge.py")
-        self.assertLess(pj.MODEL_TIMEOUT, row, "the model call's timeout must end before the row's hook timeout")
+        self.assertEqual(row, limits.limit("command-hook-timeout"),
+                         "the settings row is %r s, not the command-hook-timeout row (ruling 86e)" % row)
+        clock = {"COST_CLOCK": "1000", "COST_CLOCK_STEP": "0"}
+        run = self.fire(edit("docs/decisions/x.md"), [[{"ok": True}, None]], env=clock)
+        self.assertEqual(len(run["models"]), 1, "one decisions edit makes one model call, got %r" % run["models"])
+        self.assertLess(run["models"][0]["timeout"], row,
+                        "the one call waits %r s, the whole settings row, so the app's kill can come first"
+                        % run["models"][0]["timeout"])
+        margin, spent = limits.limit("judge-margin-prose"), run["models"][0]["now"] - 1000.0
+        self.assertEqual(run["models"][0]["timeout"], row - margin - spent,
+                         "the one call waits %r s, want the settings row %r s less the margin %r s less the time spent %r s"
+                         % (run["models"][0]["timeout"], row, margin, spent))
 
 
 def main():
@@ -558,7 +632,7 @@ def main():
                  case_e_a_replaced_invoke_model_is_the_one_called,
                  case_e_the_unreplaced_call_reaches_decision_watch,
                  case_e_a_failed_decision_watch_import_does_not_block,
-                 case_f_an_override_lifts_the_refusal,
+                 case_f_an_override_lifts_the_refusal, case_h_in_service_names_the_hook,
                  case_g_one_kind_line_record_is_not_refused_for_a_kind_count):
         try:
             case()

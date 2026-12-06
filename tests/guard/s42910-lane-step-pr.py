@@ -51,23 +51,23 @@ lazy_fixture([ARCHOPEN_TWO_5, ARCHOPEN_TWO_7], build_archopen_two)
 
 
 def steppr_create(name, expected, env_path, prompt=LANE_PROMPT, tags=STEPPR_TAGS, carries=(), rule=STEPPR_RULE,
-                  prefix="lane-step-dup: ", effort=LANE_EFFORT_FIELD):
+                  prefix="lane-step-dup: ", effort=LANE_EFFORT_FIELD, transcript=None):
     """A create_session the pull request rule judges, over a whole read with no live session on the step. The call is a
     lane start that passes the lane rules, so only this rule decides it (`effort` is the field a case breaks, or none).
     `rule` is the rule a refusal names, and `prefix` leads the case name: the Prior work cases below pass their own.
-    An allow must print nothing."""
+    `transcript` is the session's records (the empty step-dup read when None). An allow must print nothing."""
     add(prefix + name, expected, rule=None if expected == "allow" else rule, tool=CREATE_SESSION,
-        cwd=NOGIT, transcript=role_path("stepdup-create-empty"), env=ROLE_ENV, silent=expected == "allow",
+        cwd=NOGIT, transcript=transcript or role_path("stepdup-create-empty"), env=ROLE_ENV, silent=expected == "allow",
         carries=carries, env_path=env_path, title="Lane dup-step: do the step", tags=list(tags), prompt=prompt,
         effort=effort, model="sonnet", source_url=LANE_SOURCE_URL)
 
 
-def steppr_send(name, expected, env_path, message, carries=(), rule=STEPPR_RULE, prefix="lane-step-dup: "):
+def steppr_send(name, expected, env_path, message, carries=(), rule=STEPPR_RULE, prefix="lane-step-dup: ", transcript=None):
     """A send_message the pull request rule judges. The target is a lane on the brief's topic, and the transcript holds
-    its record, so lane-one-topic passes the brief and only this rule decides it. An allow must print nothing. `rule` and
-    `prefix` work as in steppr_create."""
+    its record, so lane-one-topic passes the brief and only this rule decides it. An allow must print nothing. `rule`,
+    `prefix` and `transcript` work as in steppr_create (the empty step-dup read when `transcript` is None)."""
     add(prefix + name, expected, rule=None if expected == "allow" else rule, tool=SEND_MESSAGE,
-        cwd=NOGIT, transcript=role_path("stepdup-send-empty"), env=ROLE_ENV, silent=expected == "allow",
+        cwd=NOGIT, transcript=transcript or role_path("stepdup-send-empty"), env=ROLE_ENV, silent=expected == "allow",
         carries=carries, env_path=env_path, session_id=STEPDUP_NEW, message=message)
 
 
@@ -145,9 +145,42 @@ steppr_create("a lane start with no Prior work line is refused while the slug's 
 steppr_create("a lane start whose Prior work line is empty is refused while the slug's pull request is closed",
               "deny", fake_gh_path(ARCHCLOSED), prompt=LANE_PROMPT + "\n" + PW_LINE, rule=PW_RULE, prefix="prior-work: ",
               carries=PW_LINE)
-steppr_create("a lane start whose Prior work line says none found is allowed while the slug's pull request is closed",
-              "allow", fake_gh_path(ARCHCLOSED), prompt=LANE_PROMPT + "\n" + PW_NONE, prefix="prior-work: ")
 steppr_send("a lane brief with no Prior work line is refused while the slug's pull request is closed",
             "deny", fake_gh_path(ARCHCLOSED), STEPPR_BRIEF, rule=PW_RULE, prefix="prior-work: ", carries=PW_LINE)
-steppr_send("a lane brief whose body says Prior work: none found is allowed while the slug's pull request is closed",
-            "allow", fake_gh_path(ARCHCLOSED), STEPPR_BRIEF + "\n" + PW_NONE, prefix="prior-work: ")
+# A none names the two searches a builder runs, and a lane start or brief with no search in its records is refused.
+steppr_create("a lane start whose Prior work line says none found is refused with no search in its transcript while the slug's pull request is closed",
+              "deny", fake_gh_path(ARCHCLOSED), prompt=LANE_PROMPT + "\n" + PW_NONE, rule=PW_RULE, prefix="prior-work: ",
+              carries=PW_SEARCHES)
+steppr_send("a lane brief whose body says Prior work: none found is refused with no search in its transcript while the slug's pull request is closed",
+            "deny", fake_gh_path(ARCHCLOSED), STEPPR_BRIEF + "\n" + PW_NONE, rule=PW_RULE, prefix="prior-work: ",
+            carries=PW_SEARCHES)
+
+# The same lane start and brief, with both searches in their records: a none for the words is backed.
+STEPPR_SEARCHED_CREATE = role_path("stepdup-create-searched")  # the empty step-dup read, then the two searches
+STEPPR_SEARCHED_SEND = role_path("stepdup-send-searched")      # the empty step-dup brief read, then the two searches
+
+
+def write_steppr_searched():
+    """Write the two lane fixtures: each step-dup read the lane rules judge, with the searches a none needs appended."""
+    os.makedirs(ROLE_DIR, exist_ok=True)
+    for path, base in ((STEPPR_SEARCHED_CREATE, "stepdup-create-empty"), (STEPPR_SEARCHED_SEND, "stepdup-send-empty")):
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(STEPDUP_LINES[base] + PW_SEARCH_LINES) + "\n")
+
+
+lazy_fixture([STEPPR_SEARCHED_CREATE, STEPPR_SEARCHED_SEND], write_steppr_searched)
+steppr_create("a lane start whose Prior work line says none found for its words is allowed while the slug's pull request is closed and both searches ran",
+              "allow", fake_gh_path(ARCHCLOSED), prompt=LANE_PROMPT + "\n" + PW_NONE_FOR, prefix="prior-work: ",
+              transcript=STEPPR_SEARCHED_CREATE)
+steppr_send("a lane brief whose body says none found for its words is allowed while the slug's pull request is closed and both searches ran",
+            "allow", fake_gh_path(ARCHCLOSED), STEPPR_BRIEF + "\n" + PW_NONE_FOR, prefix="prior-work: ",
+            transcript=STEPPR_SEARCHED_SEND)
+
+# A parenthesised qualifier after n/a, or after a bare none, names nothing in a lane start either: the constants are section
+# 40805's, and the lane start is judged by the same parser as a builder spawn.
+steppr_create("a lane start whose Prior work line is n/a with a parenthesised qualifier is refused while the slug's pull request is closed",
+              "deny", fake_gh_path(ARCHCLOSED), prompt=LANE_PROMPT + "\n" + PW_NA_QUALIFIED, rule=PW_RULE, prefix="prior-work: ",
+              carries=PW_LINE)
+steppr_create("a lane start whose Prior work line is a bare none with a parenthesised qualifier is refused with no search in its records while the slug's pull request is closed",
+              "deny", fake_gh_path(ARCHCLOSED), prompt=LANE_PROMPT + "\n" + PW_BARE_QUALIFIED, rule=PW_RULE, prefix="prior-work: ",
+              carries=PW_SEARCHES)

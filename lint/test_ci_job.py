@@ -11,6 +11,10 @@ The last two classes: the code-check step from a copied install, and a step quie
 PinnedHarness: --pinned runs a remote claude-settings harness from the tree at its pinned sha, never the local copy.
 StepMaps reads a step's with: and env: values: a block scalar as its lines, an inline comment dropped.
 StepSelect: --step runs only the named steps; a name no step has is one unknown line, exit 2.
+  --cheap-first (the ready pass): the named steps whose run names no python test file run first, in workflow order; a step that
+  names one (a suite, or a `python3 lint/test_*.py` step) is held behind them. It does not start once one of them has failed, and
+  prints one `not run` line. --hold-suites (with --cheap-first): a held step that no cheap step stopped prints one `held` line and
+  does not start. A failed suite holds no later suite back: only a failed no-suite step does. Without the options the steps keep workflow order.
 SuiteSteps: --lint runs a CI step that runs a hooks/merge/lint suite only when the selector picks it for the diff; a selector
   that cannot run exits 2.
   SuiteSteps also covers a multi-line step with a preamble line, a suite with an argument, a suite that reaches a changed
@@ -69,6 +73,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -92,6 +97,7 @@ ENV = _test_git.apply(dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_
                            GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t"))
 ENV.pop("VERDICT_LOG", None)
 ENV.pop("CI_JOB_LINT_WORKERS", None)
+ENV.pop("CI_JOB_SELECTOR_LIMIT", None)  # the selector's limit: the hang case sets it, and every other case needs the 60 s default
 ENV.pop("CI_JOB_HEAD_SHA", None)  # the lane lint's pushed head: a case sets it, and the unset case needs it absent
 ENV.pop("CI_JOB_NO_CACHE", None)  # the rerun cache's knob: a case sets it, and the cache cases need it absent
 ENV["XDG_CACHE_HOME"] = os.path.join(RUN_FOLDER, "xdg-cache")  # the rerun cache's store: no case writes the real ~/.cache
@@ -158,10 +164,12 @@ class Job(unittest.TestCase):
         return [sys.executable, *launch, script, job, "--workflow", path, *args], env
 
     def run_job(self, *steps, args=(), env=None, script=CI_JOB, launch=(), job="lane", other=None, other_runner="ubuntu-latest",
-                extra=(), stdin=None):
+                extra=(), stdin=None, encoding=None):
+        """One run of the job. encoding: how the caller decodes the job's output (ci-job writes UTF-8); None is the locale's."""
         argv, env = self.job_call(*steps, args=args, env=env, script=script, launch=launch, job=job, other=other,
                                   other_runner=other_runner, extra=extra)
-        done = subprocess.run(argv, cwd=self.root, capture_output=True, text=True, env=env, timeout=120, stdin=stdin)
+        done = subprocess.run(argv, cwd=self.root, capture_output=True, text=True, encoding=encoding, env=env, timeout=120,
+                              stdin=stdin)
         lines = [ln for ln in done.stdout.splitlines() if not ln.startswith("log=")]
         return done.returncode, lines, done.stdout + done.stderr
 
@@ -788,6 +796,107 @@ class StepSelect(Job):
                                       args=("--step", "push", "--base", "origin/main"))
         self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), out)
         self.assertFalse(os.path.exists(os.path.join(self.root, "push.txt")), out)
+
+    # --cheap-first: a suite step is one whose run names a python test file, in any folder (bin/ci-job decides). Every other step is no
+    # suite. A case that passes the option reads a bin/ci-job without it as its usage line, so it fails as a missing name.
+    SUITE_RAN = "suite-ran.txt"  # the file the suite below writes when it starts
+
+    def write_suite(self):
+        os.makedirs(os.path.join(self.root, "merge"), exist_ok=True)
+        with open(os.path.join(self.root, "merge", "test_suite.py"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("open(%r, 'w').close()\n" % self.SUITE_RAN)
+
+    def suite_ran(self):
+        return os.path.exists(os.path.join(self.root, self.SUITE_RAN))
+
+    def test_cheap_first_runs_the_no_suite_step_before_the_suite_listed_ahead_of_it(self):
+        self.write_suite()
+        rc, lines, out = self.run_job(step("Suite", "python3 merge/test_suite.py"), step("Cheap", "true"),
+                                      args=("--step", "Suite", "--step", "Cheap", "--cheap-first"))
+        self.assertNotIn("usage: ci-job", out, "ci-job rejects --cheap-first: the option is not built")
+        self.assertEqual([name for name, _, _ in verdicts(lines)], ["Cheap", "Suite"], out)
+        self.assertTrue(self.suite_ran(), out)
+        self.assertEqual(rc, 0, out)
+
+    def test_cheap_first_stops_before_the_suite_once_a_no_suite_step_fails(self):
+        self.write_suite()
+        rc, lines, out = self.run_job(step("Suite", "python3 merge/test_suite.py"), step("Cheap", "exit 1"),
+                                      args=("--step", "Suite", "--step", "Cheap", "--cheap-first"))
+        self.assertNotIn("usage: ci-job", out, "ci-job rejects --cheap-first: the option is not built")
+        self.assertEqual(by_step(lines).get("Cheap"), "FAIL", out)  # scope: the no-suite step ran, and failed
+        self.assertFalse(self.suite_ran(), "the suite started after the no-suite step failed: " + out)
+        self.assertTrue(any(re.fullmatch(r"not run\s+Suite: a cheaper ready check failed first", ln) for ln in lines), out)
+        self.assertEqual(rc, 1, out)
+
+    def test_cheap_first_alone_a_failed_suite_names_no_later_suite_as_held_behind_a_cheaper_check(self):  # the no-hold mode
+        self.write_test_file("merge/test_first.py", "first-ran.txt", 1)  # a suite that fails
+        self.write_test_file("merge/test_later.py", "later-ran.txt", 0)  # a suite after it, in workflow order
+        rc, lines, out = self.run_job(step("Cheap", "true"), step("First", "python3 merge/test_first.py"),
+                                      step("Later", "python3 merge/test_later.py"),
+                                      args=("--step", "Cheap", "--step", "First", "--step", "Later", "--cheap-first"))
+        self.assertNotIn("usage: ci-job", out, "ci-job rejects --cheap-first: the option is not built")
+        self.assertEqual(by_step(lines).get("Cheap"), "PASS", out)  # scope: the no-suite step ran and passed, so no cheaper check failed
+        self.assertEqual(by_step(lines).get("First"), "FAIL", out)  # scope: a suite failed
+        later = step_line(lines, "Later")
+        self.assertNotEqual(later, "", "no line names Later, so it neither ran nor was named: " + out)
+        self.assertNotIn("a cheaper ready check failed first", later,
+                         "Later reads a cheaper check failed, but the only failure was the suite First: " + out)
+        self.assertEqual(rc, 1, out)
+
+    RETIRED, SPLIT = "Retired names, one word per meaning", "Windows split guard"  # the two lint test files the ready pass names
+    RETIRED_RAN, SPLIT_RAN = "retired-ran.txt", "split-ran.txt"  # the file each of them writes when it starts
+
+    def write_test_file(self, rel, ran, code):
+        """A python test file at `rel` that writes `ran` when it starts and exits `code`, so a case reads whether it ran."""
+        os.makedirs(os.path.dirname(os.path.join(self.root, rel)), exist_ok=True)
+        with open(os.path.join(self.root, rel), "w", encoding="utf-8", newline="\n") as f:
+            f.write("import sys\nopen(%r, 'w').close()\nsys.exit(%d)\n" % (ran, code))
+
+    def write_lint_tests(self, split_code=1):
+        """lint/test_retired_names.py passes and lint/test_windows_split.py exits split_code. Each writes its file when it starts, so a case reads whether it ran."""
+        self.write_test_file("lint/test_retired_names.py", self.RETIRED_RAN, 0)
+        self.write_test_file("lint/test_windows_split.py", self.SPLIT_RAN, split_code)
+
+    def lint_tests_ran(self):
+        return [ran for ran in (self.RETIRED_RAN, self.SPLIT_RAN) if os.path.exists(os.path.join(self.root, ran))]
+
+    def test_a_lint_test_file_step_is_a_suite_that_a_failed_cheap_step_stops(self):  # a lint test file is a suite: a failed no-suite step holds it back
+        self.write_lint_tests()
+        rc, lines, out = self.run_job(step("Cheap", "exit 1"), step(self.RETIRED, "python3 lint/test_retired_names.py"),
+                                      step(self.SPLIT, "python3 lint/test_windows_split.py"),
+                                      args=("--step", "Cheap", "--step", self.RETIRED, "--step", self.SPLIT, "--cheap-first"))
+        self.assertNotIn("usage: ci-job", out, "ci-job rejects --cheap-first: the option is not built")
+        self.assertEqual(by_step(lines).get("Cheap"), "FAIL", out)  # scope: the no-suite step ran, and failed
+        self.assertEqual(self.lint_tests_ran(), [], "a lint test file started after a no-suite step failed: " + out)
+        for name in (self.RETIRED, self.SPLIT):
+            self.assertTrue(any(re.fullmatch(r"not run\s+%s: a cheaper ready check failed first" % re.escape(name), ln) for ln in lines),
+                            "no `not run` line for %r: %s" % (name, out))
+        self.assertEqual(rc, 1, out)
+
+    def test_hold_suites_holds_each_test_file_step_and_runs_the_no_test_steps(self):  # the ready pass's first run
+        self.write_lint_tests(split_code=0)  # both pass: a held step is no failure, so only the hold decides what starts
+        self.write_suite()
+        rc, lines, out = self.run_job(step("Cheap", "true"), step("Suite", "python3 merge/test_suite.py"),
+                                      step(self.RETIRED, "python3 lint/test_retired_names.py"),
+                                      step(self.SPLIT, "python3 lint/test_windows_split.py"),
+                                      args=("--step", "Cheap", "--step", "Suite", "--step", self.RETIRED, "--step", self.SPLIT,
+                                            "--cheap-first", "--hold-suites"))
+        self.assertNotIn("usage: ci-job", out, "ci-job rejects --hold-suites: the option is not built")
+        self.assertEqual(by_step(lines).get("Cheap"), "PASS", out)  # scope: the no-suite step ran, and passed
+        for name in ("Suite", self.RETIRED, self.SPLIT):
+            self.assertTrue(any(re.fullmatch(r"held\s+%s: held until the cheaper ready checks of every job have passed" % re.escape(name), ln)
+                                for ln in lines), "no `held` line for %r: %s" % (name, out))
+        self.assertEqual(self.lint_tests_ran(), [], "a held lint test file started: " + out)
+        self.assertFalse(self.suite_ran(), "a held suite started: " + out)
+        self.assertEqual(rc, 0, out)
+
+    def test_without_the_option_the_named_steps_run_in_workflow_order(self):  # the control
+        self.write_suite()
+        rc, lines, out = self.run_job(step("Suite", "python3 merge/test_suite.py"), step("Cheap", "exit 1"),
+                                      args=("--step", "Suite", "--step", "Cheap"))
+        self.assertEqual([name for name, _, _ in verdicts(lines)], ["Suite", "Cheap"], out)
+        self.assertTrue(self.suite_ran(), out)
+        self.assertEqual(rc, 1, out)
 
 
 class SteAction(Job):
@@ -1841,7 +1950,8 @@ class SuiteSteps(Job):
 
     PREP_WIRING = step("Wiring suite", "echo prep\npython3 hooks/test_wiring.py")
     WIRING_WITH_ARG = step("Wiring suite", "python3 hooks/test_wiring.py -v")
-    SELECTOR_LIMIT = 120  # seconds a hanging selector may hold ci-job before the case fails: a bound on the wait, not an assert on time
+    SELECTOR_ENV_LIMIT = "2"  # CI_JOB_SELECTOR_LIMIT in the hang case: the selector's limit in seconds, far under bin/ci-job's 60 s default
+    SELECTOR_BOUND = 30  # seconds the job may run before the case fails: the limit plus load margin, under the 60 s default a setting that is ignored would wait out
 
     def stub_ci_job(self, selector):
         """A copy of bin/ci-job in its own root, with `selector` as its hooks/mutate_guard.py: ci-job asks for the selector
@@ -1960,14 +2070,15 @@ class SuiteSteps(Job):
         self.make_repo({"hooks/bridge.py": "V = 1\n", "hooks/test_wiring.py": suite_text(("bridge.py",))},
                        {"hooks/bridge.py": "V = 2\n"})
         self.assertEqual(self.diff(), ["hooks/bridge.py"], "the scope: the diff holds only the file the suite opens")
-        argv, env = self.job_call(self.WIRING, args=self.LINT, env={"PYTHONDONTWRITEBYTECODE": "1"},
+        argv, env = self.job_call(self.WIRING, args=self.LINT,
+                                  env={"PYTHONDONTWRITEBYTECODE": "1", "CI_JOB_SELECTOR_LIMIT": self.SELECTOR_ENV_LIMIT},
                                   script=self.stub_ci_job("import time\ntime.sleep(3600)\n"))
         # Its own session, so the hung selector, a child of ci-job, is killed with it on every path.
         proc = subprocess.Popen(argv, cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
                                 start_new_session=True)
         out = err = None
         try:
-            out, err = proc.communicate(timeout=self.SELECTOR_LIMIT)
+            out, err = proc.communicate(timeout=self.SELECTOR_BOUND)
         except subprocess.TimeoutExpired:
             pass
         finally:
@@ -1977,11 +2088,34 @@ class SuiteSteps(Job):
                 pass
             proc.wait()
         if out is None:
-            self.fail("ci-job ran past %d s while its selector hung: it must print unknown and exit 2 within a bound"
-                      % self.SELECTOR_LIMIT)
+            self.fail("ci-job ran past %d s with CI_JOB_SELECTOR_LIMIT=%s: the setting did not stop the hung selector"
+                      % (self.SELECTOR_BOUND, self.SELECTOR_ENV_LIMIT))
         lines = [ln for ln in out.splitlines() if not ln.startswith("log=")]
         self.assertEqual((proc.returncode, by_step(lines)), (2, {"Wiring suite": "unknown"}),
                          "a selector that hangs must read as unknown on the CI step, and the job must exit 2\n" + out + err)
+        self.assertIn("ran past %s s" % self.SELECTOR_ENV_LIMIT, out + err,
+                      "the unknown must be the selector's own stop at CI_JOB_SELECTOR_LIMIT, not another exit\n" + out + err)
+
+    def test_the_selector_limit_is_60_when_the_env_setting_is_unset_or_invalid(self):  # the default, read from the module and from the selector's timeout: no case waits 60 s
+        for value in (None, "", " ", "abc", "0", "-5"):
+            with self.subTest(CI_JOB_SELECTOR_LIMIT=value):
+                limit, timeout = self.selector_limit_under(value)
+                self.assertEqual(limit, 60, "CI_JOB_SELECTOR_LIMIT=%r: bin/ci-job's SELECTOR_LIMIT is not the 60 s default" % (value,))
+                self.assertEqual(timeout, 60, "CI_JOB_SELECTOR_LIMIT=%r: the selector runs with a timeout other than the 60 s default" % (value,))
+
+    def selector_limit_under(self, value):
+        """(SELECTOR_LIMIT of bin/ci-job loaded with CI_JOB_SELECTOR_LIMIT set to value, None: unset; and the timeout its selector
+        runs with). The selector is a fake, so no case waits out a limit. The env is restored on exit."""
+        with mock.patch.dict(os.environ):
+            os.environ.pop("CI_JOB_SELECTOR_LIMIT", None)
+            if value is not None:
+                os.environ["CI_JOB_SELECTOR_LIMIT"] = value
+            mod = load_ci_job()
+            fake = subprocess.CompletedProcess([], 0, stdout="", stderr="")
+            with mock.patch.object(mod._nowindow, "run", return_value=fake) as run:
+                mod.select_suites(self.root, "origin/main")
+        self.assertEqual(run.call_count, 1, "scope: the selector ran once, so the timeout it got is the one read")
+        return mod.SELECTOR_LIMIT, run.call_args.kwargs["timeout"]
 
     @staticmethod
     def counted(text):
@@ -3145,6 +3279,41 @@ def probe_step(name, rc, marker, extra=""):
     return action_step(name, "python3 ${{ github.action_path }}/../../lint/probe.py %s %s" % (rc, marker), extra)
 
 
+class StepRelayUtf8(Job):
+    """A local action's failing step adds its printed lines to the job's output (--step, named mode), one indented line each. The
+    job writes UTF-8, and a caller that decodes that output with the locale's code page (cp1252 on Windows) would show an accent or
+    an em dash as mojibake. The action prints its bytes with printf's octal escapes, so its bytes never depend on a code page:
+    \\303\\251 is é, \\342\\200\\224 is an em dash. The ASCII control is the same shape, so a missing relay fails both cases alike."""
+
+    # lint/say.py prints the text argv[1] names as UTF-8 bytes, then exits 1: the action's step is a lint command, so it runs as one.
+    SAY = ('import sys\n'
+           'text = {"utf8": "caf\\u00e9 \\u2014 dash\\n", "ascii": "plain text - dash\\n"}[sys.argv[1]]\n'
+           'sys.stdout.buffer.write(text.encode("utf-8"))\n'
+           'sys.exit(1)\n')
+    USES = step("Probe check", uses="$/actions/probe-check")
+
+    def run_with(self, which):
+        """The job with one local action whose step prints the text `which` names, then fails. Returns (rc, lines, out)."""
+        os.makedirs(os.path.join(self.root, "lint"), exist_ok=True)
+        with open(os.path.join(self.root, "lint", "say.py"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(self.SAY)
+        files = os.path.join(self.root, "actions", "probe-check")
+        os.makedirs(files)
+        with open(os.path.join(files, "action.yml"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(composite_action(action_step("Say", "python3 lint/say.py " + which)))
+        return self.run_job(self.USES, args=("--step", "Probe check"), encoding="utf-8")
+
+    def test_a_failing_local_action_relays_its_utf8_line_exactly(self):
+        rc, lines, out = self.run_with("utf8")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("  café — dash", lines, "the relayed line is not the step's UTF-8 text\n" + out)
+
+    def test_an_ascii_line_is_relayed_the_same_way(self):  # the control: the relay itself prints the step's line
+        rc, lines, out = self.run_with("ascii")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("  plain text - dash", lines, out)
+
+
 class LocalActionUnderLint(Job):
     """--lint runs a local uses: action (`$/actions/<name>`) when its action.yml, read before any step runs, is composite, and every step a
     bash run: whose lines are lint commands. The action prints one verdict line, FAIL beating unknown. A refusal prints
@@ -4148,6 +4317,17 @@ class RerunCache(unittest.TestCase):
                     self.assertEqual(state_of(lines, name), "PASS (cached)", "%s did not print PASS (cached) on the rerun\n%s" % (name, out))
                 self.assertEqual(rc, 0, "a rerun where every step is cached must exit 0, not %d\n%s" % (rc, out))
 
+    # Named failure: cache_key reads the head message in the locale's codec, so UTF-8 bytes that cp1252 cannot decode (C4 81 here)
+    # raise UnicodeDecodeError before any step runs. On Linux the locale is UTF-8, so this passes on the old code too.
+    def test_a_head_message_with_bytes_cp1252_cannot_decode_still_runs_and_passes(self):
+        self.fixture()
+        self.amend("lane head ā")  # U+0101 is C4 81 in UTF-8; 0x81 is undefined in cp1252
+        rc, lines, ran, out = self.lane_run(rerun_step("check-a"))
+        self.assertNotIn("UnicodeDecodeError", out, "ci-job read the head message in the locale's codec and crashed before any step ran\n" + out)
+        self.assertEqual(rc, 0, "a head message of UTF-8 text changed the exit code to %d\n%s" % (rc, out))
+        self.assertEqual(ran, ["check-a"], "the step did not run under a head message of UTF-8 text, got %r\n%s" % (ran, out))
+        self.assertEqual(state_of(lines, "check-a"), "PASS", out)
+
     def test_a_rerun_runs_only_the_failed_and_the_unrun_steps(self):
         self.fixture()
         self.set_exit("check-b", 1)
@@ -5100,7 +5280,8 @@ class ScopeLint(Job):
     SCOPE_SKIP_TEXT = "CI's scope job skips it for this diff (.github/scripts/ci-scope.sh)"  # if_held's text; merge.py reads the same words
     SCOPE_SKIP_LINE = "--step named it, but it did not run (skipped): " + SCOPE_SKIP_TEXT
     ALWAYS_ROWS = ("Rules and records move together", "Silent undo check", "Code check")  # gated on the event or on !cancelled(): no scope flag
-    SCOPE_SKIPPED_ROWS = ("Comment narration check", "Windows split guard", "Mutant anchor census", "project-ops skill scaffold suite")
+    SCOPE_SKIPPED_ROWS = ("Comment narration check", "Windows split guard", "Mutant anchor census", "project-ops skill scaffold suite",
+                          "Time-pinned new-finding check")  # bare step names, as ready_by_job gives them (the entry's job is dropped)
 
     def scoped(self, names, *steps):
         """ci-job with --step NAME for each of `names`, --scoped and --base main: the ready pass's run of those steps on the lane's diff."""
@@ -5207,7 +5388,7 @@ class ScopeLint(Job):
         self.assertEqual((rc, by_step(lines).get("flag code")), (0, "PASS"), out)
         self.assertTrue(self.ran("code"), out)
 
-    def test_a_docs_decisions_diff_skips_exactly_four_ready_rows(self):  # the real checks.yml, planned: the four skips a docs-only PR gets
+    def test_a_docs_decisions_diff_skips_exactly_the_scope_skipped_ready_rows(self):  # the real checks.yml: the rows a docs-only PR skips
         self.commit_base(self.real_script())
         self.lane({"docs/decisions/x.md": "a decision\n"})
         self.assertEqual(self.flags_of_script()["code"], "false", "scope: the script sets code true for a docs/decisions diff")
@@ -5222,7 +5403,7 @@ class ScopeLint(Job):
                     skipped.append(name)
         self.assertEqual(missing, [], "scope: the ready pass's plan printed no line for these rows\n" + text)
         self.assertEqual(sorted(skipped), sorted(self.SCOPE_SKIPPED_ROWS),
-                         "scope: a docs/decisions diff skips other ready rows than the four\n" + text)
+                         "scope: a docs/decisions diff skips other ready rows than SCOPE_SKIPPED_ROWS\n" + text)
 
     def test_the_always_rows_of_the_real_checks_yml_read_no_scope_flag(self):
         self.commit_base(self.real_script())
@@ -6040,10 +6221,11 @@ class LintPythonPin(Job):
 
 BIN_CI_JOB = os.path.join(HERE, "..", "bin", "ci-job")
 # The scope flags ci-scope.sh writes for a delta of one path no case arm names: every suite flag on, and the skip outputs false.
+# records_only_short_run is a skip output too: bin/ci-job's SCOPE_APART must name it, or it reads as a flag off.
 UNMAPPED_FLAGS = {**{n: "true" for n in ("checks_windows", "checks_windows_merge", "checks_windows_rest", "checks_macos", "shell_macos",
                                          "pointer_windows", "code", "guard", "sweep", "mods", "shoot", "checks_windows_sweep",
                                          "checks_guard", "windows_guard", "mutation_report")},
-                  "records_only_skip": "false", "skip_comment_delta": "false"}
+                  "records_only_skip": "false", "records_only_short_run": "false", "skip_comment_delta": "false"}
 # The same delta when the script maps it: only `code` is on, and every other flag and skip output is off.
 MAPPED_FLAGS = {**{n: "false" for n in UNMAPPED_FLAGS}, "code": "true"}
 

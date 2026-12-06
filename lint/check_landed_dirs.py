@@ -164,13 +164,21 @@ def repo_skills(repo_root):
 
 TOOL_CACHE_DIRS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
 
+# A subfolder of a landed folder whose own top-level files need not reach ~/.claude, and why. Only the
+# files directly in the folder are excepted; a deeper subfolder or any other subfolder stays refused.
+NESTED_NEEDS_NO_LANDING = {
+    "hooks/mutants": "mutant row files are read only by hooks/mutate_guard.py in CI, from the repo checkout, "
+                     "and a missing folder leaves the table unchanged (decision mutants-one-file-per-rule)",
+}
+
 
 def nested_files(repo_root, manifest_dirs):
     """Files in a subfolder of a landed folder, repo-relative. install.sh's land_dir lands only the
     top-level files of a landed folder, so these never reach ~/.claude there (install.ps1 lands a
     folder whole on Windows, so the two installers would differ). Reads the disk, so a file a lane
     has not committed yet is refused too. `skills` is excepted (land_skills_dir links each skill
-    folder whole); a tool cache (TOOL_CACHE_DIRS) is a build leftover, not a shipped file."""
+    folder whole); a tool cache (TOOL_CACHE_DIRS) is a build leftover, not a shipped file; a folder in
+    NESTED_NEEDS_NO_LANDING is read only in CI, so its direct files are excepted."""
     found = []
     for sub in manifest_dirs:
         if sub in KNOWN_MANIFEST_ONLY_PARTIAL_FREEZE:
@@ -179,8 +187,11 @@ def nested_files(repo_root, manifest_dirs):
         for dirpath, dirnames, filenames in os.walk(base):
             dirnames[:] = [d for d in dirnames if d not in TOOL_CACHE_DIRS]
             if dirpath != base:
+                rel_dir = os.path.relpath(dirpath, repo_root).replace(os.sep, "/")
+                if rel_dir in NESTED_NEEDS_NO_LANDING:
+                    continue
                 for name in filenames:
-                    found.append(os.path.relpath(os.path.join(dirpath, name), repo_root).replace(os.sep, "/"))
+                    found.append(rel_dir + "/" + name)
     return sorted(found)
 
 

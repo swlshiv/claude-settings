@@ -1,0 +1,1 @@
+- local-time-prompt-remedy-last: hooks/local_time.py prompt-mode not_saved (about line 277) still puts the remedy last. The earlier review wants the remedy first. Decision `local-time-central` governs this hook's output. Seen: 2026-12-03 x1

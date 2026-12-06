@@ -54,6 +54,10 @@ if HERE not in sys.path:
 # failed import ends in an unknown line, never a traceback and exit 1.
 
 MCP_READY_TOOL = "mcp__github__update_pull_request"   # the cloud's ready route: draft false marks a PR ready
+# The word every shell ready call carries, as written (`gh pr ready`). The hook's own check, ready_call and
+# the `if` filters on its Bash and PowerShell rows in settings.json (`Bash(*ready*)`) all read it, so a call
+# the hook acts on is a call the filter starts it for.
+READY_WORD = "ready"
 DEFAULT_DEADLINE = 3300   # seconds; the hook timeout in settings.json is 3600
 STATUS_PAUSE = 30         # seconds between two reads in the first BACKOFF_FLAT seconds, and before a retry
 BACKOFF_FLAT = 240        # seconds the gap stays STATUS_PAUSE
@@ -174,7 +178,7 @@ def watch_run(run_id, cwd, deadline, repo=""):
 def ready_call(rest, env_repo=""):
     """-> (selector, repo) for the args of a `gh pr ready` call, else None. The repo is the -R or
     --repo value (`-R o/r`, `-Ro/r`, `-R=o/r`, `--repo o/r`, `--repo=o/r`), else env_repo (GH_REPO)."""
-    if rest[:2] != ["pr", "ready"] or any(a in ("--undo", "-h", "--help") for a in rest):
+    if rest[:2] != ["pr", READY_WORD] or any(a in ("--undo", "-h", "--help") for a in rest):
         return None
     pos, repo, i = [], env_repo, 2
     while i < len(rest):
@@ -215,13 +219,21 @@ def exported_repo(tokens):
     return None
 
 
+def prefix_repo(tokens, exported=""):
+    """The GH_REPO a gh call's own `GH_REPO=o/r` prefix sets (the last one wins), else `exported`, the GH_REPO an earlier
+    segment set. `tokens` is the whole segment, prefix and command word included."""
+    from guard_core import resolve_command
+    env = [t[8:] for t in tokens[:resolve_command(tokens) or 0] if t.startswith("GH_REPO=")]
+    return env[-1] if env else exported
+
+
 def triggers(command, powershell):
     """-> [(selector, repo)], one per `gh pr ready` in the command. Reads the text only. A heredoc
     body, quoted text and text after `#` is no command (split_segments drops comments and keeps
     quotes whole); a lone apostrophe in a word opens no quote. A lone `&` ends a command too
     (guard_env's quote-aware split); the `&` of `2>&1` leaves the call whole."""
     import guard_core
-    from guard_core import resolve_command, segment_tokens
+    from guard_core import segment_tokens
     from guard_env import _ampersand_split
     from guard_merge import gh_call_of
     guard_core.POWERSHELL_CALL[0] = powershell
@@ -233,8 +245,7 @@ def triggers(command, powershell):
         tokens = segment_tokens(segment) or []
         call = None
         if rest is not None:
-            env = [t[8:] for t in tokens[:resolve_command(tokens) or 0] if t.startswith("GH_REPO=")]
-            call = ready_call(rest, env[-1] if env else exported)
+            call = ready_call(rest, prefix_repo(tokens, exported))
         else:
             new = exported_repo(tokens)
             exported = exported if new is None else new
@@ -555,12 +566,17 @@ def adds_workflow(pr, repo, cwd):
         str(f.get("filename", "")).startswith(".github/workflows/") for f in files if isinstance(f, dict))
 
 
+def pr_state(p):
+    """A REST pull request's state: OPEN, CLOSED or MERGED. The list endpoint has `merged_at` only, so either marks a
+    merge. The one home of that reading: pr_fields and precompact_handoff's goal read call it."""
+    return "MERGED" if p.get("merged") or p.get("merged_at") else p["state"].upper()
+
+
 def pr_fields(p):
     """A REST pull request as the dict the watch reads: number, isDraft, headRefName, headRefOid, state
-    (OPEN, CLOSED, MERGED) and url. The list endpoint has `merged_at` only, so either marks a merge."""
+    (OPEN, CLOSED, MERGED) and url."""
     return {"number": p["number"], "isDraft": bool(p.get("draft")), "headRefName": p["head"]["ref"],
-            "headRefOid": p["head"]["sha"], "url": p["html_url"],
-            "state": "MERGED" if p.get("merged") or p.get("merged_at") else p["state"].upper()}
+            "headRefOid": p["head"]["sha"], "url": p["html_url"], "state": pr_state(p)}
 
 
 def current_branch(cwd):
@@ -647,7 +663,7 @@ def main():
         calls = mcp_ready_calls(data.get("tool_input"))
     else:
         command = data["tool_input"]["command"]
-        if "ready" not in command.lower():
+        if READY_WORD not in command:
             return 0   # no `gh pr ready` can hide here: no import, so a broken install wakes no `ls`
         calls = triggers(command, data["tool_name"] == "PowerShell")
     if not calls:

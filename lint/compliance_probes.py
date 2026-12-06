@@ -149,6 +149,7 @@ import rule_audit  # noqa: E402  the one home of the live rule anchors
 import _nowindow  # noqa: E402  the one home of a no-window child start
 from ui_suffixes import UI_SUFFIXES, SCREEN_SUFFIXES  # noqa: E402  the files ste_lint reads as front-end copy, and the screen files beyond them
 from shared_names import config_dir  # noqa: E402  the one home of the live config folder
+from guard_core import _force_utf8_streams  # noqa: E402  the one home of a UTF-8 stdout and stderr
 
 # bin/shoot holds the same default; lint/test_compliance_probes.py pins the two equal.
 SHOOT_CONFIG = ".claude/shoot.json"
@@ -1218,7 +1219,8 @@ def scorecard(root):
         finding = FINDING_LINE.match(line)
         return ("%s: %s" % (name, finding.group(1)), "finding", finding.group(2), None)
 
-    for line in sys.stdin.read().splitlines():
+    # The probes write UTF-8 (main), so the pipe is read as UTF-8 too, not in the locale codec.
+    for line in sys.stdin.buffer.read().decode("utf-8", errors="replace").splitlines():
         found = GROUP_LINE.match(line)
         if found:
             group = found.group(1)
@@ -1841,6 +1843,8 @@ def main_lines(argv):
 
 
 def main(argv):
+    # A Facts label may hold a character cp1252 cannot write; print would raise after the group line and name no item.
+    _force_utf8_streams()
     if argv and argv[0] == "lines":
         return main_lines(argv[1:])
     # A root that is an option or no folder is refused: scorecard would write under the cwd.

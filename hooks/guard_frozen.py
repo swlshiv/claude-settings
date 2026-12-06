@@ -5,6 +5,7 @@ Other files reach these names through `guard`.
 """
 import os
 import re
+import shlex
 
 import guard_core
 from guard_core import (
@@ -13,7 +14,7 @@ from guard_core import (
     dir_before_segment, heredoc_delimiter, interpreter_bodies, is_powershell, nested_script, norm, resolve_command,
     segment_tokens, split_segments, strip_heredoc_bodies,
 )
-from guard_env import _quoted_words, _substitutions, script_spots
+from guard_env import INLINE_HOME, INLINE_UNREAD, _JS_NAME, _quoted_words, _substitutions, script_spots
 
 
 # ------------------------------------------------------------------ the frozen paths
@@ -1409,7 +1410,8 @@ def _py_temp_head(node, env):
     """True when the first piece of a path expression is a folder a temp call made: the call itself, a
     name bound to one, its `.name`, or a join or `/` that starts with one. Any other head, such as
     `sys.argv[1]` or `Path(__file__).parents[1]`, may name a folder of the repo, so it is no temp head.
-    A temp call given a folder (`dir=`, a third argument, `*args` or `**kwargs`) may make it in the repo."""
+    A temp call given a folder (`dir=`, a third argument, `*args` or `**kwargs`) may make it in the repo.
+    `_test_temp.run_folder()` counts as a temp call when it is given no argument."""
     import ast
     if isinstance(node, ast.Name):
         return env.get(node.id) == [_PY_TEMP]
@@ -1419,6 +1421,9 @@ def _py_temp_head(node, env):
         return _py_temp_head(node.left, env)
     if isinstance(node, ast.Call):
         name = _py_call_name(node)
+        if name == "run_folder":   # `_test_temp.run_folder()` makes a fresh folder under the system temp; a root given to it may be the repo
+            return (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "_test_temp" and not node.args and not node.keywords)
         if name in _PY_TEMP_CALLS:
             return len(node.args) < 3 and not any(isinstance(arg, ast.Starred) for arg in node.args) \
                 and not any(keyword.arg in ("dir", None) for keyword in node.keywords)
@@ -1517,14 +1522,27 @@ def _py_env_at(tree, script: str = "", protected: bool = False):
     begins. One pass in source order; a later top-level assignment replaces the value, one inside an
     `if`, loop, `try` or function adds to it, since either may not run. `script` is the file the body
     came from: `__file__` is that path, so `dirname(__file__)` is the script's own folder."""
+    import ast
     top = {id(statement) for statement in tree.body}
     events = _py_bindings(tree)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            args = node.args
+            for arg in args.posonlyargs + args.args + args.kwonlyargs + [args.vararg, args.kwarg]:
+                if arg is not None:
+                    events.append(((node.lineno, node.col_offset), arg.arg, None, node))
+    events.sort(key=lambda event: event[0])
 
     def env_at(call):
         env = {"__file__": [script]} if script else {}
+        where = (call.lineno, call.col_offset)
         for end, name, value, node in events:
-            if end > (call.lineno, call.col_offset):
+            if end > where:
                 break
+            if value is None:   # a parameter: unknown inside its own function, so a same-named name another function bound is no temp folder here
+                if (node.lineno, node.col_offset) <= where <= (node.end_lineno, node.end_col_offset):
+                    env[name] = []
+                continue
             values = _py_paths(value, env, protected)
             if id(node) in top:
                 env[name] = values
@@ -1679,6 +1697,21 @@ def _py_literal(node) -> bool:
     return isinstance(node, (ast.List, ast.Tuple)) and all(_py_literal(each) for each in node.elts)
 
 
+def _py_bindable(node) -> bool:
+    """True for a value a name can be bound to and still be read: a literal, a string or a list built from parts
+    (an f-string, a `+` join, a `%` or `.format` fill, a list with a name in it), and the home folder
+    (`expanduser(...)`, `Path.home()`). The parts it cannot tell read as `INLINE_UNREAD` where the name is used."""
+    import ast
+    if _py_literal(node) or isinstance(node, (ast.JoinedStr, ast.List, ast.Tuple)) or _py_is_path_home(node):
+        return True
+    if isinstance(node, ast.BinOp):
+        return isinstance(node.op, (ast.Add, ast.Mod))
+    if isinstance(node, ast.Call):
+        return (_py_call_name(node) == "expanduser" and len(node.args) == 1) or (
+            isinstance(node.func, ast.Attribute) and node.func.attr == "format")
+    return False
+
+
 def _py_import_bindings(tree):
     """{name: dotted name} for each name an import binds to an acting module or a name of one: `import os.path`
     binds `os` to os, `import os.path as p` binds `p` to os.path, `from shutil import copy as c` binds `c` to
@@ -1700,16 +1733,333 @@ def _py_import_bindings(tree):
     return bound
 
 
-def py_spots(script: str):
+_PY_RM_LINES = {"shutil.rmtree": "rm -rf", "os.remove": "rm", "os.unlink": "rm", "os.rmdir": "rmdir",
+                "os.removedirs": "rmdir"}
+_PY_PATH_RM_LINES = {"unlink": "rm", "rmdir": "rmdir"}   # Path(...).unlink(), Path(...).rmdir()
+_PY_ARGV_CALLS = ("asyncio.create_subprocess_exec",)     # the argv is the positional arguments themselves
+
+
+def _py_dotted(func, bound) -> str:
+    """The dotted name a call's function holds with its first name resolved through the imports
+    (`sp.run` -> `subprocess.run`, `system` -> `os.system`), else ''."""
+    import ast
+    attrs = []
+    while isinstance(func, ast.Attribute):
+        attrs.append(func.attr)
+        func = func.value
+    if isinstance(func, ast.Name) and func.id in bound:
+        return ".".join([bound[func.id]] + attrs[::-1])
+    return ""
+
+
+def _py_text(node, literals, env, loose: bool = True, depth: int = 0):
+    """The one string an expression holds: a literal, a name bound once to one, `expanduser(x)` as x (the
+    guard reads `~` as it reads a typed one), or, when `loose`, the single path `_py_paths` reads: a path
+    with a part it cannot tell left out is a path, never a command. None when it is not one string, or a
+    folder a temp call made (nothing under it is judged)."""
+    import ast
+    if depth > 4:
+        return None
+    if isinstance(node, ast.Constant):
+        return node.value if isinstance(node.value, str) else None
+    if isinstance(node, ast.Name) and node.id in literals:
+        return _py_text(literals[node.id], literals, env, loose, depth + 1)
+    if isinstance(node, ast.Call) and _py_call_name(node) == "expanduser" and len(node.args) == 1 \
+            and not node.keywords:
+        return _py_text(node.args[0], literals, env, loose, depth + 1)
+    if _py_is_path_home(node):
+        return "~"
+    paths = _py_paths(node, env) if loose else []
+    return paths[0] if len(paths) == 1 and paths[0] != _PY_TEMP else None
+
+
+def _py_is_path_home(node) -> bool:
+    """True for `Path.home()` and `pathlib.Path.home()`, the home folder as `expanduser("~")` is: the guard reads each as
+    a typed `~`. Matched by name, as `expanduser` is."""
+    import ast
+    func = node.func if isinstance(node, ast.Call) else None
+    if not isinstance(func, ast.Attribute) or func.attr != "home" or node.args or node.keywords:
+        return False
+    owner = func.value
+    return (isinstance(owner, ast.Name) and owner.id == "Path") or (isinstance(owner, ast.Attribute) and owner.attr == "Path")
+
+
+def _py_argv(node, literals, env, depth: int = 0):
+    """The list of strings a literal list or tuple holds (or a name bound once to one), else None."""
+    import ast
+    if depth > 4:
+        return None
+    if isinstance(node, ast.Name) and node.id in literals:
+        return _py_argv(literals[node.id], literals, env, depth + 1)
+    if not isinstance(node, (ast.List, ast.Tuple)):
+        return None
+    words = [_py_text(each, literals, env) for each in node.elts]
+    return None if any(word is None for word in words) else words
+
+
+_PY_FORMAT_FIELD = re.compile(r"\{\{|\}\}|\{[^{}]*\}")
+_PY_PERCENT_FIELD = re.compile(r"%%|%(?:\([^)]*\))?[-#0 +]*(?:\d+|\*)?(?:\.(?:\d+|\*))?[hlL]?[diouxXeEfFgGcrsa]")
+
+
+def _py_template(node, literals, env, depth: int = 0) -> str:
+    """The text of a string expression with each part it cannot tell written as `INLINE_UNREAD`: an f-string
+    field, a `%` or `.format` field, a name or a call, a part of a concatenation. A part `_py_text` can tell is
+    its text."""
+    import ast
+    text = _py_text(node, literals, env, loose=False)
+    if text is not None:
+        return text
+    if depth > 4:
+        return INLINE_UNREAD
+    if isinstance(node, ast.Name) and node.id in literals:
+        return _py_template(literals[node.id], literals, env, depth + 1)
+    if isinstance(node, ast.JoinedStr):
+        return "".join(
+            each.value if isinstance(each, ast.Constant) else
+            _py_template(each.value, literals, env, depth + 1)
+            if isinstance(each, ast.FormattedValue) and each.conversion == -1 and each.format_spec is None
+            else INLINE_UNREAD for each in node.values)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _py_template(node.left, literals, env, depth + 1) + _py_template(node.right, literals, env, depth + 1)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+        fmt = _py_text(node.left, literals, env, loose=False)
+        if fmt is not None:
+            return _PY_PERCENT_FIELD.sub(lambda field: "%" if field.group() == "%%" else INLINE_UNREAD, fmt)
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "format":
+        fmt = _py_text(node.func.value, literals, env, loose=False)
+        if fmt is not None:
+            return _PY_FORMAT_FIELD.sub(
+                lambda field: {"{{": "{", "}}": "}"}.get(field.group(), INLINE_UNREAD), fmt)
+    return INLINE_UNREAD
+
+
+def _py_words_template(node, literals, env, depth: int = 0):
+    """The words of a list or tuple (or a name bound once to one, or two joined with `+`), each as `_py_template`
+    reads it, or None when the expression is no list. A `*name` item is one unread word."""
+    import ast
+    if depth > 4:
+        return None
+    if isinstance(node, ast.Name) and node.id in literals:
+        return _py_words_template(literals[node.id], literals, env, depth + 1)
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return [INLINE_UNREAD if isinstance(each, ast.Starred) else _py_template(each, literals, env)
+                for each in node.elts]
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left = _py_words_template(node.left, literals, env, depth + 1)
+        right = _py_words_template(node.right, literals, env, depth + 1)
+        return None if left is None or right is None else left + right
+    return None
+
+
+def _shell_word(word: str) -> str:
+    """`word` quoted as one shell word, except `INLINE_UNREAD` and `INLINE_HOME`, which stay bare so a shell reads `$name`."""
+    return word if word in (INLINE_UNREAD, INLINE_HOME) else shlex.quote(word)
+
+
+def _shell_join(words) -> str:
+    return " ".join(_shell_word(word) for word in words)
+
+
+def _py_unread_line(words=None, text=None):
+    """The shell line for words or a text that hold `INLINE_UNREAD`, or '' when it names no program or no static
+    word: the program is the first word, and a line of only unread parts says nothing a rule can judge."""
+    if words is not None:
+        if not words or words[0].startswith(INLINE_UNREAD) or not any(
+                word.replace(INLINE_UNREAD, "").strip() for word in words):
+            return ""
+        return _shell_join(words)
+    if text is None or text.lstrip().startswith(INLINE_UNREAD) or not text.replace(INLINE_UNREAD, "").strip():
+        return ""
+    return text
+
+
+_PY_EXEC_NAME = re.compile(r"os\.(exec|spawn)([lv])p?(e?)")   # execl, execvp, spawnlpe, ...: l = argv as arguments, v = a list
+_PY_SHELLS = ("sh", "bash", "zsh", "dash", "ksh")
+
+
+def _py_exec_words(node, dotted, literals, env):
+    """The argv words of an `os.exec*` or `os.spawn*` call (each as `_py_template` reads it), or None for any other
+    call or an argv that is no list. The path arg comes first (after the mode of a spawn); the `l` forms take the
+    argv as the arguments that follow it, and a name that ends in `e` takes an environment as the last one; the `v`
+    forms take the argv as one list."""
+    import ast
+    found = _PY_EXEC_NAME.fullmatch(dotted)
+    if not found:
+        return None
+    after = 1 if found.group(1) == "exec" else 2
+    if len(node.args) <= after:
+        return None
+    if found.group(2) == "v":
+        return _py_words_template(node.args[after], literals, env)
+    items = node.args[after:len(node.args) - 1 if found.group(3) else None]
+    return [INLINE_UNREAD if isinstance(each, ast.Starred) else _py_template(each, literals, env) for each in items]
+
+
+def _py_signal(node) -> str:
+    """The signal an `os.kill` call names, as the word `kill` takes it (`9`, `KILL`), else ''."""
+    import ast
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    name = node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else ""
+    return name[3:] if name.startswith("SIG") and name[3:].isalnum() else ""
+
+
+def _py_int(node):
+    import ast
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        inner = _py_int(node.operand)
+        return None if inner is None else -inner
+    return node.value if isinstance(node, ast.Constant) and type(node.value) is int else None
+
+
+def _py_rm_targets(node, literals, env):
+    """The paths a removal can reach: the one string `_py_text` reads, else each path `_py_paths` reads. A folder a
+    temp call made is no target."""
+    text = _py_text(node, literals, env)
+    return [text] if text is not None else [path for path in _py_paths(node, env) if path != _PY_TEMP]
+
+
+def _py_home_env(tree, bound):
+    """`tree` with each `os.environ["HOME"]` and `os.environ.get("HOME")` written as the literal `INLINE_HOME`, so every
+    reader of `_py_shell_lines` sees the home as a typed `$HOME`. `bound` resolves the names (`import os as o`, `from os
+    import environ`). Any other environment name is left as it is."""
+    import ast
+
+    def is_home(node):
+        if isinstance(node, ast.Subscript):
+            key = node.slice.value if type(node.slice).__name__ == "Index" else node.slice
+            return _py_dotted(node.value, bound) == "os.environ" and isinstance(key, ast.Constant) \
+                and key.value == "HOME"
+        return isinstance(node, ast.Call) and _py_dotted(node.func, bound) == "os.environ.get" and bool(node.args) \
+            and isinstance(node.args[0], ast.Constant) and node.args[0].value == "HOME"
+
+    for parent in ast.walk(tree):
+        for field, value in ast.iter_fields(parent):
+            if isinstance(value, list):
+                value[:] = [ast.copy_location(ast.Constant(value=INLINE_HOME), each) if is_home(each) else each
+                            for each in value]
+            elif is_home(value):
+                setattr(parent, field, ast.copy_location(ast.Constant(value=INLINE_HOME), value))
+    return tree
+
+
+_PY_PATH_READS = ("read_text", "read_bytes")   # Path(...).read_text(), Path(...).read_bytes()
+
+
+def _py_read_targets(node, dotted, literals, env):
+    """The files a call reads, as the paths a typed `cat` would name: `open(path)` with no write,
+    append, create or update in the mode, and `Path(path).read_text()` or `.read_bytes()`. A path with a part it cannot
+    tell is no target (the line would be `cat $unread`, which no rule judges). An `open` whose mode it cannot tell is read
+    as a write."""
+    import ast
+    if isinstance(node.func, ast.Attribute) and node.func.attr in _PY_PATH_READS and not dotted:
+        return _py_rm_targets(node.func.value, literals, env)
+    if not (isinstance(node.func, ast.Name) and node.func.id == "open"):
+        return []
+    mode = node.args[1] if len(node.args) > 1 else next((kw.value for kw in node.keywords if kw.arg == "mode"), None)
+    if mode is not None and not (isinstance(mode, ast.Constant) and isinstance(mode.value, str)
+                                 and not set(mode.value) & set("wax+")):
+        return []
+    path = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "file"), None)
+    return [] if path is None else _py_rm_targets(path, literals, env)
+
+
+def _py_shell_lines(tree):
+    """The shell lines a python script runs, each as the line typed would read: the string a shell call takes,
+    the argv of a call that takes a list (`shlex.join`), the argv of an `os.exec*` or `os.spawn*` call
+    (`_py_exec_words`, and the string of a `sh -c` argv as a line of its own), `rm` for a removal of a path it can
+    tell, `kill` for an `os.kill` of a literal pid. A name bound once to a literal list or string resolves. Every call whose
+    argument cannot be told keeps its static words and writes `INLINE_UNREAD` for each part it cannot tell (a
+    variable, an f-string field, a concatenated name), as a shell reads `pkill -f $NAME`; a line that starts with
+    one or has no static word gives no line (`_py_unread_line`). Nothing is added for a script that names the
+    names of an acting module with a `from ... import *`."""
+    import ast
+    bound = _py_import_bindings(tree)
+    if bound is None:
+        return []
+    tree = _py_home_env(tree, bound)
+    counts, literals = {}, {}
+    for _end, name, value, statement in _py_bindings(tree):
+        counts[name] = counts.get(name, 0) + 1
+        if isinstance(statement, ast.Assign) and _py_bindable(value):
+            literals[name] = value
+    for node in ast.walk(tree):   # `cmd += "; rm -rf x"` changes the text a name holds, so the name holds no one text
+        if isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name):
+            counts[node.target.id] = counts.get(node.target.id, 0) + 2
+    literals = {name: value for name, value in literals.items() if counts[name] == 1}
+    env_at = _py_env_at(tree)
+    out = []
+
+    def add(line):
+        if line.strip() and line not in out:
+            out.append(line)
+
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        env = env_at(node)
+        dotted = _py_dotted(node.func, bound)
+        arg = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "args"), None)
+        if dotted in _PY_RM_LINES and node.args:
+            for path in _py_rm_targets(node.args[0], literals, env):
+                add(_PY_RM_LINES[dotted] + " " + _shell_word(path))
+        elif dotted in ("os.kill", "os.killpg") and len(node.args) in (1, 2):
+            pid = _py_int(node.args[0])
+            signal = _py_signal(node.args[1]) if len(node.args) == 2 else ""
+            if pid is not None:
+                add("kill " + ("-" + signal + " " if signal else "") + str(-pid if dotted == "os.killpg" else pid))
+        elif (exec_words := _py_exec_words(node, dotted, literals, env)) is not None:
+            add(_py_unread_line(words=exec_words))
+            if len(exec_words) > 2 and os.path.basename(exec_words[0]) in _PY_SHELLS and exec_words[1] == "-c":
+                add(_py_unread_line(text=exec_words[2]))   # the string `sh -c` runs, as a line of its own
+        elif dotted in _PY_ARGV_CALLS:
+            words = [_py_text(each, literals, env) for each in node.args]
+            if words and None not in words:
+                add(_shell_join(words))
+            else:
+                add(_py_unread_line(words=[_py_template(each, literals, env) for each in node.args]))
+        elif dotted in ("os.system", "os.popen", "asyncio.create_subprocess_shell") or (
+                dotted.startswith("subprocess.") and _py_spot_name(dotted)):
+            if arg is None:
+                continue
+            text = _py_text(arg, literals, env, loose=False)
+            words = _py_argv(arg, literals, env)
+            if text is not None:
+                add(text)
+            elif words:
+                add(_shell_join(words))
+            else:
+                listed = _py_words_template(arg, literals, env)
+                add(_py_unread_line(words=listed) if listed is not None
+                    else _py_unread_line(text=_py_template(arg, literals, env)))
+        elif isinstance(node.func, ast.Attribute) and node.func.attr in _PY_PATH_RM_LINES and not node.args \
+                and not dotted:
+            for path in _py_rm_targets(node.func.value, literals, env):
+                add(_PY_PATH_RM_LINES[node.func.attr] + " " + _shell_word(path))
+        for path in _py_read_targets(node, dotted, literals, env):
+            add("cat " + _shell_word(path))
+    return out
+
+
+def py_spots(script: str, lines: bool = False):
     """The shell text of each call of a python script that hands a string to a shell, as `os.system('...')`,
     or None when the script cannot be told: it uses an acting module another way (`_PY_ACTING`), reaches code by
     another route (`eval`, `__import__`), or a shell call takes an argument that is no literal. The caller then
     reads the whole script as shell. A script that does not parse raises SyntaxError or ValueError: python
-    runs none of it."""
+    runs none of it. With `lines`, the shell lines the script runs instead (`_py_shell_lines`), never None, and
+    [] for a script that does not parse: the reader of inline code (`inline_code_lines`) reads those as typed
+    commands. Only the parse is caught: an error of the reader itself is a crash, never "does not parse"."""
     import ast
     import textwrap
     source = textwrap.dedent(script)
-    tree = ast.parse(source)
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        if lines:
+            return []
+        raise
+    if lines:
+        return _py_shell_lines(tree)
     bound = _py_import_bindings(tree)
     if bound is None:
         return None
@@ -1858,6 +2208,259 @@ def _inline_scripts(command: str):
         found = _inline_script_at(tokens)
         if found:
             yield found[0], str(tokens[found[1]]), number, segments, ends
+
+
+_JS_CALL_TEXT = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\s*\(")
+_JS_QUOTED = re.compile(r"""'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`([^`$\\]*)`""")
+_JS_ESCAPES = {"n": "\n", "t": "\t", "r": "\r"}
+
+
+def _js_string(arg: str):
+    """The text of a js string literal argument, else None."""
+    found = _JS_QUOTED.fullmatch(arg.strip())
+    if not found:
+        return None
+    text = next(group for group in found.groups() if group is not None)
+    return re.sub(r"\\(.)", lambda each: _JS_ESCAPES.get(each.group(1), each.group(1)), text)
+
+
+_JS_HOME_ENV = re.compile(r"process\s*\.\s*env\s*(?:\.\s*HOME|\[\s*(?P<q>['\"`])HOME(?P=q)\s*\])")
+
+
+def _js_unread_text(arg: str, literals=None, homedir=None) -> str:
+    """The text of a js argument: a string literal, a template, or pieces joined with `+`, with each part it cannot
+    tell (a name, a call, a `${}` field) written as `INLINE_UNREAD`. A name in `literals` (`_js_literals`) is its
+    string. A piece that the pattern `homedir` matches (`os.homedir()`) is `~`, as a shell reads the home. `process.env.HOME` is `INLINE_HOME`, a typed `$HOME`; any other
+    environment name stays `INLINE_UNREAD`."""
+    from guard_env import _call_args
+    text = ""
+    for piece in _call_args(arg.strip(), 0, True, sep="+"):
+        piece = piece.strip()
+        quoted = _js_string(piece)
+        if quoted is not None:
+            text += quoted
+        elif len(piece) > 1 and piece[0] == piece[-1] == "`":
+            text += _js_template_text(piece[1:-1])
+        elif literals and piece in literals:
+            text += literals[piece]
+        elif homedir and homedir.fullmatch(piece):
+            text += "~"
+        elif _JS_HOME_ENV.fullmatch(piece):
+            text += INLINE_HOME
+        else:
+            text += INLINE_UNREAD
+    return text
+
+
+def _js_template_text(body: str) -> str:
+    """The text inside a template's backticks, each `${...}` field (braces nested) as `INLINE_UNREAD`."""
+    out, i = [], 0
+    while i < len(body):
+        if body.startswith("${", i):
+            depth, i = 1, i + 2
+            while i < len(body) and depth:
+                depth += (body[i] == "{") - (body[i] == "}")
+                i += 1
+            out.append(INLINE_UNREAD)
+        elif body[i] == "\\" and i + 1 < len(body):
+            out.append(_JS_ESCAPES.get(body[i + 1], body[i + 1]))
+            i += 2
+        else:
+            out.append(body[i])
+            i += 1
+    return "".join(out)
+
+
+_JS_DECLARED_STRING = re.compile(r"(?<![\w$.])(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?=['\"`])")
+_JS_ENDS_STATEMENT = re.compile(r"[ \t]*(?:[;,}\n]|$)")
+# A string built from parts: quoted strings and templates (`${}` fields allowed), and names, joined with `+`.
+_JS_PART = r"""(?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`|[A-Za-z_$][\w$]*(?:\.[\w$]+|\[[^\[\]]*\])*)"""
+_JS_BUILT_STRING = re.compile(_JS_PART + r"(?:[ \t]*\+[ \t]*" + _JS_PART + r")*")
+
+
+def _js_literals(text: str, shape: str) -> dict:
+    """{name: string} for each `const|let|var name = "<literal>"`, or a string built from literals, templates and names
+    joined with `+` (each part it cannot tell is `INLINE_UNREAD`, as `_js_unread_text` reads it), of a node script whose name is assigned nowhere else
+    (no second declaration, no `=`, `+=` or `++`): the name holds that string wherever it is read, as a python name
+    bound once to a literal does. `text` and `shape` are the two views of `js_views`: a declaration counts where
+    `shape` shows code, and the string is cut from `text`."""
+    found = {}
+    for decl in _JS_DECLARED_STRING.finditer(text):
+        quoted = _JS_BUILT_STRING.match(text, decl.end())
+        if not quoted or shape[decl.start()] != text[decl.start()] or not _JS_ENDS_STATEMENT.match(text, quoted.end()):
+            continue
+        value = _js_unread_text(quoted.group(0), found)
+        name = re.escape(decl.group(1))
+        assigned = re.findall(
+            r"(?<![\w$.])" + name + r"\s*(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)?=(?![=>])"
+            r"|(?<![\w$.])" + name + r"\s*(?:\+\+|--)|(?:\+\+|--)\s*" + name + r"(?![\w$])", shape)
+        if len(assigned) == 1:
+            found[decl.group(1)] = value
+    return found
+
+
+_JS_RM_NAMES = ("rmSync", "rmdirSync", "rm", "rmdir")
+_JS_FS_MODULE = r"(?:node:)?fs(?:/promises)?"
+_JS_OS_MODULE = r"(?:node:)?os"
+_JS_GLOBALS = {_JS_FS_MODULE: "fs", _JS_OS_MODULE: "os"}   # the built-in modules `node -e` holds as globals, with no require
+
+
+def _js_require(module: str, label: str) -> str:
+    """The pattern of `require("<module>")`; `label` names its quote group, so two of them fit in one pattern."""
+    return r"require\s*\(\s*(?P<" + label + r">['\"`])" + module + r"(?P=" + label + r")\s*\)"
+
+
+def _js_module_use(text: str, shape: str, module: str):
+    """(names, members) that a node script binds to the node module `module` (a pattern of its names, as
+    `_JS_FS_MODULE`). `names` are the names of the whole module (`const fs = require("fs")`, `import fs from "fs"`,
+    `import * as fs from "fs"`). `members` is {member: [bound name]} for the members it destructures
+    (`const {rmSync, rm: del} = require("fs")`, `import {rm as del} from "fs"`). Only a binding in code counts. `node -e`
+    holds `fs` and `os` as globals (`_JS_GLOBALS`), so the global name is always one of the module's names."""
+    from guard_env import _js_members
+    names, members = [_JS_GLOBALS[module]], {}
+
+    def code(found):
+        return shape[found.start()] == text[found.start()]
+
+    for found in re.finditer(r"(?<![\w$.])(?:const|let|var)\s+(" + _JS_NAME + r")\s*=\s*" + _js_require(module, "q")
+                             + r"(?:\.promises)?", text):
+        if code(found):
+            names.append(found.group(1))
+    for found in re.finditer(r"(?<![\w$.])import\s+(?:\*\s*as\s+)?(" + _JS_NAME + r")\s+from\s*(?P<q>['\"`])" + module
+                             + r"(?P=q)", text):
+        if code(found):
+            names.append(found.group(1))
+    for found in re.finditer(r"(?<![\w$.])(?:const|let|var)\s*\{([^{}]*)\}\s*=\s*" + _js_require(module, "q")
+                             + r"(?:\.promises)?", text):
+        for member, bound in (_js_members(found.group(1)) or []) if code(found) else []:
+            members.setdefault(member, []).append(bound)
+    for found in re.finditer(r"(?<![\w$.])import\s*\{([^{}]*)\}\s*from\s*(?P<q>['\"`])" + module + r"(?P=q)", text):
+        for member, bound in (_js_members(found.group(1)) or []) if code(found) else []:
+            members.setdefault(member, []).append(bound)
+    return names, members
+
+
+def _js_call_ends(text: str, shape: str, module: str, member_names) -> list:
+    """The offset after the open paren of each call, in code, to one of `member_names` of the node module `module`:
+    `require("<module>").name(`, `bound.name(` and `bound.promises.name(` for a name bound to the module, and
+    `name(` for a name bound to the member."""
+    names, members = _js_module_use(text, shape, module)
+    called = "|".join(member_names)
+    forms = [_js_require(module, "q") + r"(?:\.promises)?\.(?:" + called + r")\s*\("]
+    forms += [r"(?<![\w$.])" + re.escape(name) + r"(?:\.promises)?\.(?:" + called + r")\s*\(" for name in names]
+    forms += [r"(?<![\w$.])" + re.escape(bound) + r"\s*\(" for member in member_names for bound in members.get(member, [])]
+    return [call.end() for form in forms for call in re.finditer(form, text)
+            if shape[call.start()] == text[call.start()]]
+
+
+def _js_homedir_pattern(text: str, shape: str):
+    """The pattern of an expression that reads the home folder in a node script: `require("os").homedir()`,
+    `os.homedir()` for a name bound to the module, and `homedir()` for a name bound to that member."""
+    names, members = _js_module_use(text, shape, _JS_OS_MODULE)
+    forms = [_js_require(_JS_OS_MODULE, "q") + r"\.homedir\s*\(\s*\)"]
+    forms += [re.escape(name) + r"\.homedir\s*\(\s*\)" for name in names]
+    forms += [re.escape(bound) + r"\s*\(\s*\)" for bound in members.get("homedir", [])]
+    return re.compile("|".join(forms))
+
+
+def _js_rm_line(path: str) -> str:
+    """`rm -rf <path>`, the path quoted as one shell word, with each `INLINE_UNREAD` and `INLINE_HOME` in it left bare."""
+    parts = re.split("(" + re.escape(INLINE_UNREAD) + "|" + re.escape(INLINE_HOME) + ")", path)
+    return "rm -rf " + "".join(part if part in (INLINE_UNREAD, INLINE_HOME) else shlex.quote(part) if part else ""
+                               for part in parts)
+
+
+def _js_delete_lines(text: str, shape: str, literals: dict) -> list:
+    """`rm -rf <path>` for each recursive delete of a node script: `fs.rmSync`, `fs.rmdirSync`, `fs.promises.rm` and
+    `fs.promises.rmdir` (the module read as `_js_call_ends` reads it) whose options name `recursive` and do not say
+    `recursive: false`. The path is the first argument as `_js_unread_text` reads it: a literal, a name bound once
+    to one, `os.homedir()` as `~`, anything else `INLINE_UNREAD`. A delete with no `recursive` option is not read."""
+    from guard_env import _call_args
+    homedir = _js_homedir_pattern(text, shape)
+    out = []
+    for at in _js_call_ends(text, shape, _JS_FS_MODULE, _JS_RM_NAMES):
+        args = [arg.strip() for arg in _call_args(text, at, True, shape) if arg.strip()]
+        options = args[1] if len(args) > 1 else ""
+        if not args or not re.search(r"\brecursive\b", options) or re.search(r"\brecursive\s*:\s*false\b", options):
+            continue
+        line = _js_rm_line(_js_unread_text(args[0], literals, homedir))
+        if line not in out:
+            out.append(line)
+    return out
+
+
+_JS_READ_NAMES = ("readFileSync", "readFile", "createReadStream")
+
+
+def _js_read_lines(text: str, shape: str, literals: dict) -> list:
+    """`cat <path>` for each read of a file in a node script: `fs.readFileSync`, `fs.readFile` and `fs.createReadStream`
+    (the module read as `_js_call_ends` reads it, `fs.promises.readFile` too). The path is the first
+    argument as `_js_unread_text` reads it. A path with a part it cannot tell gives no line (`cat $unread` is no line a
+    rule judges)."""
+    from guard_env import _call_args
+    out = []
+    for at in _js_call_ends(text, shape, _JS_FS_MODULE, _JS_READ_NAMES):
+        args = [arg.strip() for arg in _call_args(text, at, True, shape) if arg.strip()]
+        if not args:
+            continue
+        path = _js_unread_text(args[0], literals)
+        line = "cat " + shlex.quote(path) if path and INLINE_UNREAD not in path else ""
+        if line and line not in out:
+            out.append(line)
+    return out
+
+
+def _js_shell_lines(script: str):
+    """The shell lines a node script runs, read from the call texts `script_spots` finds with its pattern reader
+    (no child process, no TypeScript parse): the string a call takes, or the command and the list of strings
+    that follows it (`shlex.join`), and `rm -rf` for each recursive fs delete (`_js_delete_lines`). The whole-script
+    reading that `script_spots` gives a call it cannot tell holds no call text, so it adds no line. A string it
+    cannot tell keeps its static words and writes `INLINE_UNREAD` for each part it cannot tell (`_js_unread_text`).
+    A name bound once to a string literal is that string (`_js_literals`)."""
+    from guard_env import _call_args, script_spots
+    from guard_mask_script import js_views
+    text, shape = js_views(script)
+    literals = _js_literals(text, shape)
+    out = []
+    for call in script_spots(script, "js", unread=True):
+        head = _JS_CALL_TEXT.match(call)
+        if call == script or not head or not call.rstrip().endswith(")"):
+            continue
+        args = [arg.strip() for arg in _call_args(call, head.end(), True) if arg.strip()]
+        first = _js_unread_text(args[0], literals) if args else ""
+        if not first.replace(INLINE_UNREAD, "").strip() or first.lstrip().startswith(INLINE_UNREAD):
+            continue
+        words = [first]
+        if len(args) > 1 and args[1].startswith("["):
+            words += [_js_unread_text(each, literals) for each in _call_args(args[1], 1, True) if each.strip()]
+        line = _shell_join(words) if len(words) > 1 else first
+        if line not in out:
+            out.append(line)
+    return out + [line for line in _js_delete_lines(text, shape, literals) + _js_read_lines(text, shape, literals)
+                  if line not in out]
+
+
+_INLINE_LINES = {}   # (kind, script) -> its shell lines: one reading per script in a call, however many rules ask
+
+
+def inline_code_lines(tokens) -> list:
+    """The shell lines inside the `python -c` or `node -e` code of one segment, read as the typed commands they
+    run (`py_spots` with `lines`, and `_js_shell_lines`). [] for any other segment, for python that does not
+    parse (python runs none of it) and for a call that holds no static word. A part of a call it cannot tell is
+    `INLINE_UNREAD`. The caller reads any other failure as a crash."""
+    found = _inline_script_at(tokens) if tokens else None
+    if not found:
+        return []
+    key = (found[0], str(tokens[found[1]]))
+    if key not in _INLINE_LINES:
+        _INLINE_LINES[key] = py_spots(key[1], lines=True) if key[0] == "py" else _js_shell_lines(key[1])
+    return _INLINE_LINES[key]
+
+
+def inline_command_lines(command: str) -> list:
+    """The shell lines inside each `python -c` and `node -e` code of a whole command (`inline_code_lines`)."""
+    return [line for kind, script, number, segments, _ends in _inline_scripts(command)
+            for line in inline_code_lines(segment_tokens(segments[number]) or [])]
 
 
 _SCRIPT_READ_LIMIT = 256 * 1024

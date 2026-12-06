@@ -1,0 +1,1 @@
+- dispatch-wording-manual-run: merge/merge.py (line 2134) says "Do not dispatch on <branch>". The ci-hygiene skill (skills/ci-hygiene/SKILL.md line 194) says to start a manual run. Seen: 2026-12-01 x1

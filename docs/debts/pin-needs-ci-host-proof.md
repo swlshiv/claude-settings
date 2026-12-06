@@ -1,0 +1,6 @@
+# Platform-gated pins need proof on the CI host
+
+- **What.** Two pins in `tests/guard/s05163-kill.py`, gated on `sys.platform == "darwin"`, came from commits 0147d82014 (Nov 25) and 33088a1e04 (Nov 26). Each was proven on one owner Mac only, and each was claimed for every Mac. The CI macOS host reads the environment differently. So main's scheduled full run (run 47088431258) was red on `checks-macos` from about Nov 27 to Dec 3. Draft PR 4178 (a lane PR that waited on that red) was held on it. Harm: a red that is always there hides a new one, and a debt cannot retire by a cited run.
+- **Where.** `tests/guard/s05163-kill.py`, the two `sys.platform == "darwin"` pins that commits 0147d82014 and 33088a1e04 added. The gap: no check stops a platform-gated pin from landing without proof on the CI host for that platform.
+- **Decision.** `a-kill-by-pid-needs-an-owned-pid` (a kill by pid needs a pid this session started). Rule `verification-green-proves-only-its-fixtures` (a green check proves only its platform and the states its fixtures build) is the rule these pins broke.
+- **Retire.** Add a check that refuses a pin gated on `sys.platform` unless the change cites a green run on that platform's CI host. Its test is `lint/test_pin_platform_proof.py`, with a case that refuses a gated pin with no such run cited.

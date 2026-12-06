@@ -1,0 +1,1 @@
+- put-lf-bytes-branch-no-caller: [Nit] other: merge/test_merge.py:11842-11845, the bytes branch in put_lf has no caller; the CRLF cases write .py files through put. Seen: 2026-12-03 x1

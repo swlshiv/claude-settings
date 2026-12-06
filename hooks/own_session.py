@@ -386,9 +386,13 @@ def sessions_seen(transcript):
         return None
 
 
-def roster_session_lines(where):
+def roster_session_lines(where, printed="", share=1):
     """The lines SessionStart prints for the roster of the checkout `where`, a list of strings. Rows come from
-    roster_rows; the source and the status words say the roster is the record's, not live."""
+    roster_rows; the source and the status words say the roster is the record's, not live.
+    Rows are the part that grows. Plain stdout has one cap for the whole start (the stdout row of hooks/limits.json), so
+    hook_text.fit cuts them to the room PRINTED leaves, one SHARE of it: the header and status lines stay, then the first
+    rows, then a last line naming list_sessions. The status line comes before the rows so the cut cannot lose it.
+    Without hook_text the lines print whole."""
     from git_reads import github_repo
     text = roster_record(where)
     rows = roster_rows(text) if text is not None else []
@@ -396,13 +400,18 @@ def roster_session_lines(where):
         return ["roster: no roster record with standing session rows on the roadmap ref (read from CLAUDE.md, "
                 "Standing sessions); ask the coordinator or run list_sessions for the ids, and never type an id by hand."]
     repo = github_repo(where) or "unknown repo"
-    lines = ["standing sessions of %s, from the Standing sessions section of CLAUDE.md on the roadmap ref:" % repo]
-    for role, title, sid in rows:
-        lines.append("  %s%s, %s, repo %s" % (role, ' "%s"' % title if title else "", sid, repo))
-    lines.append("Status is from the record, not live: run list_sessions for live status (tag cs-repo:%s). A brief names "
-                 "a role or a slug, never an id typed by hand; send_message takes the id from a row above or from "
-                 "your own list_sessions read." % repo)
-    return lines
+    head = ["standing sessions of %s, from the Standing sessions section of CLAUDE.md on the roadmap ref:" % repo,
+            "Status is from the record, not live: run list_sessions for live status (tag cs-repo:%s). A brief names "
+            "a role or a slug, never an id typed by hand; send_message takes the id from a row below or from "
+            "your own list_sessions read." % repo]
+    lines = ["  %s%s, %s, repo %s" % (role, ' "%s"' % title if title else "", sid, repo) for role, title, sid in rows]
+    try:
+        import hook_text
+        # print() ends the block with a newline, which counts as printed too.
+        return hook_text.fit("\n".join(head), lines, "", "run list_sessions (tag cs-repo:%s) for the rest" % repo,
+                             "stdout", printed=printed + "\n", share=share).split("\n")
+    except Exception:  # a cut that cannot run must not hide the roster
+        return head + lines
 
 
 # The roster rows whose session holds the standing merge role (decision session-tiers): the coordinator, triage and the
@@ -459,10 +468,15 @@ def sync_standing_merge_role(where):
 
 
 if __name__ == "__main__":
-    # `own_session.py roster-lines <checkout>`: the SessionStart roster block. Silent on any failure.
-    if len(sys.argv) == 3 and sys.argv[1] == "roster-lines":
+    # `own_session.py roster-lines <checkout> [<share>]`: the SessionStart roster block. With a share, stdin holds the text
+    # already printed (hook_text.fit printed=, share=). Silent on any failure.
+    if len(sys.argv) in (3, 4) and sys.argv[1] == "roster-lines":
         try:
-            print("\n".join(roster_session_lines(sys.argv[2])))
+            if len(sys.argv) == 4:
+                seen = sys.stdin.buffer.read().decode("utf-8", "replace")
+                print("\n".join(roster_session_lines(sys.argv[2], seen, int(sys.argv[3]))))
+            else:
+                print("\n".join(roster_session_lines(sys.argv[2])))
         except Exception:
             pass
     # `own_session.py merge-role <checkout>`: the SessionStart standing merge role write. Prints nothing; silent on any failure.

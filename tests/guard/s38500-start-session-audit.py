@@ -4,9 +4,9 @@ import shared_names  # the lane tag and the Grant reader: the one home, hooks/sh
 # ---- The start-session audit (roadmap step start-session-not-pretooluse). settings.json does not route start_session to
 # PreToolUse: a PreToolUse matcher that covers it makes the desktop app show the "Allow Claude to start the session?"
 # card on every start, even in Bypass (anthropics/claude-code#103832). The start checks run after the call instead.
-# The one PostToolUse command that settings.json names for start_session runs the handoff-unread read and flags no
-# model: a Haiku start prints nothing (no guard on the model floor),
-# because a started session cannot read the owner's model name. A bad start prints PostToolUse additionalContext that tells
+# The one PostToolUse command that settings.json names for start_session runs the handoff-unread read, and flags a start
+# that names no model: the started session refuses its first prompt, so the coordinator restarts it with a model (owner,
+# 22:27-22:29 CST Dec 4). It flags no model name: a Haiku start prints nothing (no guard on the model floor). A bad start prints PostToolUse additionalContext that tells
 # the calling session to stop the new session with interrupt_session or archive_session. A start that passes prints
 # nothing. A silence case also runs the same start with an unread handoff, so a dead hook cannot pass as silent.
 # Each case runs the hook file that command names, as the harness runs it: the payload on stdin, the config folder in
@@ -174,9 +174,30 @@ def audit_sonnet_silent():
     return audit_expect("sonnet", audit_folder("sonnet"), None, False)
 
 
-def audit_no_model_silent():
-    # The empty state: a start that names no model has no model to flag, so the audit stays silent.
-    return audit_expect(None, audit_folder("no-model"), None, False)
+def audit_no_model_flagged():
+    # A start that names no model is flagged whatever its prompt opens with, on a read handoff and on an unread one. The
+    # flag says the started session refuses its first prompt and the coordinator restarts it with a model (owner, 22:27-22:29
+    # CST Dec 4). The words are matched in lower case, so the flag's capitals do not matter.
+    for index, prompt in enumerate(("x", AUDIT_LANE_PROMPT)):
+        for unread in (False, True):
+            label = "prompt %d, %s handoff" % (index, "unread" if unread else "read")
+            folder = audit_folder("no-model-%d-%s" % (index, "unread" if unread else "read"))
+            hu_files(folder, unread, True)
+            payload = audit_payload(None)
+            payload["tool_input"]["prompt"] = prompt
+            stdout, reason = audit_run(payload, folder)
+            if reason:
+                return False, "%s: %s" % (label, reason)
+            context, reason = audit_context(stdout)
+            if reason:
+                return False, "%s: %s" % (label, reason)
+            if not context:
+                return False, "%s: the audit printed nothing for a start that names no model" % label
+            lower = context.lower()
+            for word in ("refuse", "restart", "model"):
+                if word not in lower:
+                    return False, "%s: the flag for a start that names no model lacks %r" % (label, word)
+    return True, "a start that names no model is flagged on a read and on an unread handoff, whatever its prompt opens with"
 
 
 def audit_unread_handoff_flagged():
@@ -307,6 +328,67 @@ def audit_opus_lane_no_override_flags():
     return True, "with no override, take() lifts nothing and the audit flags the Opus lane start"
 
 
+# The owner's scoped timed grant for the Opus rule (`override agent-model-cap 15m`, a grant of one rule, decision
+# owner-override). take() lifts the Opus lane start on it, so the audit must not flag that start. The grant needs a recent
+# refusal of its rule in the session's guard.log. The seed is an LF line stamped on the synthetic clock: the guard stamps
+# the real time, which a story on OV_T0 cannot read as recent (the same clock gap as the override family).
+def audit_seed_refusal(folder, rule, seconds, session=HU_SID):
+    """One guard.log refusal of `rule` by `session` at OV_T0 + seconds, as the guard writes it: stamp, tool, decision, rule,
+    matched text, session."""
+    with open(os.path.join(folder, "guard.log"), "a", encoding="utf-8", newline="") as handle:
+        handle.write("\t".join([ov_clock(seconds), "Bash", "deny", rule, "fixture matched text", session]) + "\n")
+
+
+def audit_grant_file(folder, session=HU_SID):
+    """The session's override file as written, or None when it is missing or unreadable."""
+    try:
+        with open(ov_pass_path(folder, session), encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return None
+
+
+def audit_opus_lane_scoped_timed_silent():
+    # Scope: the grant is a timed grant of agent-model-cap (the rule the Opus lane refusal names), and take() lifts the
+    # Opus lane start on it. Subject: the audit does not flag that start.
+    folder = audit_folder("opus-lane-scoped-timed")
+    rule = "agent-model-cap"
+    audit_seed_refusal(folder, rule, -120)
+    note = ov_type(folder, HU_SID, "override %s 15m" % rule, 0)
+    if note:
+        return False, "the scope: the grant was not written by override.grant (%s)" % note
+    body = audit_grant_file(folder) or {}
+    if body.get("kind") != "timed-rule" or body.get("rule") != rule:
+        return False, "the scope: the grant is kind %r, rule %r, not a timed grant of %s" % (
+            body.get("kind"), body.get("rule"), rule)
+    lifted, flagged, reason = opus_lane_probe(folder, 60)
+    if reason:
+        return False, reason
+    if lifted is None:
+        return False, "the scope: take() does not lift the Opus lane start on the scoped timed grant"
+    if flagged:
+        return False, "the audit flags an Opus lane start that the owner's scoped timed grant for %s lifts" % rule
+    return True, "the owner's scoped timed grant for %s lifts the Opus lane start, and the audit does not flag it" % rule
+
+
+def audit_opus_lane_other_rule_flags():
+    # Control: a live scoped timed grant for another rule lifts no Opus lane start, so the audit still flags it. Without this,
+    # every scoped timed grant would clear the Opus flag.
+    folder = audit_folder("opus-lane-other-rule-timed")
+    audit_seed_refusal(folder, "machine-wide-kill", -120)
+    note = ov_type(folder, HU_SID, "override machine-wide-kill 15m", 0)
+    if note:
+        return False, "the scope: the grant was not written by override.grant (%s)" % note
+    lifted, flagged, reason = opus_lane_probe(folder, 60)
+    if reason:
+        return False, reason
+    if lifted is not None:
+        return False, "the scope: take() lifts an Opus spawn on a timed grant for machine-wide-kill"
+    if not flagged:
+        return False, "the audit does not flag an Opus lane start that a timed grant for another rule does not lift"
+    return True, "a timed grant for another rule lifts no Opus lane start, and the audit flags it"
+
+
 def audit_env_role_flagged():
     # A plain sonnet start that is not a lane, so the env role is the only thing that can flag it.
     payload = audit_payload("sonnet")
@@ -326,12 +408,13 @@ def guard_module():
 
 
 def audit_flags_no_model():
-    # No spelling of a model is a reason to flag, the floor's own words included. An unread handoff flags each one.
-    for index, model in enumerate(("haiku", "claude-haiku-5-5", "Claude-HAIKU-4-5", "sonnet", "opus", None)):
+    # No spelling of a model name is a reason to flag, the floor's own words included. An unread handoff flags each one.
+    # A start that names no model at all is audit_no_model_flagged's case, not this one.
+    for index, model in enumerate(("haiku", "claude-haiku-5-5", "Claude-HAIKU-4-5", "sonnet", "opus")):
         ok, note = audit_silent_then_flagged(model, "model-%d" % index)
         if not ok:
             return False, "model %r: %s" % (model, note)
-    return True, "no model is flagged; an unread handoff flags each one"
+    return True, "no model name is flagged; an unread handoff flags each one, a read handoff flags none"
 
 
 def floor_hit_flags_haiku_start():
@@ -409,6 +492,30 @@ def audit_plain_text_real_id_control():
                         response="session_abc started")
 
 
+# A desktop start on this PC returns a local id (own_session._LOCAL_ID's shape), not a session_ id. The audit reads it too.
+AUDIT_LOCAL_ID = "local_3f2c9a1e-7b4d-4e8a-9c21-5d6e0f1a2b3c"
+
+
+def audit_names_local_id_text():
+    return audit_expect("sonnet", audit_folder("local-id-text"), unread_handoff_setup, True,
+                        ("(" + AUDIT_LOCAL_ID + ")",), response=AUDIT_LOCAL_ID + " started")
+
+
+def audit_session_id_still_read_control():
+    # Control: a session_ id start names its id and is not reported as unread. It is the same fixture as the local-id case
+    # above, so that case's red comes from the id shape alone. The flag is judged first (audit_judged), then the new check.
+    folder = audit_folder("session-id-control")
+    unread_handoff_setup(folder)
+    stdout, reason = audit_start("sonnet", folder, AUDIT_SESSION_ID + " started")
+    ok, note = audit_judged(stdout, reason, True, ("(" + AUDIT_SESSION_ID + ")",))
+    if not ok:
+        return False, note
+    context, _ = audit_context(stdout)
+    if "id is unread" in context:
+        return False, "the audit reports the session_ id as unread: %r" % context[:80]
+    return True, "a session_ id start names its id, and is not reported as unread"
+
+
 def audit_bad_json_silent_exit0():
     return audit_text_silent("{not json", audit_folder("bad-json"))
 
@@ -463,17 +570,83 @@ def audit_refused_silent():
     return audit_silent_case("deny", {"deny": "refused"})
 
 
+# A real start finds at most three reasons (reasons() adds one phrase per flag), so the long-list case sets its list in
+# the wrapper. Each reason carries the filler once, so a list of `cap // len(filler) + 50` reasons is past the cap alone.
+REASON_FILLER = ("a start the audit flags for this fixture, with a phrase long enough that a list of them goes past "
+                 "the cap")
+REASON_FORMAT = "fixture reason %03d: " + REASON_FILLER
+
+
+def audit_wrapper_reasons(count):
+    """A `-c` wrapper that runs the audit hook with `reasons` answering `count` fixture reasons, worded as REASON_FORMAT."""
+    return ("import sys; sys.path.insert(0, %r); import start_session_audit as audit; "
+            "audit.reasons = lambda payload: [%r %% i for i in range(%d)]; sys.exit(audit.main())"
+            % (os.path.join(REPO, "hooks"), REASON_FORMAT, count))
+
+
+def audit_reasons_context(count, name):
+    """(context, "") the audit prints for a start whose reasons are `count` fixture reasons, else ("", the reason)."""
+    stdout, reason = audit_text(json.dumps(audit_payload("sonnet")), audit_folder(name),
+                                wrapper=audit_wrapper_reasons(count))
+    if reason:
+        return "", reason
+    return audit_context(stdout)
+
+
+def audit_stop_line_first():
+    """The stop line leads a long reason list. The control: two reasons are both carried. Then the list past the cap: the
+    stop line comes before the first reason, the text fits the cap, and it keeps the first reasons and says how many it
+    left out."""
+    import limits  # the one reader of the per-field caps (hooks/limits.py)
+    cap = limits.field_cap("additionalContext")
+    if cap is None:
+        return False, "the scope: no enforced, verified row caps additionalContext, so there is no cap to hold the list to"
+    context, reason = audit_reasons_context(2, "stop-line-control")
+    if reason or not context:
+        return False, "the control: two reasons printed no context (%s)" % (reason or "silent")
+    missing = [REASON_FORMAT % i for i in (0, 1) if REASON_FORMAT % i not in context]
+    if missing:
+        return False, "the control: the two-reason context lacks %r" % missing[0][:30]
+    total = cap // len(REASON_FILLER) + 50
+    items = [REASON_FORMAT % i for i in range(total)]
+    context, reason = audit_reasons_context(total, "stop-line-long")
+    if reason or not context:
+        return False, "the long list: %s" % (reason or "the audit printed nothing")
+    if items[0] not in context:
+        return False, "the context holds no first reason"
+    stop, first = context.find(AUDIT_STOP_LINE[0]), context.find(items[0])
+    if stop < 0:
+        return False, "the context names no stop line"
+    if stop > first:
+        return False, ("the stop line comes after the first reason (at %d, the reason at %d): the remedy must lead"
+                       % (stop, first))
+    if len(context) > cap:
+        return False, "the context is %d characters, over the cap of %d for additionalContext" % (len(context), cap)
+    kept = 0
+    while kept < total and items[kept] in context:
+        kept += 1
+    later = [item for item in items[kept + 1:] if item in context]
+    if later:
+        return False, "the context keeps a reason after one it left out: %r" % later[0][:30]
+    omitted = total - kept
+    if not re.search(r"\b%d more\b" % omitted, context):
+        return False, "the context does not say it left out %d more" % omitted
+    return True, ("the stop line leads, the text is %d characters within the cap of %d, and it keeps the first %d reasons "
+                  "and says %d more" % (len(context), cap, kept, omitted))
+
+
 for _label, _check in (
         ("the one PostToolUse command is wired, once", audit_wired_once),
         ("a haiku start is silent on a read handoff, and flagged with the stop line on an unread one", audit_haiku_silent),
         ("the full haiku model id is silent on a read handoff, and flagged on an unread one",
          audit_full_haiku_id_silent),
         ("a sonnet start is silent", audit_sonnet_silent),
-        ("a start with no model is silent", audit_no_model_silent),
+        ("a start that names no model is flagged on a read and an unread handoff, whatever its prompt opens with",
+         audit_no_model_flagged),
         ("a start with an unread handoff is flagged, with the stop line", audit_unread_handoff_flagged),
         ("a flag with no handoff file is silent", audit_flag_without_handoff_silent),
         ("a handoff with no flag is silent", audit_handoff_without_flag_silent),
-        ("no model is flagged: an unread handoff flags each one, a read handoff flags none", audit_flags_no_model),
+        ("no model name is flagged: an unread handoff flags each one, a read handoff flags none", audit_flags_no_model),
         ("control: guard.floor_hit still names a haiku start, which the audit does not use", floor_hit_flags_haiku_start),
         ("the flag names the new session's id from a text response", audit_names_id_text),
         ("the flag names the id from a content-list response", audit_names_id_content_list),
@@ -493,6 +666,9 @@ for _label, _check in (
          audit_word_session_start_no_id_unread),
         ("the flag names the real id after a field name, not the field", audit_field_text_names_real_id),
         ("control: a real id in plain text is still named", audit_plain_text_real_id_control),
+        ("a start whose result holds a local_<uuid> id names that id in the flag", audit_names_local_id_text),
+        ("control: a start whose result holds a session_ id names it, and is not reported as unread",
+         audit_session_id_still_read_control),
         ("a lane start with no tags, read from its prompt, with no model is flagged, with the stop line",
          audit_lane_no_model_flagged),
         ("control: a lane start with no tags, read from its prompt, naming sonnet passes", audit_lane_sonnet_silent),
@@ -502,6 +678,12 @@ for _label, _check in (
         ("a live timed override that take() lifts is not flagged on an Opus lane start",
          audit_opus_lane_timed_override_silent),
         ("control: with no override, the Opus lane start is flagged", audit_opus_lane_no_override_flags),
-        ("a start whose env carries CS_SESSION_ROLE is flagged, with the stop line", audit_env_role_flagged)):
+        ("a live scoped timed grant for agent-model-cap that take() lifts is not flagged on an Opus lane start",
+         audit_opus_lane_scoped_timed_silent),
+        ("control: a live scoped timed grant for another rule lifts no Opus lane start, and the start is flagged",
+         audit_opus_lane_other_rule_flags),
+        ("a start whose env carries CS_SESSION_ROLE is flagged, with the stop line", audit_env_role_flagged),
+        ("stop_line_first: a long reason list leads with the stop line, keeps the first reasons and says how many it left out",
+         audit_stop_line_first)):
     LOG_CHECKS_EXTRA.append(("start-session: " + _label, _check))
     FIXTURELESS_CHECKS.add(_check)

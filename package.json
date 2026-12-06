@@ -3,6 +3,7 @@
   "private": true,
   "description": "Packages that the skills of claude-settings load. install.sh and install.ps1 run npm ci here.",
   "dependencies": {
+    "playwright": "1.64.1",
     "typescript": "5.9.3"
   }
 }

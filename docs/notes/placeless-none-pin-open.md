@@ -1,0 +1,1 @@
+- placeless-none-pin-open: `lint/test_report_guard_sheet_check.py` (~:359) pins that a "none" with no place named passes at the end of a turn. Ruling 56a (owner, 20:14 CST, Dec 2, 2026) covers sends only, so that case is still open. Decision `search-claim-matches-search` governs it. Seen: 2026-12-03 x1

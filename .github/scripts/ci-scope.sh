@@ -4,7 +4,7 @@
 #   per suite: code (any non-docs file changed), mods (a path under mods/, or a .md path under skills/plain-english-map/: the mod tests and the
 #   map skill tests, one CI step in each of the `checks`, `checks-windows` and `checks-macos` jobs), guard (guard mutation test), sweep (janitor mutation test), shoot (the checks-shoot and checks-waiting-page jobs: the bin/shoot suite and the page suites, which install a browser).
 #   The `checks` lint job and the checks-merge-install, checks-install-checkout and checks-merge-git jobs have no flag of their own (their suites carry `code`). A records-only run skips their suites with the rest (records_only_skip, below); the `checks` job still starts on a comment-only delta, for its lints.
-#   checks_macos gates both checks-macos and checks-macos-b.
+#   checks_macos gates checks-macos, checks-macos-b and checks-macos-sweep.
 #   per lint step (the four pull-request steps of the `checks` job; each runs only when a file its lint reads changed):
 #     lint_red_run (Red-run trailer: any non-.md path, and a .md path under a test folder, since lint/check_red_run.py asks hooks/guard.py is_test_rel),
 #     lint_plan_refuter (Plan refuter line: a path under docs/plans/, and the files lint/check_plan_refuter.py imports),
@@ -36,6 +36,8 @@ JOBS="checks_windows checks_windows_merge checks_windows_rest checks_windows_swe
 LINTS="lint_red_run lint_plan_refuter lint_ruling_kind lint_comment_narration"
 DOCS="doc_decisions doc_rules doc_skills doc_agents doc_glossary doc_map doc_other doc_any"
 ALL="$JOBS checks_guard code mods guard sweep shoot $LINTS $DOCS"
+# The test flags: the job and suite flags. A run with none of them on is a records-only short run (records_only_short_run, below).
+TESTS="$JOBS checks_guard code mods guard sweep shoot windows_guard"
 range=""
 [ "${EVENT:-}" = pull_request ] && [ -n "${BASE_SHA:-}" ] && range="$BASE_SHA...HEAD"
 # A push scopes only from a proven base (push-skip's base output): a full 40-hex sha that names a commit, is an ancestor of HEAD and is not
@@ -75,7 +77,11 @@ if [ -n "$files" ]; then
       # are read as hooks/guard.py (gk, from hooks/guard-set.txt, the one list); an edit to that list sets the same flags.
       # guard_<family>.py modules are guard.py; guard_test_* is not (it falls to hooks/* below).
       hooks/guard_test_*) on="$on $R $Z $X code guard " ;;
-      hooks/guard.py|hooks/guard_*.py|hooks/guard-set.txt|hooks/mutate_shared.py) on="$on $W $R $Z $X code guard sweep " ;;
+      # The sim-test suite imports the guard family through bin/sim-lease (hooks/guard_load_brake.py and what it imports), so each
+      # guard_*.py edit also sets $S: shell_macos names every edit that can change that suite's result.
+      hooks/guard.py|hooks/guard_*.py|hooks/guard-set.txt) on="$on $W $R $Z $X $S code guard sweep " ;;
+      # janitor/mutate_sweep.py imports it, so sweep stays on. No sim-test module reads it, so $S stays off.
+      hooks/mutate_shared.py) on="$on $W $R $Z $X code guard sweep " ;;
       # settings.json: the same jobs, plus merge/test_merge.py (CloudAllow reads it).
       settings.json) on="$on $M $W $R $Z $X code guard sweep " ;;
       landed-dirs.txt) on="$on $W $R $Z $X $S code guard " ;;
@@ -91,9 +97,9 @@ if [ -n "$files" ]; then
       hooks/test_mutate_shared.py|hooks/test_mutate_report.py|hooks/test_mutate_js.py|hooks/test_mutate_replay.py|hooks/test_mutate_ci.py|hooks/mutate_js.mjs) on="$on code guard " ;;
       # Hook modules and suites that run on the rest and macOS jobs.
       # guard_log_report.py: decision_watch imports it at run time, as it does _transcript.py.
-      # _clause.py: report_guard.py imports it, and test_clause.py is its suite.
-      hooks/*|lint/_transcript.py|lint/_clause.py|lint/test_clause.py|lint/guard_log_report.py|lint/ste_lint.py|lint/ui_suffixes.py|lint/report_guard.py|lint/ruling_census.py|lint/test_report_guard.py|lint/test_report_guard_route.py|lint/test_report_guard_stamped.py|lint/test_report_guard_landing.py|lint/test_report_guard_remedy.py|lint/test_report_guard_refusal.py|lint/test_report_guard_handoff.py|lint/test_report_guard_cannot.py|lint/test_report_guard_review.py|lint/test_ruling_census.py|lint/check_unknown_reads_contract.py)
-        on="$on $R $Z $X code guard "; case "$f" in lint/_transcript.py|lint/guard_log_report.py) on="$on $M " ;; hooks/compile_queue.py) on="$on $S " ;; esac ;;
+      # _clause.py and search_claims.py: report_guard.py imports them, and test_clause.py is _clause.py's suite.
+      hooks/*|lint/_transcript.py|lint/_clause.py|lint/search_claims.py|lint/test_clause.py|lint/guard_log_report.py|lint/ste_lint.py|lint/ui_suffixes.py|lint/report_guard.py|lint/ruling_census.py|lint/test_report_guard.py|lint/test_report_guard_route.py|lint/test_report_guard_stamped.py|lint/test_report_guard_landing.py|lint/test_report_guard_remedy.py|lint/test_report_guard_refusal.py|lint/test_report_guard_handoff.py|lint/test_report_guard_cannot.py|lint/test_report_guard_review.py|lint/test_ruling_census.py|lint/check_unknown_reads_contract.py)
+        on="$on $R $Z $X code guard "; case "$f" in lint/_transcript.py|lint/guard_log_report.py) on="$on $M " ;; esac ;;
       # bin/claude-janitor: test_install_src reads it.
       bin/claude-janitor) on="$on $W $S $R $Z $X code guard sweep " ;;
       janitor/*) on="$on $R $Z $X code sweep " ;;
@@ -103,14 +109,15 @@ if [ -n "$files" ]; then
       # The test-run signing opt-out helper: suites in every job import it.
       lint/_test_git.py|lint/_test_git.sh|lint/_test_git.mjs) on="$on $ALL " ;;
       bin/ci-job) on="$on code " ;;
-      # bin/ios-ship: macOS only. Its suite runs in the shell-macos job, under /bin/bash 3.2.
+      # bin/ios-ship: macOS only. Its suite runs in the shell-macos job under /bin/bash 3.2 and in shell-macos-2 under bash on PATH.
       bin/ios-ship|lint/test_ios_ship.sh) on="$on $S code " ;;
-      # bin/sim-test: macOS only, like bin/ios-ship. Its suite runs in the shell-macos job, and runs the real bin/sim-lease
-      # beside the script, so an edit to bin/sim-lease turns the same job on. bin/sim-lease is also a guard-suite read file
+      # bin/sim-test: the script is macOS only, like bin/ios-ship, but its suite fakes every macOS tool. The suite runs in the shell-macos and
+      # shell-macos-2 jobs, and in the ubuntu job checks-rest on a pull request (checks.yml, "sim-test fixture suite"). It runs the real bin/sim-lease
+      # beside the script, so an edit to bin/sim-lease turns the same jobs on. bin/sim-lease is also a guard-suite read file
       # (GUARD_READ_FILES in hooks/mutate_guard.py), so it sets `guard` too.
       bin/sim-test|lint/test_sim_test.sh) on="$on $S code " ;;
       bin/sim-lease) on="$on $S code guard " ;;
-      # bin/duo-fold: macOS only (bash 3.2 script for the iPhone Duo). Its suite runs in the shell-macos job.
+      # bin/duo-fold: macOS only (bash 3.2 script for the iPhone Duo). Its suite runs in the shell-macos and shell-macos-2 jobs.
       bin/duo-fold|lint/test_duo_fold.sh) on="$on $S code " ;;
       # bin/compile-queue: the compile queue's launcher; macOS only, and sim-test and ios-ship call it, so their job runs too.
       bin/compile-queue) on="$on $S code " ;;
@@ -150,8 +157,24 @@ if [ -n "$files" ]; then
       *.md) ;;
       *) on="$on $ALL " ;;
     esac
+    # The sim-test suite runs bin/sim-lease, which loads hooks/guard_load_brake.py and so some hooks modules (the closure
+    # lint/test_ci_scope.py walks as SIM_SUITE_ROOTS, plus config_watch.py and launch_guard.py, SHELL_MACOS_SUITE_FILES). It runs in
+    # checks-rest on pull requests (step "sim-test fixture suite") and in shell-macos and shell-macos-2. Each hooks/ file it reads sets $S,
+    # in the list below, not by a hooks/* arm: that would start the suite for modules it never reads. cc_compaction_baseline.json is read at run
+    # time by a module the suite reads. The guard family (hooks/guard.py, guard_*.py, guard-set.txt) and every file hooks/guard-set.txt
+    # names take $S in the guard arm above, so the list holds only the files outside that manifest. The walk fails on a file missing
+    # here or in the manifest, and on a module outside both that sets $S.
+    case "$f" in
+      hooks/compile_queue.py|hooks/config_watch.py|hooks/launch_guard.py|hooks/sim_boot_record.py|hooks/cc_compaction_baseline.json) on="$on $S " ;;
+    esac
+    # The sim-test suite also reads these lint/ and janitor/ files (the closure lint/test_ci_scope.py walks as SIM_SUITE_ROOTS follows
+    # lint/ and janitor/ too), so each also sets $S. A second case, so the flags each path sets above stay as they are. An explicit
+    # list, not lint/* or janitor/*: those folders hold files the suite never reads. The walk fails on a file missing here.
+    case "$f" in
+      janitor/sweep.py|janitor/temp_sweep.py|lint/_clause.py|lint/_guard_sections.py|lint/_transcript.py|lint/check_record_slugs.py|lint/check_red_run.py|lint/check_skill_model_rows.py|lint/guard_log_report.py|lint/hook_catalog.py|lint/layout.py|lint/report_guard.py|lint/rule_audit.py|lint/ruled_store.py|lint/search_claims.py) on="$on $S " ;;
+    esac
     # shoot also covers the files the waiting page export suite (skills/waiting-page/test_export_page.py) imports, lazy
-    # imports included: page_check.py reaches the guard family (guard_merge.py imports ci_wake.py and lint/check_red_run.py; guard_stream.py imports merge_options.py), question_form.py, _nowindow.py, report_guard.py and its lint/_clause.py;
+    # imports included: page_check.py reaches the guard family (guard_merge.py imports ci_wake.py and lint/check_red_run.py; guard_stream.py imports merge_options.py; guard_merge.py lazy-imports lint/hook_catalog.py, which imports lint/check_skill_model_rows.py), question_form.py, _nowindow.py, report_guard.py and its lint/_clause.py and lint/search_claims.py;
     # the suite's run folder is lint/_test_temp.py; layout.artifacts reads lint/layout.json at run time; SKILL.md and every file in reference/ hold the steps it and the page suite read. This is a second case, so the
     # flags each path sets above stay as they are, and guard_test_* (not imported) stays out. Chosen over one arm
     # (hooks/*.py, lint/*.py): that would start the browser job on every hook and lint edit, 88 + 94 files, most of
@@ -161,7 +184,7 @@ if [ -n "$files" ]; then
     # runs beside the others on its own runner, so it adds billed minutes and no wall time.
     case "$f" in
       hooks/guard_test_*) ;;
-      hooks/guard.py|hooks/guard_*.py|hooks/git_reads.py|hooks/own_session.py|hooks/precompact_handoff.py|hooks/shared_names.py|hooks/question_form.py|hooks/_nowindow.py|lint/report_guard.py|lint/_clause.py|lint/check_red_run.py|lint/layout.py|lint/layout.json|lint/_test_temp.py|skills/waiting-page/SKILL.md|skills/waiting-page/reference/*|skills/waiting-page/export_page.py|hooks/answered_claims.py|hooks/call_judge.py|hooks/ci_wake.py|hooks/required_check.py|hooks/decision_watch.py|hooks/feedback_guard.py|hooks/local_time.py|hooks/override.py|hooks/proc_env.py|hooks/session_role.py|hooks/reply_judge.py|hooks/reread_check.py|hooks/route_match.py|hooks/ruling_home.py|janitor/sweep.py|janitor/temp_sweep.py|lint/_transcript.py|lint/guard_log_report.py|lint/rule_audit.py|lint/ruled_store.py|hooks/mail.py|hooks/merge_options.py|hooks/agent_brief.py|lint/check_record_slugs.py|lint/_guard_sections.py|hooks/stall_watch.py|hooks/git_bash.py|hooks/stale_install.py|hooks/ci_wait_cap.py|hooks/ci_wait_cap.json|hooks/wait_common.py) on="$on shoot " ;;
+      hooks/guard.py|hooks/guard_*.py|hooks/git_reads.py|hooks/own_session.py|hooks/precompact_handoff.py|hooks/shared_names.py|hooks/question_form.py|hooks/_nowindow.py|lint/report_guard.py|lint/_clause.py|lint/search_claims.py|lint/check_red_run.py|lint/layout.py|lint/layout.json|lint/_test_temp.py|skills/waiting-page/SKILL.md|skills/waiting-page/reference/*|skills/waiting-page/export_page.py|hooks/answered_claims.py|hooks/call_judge.py|hooks/ci_wake.py|hooks/required_check.py|hooks/decision_watch.py|hooks/feedback_guard.py|hooks/local_time.py|hooks/cap_deadline.py|hooks/override.py|hooks/proc_env.py|hooks/session_role.py|hooks/reply_judge.py|hooks/reread_check.py|hooks/route_match.py|hooks/ruling_home.py|janitor/sweep.py|janitor/temp_sweep.py|lint/_transcript.py|lint/guard_log_report.py|lint/rule_audit.py|lint/ruled_store.py|hooks/mail.py|hooks/merge_options.py|hooks/agent_brief.py|lint/check_record_slugs.py|lint/_guard_sections.py|lint/hook_catalog.py|lint/check_skill_model_rows.py|hooks/stall_watch.py|hooks/git_bash.py|hooks/stale_install.py|hooks/ci_wait_cap.py|hooks/ci_wait_cap.json|hooks/wait_common.py|hooks/hook_text.py|hooks/limits.py|hooks/limits.json|hooks/lease.py) on="$on shoot " ;;
     esac
     # The four pull-request lint steps of the `checks` job. This is a third case, so the flags each path sets above stay as
     # they are. A path the table above does not name has set every flag already (the `*)` arm).
@@ -315,7 +338,7 @@ fi
 if [ "$delta_ok" = true ]; then
   kept=" "
   for t in $on; do
-    case " $JOBS checks_guard code mods guard sweep shoot windows_guard " in *" $t "*) ;; *) kept="$kept$t " ;; esac
+    case " $TESTS " in *" $t "*) ;; *) kept="$kept$t " ;; esac
   done
   on="$kept"
   skip=true
@@ -323,6 +346,30 @@ if [ "$delta_ok" = true ]; then
 else
   skip_comment=false
 fi
+# records_only_short_run: true when no test flag is on and every changed file sits in a records folder, docs/debts/ or docs/notes/ (ruling
+# MQa; owner pick RS, 20:43 CST Dec 3, 2026: folders, so CLAUDE.md, docs/map/, docs/decisions/, docs/records.md and any other path take the
+# full run). Only a pull request gets it, so a push keeps every job it ran before. The folder names come from lint/layout.json (kinds
+# debts and notes); an unreadable layout or diff leaves short=false.
+short=true
+[ -n "${on// /}" ] || short=false
+for t in $on; do case " $TESTS " in *" $t "*) short=false ;; esac; done
+if [ "$short" = true ]; then
+  # newline=chr(10): Python on Windows prints "\r\n", and the first folder name would keep a "\r" (command substitution strips the last) and match no path.
+  rec_dirs=$(python3 -I -c 'import json,sys; sys.stdout.reconfigure(newline=chr(10)); k=json.load(open(sys.argv[1]))["kinds"]; print(k["debts"]["path"]); print(k["notes"]["path"])' "$(dirname "${BASH_SOURCE[0]}")/../../lint/layout.json" 2>/dev/null) || rec_dirs=""
+  rec_debts=${rec_dirs%%$'\n'*}
+  rec_notes=${rec_dirs##*$'\n'}
+  if [ -z "$files" ] || [ -z "$rec_debts" ] || [ -z "$rec_notes" ] || [ "$rec_debts" = "$rec_notes" ]; then
+    short=false
+  else
+    while IFS= read -r f; do
+      case "$f" in
+        "$rec_debts"/*|"$rec_notes"/*) ;;
+        *) short=false ;;
+      esac
+    done <<< "$files"
+  fi
+fi
+[ "${EVENT:-}" = pull_request ] || short=false
 echo "CI scope: event=${EVENT:-} range=${range:-none} on=$on"
 for n in $ALL windows_guard; do
   case "$on" in *" $n "*) v=true ;; *) v=false ;; esac
@@ -342,3 +389,5 @@ echo "mutation_report=$v" >> "$GITHUB_OUTPUT"
 echo "records_only_skip=$skip" >> "$GITHUB_OUTPUT"
 # skip_comment_delta: a skip whose delta holds a comment-only code file. Its changed text is what the lint steps read, so the `checks` job starts on it.
 echo "skip_comment_delta=$skip_comment" >> "$GITHUB_OUTPUT"
+# records_only_short_run: true when no test flag is on (see short above). checks.yml reads it in the heavy jobs' job-level `if:`; the lint jobs do not.
+echo "records_only_short_run=$short" >> "$GITHUB_OUTPUT"

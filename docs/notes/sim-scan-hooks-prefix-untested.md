@@ -1,0 +1,1 @@
+- sim-scan-hooks-prefix-untested: PR 4297 finding F4, on branch sim-suite-hooks-arm-narrow. The literal forms that `literal_data_reads` promises, "hooks/<name>" and ".../hooks/<name>", have no unit case. The DataFileReads case in lint/test_ci_scope.py builds its route name from parts ('x', 'hooks', 'route_rows.json'), so only the bare-name branch is pinned. Seen: 2026-12-04 x1

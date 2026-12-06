@@ -264,6 +264,17 @@ test("--check refuses a duplicate id", () =>
     assert.equal(problems.some((p) => p.includes("duplicate id D-001")), true);
   }));
 
+test("--check refuses a duplicate slug, naming both records", () =>
+  withTempDir((root) => {
+    initRepo(root);
+    write(root, "docs/decisions/a.md", "---\nid: D-001\nslug: same\ntitle: A\ndate: 2026-01-01\n---\n\nBody.\n");
+    write(root, "docs/decisions/b.md", "---\nid: D-002\nslug: same\ntitle: B\ndate: 2026-01-02\n---\n\nBody.\n");
+    commit(root, "two records, one slug");
+
+    const problems = check(root, frontmatterConfig());
+    assert.equal(problems.some((p) => p.includes('duplicate slug "same"') && p.includes("docs/decisions/a.md") && p.includes("docs/decisions/b.md")), true, problems.join(" | "));
+  }));
+
 test("--check refuses a cite that points at no record", () =>
   withTempDir((root) => {
     initRepo(root);
@@ -494,22 +505,6 @@ test("--check reads GITHUB_BASE_REF for the base, and a pull_request checkout is
     }
   }));
 
-// ---------------------------------------------------------------- format 3: the number in a
-// heading, and for a split corpus in the filename too.
-const headingConfig = () => loadConfig(join(HERE, "examples/heading.stamp.json"));
-
-// Python's json.dumps(indent=2), the byte shape the manifest holds.
-const manifestText = (order) => JSON.stringify({ order }, null, 2) + "\n";
-
-function headingTree(root, { order = ["_preamble.md", "D001-one.md", "D003-three.md"] } = {}) {
-  write(root, "docs/decisions/ORDER.json", manifestText(order));
-  write(root, "docs/decisions/_preamble.md", "# Settled decisions\n");
-  write(root, "docs/decisions/D001-one.md", "## D1 — One\n\nBody.\n");
-  // D2 is a hole, on purpose: max_plus_one never reuses one.
-  write(root, "docs/decisions/D003-three.md", "## D3 — Three\n\nBody.\n");
-  write(root, "docs/codes.md", "# Codes\n\n## C1 — First\n\nBody.\n");
-}
-
 // Every file under root, as text, for a "nothing was written" assertion.
 function snapshot(root) {
   const out = {};
@@ -525,229 +520,54 @@ function snapshot(root) {
   return out;
 }
 
-test("heading: the filename pads to 3 digits and the heading does not", () =>
+test("frontmatter-only: a gap in the taken numbers is never reused by max_plus_one", () =>
   withTempDir((root) => {
-    headingTree(root);
-    write(root, "docs/decisions/D-two-thing.md", "## D-two-thing — Two thing\n\nBody.\n");
-    write(root, "README.md", "See D-two-thing.\n");
+    initRepo(root);
+    write(root, "docs/decisions/one.md", "---\nid: D-001\nslug: one\ntitle: One\ndate: 2026-01-01\n---\n\nBody.\n");
+    write(root, "docs/decisions/three.md", "---\nid: D-003\nslug: three\ntitle: Three\ndate: 2026-01-03\n---\n\nBody.\n");
+    write(root, "docs/decisions/two-pending.md", "---\nid: pending\nslug: two\ntitle: Two\ndate: 2026-01-04\n---\n\nBody.\n");
+    write(root, "docs/decisions/zed-pending.md", "---\nid: pending\nslug: zed\ntitle: Zed\ndate: 2026-01-05\n---\n\nBody.\n");
+    commit(root, "D-001 and D-003, and two pending records");
 
-    const result = stamp(root, headingConfig());
+    const result = stamp(root, frontmatterConfig());
     assert.deepEqual(result.problems, []);
-    assert.equal(result.assigned[0].id, "D4");
-    assert.equal(existsSync(join(root, "docs/decisions/D-two-thing.md")), false);
-    assert.equal(read(root, "docs/decisions/D004-two-thing.md").split("\n")[0], "## D4 — Two thing");
-    assert.equal(read(root, "README.md"), "See D4.\n");
+    assert.deepEqual(result.assigned.map((a) => a.id).sort(), ["D-004", "D-005"], "D-002 is a hole, and max_plus_one never reuses one");
   }));
 
-test("heading: ORDER.json gets the new name in the old name's own place", () =>
-  withTempDir((root) => {
-    headingTree(root, { order: ["_preamble.md", "D001-one.md", "D-two-thing.md", "D003-three.md"] });
-    write(root, "docs/decisions/D-two-thing.md", "## D-two-thing — Two thing\n\nBody.\n");
-
-    stamp(root, headingConfig());
-    assert.equal(read(root, "docs/decisions/ORDER.json"),
-      manifestText(["_preamble.md", "D001-one.md", "D004-two-thing.md", "D003-three.md"]));
-  }));
-
-test("heading: an unlisted entry leaves ORDER.json alone, for regenerate to append", () =>
-  withTempDir((root) => {
-    headingTree(root);
-    write(root, "docs/decisions/D-two-thing.md", "## D-two-thing — Two thing\n\nBody.\n");
-    const before = read(root, "docs/decisions/ORDER.json");
-
-    stamp(root, headingConfig());
-    assert.equal(read(root, "docs/decisions/ORDER.json"), before);
-  }));
-
-test("heading: a gap in the sequence is never reused", () =>
-  withTempDir((root) => {
-    headingTree(root); // D1 and D3, no D2
-    write(root, "docs/decisions/D-two-thing.md", "## D-two-thing — Two thing\n\nBody.\n");
-    write(root, "docs/decisions/D-zed-thing.md", "## D-zed-thing — Zed thing\n\nBody.\n");
-
-    const result = stamp(root, headingConfig());
-    assert.deepEqual(result.assigned.map((a) => a.id), ["D4", "D5"]);
-    assert.equal(existsSync(join(root, "docs/decisions/D002-two-thing.md")), false);
-  }));
-
-test("heading: a pending heading in the flat corpus is numbered in place, and cites follow", () =>
-  withTempDir((root) => {
-    headingTree(root);
-    write(root, "docs/codes.md", "# Codes\n\n## C1 — First\n\n## C-new-code — New code\n\nBody.\n");
-    write(root, "docs/specs/a.md",
-      "C-new-code, C-new-code-longer, and `docs/decisions/D-two-thing.md` by path. D-two-thing too.\n");
-    write(root, "docs/decisions/D-two-thing.md", "## D-two-thing — Two thing\n");
-    write(root, "node_modules/x.md", "C-new-code\n");
-    write(root, ".github/x.md", "C-new-code\n");
-    write(root, "docs/x.csv", "C-new-code\n");
-
-    const result = stamp(root, headingConfig());
-    assert.deepEqual(result.problems, []);
-    assert.equal(read(root, "docs/codes.md"), "# Codes\n\n## C1 — First\n\n## C2 — New code\n\nBody.\n");
-    assert.equal(read(root, "docs/specs/a.md"), "C2, C-new-code-longer, and D4 by path. D4 too.\n");
-    // Not walked, by the config's own walk: a skipDirs dir, a dot dir, a suffix outside its set.
-    assert.equal(read(root, "node_modules/x.md"), "C-new-code\n");
-    assert.equal(read(root, ".github/x.md"), "C-new-code\n");
-    assert.equal(read(root, "docs/x.csv"), "C-new-code\n");
-  }));
-
-test("heading debt: the file name has no letter, the heading and cite carry DEBT", () =>
-  withTempDir((root) => {
-    headingTree(root);
-    write(root, "docs/debts/ORDER.json", manifestText(["001-old.md", "DEBT-quiet-gap-extra.md"]));
-    write(root, "docs/debts/001-old.md", "## 1 — Old\n");
-    write(root, "docs/debts/DEBT-quiet-gap-extra.md", "## DEBT-quiet-gap — Quiet gap\n");
-    write(root, "docs/specs/a.md", "See DEBT-quiet-gap and `docs/debts/DEBT-quiet-gap-extra.md`.\n");
-    const result = stamp(root, headingConfig());
-    assert.deepEqual(result.problems, []);
-    assert.equal(read(root, "docs/debts/002-extra.md"), "## DEBT2 — Quiet gap\n");
-    assert.equal(existsSync(join(root, "docs/debts/DEBT-quiet-gap-extra.md")), false);
-    assert.equal(read(root, "docs/debts/ORDER.json"), manifestText(["001-old.md", "002-extra.md"]));
-    assert.equal(read(root, "docs/specs/a.md"), "See DEBT2 and DEBT2.\n");
-  }));
-
-const glossTree = (root, claude) => {
-  headingTree(root);
-  write(root, "docs/decisions/D-two-thing.md", "## D-two-thing — A (paren) `tick` title with many more words\n");
-  write(root, "CLAUDE.md", claude);
-  write(root, "docs/specs/a.md", "D-two-thing here.\n");
-};
-const glossRun = (claude) => withTempDir((root) => {
-  glossTree(root, claude);
-  assert.deepEqual(stamp(root, headingConfig()).problems, []);
-  assert.equal(read(root, "docs/specs/a.md"), "D4 here.\n"); // not a glossFirstUse file
-  return read(root, "CLAUDE.md");
-});
-
-test("glossFirstUse: the first cite in a paragraph gains the first six title words", () =>
-  assert.equal(glossRun("D-two-thing and D-two-thing.\n"),
-    "D4 (A paren tick title with many) and D4.\n"));
-
-test("glossFirstUse: a blank line or a bullet starts a new paragraph", () =>
-  assert.equal(glossRun("D-two-thing.\n\nD-two-thing.\n- D-two-thing\n- D-two-thing\n"),
-    "D4 (A paren tick title with many).\n\nD4 (A paren tick title with many).\n" +
-    "- D4 (A paren tick title with many)\n- D4 (A paren tick title with many)\n"));
-
-test("glossFirstUse: a gloss already there is never doubled, and a heading line is skipped", () =>
-  assert.equal(glossRun("# D-two-thing\nD-two-thing (mine) then D-two-thing, words\n"),
-    "# D4\nD4 (mine) then D4, words\n"));
-
-test("glossFirstUse: a backticked cite keeps its tick before the gloss", () =>
-  assert.equal(glossRun("`D-two-thing` ok\n"), "`D4` (A paren tick title with many) ok\n"));
-
-test("glossFirstUse: a flat-file kind has no gloss", () =>
-  withTempDir((root) => {
-    headingTree(root);
-    write(root, "docs/codes.md", "# Codes\n\n## C-new-code — New code\n");
-    write(root, "CLAUDE.md", "C-new-code\n");
-    stamp(root, headingConfig());
-    assert.equal(read(root, "CLAUDE.md"), "C1\n");
-  }));
-
-test("heading: a malformed pending heading is refused and nothing is written", () =>
-  withTempDir((root) => {
-    headingTree(root);
-    write(root, "docs/decisions/D-two-thing.md", "## D-two-thing — Two thing\n");
-    write(root, "docs/decisions/D-Bad_Slug.md", "## D-Bad_Slug — Mixed case and an underscore\n");
-    write(root, "README.md", "See D-two-thing and D-Bad_Slug.\n");
-    const before = snapshot(root);
-
-    const result = stamp(root, headingConfig());
-    assert.equal(result.problems.some((p) => p.includes("malformed pending heading") && p.includes("D-Bad_Slug")), true);
-    assert.equal(result.assigned.length, 0);
-    assert.deepEqual(snapshot(root), before);
-  }));
-
-test("heading --check refuses a record numbered on a branch", () =>
+test("--check refuses a branch number that main took after the cut", () =>
   withTempDir((root) => {
     initRepo(root);
-    headingTree(root);
-    commit(root, "main");
-    git(root, "checkout", "-q", "-b", "wt/lane");
-    write(root, "docs/decisions/D004-four.md", "## D4 — Four, numbered on the branch\n");
-    write(root, "docs/codes.md", "# Codes\n\n## C1 — First\n\n## C2 — Numbered here too\n");
-    commit(root, "a branch that numbered its own records");
-
-    const problems = check(root, headingConfig(), LOCAL);
-    assert.equal(problems.some((p) => p.includes("docs/decisions/D004-four.md") && p.includes("on a branch")), true);
-    assert.equal(problems.some((p) => p.includes("C2") && p.includes("on a branch")), true);
-  }));
-
-test("heading --check refuses a pending heading numbered on a branch, in both corpus shapes", () =>
-  withTempDir((root) => {
-    initRepo(root);
-    headingTree(root);
-    write(root, "docs/decisions/D-four-thing.md", "## D-four-thing — Four\n");
-    write(root, "docs/codes.md", "# Codes\n\n## C1 — First\n\n## C-two-code — Two\n");
-    commit(root, "main, with two pending records");
-    git(root, "checkout", "-q", "-b", "wt/lane");
-    git(root, "mv", "docs/decisions/D-four-thing.md", "docs/decisions/D004-four-thing.md");
-    write(root, "docs/decisions/D004-four-thing.md", "## D4 — Four\n");
-    write(root, "docs/codes.md", "# Codes\n\n## C1 — First\n\n## C2 — Two\n");
-    commit(root, "a branch claims both by hand");
-
-    const problems = check(root, headingConfig(), LOCAL);
-    assert.equal(problems.some((p) => p.includes("docs/decisions/D004-four-thing.md") && p.includes("D4")), true);
-    assert.equal(problems.some((p) => p.includes("docs/codes.md") && p.includes("C2")), true);
-  }));
-
-test("heading --check is silent on a branch that only adds pending records", () =>
-  withTempDir((root) => {
-    initRepo(root);
-    headingTree(root);
-    commit(root, "main");
-    git(root, "checkout", "-q", "-b", "wt/lane");
-    write(root, "docs/decisions/D-four-thing.md", "## D-four-thing — Four\n");
-    write(root, "docs/codes.md", "# Codes\n\n## C1 — First\n\n## C-two-code — Two\n");
-    commit(root, "a branch that writes slugs");
-
-    assert.deepEqual(check(root, headingConfig(), LOCAL), []);
-  }));
-
-test("heading --check on the default branch refuses a pending heading older than HEAD", () =>
-  withTempDir((root) => {
-    initRepo(root);
-    headingTree(root);
-    write(root, "docs/codes.md", "# Codes\n\n## C1 — First\n\n## C-old-code — Old\n");
-    commit(root, "a pending code entry the stamp never claimed");
-    write(root, "docs/decisions/D-fresh-thing.md", "## D-fresh-thing — Fresh\n");
-    commit(root, "a pending decision, waiting its turn");
-
-    const problems = check(root, headingConfig());
-    assert.equal(problems.some((p) => p.includes("C-old-code") && p.includes("still pending")), true);
-    assert.equal(problems.some((p) => p.includes("D-fresh-thing") && p.includes("still pending")), true);
-  }));
-
-test("heading: a pending slug main already claimed under a number is refused", () =>
-  withTempDir((root) => {
-    headingTree(root);
-    write(root, "docs/decisions/D004-two-thing.md", "## D4 — Two thing\n");
-    write(root, "docs/decisions/D-two-thing.md", "## D-two-thing — Two thing\n");
-
-    const result = stamp(root, headingConfig());
-    assert.equal(result.problems.some((p) => p.includes("already claimed as D4")), true);
-  }));
-
-test("heading --check refuses a branch number that main took after the cut", () =>
-  withTempDir((root) => {
-    initRepo(root);
-    headingTree(root);
+    write(root, "docs/decisions/one.md", "---\nid: D-001\nslug: one\ntitle: One\ndate: 2026-01-01\n---\n\nBody.\n");
     commit(root, "main, at the cut");
     git(root, "checkout", "-q", "-b", "wt/lane");
-    write(root, "docs/decisions/D004-four.md", "## D4 — Four, numbered on the branch\n");
-    write(root, "docs/codes.md", "# Codes\n\n## C1 — First\n\n## C2 — Numbered on the branch\n");
-    commit(root, "the branch numbers D4 and C2");
-    // main moves: it takes D4 (same filename) and C2 for other records after the cut. Measured
-    // against main's TIP, both numbers read as "already there" and the defect hides.
+    write(root, "docs/decisions/four-lane.md", "---\nid: D-004\nslug: four-lane\ntitle: Four lane\ndate: 2026-01-04\n---\n\nBody.\n");
+    commit(root, "the branch numbers D-004");
+    // main moves: it takes D-004 for another record after the cut. Measured against main's TIP, D-004 would read
+    // as "already there" and hide the defect that the branch read the tip instead of the merge base.
     git(root, "checkout", "-q", "main");
-    write(root, "docs/decisions/D004-four.md", "## D4 — Four, claimed on main\n");
-    write(root, "docs/codes.md", "# Codes\n\n## C1 — First\n\n## C2 — Claimed on main\n");
-    commit(root, "main takes D4 and C2");
+    write(root, "docs/decisions/four-main.md", "---\nid: D-004\nslug: four-main\ntitle: Four main\ndate: 2026-01-05\n---\n\nBody.\n");
+    commit(root, "main takes D-004");
     git(root, "checkout", "-q", "wt/lane");
 
-    const problems = check(root, headingConfig(), LOCAL);
-    assert.equal(problems.some((p) => p.includes("docs/decisions/D004-four.md") && p.includes("on a branch")), true);
-    assert.equal(problems.some((p) => p.includes("C2") && p.includes("on a branch")), true);
+    const problems = check(root, frontmatterConfig(), LOCAL);
+    assert.equal(problems.some((p) => p.includes("docs/decisions/four-lane.md") && p.includes("on a branch")), true, problems.join(" | "));
+  }));
+
+test("--check reads a non-ASCII filename git added, on and off the default branch", () =>
+  withTempDir((root) => {
+    initRepo(root);
+    write(root, "docs/decisions/one.md", "---\nid: D-001\nslug: one\ntitle: One\ndate: 2026-01-01\n---\n\nBody.\n");
+    commit(root, "main");
+    write(root, "docs/decisions/pending-café.md", "---\nid: pending\nslug: cafe\ntitle: Cafe\ndate: 2026-01-02\n---\n\nBody.\n");
+    commit(root, "HEAD adds a pending record with a non-ASCII filename");
+    // On main: any pending record is refused, a non-ASCII filename included.
+    assert.equal(check(root, frontmatterConfig()).some((p) => p.includes("pending-café.md") && p.includes("still pending")), true);
+
+    git(root, "checkout", "-q", "-b", "wt/lane");
+    write(root, "docs/decisions/two-café.md", "---\nid: D-002\nslug: cafe-two\ntitle: Cafe two\ndate: 2026-01-03\n---\n\nBody.\n");
+    commit(root, "a branch numbers a record with a non-ASCII filename");
+    const problems = check(root, frontmatterConfig(), LOCAL);
+    assert.equal(problems.some((p) => p.includes("two-café.md") && p.includes("on a branch")), true, problems.join(" | "));
   }));
 
 test("--check passes a branch when main numbered a record after the cut", () =>
@@ -769,154 +589,11 @@ test("--check passes a branch when main numbered a record after the cut", () =>
     assert.deepEqual(problems, []);
   }));
 
-test("heading: a rename onto a file that already exists is refused and nothing is written", () =>
-  withTempDir((root) => {
-    write(root, "docs/decisions/ORDER.json", manifestText(["_preamble.md", "D001-one.md"]));
-    write(root, "docs/decisions/_preamble.md", "# Settled decisions\n");
-    write(root, "docs/decisions/D001-one.md", "## D1 — One\n");
-    // No numbered heading, so it does not raise the ceiling, but it holds the name D2 would take.
-    write(root, "docs/decisions/D002-extra.md", "Stray notes. No heading.\n");
-    write(root, "docs/decisions/D-foo-bar-extra.md", "## D-foo-bar — Foo bar\n");
-    const before = snapshot(root);
-
-    const result = stamp(root, headingConfig());
-    assert.equal(result.problems.some((p) => p.includes("docs/decisions/D002-extra.md") && p.includes("already exists")), true);
-    assert.equal(result.assigned.length, 0);
-    assert.deepEqual(snapshot(root), before);
-  }));
-
-test("heading: ORDER.json is written with Python json.dumps's escapes, U+007F included", () =>
-  withTempDir((root) => {
-    headingTree(root);
-    write(root, "docs/decisions/ORDER.json",
-      '{\n  "order": [\n    "_preamble.md",\n    "ghost\\u007f \\u00e9\\ud83d\\ude00.md",\n    "D-two-thing.md"\n  ]\n}\n');
-    write(root, "docs/decisions/D-two-thing.md", "## D-two-thing — Two thing\n");
-
-    stamp(root, headingConfig());
-    // The bytes Python 3 prints for json.dumps({"order": [...]}, indent=2) on the same data.
-    assert.equal(read(root, "docs/decisions/ORDER.json"),
-      '{\n  "order": [\n    "_preamble.md",\n    "ghost\\u007f \\u00e9\\ud83d\\ude00.md",\n    "D004-two-thing.md"\n  ]\n}\n');
-  }));
-
-test("heading: a duplicate pending slug is refused with the one true message", () =>
-  withTempDir((root) => {
-    headingTree(root);
-    write(root, "docs/decisions/D-two-thing.md", "## D-two-thing — Two thing\n");
-    write(root, "docs/decisions/D-two-thing-copy.md", "## D-two-thing — Two thing, again\n");
-    const before = snapshot(root);
-
-    const result = stamp(root, headingConfig());
-    assert.deepEqual(result.problems.filter((p) => !p.startsWith("duplicate pending slug D-two-thing")), []);
-    assert.equal(result.problems.length, 1);
-    assert.deepEqual(snapshot(root), before);
-  }));
-
-test("heading --check reads a non-ASCII filename git added, on and off the default branch", () =>
-  withTempDir((root) => {
-    initRepo(root);
-    headingTree(root);
-    commit(root, "main");
-    write(root, "docs/decisions/D-two-thing-café.md", "## D-two-thing — Two thing\n");
-    commit(root, "HEAD adds a pending record with a non-ASCII filename");
-    // On main: any pending record is refused, a non-ASCII filename included.
-    assert.equal(check(root, headingConfig()).some((p) => p.includes("D-two-thing-café.md") && p.includes("still pending")), true);
-
-    git(root, "checkout", "-q", "-b", "wt/lane");
-    write(root, "docs/decisions/D004-café.md", "## D4 — Numbered on the branch\n");
-    commit(root, "a branch numbers a record with a non-ASCII filename");
-    const problems = check(root, headingConfig(), LOCAL);
-    assert.equal(problems.some((p) => p.includes("D004-café.md") && p.includes("on a branch")), true);
-  }));
-
 // ---------------------------------------------------------------- unclaimed: a marker the repo
 // has no claim rule for yet (here a pending step, `0. \`step <slug>\`` under docs/steps/). This
 // engine never numbers one. It only refuses, in both modes, naming the file, the slug, and the
 // config's own message.
 const pendingStep = "# Steps\n\n0. `step add-widget`\n";
-
-test("unclaimed: --check refuses a pending step, naming the file, its slug and the config's message", () =>
-  withTempDir((root) => {
-    initRepo(root);
-    headingTree(root);
-    write(root, "docs/steps/some-file.md", pendingStep);
-    commit(root, "a pending step on the default branch");
-
-    const config = headingConfig();
-    const problems = check(root, config);
-    assert.equal(problems.some((p) =>
-      p.includes("docs/steps/some-file.md") &&
-      p.includes("step add-widget") &&
-      p.includes(config.unclaimed[0].message)), true);
-  }));
-
-test("unclaimed: stamp() refuses a pending step, and writes nothing", () =>
-  withTempDir((root) => {
-    headingTree(root);
-    write(root, "docs/steps/some-file.md", pendingStep);
-    write(root, "docs/decisions/D-two-thing.md", "## D-two-thing — Two thing\n"); // would stamp, if not refused first
-    const before = snapshot(root);
-
-    const result = stamp(root, headingConfig());
-    assert.equal(result.problems.some((p) => p.includes("docs/steps/some-file.md") && p.includes("add-widget")), true);
-    assert.equal(result.assigned.length, 0);
-    assert.deepEqual(snapshot(root), before);
-  }));
-
-test("unclaimed: a numbered line, a number ending in 0, an indented marker, and prose, all stay silent", () =>
-  withTempDir((root) => {
-    headingTree(root);
-    write(root, "docs/steps/numbered.md", "# Steps\n\n2. `step add-widget`\n");
-    // The anchor is "^0\.", not "0\.": a number that merely ENDS in 0 must not match either.
-    write(root, "docs/steps/numbered-ten.md", "# Steps\n\n10. `step add-widget`\n");
-    // The anchor is line START, not "somewhere on the line after leading space".
-    write(root, "docs/steps/indented.md", "# Steps\n\n   0. `step add-gadget`\n");
-    write(root, "docs/steps/prose.md", "# Steps\n\nSee step add-widget for details.\n");
-    initRepo(root);
-    commit(root, "the default branch");
-
-    assert.deepEqual(check(root, headingConfig()), []);
-    assert.deepEqual(stamp(root, headingConfig()).problems, []);
-  }));
-
-test("unclaimed: a config without the key stays silent on the same tree", () =>
-  withTempDir((root) => {
-    headingTree(root);
-    write(root, "docs/steps/some-file.md", pendingStep);
-    initRepo(root);
-    commit(root, "the default branch");
-    const config = headingConfig();
-    delete config.unclaimed;
-
-    assert.deepEqual(check(root, config), []);
-    assert.deepEqual(stamp(root, config).problems, []);
-  }));
-
-test("unclaimed: a config entry whose pattern has no \"slug\" group is a config error, before any tree read", () =>
-  withTempDir((root) => {
-    write(root, "actions/stamp/examples/bad.stamp.json", JSON.stringify({
-      ...JSON.parse(readFileSync(join(HERE, "examples/heading.stamp.json"), "utf8")),
-      unclaimed: [{ folder: "docs/steps", pattern: "^0\\.(\\s+`step ([a-z-]+)`)", message: "x" }],
-    }));
-    assert.throws(() => loadConfig(join(root, "actions/stamp/examples/bad.stamp.json")), /named group.*slug/);
-  }));
-
-test("unclaimed: a config entry with an invalid regex pattern is a config error", () =>
-  withTempDir((root) => {
-    write(root, "actions/stamp/examples/bad.stamp.json", JSON.stringify({
-      ...JSON.parse(readFileSync(join(HERE, "examples/heading.stamp.json"), "utf8")),
-      unclaimed: [{ folder: "docs/steps", pattern: "(unterminated", message: "x" }],
-    }));
-    assert.throws(() => loadConfig(join(root, "actions/stamp/examples/bad.stamp.json")), /not a valid regex/);
-  }));
-
-test("unclaimed: a config entry missing a required field is a config error", () =>
-  withTempDir((root) => {
-    write(root, "actions/stamp/examples/bad.stamp.json", JSON.stringify({
-      ...JSON.parse(readFileSync(join(HERE, "examples/heading.stamp.json"), "utf8")),
-      unclaimed: [{ folder: "docs/steps", pattern: "^0\\.(?<slug>x)" }], // no "message"
-    }));
-    assert.throws(() => loadConfig(join(root, "actions/stamp/examples/bad.stamp.json")), /missing "message"/);
-  }));
 
 // ---------------------------------------------------------------- config fields the tests above
 // do not reach on their own
@@ -962,37 +639,11 @@ test("order \"filename\": pending records are numbered in filename order", () =>
     assert.deepEqual(result.assigned.map((a) => [a.slug, a.id]), [["ay", "Q1"], ["bee", "Q2"]]);
   }));
 
-test("heading walk.extensionlessDirs: an extensionless file in a named dir is rewritten", () =>
-  withTempDir((root) => {
-    headingTree(root);
-    write(root, "docs/decisions/D-two-thing.md", "## D-two-thing — Two thing\n");
-    write(root, "scripts/githooks/pre-commit", "# see D-two-thing\n");
-    write(root, "scripts/other/pre-commit", "# see D-two-thing\n");
-
-    stamp(root, headingConfig());
-    assert.equal(read(root, "scripts/githooks/pre-commit"), "# see D4\n");
-    assert.equal(read(root, "scripts/other/pre-commit"), "# see D-two-thing\n");
-  }));
-
-test("heading manifestKey and manifestAscii: another key is renamed, and false writes plain UTF-8 JSON", () =>
-  withTempDir((root) => {
-    headingTree(root);
-    write(root, "docs/decisions/ORDER.json", JSON.stringify({ files: ["_preamble.md", "caf\u00e9.md", "D-two-thing.md"] }, null, 2) + "\n");
-    write(root, "docs/decisions/D-two-thing.md", "## D-two-thing — Two thing\n");
-    const config = headingConfig();
-    config.kinds[0].manifestKey = "files";
-    config.kinds[0].manifestAscii = false;
-
-    stamp(root, config);
-    assert.equal(read(root, "docs/decisions/ORDER.json"),
-      JSON.stringify({ files: ["_preamble.md", "caf\u00e9.md", "D004-two-thing.md"] }, null, 2) + "\n");
-  }));
-
 // ---------------------------------------------------------------- --check off the default
-// branch: a renamed numbered record, a removed number, and a title edit, in every shape.
+// branch: a renamed numbered record, a removed number, and a title edit, in both frontmatter shapes.
 const renamed = (p) => p.includes("was renamed") && !p.includes("numbered D") && !p.includes("pending marker");
 
-test("--check refuses a renamed numbered record, and names the old key and the new key, in every shape", () =>
+test("--check refuses a renamed numbered record, and names the old key and the new key, in both frontmatter shapes", () =>
   withTempDir((root) => {
     const shapes = [
       {
@@ -1006,12 +657,6 @@ test("--check refuses a renamed numbered record, and names the old key and the n
         base: (d) => write(d, "docs/decisions/D1_one.md", '---\nid: D1\nslug: one\ngloss: "one"\ndate: 2026-01-01\n---\n\nBody.\n'),
         branch: (d) => { git(d, "mv", "docs/decisions/D1_one.md", "docs/decisions/D1_uno.md"); write(d, "docs/decisions/D1_uno.md", '---\nid: D1\nslug: uno\ngloss: "one"\ndate: 2026-01-01\n---\n\nBody.\n'); },
         oldKey: '"one"', newKey: '"uno"',
-      },
-      {
-        name: "heading", config: headingConfig,
-        base: (d) => headingTree(d),
-        branch: (d) => git(d, "mv", "docs/decisions/D001-one.md", "docs/decisions/D001-uno.md"),
-        oldKey: '"docs/decisions/D001-one.md"', newKey: '"docs/decisions/D001-uno.md"',
       },
     ];
     for (const sh of shapes) {
@@ -1030,7 +675,7 @@ test("--check refuses a renamed numbered record, and names the old key and the n
     }
   }));
 
-test("--check passes a branch that removes a numbered record, in every shape", () =>
+test("--check passes a branch that removes a numbered record, in both frontmatter shapes", () =>
   withTempDir((root) => {
     const shapes = [
       {
@@ -1049,12 +694,6 @@ test("--check passes a branch that removes a numbered record, in every shape", (
         },
         branch: (d) => git(d, "rm", "-q", "docs/decisions/D2_two.md"),
       },
-      {
-        // Both corpus shapes: a folder record, and a heading in the flat file, keyed by its number.
-        name: "heading", config: headingConfig, 
-        base: (d) => { headingTree(d); write(d, "docs/codes.md", "# Codes\n\n## C1 — First\n\n## C2 — Second\n"); },
-        branch: (d) => { git(d, "rm", "-q", "docs/decisions/D003-three.md"); write(d, "docs/codes.md", "# Codes\n\n## C1 — First\n"); },
-      },
     ];
     for (const sh of shapes) {
       const dir = join(root, sh.name.replace(/[^a-z]+/g, "-"));
@@ -1070,7 +709,7 @@ test("--check passes a branch that removes a numbered record, in every shape", (
     }
   }));
 
-test("--check passes a branch that fixes a typo in a numbered record's title, in every shape", () =>
+test("--check passes a branch that fixes a typo in a numbered record's title, in both frontmatter shapes", () =>
   withTempDir((root) => {
     const shapes = [
       {
@@ -1082,14 +721,6 @@ test("--check passes a branch that fixes a typo in a numbered record's title, in
         name: "frontmatter+filename", config: filenameConfig,
         base: (d) => write(d, "docs/decisions/D1_one.md", '---\nid: D1\nslug: one\ngloss: "teh one"\ndate: 2026-01-01\n---\n\nBody.\n'),
         branch: (d) => write(d, "docs/decisions/D1_one.md", '---\nid: D1\nslug: one\ngloss: "the one"\ndate: 2026-01-01\n---\n\nBody.\n'),
-      },
-      {
-        name: "heading", config: headingConfig,
-        base: (d) => headingTree(d),
-        branch: (d) => {
-          write(d, "docs/decisions/D001-one.md", "## D1 — One, fixed\n\nBody.\n");
-          write(d, "docs/codes.md", "# Codes\n\n## C1 — First\n\nBody fixed.\n");
-        },
       },
     ];
     for (const sh of shapes) {
@@ -1178,7 +809,7 @@ test("retired list: a listed number that a record still holds, and a malformed l
 
 // ---------------------------------------------------------------- --claim and the Record-claim
 // exception in --check
-const pendingRec = (slug, day = "02") => `---\nid: pending\nslug: ${slug}\ntitle: ${slug}\ndate: 2026-01-${day}\n---\n\nBody.\n`;
+const pendingRec = (slug, day = "02", title = slug) => `---\nid: pending\nslug: ${slug}\ntitle: ${title}\ndate: 2026-01-${day}\n---\n\nBody.\n`;
 
 // main holds D-001. wt/lane adds a pending record `p`. `onMain` then moves main, and the repo
 // ends on wt/lane.
@@ -1237,22 +868,6 @@ test("claim: a number deleted from the base history is skipped", () =>
     assert.deepEqual(claim(root, frontmatterConfig(), "main").assigned.map((a) => a.id), ["D-003"]);
   }));
 
-test("claim, heading shape: a deleted folder record and a deleted flat-file heading are skipped", () =>
-  withTempDir((root) => {
-    initRepo(root);
-    headingTree(root);
-    write(root, "docs/codes.md", "# Codes\n\n## C1 — First\n\n## C2 — Second\n");
-    commit(root, "main");
-    git(root, "rm", "-q", "docs/decisions/D003-three.md");
-    write(root, "docs/codes.md", "# Codes\n\n## C1 — First\n");
-    commit(root, "main deletes D3 and C2");
-    git(root, "checkout", "-q", "-b", "wt/lane");
-    write(root, "docs/decisions/D-two-thing.md", "## D-two-thing — Two thing\n");
-    write(root, "docs/codes.md", "# Codes\n\n## C1 — First\n\n## C-new-code — New\n");
-    commit(root, "branch adds pending records");
-    assert.deepEqual(claim(root, headingConfig(), "main").assigned.map((a) => a.id).sort(), ["C3", "D4"]);
-  }));
-
 test("--check refuses a claim that reuses a number deleted from the base history", () =>
   withTempDir((root) => {
     deletedTopRepo(root);
@@ -1291,23 +906,6 @@ test("claim: a number added and deleted on a branch that merged by merge commit 
     assert.deepEqual(claim(root, frontmatterConfig(), "main").assigned.map((a) => a.id), ["D-008"]);
   }));
 
-test("--check refuses a flat-file entry whose title changes under one number, and passes a body-only edit", () =>
-  withTempDir((root) => {
-    initRepo(root);
-    headingTree(root);
-    write(root, "docs/codes.md", "# Codes\n\n## C1 — First\n\nBody.\n\n## C2 — Second\n\nBody.\n");
-    commit(root, "main");
-    git(root, "checkout", "-q", "-b", "wt/lane");
-    write(root, "docs/codes.md", "# Codes\n\n## C1 — First\n\nBody edited.\n\n## C2 — Second\n\nBody.\n");
-    commit(root, "body edit");
-    assert.deepEqual(check(root, headingConfig(), LOCAL), []);
-    write(root, "docs/codes.md", "# Codes\n\n## C1 — First\n\nBody edited.\n\n## C2 — Something else\n\nBody.\n");
-    commit(root, "swap C2");
-    const problems = check(root, headingConfig(), LOCAL);
-    assert.equal(problems.length, 1, problems.join(" | "));
-    assert.match(problems[0], /C2 was renamed.*delete the record and claim a new number/);
-  }));
-
 test("--check reports a shallow history as the full history, not the tree", () =>
   withTempDir((root) => {
     const src = join(root, "src");
@@ -1342,21 +940,6 @@ test("claim: a base that git cannot read is refused, and the tree stays pending"
     assert.equal(read(root, "docs/decisions/p.md").includes("id: pending"), true);
   }));
 
-test("claim, heading shape: the number is above the base tip's", () =>
-  withTempDir((root) => {
-    initRepo(root);
-    headingTree(root);
-    commit(root, "main");
-    git(root, "checkout", "-q", "-b", "wt/lane");
-    write(root, "docs/decisions/D-two-thing.md", "## D-two-thing — Two thing\n");
-    commit(root, "branch adds a pending heading");
-    git(root, "checkout", "-q", "main");
-    write(root, "docs/decisions/D007-seven.md", "## D7 — Seven\n");
-    commit(root, "main takes D7");
-    git(root, "checkout", "-q", "wt/lane");
-    assert.deepEqual(claim(root, headingConfig(), "main").assigned.map((a) => a.id), ["D8"]);
-  }));
-
 test("claim: runs the config's regenerate when something was claimed, and not otherwise", () =>
   withTempDir((root) => {
     claimRepo(root);
@@ -1373,6 +956,19 @@ test("config: regenerate must be a string", () =>
     c.regenerate = ["make"];
     write(root, "c.json", JSON.stringify(c));
     assert.throws(() => loadConfig(join(root, "c.json")), /regenerate must be a string/);
+  }));
+
+test("config: format \"heading\" is refused, and the message names the fix", () =>
+  withTempDir((root) => {
+    // A whole heading-format config: a build that still reads the format loads it without error.
+    write(root, "heading.json", JSON.stringify({ format: "heading", slugRegex: "[a-z][a-z0-9-]*", walk: { textSuffixes: [".md"] }, kinds: [] }));
+    let refusal = null;
+    try { loadConfig(join(root, "heading.json")); } catch (e) { refusal = e; }
+    assert.ok(refusal, "loadConfig must refuse format \"heading\", which is retired");
+    assert.match(refusal.message, /format "heading" is retired/);
+    assert.match(refusal.message, /"frontmatter"/);
+    assert.match(refusal.message, /"frontmatter\+filename"/);
+    assert.doesNotMatch(refusal.message, /\bpin\b|older commit/, "the heading format is retired, so the refusal offers no pin to an older commit");
   }));
 
 test("claim CLI: needs --base, prints the trailer line, and exits 1 on an unreadable base", () =>
@@ -1441,19 +1037,6 @@ test("--check refuses a claimed number that the base tip took after the claim", 
     git(root, "checkout", "-q", "wt/lane");
     const problems = check(root, frontmatterConfig(), LOCAL);
     assert.equal(problems.some((p) => p.includes("p.md") && p.includes("claimed on this branch") && p.includes("D-002")), true, problems.join(" | "));
-  }));
-
-test("heading --check accepts a number a Record-claim commit added", () =>
-  withTempDir((root) => {
-    initRepo(root);
-    headingTree(root);
-    commit(root, "main");
-    git(root, "checkout", "-q", "-b", "wt/lane");
-    write(root, "docs/decisions/D-two-thing.md", "## D-two-thing — Two thing\n");
-    commit(root, "branch adds a pending heading");
-    const r = claim(root, headingConfig(), "main");
-    commit(root, `claim\n\nRecord-claim: ${r.assigned.map((a) => a.id).join(" ")}`);
-    assert.deepEqual(check(root, headingConfig(), LOCAL), []);
   }));
 
 // ---------------------------------------------------------------- synced default-branch records, symlinked CLI path
@@ -2214,6 +1797,371 @@ test("watchdog, child: a go file written mid-wait releases the child, which runs
     assert.equal(found.pids.length, 2, `the clean fixture wrote no pid file, so no test ran\n${out}`);
     assert.match(out, /ok - hang fixture \(clean\)/, out);
     assert.deepEqual(found.left, [], `still running: ${found.left}\n${out}`);
+  }));
+
+// ---------------------------------------------------------------- config-field features on the frontmatter path
+// unclaimed, cite.glossFirstUse, a kind's pathCite, filenamePad and cite.stemLines. Each reaches the path only
+// through its own config field.
+
+const fmExample = () => JSON.parse(readFileSync(join(HERE, "examples/frontmatter.stamp.json"), "utf8"));
+const fmFilenameExample = () => JSON.parse(readFileSync(join(HERE, "examples/frontmatter-filename.stamp.json"), "utf8"));
+
+// A config written into the fixture, then read back by loadConfig, the path the CLI takes. `.stamp/` is a
+// dot folder, which the walk skips, so a config file is never a cite target.
+function configAt(root, config) {
+  write(root, ".stamp/config.json", JSON.stringify(config));
+  return loadConfig(join(root, ".stamp/config.json"));
+}
+
+// unclaimed. The step marker every case below uses.
+const stepRules = () => [{
+  folder: "docs/steps",
+  pattern: "^0\\.(\\s+`step (?<slug>[a-z][a-z0-9]*(?:-[a-z0-9]+)+)`)",
+  label: "step",
+  message: "This engine does not number a step. Number it by hand, the way this repo's own rule says.",
+}];
+
+test("unclaimed (frontmatter): --check refuses a pending step, naming the file, its slug and the config's message", () =>
+  withTempDir((root) => {
+    initRepo(root);
+    write(root, "docs/decisions/a.md", rec(1, "a"));
+    write(root, "docs/steps/some-file.md", pendingStep);
+    const config = configAt(root, { ...fmExample(), unclaimed: stepRules() });
+    commit(root, "a pending step on the default branch");
+
+    const problems = check(root, config);
+    assert.equal(problems.some((p) =>
+      p.includes("docs/steps/some-file.md") &&
+      p.includes("step add-widget") &&
+      p.includes(config.unclaimed[0].message)), true, "--check must refuse the pending step by file, slug and message");
+  }));
+
+test("unclaimed (frontmatter): stamp() refuses a pending step, and writes nothing", () =>
+  withTempDir((root) => {
+    initRepo(root);
+    write(root, "docs/steps/some-file.md", pendingStep);
+    write(root, "docs/decisions/p.md", pendingRec("p")); // would stamp, if not refused first
+    const config = configAt(root, { ...fmExample(), unclaimed: stepRules() });
+    commit(root, "a pending step and a pending decision");
+    const before = snapshot(root);
+
+    const result = stamp(root, config);
+    assert.equal(result.problems.some((p) => p.includes("docs/steps/some-file.md") && p.includes("add-widget")), true,
+      "stamp() must refuse the pending step by file and slug");
+    assert.equal(result.assigned.length, 0, "stamp() must number nothing while the step is refused");
+    assert.deepEqual(snapshot(root), before, "stamp() must write nothing while the step is refused");
+  }));
+
+test("unclaimed (frontmatter): a numbered line, a number ending in 0, an indented marker, and prose, all stay silent", () =>
+  withTempDir((root) => {
+    initRepo(root);
+    write(root, "docs/decisions/a.md", rec(1, "a"));
+    write(root, "docs/steps/numbered.md", "# Steps\n\n2. `step add-widget`\n");
+    // The anchor is "^0\.", not "0\.": a number that merely ENDS in 0 must not match either.
+    write(root, "docs/steps/numbered-ten.md", "# Steps\n\n10. `step add-widget`\n");
+    write(root, "docs/steps/indented.md", "# Steps\n\n   0. `step add-gadget`\n");
+    write(root, "docs/steps/prose.md", "# Steps\n\nSee step add-widget for details.\n");
+    const config = configAt(root, { ...fmExample(), unclaimed: stepRules() });
+    commit(root, "the default branch");
+
+    assert.deepEqual(check(root, config), []);
+    assert.deepEqual(stamp(root, config).problems, []);
+  }));
+
+test("unclaimed (frontmatter): a config without the key stays silent on the same tree", () =>
+  withTempDir((root) => {
+    initRepo(root);
+    write(root, "docs/decisions/a.md", rec(1, "a"));
+    write(root, "docs/steps/some-file.md", pendingStep);
+    const config = configAt(root, fmExample());
+    commit(root, "the default branch");
+
+    assert.deepEqual(check(root, config), []);
+    assert.deepEqual(stamp(root, config).problems, []);
+  }));
+
+test("unclaimed (frontmatter): a config entry whose pattern has no \"slug\" group is a config error, before any tree read", () =>
+  withTempDir((root) => {
+    write(root, ".stamp/config.json", JSON.stringify({
+      ...fmExample(), unclaimed: [{ folder: "docs/steps", pattern: "^0\\.(\\s+`step ([a-z-]+)`)", message: "x" }],
+    }));
+    assert.throws(() => loadConfig(join(root, ".stamp/config.json")), /named group.*slug/);
+  }));
+
+test("unclaimed (frontmatter): a config entry with an invalid regex pattern is a config error", () =>
+  withTempDir((root) => {
+    write(root, ".stamp/config.json", JSON.stringify({
+      ...fmExample(), unclaimed: [{ folder: "docs/steps", pattern: "(unterminated", message: "x" }],
+    }));
+    assert.throws(() => loadConfig(join(root, ".stamp/config.json")), /not a valid regex/);
+  }));
+
+test("unclaimed (frontmatter): a config entry missing a required field is a config error", () =>
+  withTempDir((root) => {
+    write(root, ".stamp/config.json", JSON.stringify({
+      ...fmExample(), unclaimed: [{ folder: "docs/steps", pattern: "^0\\.(?<slug>x)" }], // no "message"
+    }));
+    assert.throws(() => loadConfig(join(root, ".stamp/config.json")), /missing "message"/);
+  }));
+
+// A null cite.glossFirstUse loads as unset: the shared config check must not refuse null before the default is set.
+test("glossFirstUse (frontmatter): a null glossFirstUse loads as unset", () =>
+  withTempDir((root) => {
+    const config = JSON.parse(read(HERE, "examples/frontmatter.stamp.json"));
+    config.cite.glossFirstUse = null;
+    write(root, "nulled.json", JSON.stringify(config));
+    let loaded;
+    assert.doesNotThrow(() => { loaded = loadConfig(join(root, "nulled.json")); },
+      "a null cite.glossFirstUse must load");
+    assert.deepEqual(loaded.cite.glossFirstUse, [], "a null cite.glossFirstUse must read as unset, that is []");
+  }));
+
+// glossFirstUse. A claimed decision cite gains its gloss at first use in a paragraph, in the files the glob
+// names. The gloss is the title's first six words, with ( ) and backticks dropped. With `second`, a second
+// pending decision sits beside it. In that fixture other-thing takes D-001 and two-thing takes D-002. With
+// `earlier`, a numbered D-001 is in the tree and no other record is pending, so two-thing takes D-002.
+const fmGlossRun = (claude, title = "A (paren) `tick` title with many more words", { second = false, earlier = false } = {}) =>
+  withTempDir((root) => {
+    initRepo(root);
+    write(root, "docs/decisions/two-thing.md", pendingRec("two-thing", "02", title));
+    if (second) write(root, "docs/decisions/other-thing.md", pendingRec("other-thing", "03", "Other thing"));
+    if (earlier) write(root, "docs/decisions/old-thing.md", rec(1, "old-thing"));
+    write(root, "docs/specs/a.md", "[[two-thing]] here.\n");
+    write(root, "CLAUDE.md", claude);
+    const base = fmExample();
+    const config = configAt(root, { ...base, cite: { ...base.cite, template: "{id}", glossFirstUse: ["CLAUDE.md"] } });
+    commit(root, "a pending decision and its cites");
+
+    const result = stamp(root, config);
+    assert.deepEqual(result.problems, []);
+    assert.equal(result.assigned.length, second ? 2 : 1, "scope: the pending decisions must be numbered, or their cites are not judged");
+    assert.equal(read(root, "docs/specs/a.md"), `${second || earlier ? "D-002" : "D-001"} here.\n`, "a file outside glossFirstUse gets the bare id");
+    return read(root, "CLAUDE.md");
+  });
+
+test("glossFirstUse (frontmatter): the first cite in a paragraph gains the first six title words", () =>
+  assert.equal(fmGlossRun("[[two-thing]] and [[two-thing]].\n"),
+    "D-001 (A paren tick title with many) and D-001.\n"));
+
+test("glossFirstUse (frontmatter): a blank line or a bullet starts a new paragraph", () =>
+  assert.equal(fmGlossRun("[[two-thing]].\n\n[[two-thing]].\n- [[two-thing]]\n- [[two-thing]]\n"),
+    "D-001 (A paren tick title with many).\n\nD-001 (A paren tick title with many).\n" +
+    "- D-001 (A paren tick title with many)\n- D-001 (A paren tick title with many)\n"));
+
+// The relay's rehearsal line on three frontmatter+filename kinds: decision D, debt DEBT and code C. The decision
+// kind is the filename example's own. The debt and code kinds copy it, with folder and prefix changed. Only the
+// decision kind takes a path cite, since the line's path names its pending file. The numbers are this fixture's:
+// lowest free per kind, so each pending record takes 1.
+const rehearsalGlossRun = (claude) => withTempDir((root) => {
+  initRepo(root);
+  write(root, "docs/decisions/_rehearsal-decision.md", '---\nid:\nslug: rehearsal-decision\ngloss: "Rehearsal decision"\ndate: 2026-01-05\n---\n\nBody.\n');
+  write(root, "docs/debts/_rehearsal-debt.md", '---\nid:\nslug: rehearsal-debt\ngloss: "Rehearsal debt"\ndate: 2026-01-06\n---\n\nBody.\n');
+  write(root, "docs/codes/_rehearsal-code.md", '---\nid:\nslug: rehearsal-code\ngloss: "Rehearsal code"\ndate: 2026-01-07\n---\n\nBody.\n');
+  write(root, "CLAUDE.md", claude);
+  const base = fmFilenameExample();
+  const decision = base.kinds[0];
+  const config = configAt(root, {
+    ...base,
+    kinds: [
+      { ...decision, pathCite: "`?docs/decisions/_?{token}[-\\p{L}\\p{N}_]*\\.md`?" },
+      { ...decision, id: "debt", folder: "docs/debts", prefix: "DEBT" },
+      { ...decision, id: "code", folder: "docs/codes", prefix: "C" },
+    ],
+    cite: { ...base.cite, pattern: "(?<![-\\p{L}\\p{N}_])(?:DEBT|D|C)-([a-z0-9][a-z0-9-]*)(?![-\\p{L}\\p{N}_])",
+      slugGroup: 1, template: "{id}", glossFirstUse: ["CLAUDE.md"] },
+  });
+  commit(root, "three pending records, one per kind, and a cite line");
+
+  const result = stamp(root, config);
+  assert.deepEqual(result.problems, []);
+  assert.equal(result.assigned.length, 3, "scope: the three pending records must be numbered, or their cites are not judged");
+  return read(root, "CLAUDE.md");
+});
+
+// The table. Each row is its own case, so a red row names its own form. Row one is the case that was here,
+// unchanged. A cite followed by ", <cite>" or ", and" is a list, not a title, so it takes its gloss (red on
+// main, which skips any ", <word>"). A title after the comma, "D12, short titles", is the author's own
+// gloss, so it stays unglossed (the guard row).
+const FM_GLOSS_ROWS = [
+  { name: "a gloss already there is never doubled, and a heading line is skipped",
+    claude: "# [[two-thing]]\n[[two-thing]] (mine) then [[two-thing]], words\n\n[[two-thing]] alone\n",
+    want: "# D-001\nD-001 (mine) then D-001, words\n\nD-001 (A paren tick title with many) alone\n" },
+  { name: "control: a plain first cite still gains its gloss",
+    claude: "[[two-thing]] here.\n",
+    want: "D-001 (A paren tick title with many) here.\n" },
+  { name: "control: two cites with no comma both gain their glosses", second: true,
+    claude: "[[two-thing]] and [[other-thing]] here.\n",
+    want: "D-002 (A paren tick title with many) and D-001 (Other thing) here.\n" },
+  { name: "red: a cite followed by a comma and another cite gains its gloss", second: true,
+    claude: "[[two-thing]], [[other-thing]] here.\n",
+    want: "D-002 (A paren tick title with many), D-001 (Other thing) here.\n" },
+  { name: "red: a cite followed by a comma and 'and' gains its gloss",
+    claude: "[[two-thing]], and more.\n",
+    want: "D-001 (A paren tick title with many), and more.\n" },
+  { name: "guard: a title after the comma, house style, stays unglossed",
+    claude: "[[two-thing]], short title words here.\n",
+    want: "D-001, short title words here.\n" },
+  // The path cite is a second D1 on its line, so it gets no gloss. glossFirstUses reads only the first match of
+  // a cite on a line, and a path cite is substituted to the bare id with no gloss (see the pathCite case below).
+  { name: "red: the relay's rehearsal line, three kinds: D and C gloss at first use, the path cite does not",
+    run: rehearsalGlossRun,
+    claude: "Rehearsal: see D-rehearsal-decision, DEBT-rehearsal-debt and C-rehearsal-code, and docs/decisions/_rehearsal-decision.md.\n",
+    want: "Rehearsal: see D1 (Rehearsal decision), DEBT1 (Rehearsal debt) and C1 (Rehearsal code), and D1.\n" },
+  // The word boundary of `and` and `or`: a word that only starts with them is a title, not a list. The
+  // capitalised "Android" can never match the lowercase `and`, so the lowercase row is the one that bites the
+  // boundary-less mutant; both are pinned.
+  { name: "guard: a comma then 'Android notes' is a title, not 'and', stays unglossed",
+    claude: "[[two-thing]], Android notes here.\n",
+    want: "D-001, Android notes here.\n" },
+  { name: "guard: a comma then 'android notes' is a title, not 'and', stays unglossed",
+    claude: "[[two-thing]], android notes here.\n",
+    want: "D-001, android notes here.\n" },
+  { name: "guard: a comma then 'order of work' is a title, not 'or', stays unglossed",
+    claude: "[[two-thing]], order of work here.\n",
+    want: "D-001, order of work here.\n" },
+  { name: "red: a comma then 'or else' is a list, so the cite gains its gloss",
+    claude: "[[two-thing]], or else here.\n",
+    want: "D-001 (A paren tick title with many), or else here.\n" },
+  // An earlier record's id typed after the comma is not a list: it is not claimed in this run, so main's skip stays.
+  { name: "guard: a comma then an earlier record's id, not claimed in this run, stays unglossed", earlier: true,
+    claude: "[[two-thing]], D-001 here.\n",
+    want: "D-002, D-001 here.\n" },
+];
+const runRow = (row) => (row.run ? row.run(row.claude) : fmGlossRun(row.claude, undefined, { second: row.second, earlier: row.earlier }));
+for (const row of FM_GLOSS_ROWS) {
+  test(`glossFirstUse (frontmatter): ${row.name}`, () => assert.equal(runRow(row), row.want));
+}
+
+test("glossFirstUse (frontmatter): a backticked cite keeps its tick before the gloss", () =>
+  assert.equal(fmGlossRun("`[[two-thing]]` ok\n"), "`D-001` (A paren tick title with many) ok\n"));
+
+test("glossFirstUse (frontmatter): a lone quote in the title or the text does not stop the gloss", () =>
+  assert.equal(fmGlossRun("Don't: [[two-thing]] and it's [[two-thing]].\n", "Don't stamp the tail twice over here"),
+    "Don't: D-001 (Don't stamp the tail twice over) and it's D-001.\n"));
+
+// pathCite. A path cite of a pending record becomes the bare id: the kind's own pattern, {token} the slug,
+// longest slug first. It gets no template and no gloss, though the slug cite beside it does.
+const pathCiteKind = (kind) => ({ ...kind, pathCite: "`?docs/decisions/{token}[-\\p{L}\\p{N}_]*\\.md`?" });
+
+test("pathCite (frontmatter): a path cite of a pending record becomes the bare id, and a slug cite keeps its template", () =>
+  withTempDir((root) => {
+    initRepo(root);
+    write(root, "docs/decisions/two-thing.md", pendingRec("two-thing", "02", "Two thing"));
+    write(root, "docs/specs/a.md", "`docs/decisions/two-thing.md` by path. [[two-thing]] too.\n");
+    const base = fmExample();
+    const config = configAt(root, { ...base, kinds: base.kinds.map(pathCiteKind) });
+    commit(root, "a pending decision, cited by path and by slug");
+
+    const result = stamp(root, config);
+    assert.deepEqual(result.problems, []);
+    assert.equal(result.assigned.length, 1, "scope: the pending decision must be numbered, or its cites are not judged");
+    assert.equal(read(root, "docs/specs/a.md").includes("D-001, Two thing too."), true,
+      "control: a slug cite keeps the template's gloss");
+    assert.equal(read(root, "docs/specs/a.md"), "D-001 by path. D-001, Two thing too.\n",
+      "a path cite becomes the bare id, with no template and no gloss");
+  }));
+
+test("pathCite (frontmatter): the longest pending slug wins when one slug is a prefix of another", () =>
+  withTempDir((root) => {
+    initRepo(root);
+    write(root, "docs/decisions/two.md", pendingRec("two", "02", "Two"));
+    write(root, "docs/decisions/two-thing.md", pendingRec("two-thing", "03", "Two thing"));
+    write(root, "docs/specs/a.md", "`docs/decisions/two-thing.md` and docs/decisions/two.md.\n");
+    const base = fmExample();
+    // Date order, so the numbers are fixed: "two" is D-001, "two-thing" is D-002.
+    const config = configAt(root, { ...base, kinds: base.kinds.map((k) => pathCiteKind({ ...k, order: "date" })) });
+    commit(root, "two pending decisions, one slug a prefix of the other");
+
+    const result = stamp(root, config);
+    assert.deepEqual(result.problems, []);
+    assert.equal(result.assigned.length, 2, "scope: both pending decisions must be numbered");
+    assert.equal(read(root, "docs/specs/a.md"), "D-002 and D-001.\n",
+      "the path of the longer slug must not be taken by the shorter one");
+  }));
+
+// filenamePad. On the frontmatter+filename path the filename's number width is its own field. The id keeps
+// its own pad. With no filenamePad, the filename takes the kind's pad, as it does now.
+const fmFilenameFixture = (root, kindExtra) => {
+  initRepo(root);
+  write(root, "docs/decisions/_two-thing.md", '---\nid:\nslug: two-thing\ngloss: "two thing"\ndate: 2026-01-05\n---\n\nBody.\n');
+  const base = fmFilenameExample();
+  const kinds = base.kinds.map((k) => (k.id === "decision" ? { ...k, ...kindExtra } : k));
+  const config = configAt(root, { ...base, kinds });
+  commit(root, "a pending record with an underscore filename");
+  return stamp(root, config);
+};
+
+test("filenamePad (frontmatter+filename): the filename pads to filenamePad and the id does not", () =>
+  withTempDir((root) => {
+    const result = fmFilenameFixture(root, { filenamePad: 3 });
+    assert.deepEqual(result.problems, []);
+    assert.equal(result.assigned.length, 1, "scope: the pending record must be numbered");
+    assert.equal(result.assigned[0].id, "D1", "the id keeps the kind's pad, 0");
+    assert.equal(existsSync(join(root, "docs/decisions/D001_two-thing.md")), true, "the filename pads to filenamePad, 3");
+    assert.equal(read(root, "docs/decisions/D001_two-thing.md").includes("id: D1"), true);
+  }));
+
+test("filenamePad (frontmatter+filename): with no filenamePad, the filename takes the kind's pad", () =>
+  withTempDir((root) => {
+    const result = fmFilenameFixture(root, { pad: 3 });
+    assert.deepEqual(result.problems, []);
+    assert.equal(result.assigned.length, 1, "scope: the pending record must be numbered");
+    assert.equal(result.assigned[0].id, "D001");
+    assert.equal(existsSync(join(root, "docs/decisions/D001_two-thing.md")), true);
+  }));
+
+// stemLines. On a matching line of a listed file, a cite of a listed kind is written as the stem of the
+// record's new file name, before and instead of the template. A debt is renamed on claim, so its stem moves
+// with its number.
+const debtKind = () => ({
+  id: "debt", folder: "docs/debts", prefix: "DEBT", pad: 3, idTemplate: "{prefix}{n}",
+  location: "frontmatter+filename", filenamePendingPrefix: "_", filenameTemplate: "{n}-{rest}.md",
+  pendingRegex: "^id:[ \\t]*$", order: "date", slugField: "slug", dateField: "date", glossField: "title",
+});
+const mapStemConfig = () => {
+  const base = fmExample();
+  return {
+    ...base,
+    kinds: [...base.kinds, debtKind()],
+    cite: { ...base.cite, template: "{id}", stemLines: [{ files: ["docs/map/**/*.md"], line: "^\\s*- Debts:", kinds: ["debt"] }] },
+  };
+};
+
+// main holds one numbered debt. The lane adds a pending debt and decision, a map page with a Debts line and a
+// Decisions line, a prose cite of both, and a Debts-looking line outside the map. Then the claim runs on the lane.
+function mapStemClaim(root, config) {
+  initRepo(root);
+  write(root, "docs/debts/001-old.md", "---\nid: DEBT001\nslug: old\ntitle: Old\ndate: 2026-01-01\n---\n\nBody.\n");
+  commit(root, "main");
+  git(root, "checkout", "-q", "-b", "wt/lane");
+  write(root, "docs/debts/_code-layout-hook-shapes.md",
+    "---\nid:\nslug: code-layout-hook-shapes\ntitle: Code layout hook shapes\ndate: 2026-01-03\n---\n\nBody.\n");
+  write(root, "docs/decisions/two-thing.md", pendingRec("two-thing", "02", "Two thing"));
+  write(root, "docs/map/scripts.md", "# Scripts\n\n- `scripts/x.mjs`\n  - Decisions: `[[two-thing]]`\n  - Debts: `[[code-layout-hook-shapes]]`\n");
+  write(root, "docs/specs/a.md", "See [[code-layout-hook-shapes]] and [[two-thing]].\n");
+  write(root, "docs/specs/b.md", "- Debts: [[code-layout-hook-shapes]]\n");
+  commit(root, "branch adds a pending debt and decision, and a map page that cites them");
+  return claim(root, config, "main");
+}
+
+test("stemLines (frontmatter): a Debts line in docs/map holds the debt's file stem after the claim", () =>
+  withTempDir((root) => {
+    const debt = mapStemClaim(root, configAt(root, mapStemConfig())).assigned.find((a) => a.prefix === "DEBT");
+    assert.ok(debt, "scope: the claim must number the pending debt, or its map line is not judged");
+    const stem = debt.rel.slice("docs/debts/".length, -".md".length);
+    const line = read(root, "docs/map/scripts.md").split("\n").find((l) => l.includes("Debts:"));
+    assert.equal(line, `  - Debts: \`${stem}\``,
+      "a Debts line in docs/map must name the debt by its file stem after the claim");
+  }));
+
+test("stemLines (frontmatter): a prose cite, a Decisions line and a Debts line outside the map still take the numbered id", () =>
+  withTempDir((root) => {
+    const ids = mapStemClaim(root, configAt(root, mapStemConfig())).assigned.map((a) => a.id).sort();
+    assert.deepEqual(ids, ["D-001", "DEBT002"], "scope: both pending records must be claimed, or their cites are not judged");
+    assert.equal(read(root, "docs/specs/a.md"), "See DEBT002 and D-001.\n", "a prose cite takes the numbered id");
+    const line = read(root, "docs/map/scripts.md").split("\n").find((l) => l.includes("Decisions:"));
+    assert.equal(line, "  - Decisions: `D-001`", "a Decisions line in docs/map takes the numbered id");
+    assert.equal(read(root, "docs/specs/b.md"), "- Debts: DEBT002\n", "a Debts line outside the listed files takes the numbered id");
   }));
 
 // ---------------------------------------------------------------- run

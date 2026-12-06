@@ -13,7 +13,7 @@ Claude Code only sees the process's own exit code, so that is the fact each arm 
 
 Every fixture repository is a REAL git repository built with real git calls, the same way
 janitor/test_sweep.py's own fixtures are: a fake or mocked git would prove nothing about
-`guard.primary_checkout`, which shells out to git twice.
+`git_reads.primary_checkout`, which reads the checkout's files and shells out to git only where they do not answer.
 """
 import atexit
 import contextlib
@@ -42,7 +42,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import guard  # noqa: E402
-from guard_env import names_env_file  # noqa: E402  the one predicate every form of the env rule reads
+from guard_env import names_env_file, names_secret_file  # noqa: E402  the one predicate every form of the env rule reads, and the secret-name list the dirty-tree archive asks
 
 VCS = "g" + "it"
 IDENT = ["-c", "user.email=session-end-cases@example.invalid", "-c", "user.name=session-end-cases"]
@@ -885,26 +885,54 @@ class SessionEndHookStartsOneSweepProcess(unittest.TestCase):
     """Cost of the SessionEnd path (rule outcomes-mechanize-rules: a test proves the cost a hook
     states). One payload with a cwd and no scratchpad, the case every session end takes.
 
-    Measured with `hook_starts(..., every_call=True)`, one fixture repository with one commit: 3 process starts
-    in all, 2 git (`git_reads.primary_checkout`) and 1 sweep subprocess, with 0 `ps` reads (no scratchpad in
-    the payload). The sweep's own pid-list reads are measured by SessionEndScopeTests in janitor/test_sweep.py.
+    Measured with `hook_starts(..., every_call=True)`, one fixture repository with one commit. In a plain
+    checkout `git_reads.primary_checkout` reads the files, so the hook starts 0 git reads, 1 sweep subprocess
+    and 0 `ps` reads (no scratchpad in the payload). With a git location variable set (GIT_DIR) the reader
+    falls back to git, and the git reads come back: GIT_FALLBACK_GIT_READS of them, naming the same repository.
+    The sweep's own pid-list reads are measured by SessionEndScopeTests in janitor/test_sweep.py.
     """
 
+    GIT_FALLBACK_GIT_READS = 2  # git_reads._read_common_dir's two git calls: --show-toplevel, then --git-common-dir
+
     def setUp(self):
+        import git_reads
         import session_end_sweep
         self.mod = session_end_sweep
+        self.git_reads = git_reads
 
-    def test_the_hook_starts_exactly_one_sweep_subprocess_and_no_ps(self):
-        repo = os.path.join(ROOT, "cost_one_sweep_repo")
-        make_repo(repo)
+    def starts_for(self, repo):
+        """(sweep argvs, ps argvs, git argvs) that one session end starts on `repo`."""
         starts = hook_starts(self.mod, repo, 0.0, every_call=True)
         sweeps = [a for a in starts if isinstance(a, list) and self.mod.SWEEP_PATH in a]
         ps = [a for a in starts if isinstance(a, list) and a and a[0] == "ps"]
         git = [a for a in starts if isinstance(a, list) and a and a[0] == "git"]
+        return sweeps, ps, git
+
+    def test_the_hook_starts_exactly_one_sweep_subprocess_and_no_ps(self):
+        repo = os.path.join(ROOT, "cost_one_sweep_repo")
+        make_repo(repo)
+        with mock.patch.dict(os.environ):
+            for name in getattr(self.git_reads, "_GIT_LOCATION_ENV", ()):
+                os.environ.pop(name, None)  # a plain checkout: no git location variable from the caller's shell
+            sweeps, ps, git = self.starts_for(repo)
         self.assertEqual(len(sweeps), 1, "the hook started %d sweep subprocesses" % len(sweeps))
         self.assertEqual(len(ps), 0, "the hook started %d ps reads with no scratchpad" % len(ps))
-        self.assertEqual(len(git), 2, "the hook started %d git reads, expected the 2 of "
-                                      "git_reads.primary_checkout" % len(git))
+        self.assertEqual(len(git), 0, "the hook started %d git reads, expected 0: the plain checkout's "
+                                      "primary read is by file" % len(git))
+
+    def test_a_git_location_variable_makes_the_hook_read_git_again(self):
+        repo = os.path.join(ROOT, "cost_git_fallback_repo")
+        make_repo(repo)
+        with mock.patch.dict(os.environ, {"GIT_DIR": os.path.join(repo, ".git")}):
+            sweeps, ps, git = self.starts_for(repo)
+        self.assertEqual(len(sweeps), 1, "the hook started %d sweep subprocesses with GIT_DIR set" % len(sweeps))
+        self.assertEqual(len(ps), 0, "the hook started %d ps reads with no scratchpad" % len(ps))
+        self.assertEqual(len(git), self.GIT_FALLBACK_GIT_READS,
+                         "the hook started %d git reads with GIT_DIR set, expected the %d of the git fallback"
+                         % (len(git), self.GIT_FALLBACK_GIT_READS))
+        root = sweeps[0][sweeps[0].index(self.mod.SWEEP_PATH) + 1]
+        self.assertEqual(os.path.normcase(os.path.realpath(root)), os.path.normcase(os.path.realpath(repo)),
+                         "the git fallback named %r as the primary checkout, expected %r" % (root, repo))
 
 
 from sweep import FETCH_THROTTLE_SECONDS  # noqa: E402  the window, read from its one home
@@ -1574,6 +1602,29 @@ class HookRunIsCapped(unittest.TestCase):
                      env_extra={"JANITOR_SWEEP_PATH": patient, "JANITOR_SWEEP_TIMEOUT": "60",
                                 "FAKE_SWEEP_PID": pid_path}, timeout=2, start_after=beat)
         self.assertIn("hang guard", str(caught.exception))
+
+
+class SecretFileNameTests(unittest.TestCase):
+    """guard_env.names_secret_file, read on a basename. janitor/sweep.py keeps a dirty tree that holds one."""
+
+    def test_secret_names_are_true(self):
+        # id_rsa.pub is pinned True: the id_rsa* glob takes the public half too, and a keep costs only a tree.
+        for name in (".env", ".env.local", "id_rsa", "id_rsa.pub", "server.pem", "credentials.json"):
+            with self.subTest(name=name):
+                self.assertTrue(names_secret_file(name), "%s is a secret file name, not read as one" % name)
+
+    def test_dirty_tree_archive_wider_names_are_true(self):
+        # The credential stores, keys, cloud keys and infra state that janitor/sweep.py keeps a dirty tree for.
+        for name in (".netrc", ".pypirc", ".git-credentials", "cert.p12", "cert.pfx", "trust.jks",
+                     "release.keystore", "server.key", "kubeconfig", "service-account.json",
+                     "gcp-service-account-prod.json", "id_ed25519", "id_ecdsa", "id_dsa", "terraform.tfstate"):
+            with self.subTest(name=name):
+                self.assertTrue(names_secret_file(name), "%s is a secret file name, not read as one" % name)
+
+    def test_other_names_are_false(self):
+        for name in (".env.example", "README.md", "pem.txt"):
+            with self.subTest(name=name):
+                self.assertFalse(names_secret_file(name), "%s is read as a secret file name" % name)
 
 
 if __name__ == "__main__":

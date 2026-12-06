@@ -11,15 +11,20 @@ bin/cheap-lints runs the repo's merge.readyChecks (.github/stamp.json) through m
   hooks/ beside it, and a run with no claude-settings checkout to find.
 - The records step (`Rules and records move together`) gets the PR body only from PR_BODY. With no PR_BODY it is
   reported as not run, and it does not count against the exit. With PR_BODY set, its verdict counts, and an empty
-  body is still a body.
+  body is still a body. With no PR_BODY, the `Rules checked:` lines that the changed records owe print under the not-run
+  line, one per record. They change neither the verdict nor the exit.
 - A check that FAILs on the checkout names its base read in its row: `passes on <sha9>: this change broke it`,
   `also fails on <sha9>`, or `base not read: <reason>`. The row stays `fail` and the run exits 1. A passing check reads no base.
   Class BaseRun holds these cases; its base is the merge base of HEAD and origin/main in the case's own repo, the commit the change started from.
+- `--diff <base>` runs only the rows of merge.readyDiffChecks, through the same path as the plain form. With no such key it is
+  unknown; with no base it is a usage error. Class DiffFlag holds these cases.
+- A row CI's scope job skips (`skip NAME`) counts as a pass, as the ready pass counts it: a run whose rows pass or skip exits 0.
+  Beside a fail it exits 1, and beside an unknown it exits 2. Class TimePinnedReady holds these cases, on a docs-only lane.
 
 Each case builds a fixture repo in its own folder of the run folder. The repo has a two-job workflow of one-line
 Python steps and a stamp.json that names the case's checks. The CheapLints cases never read the real checks.yml;
-CodeCheckReady reads its Code check step and the repo's real readyChecks list, and nothing else of checks.yml. The checks job's
-records step is a stub: it exits 0 only when PR_BODY is non-empty, so the cases drive the no-body and body paths
+CodeCheckReady and TimePinnedReady read their steps of checks.yml and the repo's real readyChecks list, and nothing else of
+checks.yml. The checks job's records step is a stub: it exits 0 only when PR_BODY is non-empty, so the cases drive the no-body and body paths
 without the real action.
 """
 import json
@@ -39,8 +44,11 @@ import workflow_steps as ws  # noqa: E402  the one home of the step parser, read
 RUN_FOLDER = _test_temp.run_folder()
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 CHEAP = os.path.join(ROOT, "bin", "cheap-lints")
+PROBES = os.path.join(ROOT, "lint", "compliance_probes.py")  # the probe whose lines mode owes the `Rules checked:` lines
 sys.path.insert(0, os.path.join(ROOT, "merge"))
+sys.path.insert(0, os.path.join(ROOT, "hooks"))
 import merge  # noqa: E402  the one home of READY_PASS_FMT and of the pattern that reads its line
+from git_bash import to_python_literal_path  # noqa: E402  the one home of the python literal path (hooks/git_bash.py)
 
 WORKFLOW = """\
 name: cheap-lints fixture
@@ -85,6 +93,16 @@ jobs:
 # ` (base not read: `) or at the line's end, so `other:Other pass` reads whole and `fail NAME (passes on X: ...)` reads NAME.
 VERDICT = re.compile(r"^(pass|fail|unknown) (.+?)(?= \((?:passes on |also fails on |base not read: )|: |$)")
 RECORDS_STEP = "Rules and records move together"  # the records step the ready checks name; the checks job's stub takes this name
+# The owed cases' records: two records, each cited by one sentence of CLAUDE.md in a code span. A change that rewrites a record
+# and leaves its sentence owes that record's line. A change that rewrites both together owes nothing.
+OWED_SLUGS = ("owed-round-rules", "owed-merge-rules")
+OWED_RECORD = "The record as origin/main holds it.\n"
+OWED_RECORD_CHANGED = "The record as the change rewrites it.\n"
+OWED_CITES = ("- Review rounds: a change gets at most three review rounds. Decision `owed-round-rules` holds the round rules.",
+              "- Merge rules: a PR merges alone. Decision `owed-merge-rules` holds the merge rules.")
+OWED_CITES_CHANGED = ("- Review rounds: a change gets at most three review rounds. Decision `owed-round-rules` keeps the round rules.",
+                      "- Merge rules: a PR merges alone. Decision `owed-merge-rules` keeps the merge rules.")
+OWED_LINES = ["Rules checked: %s \u2014 no change" % slug for slug in OWED_SLUGS]  # the lines both owed records demand
 
 
 def verdicts(lines):
@@ -92,9 +110,16 @@ def verdicts(lines):
     return [(m.group(1), m.group(2)) for m in (VERDICT.match(line) for line in lines) if m]
 
 
-def config_text(checks):
-    """The text of a .github/stamp.json whose merge.readyChecks is `checks`."""
-    return json.dumps({"merge": {"readyChecks": checks}}) + "\n"
+NO_KEY = object()  # config_text's `diff` default: the stamp has no merge.readyDiffChecks key
+
+
+def config_text(checks, diff=NO_KEY):
+    """The text of a .github/stamp.json whose merge.readyChecks is `checks`. `diff`, when given, is merge.readyDiffChecks as it
+    is: a list, or a raw value a case makes malformed. Left out, the key is absent."""
+    merge = {"readyChecks": checks}
+    if diff is not NO_KEY:
+        merge["readyDiffChecks"] = diff
+    return json.dumps({"merge": merge}) + "\n"
 
 
 def git_env(case):
@@ -103,7 +128,8 @@ def git_env(case):
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("GITHUB_", "CI_JOB_")) and k not in ("PR_BODY", "VERDICT_LOG")}
     env.update(TMPDIR=case, XDG_CACHE_HOME=case, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull,
-               CLAUDE_CONFIG_DIR=os.path.join(case, "config"))  # an empty config dir: no global rules file points at a checkout
+               CLAUDE_CONFIG_DIR=os.path.join(case, "config"),  # an empty config dir: no global rules file points at a checkout
+               PYTHONIOENCODING="utf-8")  # run_repo reads UTF-8; a Windows pipe is cp1252, where an em dash is byte 0x97
     return _test_git.apply(env)
 
 
@@ -211,6 +237,37 @@ class CheapLints(unittest.TestCase):
         self.assertTrue(any(RECORDS_STEP in line and "not run" in line and "PR body" in line for line in lines),
                         "no line says the records step was not run for want of a PR body: %r" % lines)
 
+    def test_records_step_without_a_pr_body_prints_each_owed_rules_checked_line(self):
+        case = new_case()
+        repo = owed_repo(case, head_files=owed_files(OWED_RECORD_CHANGED, OWED_CITES))  # both records change, their sentences do not
+        _, premise = owed_lines_run(repo, case)
+        self.assertEqual(sorted(ascii_text(premise)), sorted(ascii_text(OWED_LINES)),
+                         "premise: the lines mode does not owe both lines for this fixture: %a" % premise)
+        rc, lines = run_repo(repo, case, CHEAP)
+        not_run = [i for i, line in enumerate(lines) if RECORDS_STEP in line and "not run" in line]
+        self.assertTrue(not_run, "no not-run line for the records step with no PR body: %a" % lines)
+        missing = [line for line in OWED_LINES if line not in lines]
+        self.assertEqual(ascii_text(missing), [], "no owed line with no PR body: %a, in %a" % (missing, lines))
+        self.assertTrue(all(i > not_run[0] for i, line in enumerate(lines) if line in OWED_LINES),
+                        "an owed line is not under the not-run line: %a" % lines)
+        self.assertEqual(rc, 0, "exit %d with owed lines and no PR body: an owed line must not change the exit" % rc)
+        self.assertEqual([v for v in verdicts(lines) if v[0] == "fail"], [], "a fail line with owed lines and no PR body: %a" % lines)
+
+    def test_no_owed_record_prints_no_rules_checked_line(self):  # control: the same fixture with nothing owed prints no such line
+        moved = owed_files(OWED_RECORD_CHANGED, OWED_CITES_CHANGED)
+        for label, head_files in (("no record changed", ()), ("each record changed with its citing sentence", moved)):
+            with self.subTest(case=label):
+                case = new_case()
+                repo = owed_repo(case, head_files=head_files)
+                _, premise = owed_lines_run(repo, case)
+                self.assertEqual(ascii_text(premise), [], "premise: the lines mode owes lines when %s: %a" % (label, premise))
+                rc, lines = run_repo(repo, case, CHEAP)
+                self.assertEqual(rc, 0, "exit %d when %s, want 0: nothing is owed" % (rc, label))
+                self.assertEqual(ascii_text([line for line in lines if line.startswith("Rules checked:")]), [],
+                                 "a Rules checked line when %s: %a" % (label, lines))
+                self.assertTrue(any(RECORDS_STEP in line and "not run" in line for line in lines),
+                                "no not-run line when %s: %a" % (label, lines))
+
     def test_records_step_with_a_pr_body_runs_and_its_verdict_counts(self):
         with self.subTest(body="a non-empty body"):
             rc, lines = run_in(new_case(), config_text([RECORDS_STEP]), CHEAP, body="Rules checked: a-record - no change\n")
@@ -247,6 +304,111 @@ class CheapLints(unittest.TestCase):
         self.assertFalse(any("Traceback" in line for line in lines), "a run with no checkout prints a traceback: %r" % lines)
 
 
+DIFF_READY = ["Pass one", "Pass two", "Fail one", "other:Other pass"]  # merge.readyChecks of the diff cases; Fail one is the row --diff must skip
+DIFF_ROWS = ["Pass two", "other:Other pass"]  # merge.readyDiffChecks of the same cases: passing rows, a subset of DIFF_READY
+
+
+class DiffFlag(unittest.TestCase):
+    """`bin/cheap-lints --diff <base>` runs only merge.readyDiffChecks, through the same pre_ready_rows path as the plain form.
+    The cases check which rows a diff run executes, its exit code and its unknown lines: a run of zero rows is unknown, a name
+    outside readyChecks is refused, and a named row that fails exits 1. The plain-form control runs every readyChecks row. A plain
+    run whose only row is scoped out is unknown too."""
+
+    @staticmethod
+    def rows_ran(lines):
+        """-> the verdicts of named checks. The run's own `unknown cheap-lints:` line is no check, so it is left out."""
+        return [v for v in verdicts(lines) if v[1] != "cheap-lints"]
+
+    def test_diff_runs_exactly_the_named_rows(self):
+        case = new_case()
+        repo = make_fixture(case, config_text(DIFF_READY, diff=DIFF_ROWS))
+        _, plain_lines = run_repo(repo, case, CHEAP)
+        self.assertIn(("fail", "Fail one"), verdicts(plain_lines),
+                      "premise: the plain form does not run Fail one, so a pass under --diff proves nothing: %r" % plain_lines)
+        rc, lines = run_repo(repo, case, CHEAP, args=["--diff", "main"])
+        self.assertEqual(sorted(verdicts(lines)), sorted(("pass", name) for name in DIFF_ROWS),
+                         "--diff main did not run exactly the readyDiffChecks rows: %r" % lines)
+        self.assertEqual(rc, 0, "exit %d for --diff main with only passing rows, want 0: a row outside readyDiffChecks ran" % rc)
+        self.assertIn("cheap-lints --diff: 2 of 2 checks pass against origin/main", lines, "no --diff summary line: %r" % lines)
+
+    def test_diff_with_no_readyDiffChecks_is_unknown_and_exits_two(self):
+        with self.subTest(case="no readyDiffChecks key"):
+            rc, lines = run_cheap(config_text(DIFF_READY), args=["--diff", "main"])
+            self.assertEqual(rc, 2, "exit %d for --diff with no readyDiffChecks key, want 2: a run with no list proves nothing" % rc)
+            self.assertTrue(any(line.startswith("unknown cheap-lints: no merge.readyDiffChecks declared") for line in lines),
+                            "no `unknown cheap-lints: no merge.readyDiffChecks declared` line: %r" % lines)
+            self.assertEqual(self.rows_ran(lines), [], "--diff with no key ran rows: %r" % lines)
+        with self.subTest(case="an empty readyDiffChecks"):
+            rc, lines = run_cheap(config_text(DIFF_READY, diff=[]), args=["--diff", "main"])
+            self.assertEqual(rc, 2, "exit %d for --diff with an empty readyDiffChecks, want 2: a run with no list proves nothing" % rc)
+            self.assertTrue(any(line.startswith("unknown cheap-lints:") and "readyDiffChecks" in line for line in lines),
+                            "no `unknown cheap-lints:` line naming readyDiffChecks: %r" % lines)
+            self.assertEqual(self.rows_ran(lines), [], "--diff with an empty list ran rows: %r" % lines)
+
+    def test_diff_without_a_base_is_a_usage_error(self):
+        rc, lines = run_cheap(config_text(["Pass one", "Pass two"], diff=["Pass two"]), args=["--diff"])
+        self.assertEqual(rc, 2, "exit %d for --diff with no base, want 2: a bad call is unknown, never 0 or 1" % rc)
+        self.assertTrue(any(line.startswith("unknown cheap-lints: usage:") and "--diff <base>" in line for line in lines),
+                        "no usage line naming `--diff <base>`: %r" % lines)
+        self.assertEqual(self.rows_ran(lines), [], "--diff with no base ran rows: %r" % lines)
+
+    def test_malformed_readyDiffChecks_is_refused_by_the_shape_check(self):
+        for label, diff in (("a string, not a list", "Pass two"), ("a list holding a number", [1]), ("a list holding a blank name", [" "])):
+            with self.subTest(case=label):
+                rc, lines = run_cheap(config_text(DIFF_READY, diff=diff), args=["--diff", "main"])
+                self.assertEqual(rc, 2, "exit %d for a readyDiffChecks that is %s, want 2: the shape check refuses it, which is unknown" % (rc, label))
+                self.assertTrue(any(line.startswith("unknown cheap-lints:") and "merge.readyDiffChecks is not valid" in line for line in lines),
+                                "no `unknown cheap-lints:` line with the shape check's refusal for %s: %r" % (label, lines))
+                self.assertEqual(self.rows_ran(lines), [], "%s ran rows: %r" % (label, lines))
+                self.assertFalse(any("Traceback" in line for line in lines), "%s prints a traceback: %r" % (label, lines))
+
+    def test_diff_that_runs_zero_rows_is_unknown_and_never_passes(self):
+        """readyChecks lists the records step alone, and readyDiffChecks names only that row. PR_BODY is unset, so the records step
+        is scoped out and no row is left: the run is unknown, never a pass. The membership check passes first, because the row is
+        listed, so the empty-row refusal is what stops the run."""
+        rc, lines = run_cheap(config_text([RECORDS_STEP], diff=[RECORDS_STEP]), args=["--diff", "main"])
+        self.assertTrue(any(RECORDS_STEP in line and "not run" in line and "PR body" in line for line in lines),
+                        "premise: no `not run` line for the records step, so the scoped-out path did not run: %r" % lines)
+        self.assertFalse(any("merge.readyDiffChecks is not valid" in line for line in lines),
+                         "the shape check refused readyDiffChecks, so the empty-row refusal never ran: %r" % lines)
+        self.assertEqual(rc, 2, "exit %d for --diff with every named row scoped out, want 2: zero rows read as a pass" % rc)
+        self.assertTrue(any(line.startswith("unknown cheap-lints: no row left to run") for line in lines),
+                        "no `unknown cheap-lints: no row left to run` line: %r" % lines)
+        self.assertEqual(self.rows_ran(lines), [], "--diff with every named row scoped out ran rows: %r" % lines)
+        self.assertFalse(any(" 0 of 0 checks pass" in line for line in lines), "--diff with zero rows printed a pass summary: %r" % lines)
+
+    def test_diff_refuses_a_readyDiffChecks_name_that_readyChecks_does_not_list(self):
+        """Pass two is a step of the workflow but no readyChecks row, so --diff refuses the list and runs no row."""
+        rc, lines = run_cheap(config_text(["Pass one", "Fail one", "other:Other pass"], diff=["Pass two"]), args=["--diff", "main"])
+        self.assertEqual(rc, 2, "exit %d for a readyDiffChecks name that readyChecks does not list, want 2: the shape check refuses it, which is unknown" % rc)
+        self.assertTrue(any(line.startswith("unknown cheap-lints:") and "readyDiffChecks" in line for line in lines),
+                        "no `unknown cheap-lints:` line naming readyDiffChecks: %r" % lines)
+        self.assertEqual(self.rows_ran(lines), [], "--diff ran a row that readyChecks does not list: %r" % lines)
+
+    def test_diff_exits_one_when_a_named_row_fails(self):
+        rc, lines = run_cheap(config_text(DIFF_READY, diff=["Fail one"]), args=["--diff", "main"])
+        self.assertIn(("fail", "Fail one"), verdicts(lines), "--diff did not run the named failing row as a fail: %r" % lines)
+        self.assertEqual(rc, 1, "exit %d for --diff with a named row that fails, want 1" % rc)
+
+    def test_plain_form_still_runs_every_readyChecks_row(self):  # control: the plain form ignores readyDiffChecks
+        rc, lines = run_cheap(config_text(DIFF_READY, diff=DIFF_ROWS))
+        self.assertEqual(sorted(verdicts(lines)), sorted([("pass", "Pass one"), ("pass", "Pass two"), ("fail", "Fail one"), ("pass", "other:Other pass")]),
+                         "the plain form did not run every readyChecks row: %r" % lines)
+        self.assertEqual(rc, 1, "exit %d for the plain form with Fail one, want 1" % rc)
+
+    def test_plain_form_whose_only_row_is_scoped_out_is_unknown_and_never_passes(self):
+        """The green control is test_records_step_with_a_pr_body_runs_and_its_verdict_counts: the same one-row list with a body passes.
+        With no PR body the records step is scoped out, no row is left, and the plain form is unknown too."""
+        rc, lines = run_cheap(config_text([RECORDS_STEP]))
+        self.assertTrue(any(RECORDS_STEP in line and "not run" in line and "PR body" in line for line in lines),
+                        "premise: no `not run` line for the records step, so the scoped-out path did not run: %r" % lines)
+        self.assertEqual(rc, 2, "exit %d for the plain form whose only row is scoped out, want 2: zero rows read as a pass" % rc)
+        self.assertTrue(any(line.startswith("unknown cheap-lints: no row left to run") for line in lines),
+                        "no `unknown cheap-lints: no row left to run` line: %r" % lines)
+        self.assertEqual(self.rows_ran(lines), [], "the plain form whose only row is scoped out ran rows: %r" % lines)
+        self.assertFalse(any(" 0 of 0 checks pass" in line for line in lines), "the plain form with zero rows printed a pass summary: %r" % lines)
+
+
 def fixture_git(repo, case, *args):
     """A git command in the fixture repo `repo` -> its stdout, stripped. The identity is on the command: a fixture reads no global config."""
     done = subprocess.run(["git", "-c", "user.name=cheap", "-c", "user.email=cheap@example.invalid", *args], cwd=repo, env=git_env(case),
@@ -256,19 +418,23 @@ def fixture_git(repo, case, *args):
 
 
 def write_files(repo, names):
-    """Write each of `names` in the fixture repo `repo`, its text its own name."""
-    for name in names:
-        with open(os.path.join(repo, name), "w", encoding="utf-8") as f:
-            f.write(name + "\n")
+    """Write each of `names` in the fixture repo `repo`. An entry is a name, whose text is its own name, or a (name, text) pair.
+    A name with folders in it gets them."""
+    for entry in names:
+        name, text = entry if isinstance(entry, tuple) else (entry, entry + "\n")
+        path = os.path.join(repo, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
 
 
-def make_change(case, checks, breaking=True, origin=True, base_files=(), tip=None):
+def make_change(case, checks, breaking=True, origin=True, base_files=(), tip=None, head_files=()):
     """A repo at <case>/repo: a base commit holding PROBE_WORKFLOW, the stamp for `checks` and `base_files`, then a head commit on it. The head
-    adds BROKEN when `breaking`, else note.txt, so its tree differs from the base's. With `origin`, origin/main names the base commit: a ref of
-    this repo, with no remote. `tip` = (remove, add) makes origin/main name a commit T cut from the base instead: T removes and adds those
-    files, so the checkout is behind the tip and the merge base of HEAD and origin/main is the base commit.
+    writes `head_files` (as base_files does) and adds BROKEN when `breaking`, else note.txt, so its tree differs from the base's. With `origin`,
+    origin/main names the base commit: a ref of this repo, with no remote. `tip` = (remove, add) makes origin/main name a commit T cut from the
+    base instead: T removes and adds those files, so the checkout is behind the tip and the merge base of HEAD and origin/main is the base commit.
     -> (repo, the base commit's full sha, recorded as the commit is made)."""
-    repo = make_fixture(case, config_text(checks), workflow=PROBE_WORKFLOW.replace("__PROBE__", os.path.join(case, "probe.log")))
+    repo = make_fixture(case, config_text(checks), workflow=PROBE_WORKFLOW.replace("__PROBE__", to_python_literal_path(os.path.join(case, "probe.log"))))
     write_files(repo, base_files)
     fixture_git(repo, case, "add", "-A")
     fixture_git(repo, case, "commit", "-q", "-m", "base")
@@ -284,6 +450,7 @@ def make_change(case, checks, breaking=True, origin=True, base_files=(), tip=Non
         fixture_git(repo, case, "commit", "-q", "-m", "tip")
         target = fixture_git(repo, case, "rev-parse", "HEAD")
         fixture_git(repo, case, "switch", "-q", "-")
+    write_files(repo, head_files)
     with open(os.path.join(repo, "BROKEN" if breaking else "note.txt"), "w", encoding="utf-8") as f:
         f.write("this change\n")
     fixture_git(repo, case, "add", "-A")
@@ -291,6 +458,30 @@ def make_change(case, checks, breaking=True, origin=True, base_files=(), tip=Non
     if origin:
         fixture_git(repo, case, "update-ref", "refs/remotes/origin/main", target)
     return repo, base
+
+
+def owed_files(record_text, cites):
+    """The texted files of an owed fixture: each record of OWED_SLUGS holds `record_text`, and CLAUDE.md holds the `cites` lines."""
+    return [("docs/decisions/%s.md" % slug, record_text) for slug in OWED_SLUGS] + [("CLAUDE.md", "\n\n".join(cites) + "\n")]
+
+
+def owed_repo(case, head_files=()):
+    """The repo at <case>/repo of an owed case: origin/main holds the base texts of owed_files, and the head commit on it writes `head_files`.
+    -> the repo's path."""
+    return make_change(case, ["Pass one", RECORDS_STEP], breaking=False, base_files=owed_files(OWED_RECORD, OWED_CITES), head_files=head_files)[0]
+
+
+def owed_lines_run(repo, case):
+    """-> (exit code, output lines) of `compliance_probes.py lines <repo> --base origin/main`: the probe that owes the lines, run on the fixture."""
+    done = subprocess.run([sys.executable, PROBES, "lines", repo, "--base", "origin/main"], env=git_env(case), stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, encoding="utf-8", timeout=120)
+    return done.returncode, done.stdout.splitlines()
+
+
+def ascii_text(lines):
+    """The lines with each non-ASCII character escaped. A failure message built from them is ASCII on any console, and a red run's
+    output decodes whatever the console's encoding is."""
+    return [line.encode("ascii", "backslashreplace").decode("ascii") for line in lines]
 
 
 def cheap_in(repo, case, args=()):
@@ -542,18 +733,23 @@ sys.exit(1 if found else 0)
 """
 
 
-def checks_step(name):
-    """The raw text of the one step named `name` in checks.yml's job checks, read at test time. A missing or doubled step is a scope failure."""
+def checks_step(name, job="checks"):
+    """The raw text of the one step named `name` in checks.yml's job `job`, read at test time. A missing or doubled step is a scope failure."""
     with open(REAL_CHECKS, encoding="utf-8") as f:
-        steps = [st for st in ws.step_blocks(ws.job_block(f.read(), "checks")) if ws.step_key(st, "name") == name]
+        steps = [st for st in ws.step_blocks(ws.job_block(f.read(), job)) if ws.step_key(st, "name") == name]
     if len(steps) != 1:
-        raise AssertionError("scope: checks.yml job checks holds %d steps named %r, not one" % (len(steps), name))
+        raise AssertionError("scope: checks.yml job %s holds %d steps named %r, not one" % (job, len(steps), name))
     return steps[0]
+
+
+def fixture_step(name):
+    """The raw text of the step named `name` in WORKFLOW's job checks: one of the fixture's own steps, stub or fixed."""
+    return next(st for st in ws.step_blocks(ws.job_block(WORKFLOW, "checks")) if ws.step_key(st, "name") == name)
 
 
 def records_stub():
     """The records step's raw text, from WORKFLOW: the one fixture's stub, which passes only when PR_BODY is set."""
-    return next(st for st in ws.step_blocks(ws.job_block(WORKFLOW, "checks")) if ws.step_key(st, "name") == RECORDS_STEP)
+    return fixture_step(RECORDS_STEP)
 
 
 def real_ready_checks():
@@ -618,10 +814,11 @@ FETCH_FAILS = 'echo "Could not fetch index" >&2\nexit 1'
 RUFF_RUNS = 'exec "%(ruff)s" "$@"'
 
 
-def ready_run(case, repo, tools, pipx=None):
+def ready_run(case, repo, tools, pipx=None, keep_path=False):
     """Runs bin/cheap-lints main in the fixture repo. With `tools`, the stand-in ruff comes first on PATH and CODE_CHECK_TOOLS=path, the
     switch code_check.py reads for tools already on PATH; without, PATH has no pipx. `pipx` (a sh body; %(ruff)s is the stand-in ruff's
-    path) is a pipx stand-in on PATH instead, which logs each call to case/pipx-calls.txt. -> (exit code, output lines)."""
+    path) is a pipx stand-in on PATH instead, which logs each call to case/pipx-calls.txt. `keep_path` leaves PATH as this machine has it,
+    for a case whose checks need no pipx and no stand-in tool: no_pipx_dir reads POSIX folders. -> (exit code, output lines)."""
     env = git_env(case)
     env.pop("CODE_CHECK_TOOLS", None)
     env["PR_BODY"] = "a pull request body"  # the records stub runs only with a body; cheap-lints drops it without one
@@ -640,7 +837,7 @@ def ready_run(case, repo, tools, pipx=None):
         write_file(shim, "pipx", '#!/bin/sh\necho "$*" >> "%s"\n%s\n' % (calls, pipx % {"ruff": os.path.join(bin_dir, "ruff")}))
         os.chmod(os.path.join(shim, "pipx"), 0o755)
         env["PATH"] = os.pathsep.join([shim, env.get("PATH", "")])
-    else:
+    elif not keep_path:
         env["PATH"] = no_pipx_dir(case)
     done = subprocess.run([sys.executable, CHEAP, "main"], cwd=repo, env=env, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True, encoding="utf-8", timeout=300)
@@ -723,6 +920,100 @@ class CodeCheckReady(unittest.TestCase):
         self.assertIn("ruff==", pipx_calls(calls), "pipx was never asked for ruff, so the control proves nothing: %r" % lines)
         self.assertIn(("pass", CODE_CHECK), verdicts(lines), "a clean ruff through pipx did not pass the ready run: %r" % lines)
         self.assertEqual(rc, 0, "a ready run whose checks all pass did not exit 0: %r" % lines)
+
+
+# The ready entry of CI's step Time-pinned new-finding check (checks.yml job checks-3). The entry names its job; the bare name is the step's.
+TIME_PINNED = "checks-3:Time-pinned new-finding check"
+TIME_PINNED_STEP = "Time-pinned new-finding check"
+# What that step runs and what its scope reads: the finder; the added-line reader it imports, with that reader's layout and move imports;
+# the hooks folder its imports read; and ci-scope.sh with the lists it reads. A missing list stops the script under CI's `bash -eo pipefail`
+# with no message, so ci-job reads no flag and every scope-gated step runs: the docs-only case would then pass for the wrong reason.
+TIME_PINNED_FILES = ("lint/find_time_pinned.py", "lint/check_comment_narration.py", "lint/layout.py", "lint/layout.json", "lint/diff_moves.py",
+                     "hooks/_nowindow.py", ".github/scripts/ci-scope.sh", ".github/guard-inputs.txt", "hooks/guard-set.txt", "landed-dirs.txt")
+TIME_PINNED_FIXED = "hooks/compile_queue.py"  # the file that CI's run failed on for fixed numbers in the incident
+TIME_PINNED_LINE = "timeout = 30\n"  # a number bound to a name with a time word: a fixed number (find_time_pinned.py, Fixed numbers)
+
+
+def time_pinned_case(case, lane_files, fixture_steps=(), extra_checks=()):
+    """A fixture repo for the checks-3 ready row. origin/main holds the records stub in job checks, the real Time-pinned new-finding check in
+    job checks-3 (checks.yml), and what that step and its scope read. The lane adds `lane_files` (path -> text). The stamp lists the real
+    readyChecks entries that this fixture's steps name, in the repo's own order, then `extra_checks`. `fixture_steps` are names of WORKFLOW's
+    steps, added to job checks after the records stub. -> the repo path."""
+    workflow = ("name: time-pinned fixture\non: pull_request\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n"
+                + records_stub() + "".join(fixture_step(name) for name in fixture_steps)
+                + "  checks-3:\n    runs-on: ubuntu-latest\n    steps:\n" + checks_step(TIME_PINNED_STEP, job="checks-3"))
+    ready_json = config_text([name for name in real_ready_checks() if name in (RECORDS_STEP, TIME_PINNED)] + list(extra_checks))
+    repo = make_fixture(case, ready_json, workflow=workflow)
+    for rel in TIME_PINNED_FILES:
+        dst = os.path.join(repo, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(os.path.join(ROOT, rel), dst)
+    git_run(case, repo, "add", "-A")
+    git_run(case, repo, "commit", "-qm", "base")
+    git_run(case, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git_run(case, repo, "checkout", "-qb", "lane")
+    for rel, text in lane_files.items():
+        os.makedirs(os.path.join(repo, os.path.dirname(rel)), exist_ok=True)
+        write_file(repo, rel, text)
+    git_run(case, repo, "add", "-A")
+    git_run(case, repo, "commit", "-qm", "lane")
+    return repo
+
+
+class TimePinnedReady(unittest.TestCase):
+    """The ready run runs CI's Time-pinned new-finding check (job checks-3) on the lane's diff, so a fixed number on a line the lane adds
+    fails the ready pass before the ready mark. Incident: a lane passed its local ready pass and was marked ready; CI run 47089744295 then
+    failed this step on five fixed numbers in hooks/compile_queue.py (lines 100, 101, 102, 153 and 440). This case guards that mistake.
+    It is not a decision of record. Each case asserts its row by name and its verdict: a case with no row printed is no pass."""
+
+    def run_on(self, lane_files, **options):
+        case = new_case()
+        return ready_run(case, time_pinned_case(case, lane_files, **options), False, keep_path=True)
+
+    def test_a_fixed_number_on_an_added_line_fails_the_ready_run(self):  # the incident's case: the pass must fail before the ready mark
+        rc, lines = self.run_on({TIME_PINNED_FIXED: TIME_PINNED_LINE})
+        self.assertIn(("fail", TIME_PINNED), verdicts(lines),
+                      "the ready run printed no `fail %s` row for a fixed number on an added line: %r" % (TIME_PINNED, lines))
+        self.assertEqual(rc, 1, "a ready run with a failing check did not exit 1: %r" % lines)
+        log = re.search(r"log=(\S+)", "\n".join(lines))  # the ready run names the ci-job log it wrote; the finder's own lines sit there
+        self.assertTrue(log, "the ready run names no ci-job log, so the finding is not readable: %r" % lines)
+        with open(log.group(1), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn(TIME_PINNED_FIXED, text, "the ci-job log does not name the file with the fixed number: %r" % lines)
+
+    def test_a_time_pinned_ok_line_passes_the_ready_run(self):  # control: the same number with its keep marker passes the row
+        rc, lines = self.run_on({TIME_PINNED_FIXED: TIME_PINNED_LINE.rstrip("\n") + "  # time-pinned-ok: only changes what a person reads\n"})
+        self.assertIn(("pass", TIME_PINNED), verdicts(lines),
+                      "the ready run printed no `pass %s` row for a marked fixed number: %r" % (TIME_PINNED, lines))
+        self.assertEqual(rc, 0, "a ready run whose checks all pass did not exit 0: %r" % lines)
+
+    def test_a_docs_only_lane_gets_the_scope_skip_on_the_time_pinned_row(self):  # CI's scope job skips the step for a .md-only diff
+        rc, lines = self.run_on({"docs/timing.md": "a note\n"})
+        skips = [line for line in lines if line.startswith("skip %s:" % TIME_PINNED)]
+        self.assertTrue(skips, "the ready run printed no `skip %s` row for a docs-only lane: %r" % (TIME_PINNED, lines))
+        self.assertIn("CI's scope job skips it for this diff", skips[0], "the skip row names another reason: %r" % skips[0])
+        self.assertNotIn(("fail", TIME_PINNED), verdicts(lines), "the step failed on a docs-only lane: %r" % lines)
+        self.assertIn(("pass", RECORDS_STEP), verdicts(lines), "premise: the records row did not pass beside the skip: %r" % lines)
+        self.assertEqual(rc, 0, "exit %d for a docs-only lane whose rows pass or skip, want 0: a CI-scope skip counts as a pass, as the ready "
+                                "pass counts it (decision lanes-run-no-full-ci-job)" % rc)
+
+    def test_a_failing_check_beside_a_scope_skip_exits_one(self):  # control: a skip never hides a fail. It passes on the old code too
+        rc, lines = self.run_on({"docs/timing.md": "a note\n"}, fixture_steps=("Fail one",), extra_checks=("Fail one",))
+        self.assertTrue(any(line.startswith("skip %s:" % TIME_PINNED) for line in lines), "premise: no skip row for the docs-only lane: %r" % lines)
+        self.assertIn(("pass", RECORDS_STEP), verdicts(lines), "premise: the records row did not pass beside the skip: %r" % lines)
+        self.assertIn(("fail", "Fail one"), verdicts(lines), "no `fail Fail one` row beside the scope skip: %r" % lines)
+        self.assertEqual(rc, 1, "exit %d for a failing row beside a scope skip, want 1: the skip must not hide the fail" % rc)
+
+    def test_an_unknown_check_beside_a_scope_skip_exits_two(self):  # control: unknown stays 2 beside a skip. It passes on the old code too
+        rc, lines = self.run_on({"docs/timing.md": "a note\n"}, extra_checks=("checks-4:Absent step",))
+        self.assertTrue(any(line.startswith("skip %s:" % TIME_PINNED) for line in lines), "premise: no skip row for the docs-only lane: %r" % lines)
+        self.assertIn(("pass", RECORDS_STEP), verdicts(lines), "premise: the records row did not pass beside the skip: %r" % lines)
+        self.assertIn(("unknown", "checks-4:Absent step"), verdicts(lines), "no `unknown` row for the absent step: %r" % lines)
+        self.assertEqual(rc, 2, "exit %d for an unknown row beside a scope skip, want 2: an unknown is never a pass" % rc)
+
+    def test_the_records_row_of_the_same_fixture_passes(self):  # control: the fixture and the runner read the listed records step
+        rc, lines = self.run_on({TIME_PINNED_FIXED: TIME_PINNED_LINE})
+        self.assertIn(("pass", RECORDS_STEP), verdicts(lines), "the records row did not pass in the time-pinned fixture: %r" % lines)
 
 
 def tearDownModule():

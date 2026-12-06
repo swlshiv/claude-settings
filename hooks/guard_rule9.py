@@ -36,8 +36,10 @@ AGENT_NO_REMOTE_REASON = (
 AGENT_NO_MCP_REASON = (
     "An agent cannot answer a permission prompt, and the permission allow list does not cover this MCP tool, so the "
     "call would wait with no one to answer it. An agent may call only the MCP tools on that allow list. Do the work "
-    "with the shell and file tools, and put what you needed in your report so the session that spawned you can act "
-    "on it. (decision agent-no-remote-tools, an agent calls no session or MCP tool the allow list leaves out)"
+    "with the shell and file tools, and put what you needed in your report. The session that spawned you then reads "
+    "the source the refused call would have read, with its own tools, writes what you need to a file, and passes that "
+    "file's path in the brief of the next agent it sends. "
+    "(decision agent-no-remote-tools, an agent calls no session or MCP tool the allow list leaves out)"
 )
 
 
@@ -59,6 +61,61 @@ def mcp_allow_covers(tool: str, entries) -> bool:
     """True when an allow entry covers the MCP tool: the tool's own name, its server's name, or a glob that ends in `*`."""
     return any(tool == item or tool.startswith(item + "__") or (item.endswith("*") and tool.startswith(item[:-1]))
                for item in entries)
+
+
+# Rule agent-browser-file-open: the one home of the built-in browser's names, in full because settings.json's guard matcher
+# lists each name whole (lint/test_settings_matcher.py). The first three are the desktop app's own, the last three the cloud
+# session's computer link. A browser_batch item names its tool short or in full.
+BROWSER_URL_TOOLS = (
+    "mcp__Claude_Browser__navigate", "mcp__Claude_Browser__preview_start",
+    "mcp__remote-devices__Claude_Browser__navigate", "mcp__remote-devices__Claude_Browser__preview_start",
+)
+BROWSER_BATCH_TOOLS = ("mcp__Claude_Browser__browser_batch", "mcp__remote-devices__Claude_Browser__browser_batch")
+BROWSER_URL_SHORT_NAMES = ("navigate", "preview_start")
+BROWSER_BATCH_ITEM_NAMES = BROWSER_URL_SHORT_NAMES + BROWSER_URL_TOOLS
+BROWSER_FILE_OPEN_REASON = (
+    "The desktop app asks the person before it opens some local files, and that card has no timeout. An agent has "
+    "no one to answer it, so the call would wait for hours. To see a local HTML file, run `shoot --file <path>` "
+    "and read the PNG it writes. A page served on a localhost or https address needs no such card. "
+    "(decision browser-prompts-are-the-apps, the app's file-open card cannot be disabled)"
+)
+
+
+def _is_file_url(url) -> bool:
+    return isinstance(url, str) and url.lstrip().lower().startswith("file:")
+
+
+def _browser_file_url(tool: str, tool_input) -> str:
+    """The `file:` URL (cut to 120 characters for the log) that this browser call opens, else ''. A navigate or
+    preview_start names it in `url`. A browser_batch holds `actions`, each judged by its input `url` when its name
+    is navigate or preview_start."""
+    if not isinstance(tool_input, dict):
+        return ""
+    if tool in BROWSER_URL_TOOLS:
+        url = tool_input.get("url")
+        return url[:120] if _is_file_url(url) else ""
+    if tool in BROWSER_BATCH_TOOLS:
+        actions = tool_input.get("actions")
+        for item in actions if isinstance(actions, list) else []:
+            if not isinstance(item, dict) or item.get("name") not in BROWSER_BATCH_ITEM_NAMES:
+                continue
+            item_input = item.get("input")
+            url = item_input.get("url") if isinstance(item_input, dict) else None
+            if _is_file_url(url):
+                return url[:120]
+    return ""
+
+
+def early_hit(call):
+    """Rule agent-browser-file-open: refuse an agent's call that opens a `file:` URL in the built-in browser. The app's
+    card for it has no timeout and no one answers it for an agent. The main session passes: a person sees its card.
+    guard.py runs this ahead of agent-no-mcp-tools, so an agent's file: open on a cloud-linked name gets this remedy;
+    a `hit` would run after it. An override lifts it."""
+    if not call.payload.get("agent_id"):
+        return
+    file_url = _browser_file_url(call.tool, call.tool_input)
+    if file_url:
+        guard_core.refuse(call.tool, "deny", "agent-browser-file-open", BROWSER_FILE_OPEN_REASON, file_url)
 
 
 LANE_EFFORT_REASON = (

@@ -335,35 +335,29 @@ def session_home_owner_override_lifts_case():
     return ok, why or "refused before the override, lifted under it"
 
 
-def session_home_spawn_cost_case():
-    """The record and the refusal add no git read to the same call made with no session. Each
-    check compares the two, so the other rules' reads cancel out: the record write adds none, a
-    refused primary write adds no more than the same write would, and a non-writing shell call
-    adds none. A stand-in git on PATH logs each spawn."""
-    if os.name == "nt":
-        return SKIP, "skipped: a stand-in git is not reached through CreateProcess"
-    real = shutil.which(VCS)
-    if not real:
-        return False, "no git on PATH"
-    primary = sh_new_primary("cost")
+def sh_spawn_cost(located):
+    """The record and the refusal add no git read to the same call made with no session. Each check compares
+    the two, so the other rules' reads cancel out: the record write adds none, a refused primary write adds no
+    more than the same write would, and a non-writing shell call adds none. Git spawns are counted from a GIT_TRACE
+    file (_rolemark_git_calls), which works on every platform. With `located`, GIT_COMMON_DIR names the primary's
+    own common directory, the value the files give. The guard's common-directory read then has to ask git, so a
+    clone read in the record or refusal path shows as a spawn. Without it the files answer, and the record path
+    must still spawn nothing."""
+    primary = sh_new_primary("cost-located" if located else "cost")
     lane, branch = sh_add_lane(primary, "lane-cost")
-    folder = os.path.join(ROOT, "shome_cost_bin")
-    log = os.path.join(ROOT, "shome_cost_spawns.log")
-    stand_in = os.path.join(folder, VCS)
-    write(stand_in, "#!/bin/sh\nprintf '%%s\\n' \"$*\" >> '%s'\nexec '%s' \"$@\"\n" % (log, real))
-    os.chmod(stand_in, 0o755)
-    path = folder + os.pathsep + os.environ.get("PATH", "")
+    trace = os.path.join(ROOT, "shome_spawns_located.trace" if located else "shome_spawns_plain.trace")
+    location = {"GIT_COMMON_DIR": os.path.join(primary, ".git")} if located else {}
 
     def counted(tool, cwd, session, **tool_input):
         """(decision, reason, git spawns) for one guard call."""
-        if os.path.exists(log):
-            os.remove(log)
+        if os.path.exists(trace):
+            os.remove(trace)
         got, reason = decide({
-            "raw": None, "tool": tool, "cwd": cwd, "session": session, "env_path": path,
+            "raw": None, "tool": tool, "cwd": cwd, "session": session, "env_path": None,
             "config": None, "agent_id": None, "tool_input": tool_input,
+            "env": dict(location, GIT_TRACE=trace),
         })
-        spawns = open(log, encoding="utf-8").read().splitlines() if os.path.exists(log) else []
-        return got, reason, len(spawns)
+        return got, reason, len(_rolemark_git_calls(trace))
 
     session = sh_session()
     src = os.path.join(primary, "src", "app.py")
@@ -375,8 +369,8 @@ def session_home_spawn_cost_case():
         problems.append("the lane write: want allow, got %s (%s)" % (got, reason[:120]))
     if not sh_holds(primary, session, lane):
         problems.append("the lane write wrote no session record naming the lane")
-    if with_record < 1:  # other-checkout reads the worktree list on any write: no spawn means no stand-in
-        problems.append("the stand-in git saw no spawn, so the counts below prove nothing")
+    if with_record < 1:  # other-checkout reads the worktree list on any write: no spawn means the trace is blind
+        problems.append("the GIT_TRACE file saw no git spawn, so the counts below prove nothing")
     if with_record != without:
         problems.append("the record write spent %d git spawn(s), the same call with no session %d"
                         % (with_record, without))
@@ -395,7 +389,19 @@ def session_home_spawn_cost_case():
                         "session %d" % (status_with, status_without))
     if problems:
         return False, "; ".join(problems)
-    return True, "the record write, the refused write and a non-writing shell call add no git spawn"
+    return True, ("the record write, the refused write and a non-writing shell call add no git spawn"
+                  + (", with GIT_COMMON_DIR set" if located else ""))
+
+
+def session_home_spawn_cost_case():
+    """The plain arm: no git location variable, so the files answer the primary's common directory."""
+    return sh_spawn_cost(False)
+
+
+def session_home_spawn_cost_located_case():
+    """The located arm: GIT_COMMON_DIR names the same directory the files give, so the guard's common-directory
+    read must ask git. A clone read in the record or refusal path then shows as a git spawn."""
+    return sh_spawn_cost(True)
 
 
 def session_home_non_isolated_agent_case():
@@ -833,6 +839,9 @@ LOG_CHECKS_EXTRA.append(("session-home: an owner override lifts the refusal, whi
                          "never_lifted", session_home_owner_override_lifts_case))
 LOG_CHECKS_EXTRA.append(("session-home: the record and the refusal add no git spawn to the same call "
                          "with no session", session_home_spawn_cost_case))
+LOG_CHECKS_EXTRA.append(("session-home: the record and the refusal add no git spawn to the same call "
+                         "with no session, with GIT_COMMON_DIR set so a clone read must ask git",
+                         session_home_spawn_cost_located_case))
 
 
 # =========================================================================== scratchpad-owner

@@ -17,6 +17,8 @@ tool lists the tests that do. It fixes none, and it writes nothing. Each finding
 - wait-cap: a fixed time bound on a wait for a condition or a child process, or the poll interval of such
   a capped wait loop (a hang guard).
   Kept apart because it may be fine. The plan decides case by case.
+- fixed-number: a number written in code, outside the tests, that is neither an outsider's limit nor the owner's
+  (decision outsider-fixed-numbers). Only `--check --base REF` reads it. See "Fixed numbers" below.
 
 Scanned: test files only. Python is `test_*.py`, `*_test.py`, `conftest.py` or any `.py` under a
 `tests` or `test` folder. JS and TS (`.js .mjs .cjs .jsx .ts .tsx .mts .cts`) is a `.test.` or
@@ -76,6 +78,18 @@ Python only: an `.elapsed` attribute in an assert is an elapsed-assert, also ins
 (`to_ms(r.elapsed) < 100`, `assertLess(to_ms(r.elapsed), 100)`). An exact `==` or `assertEqual` on it is a value
 check, so it is not listed. JS and Swift list no `.elapsed` read, only a clock call or a name that holds one.
 A file over 8 MiB is not scanned and is listed unread.
+Fixed numbers (`--check --base REF` only): the non-test `.py` files the branch touches are read through `ast`. A
+fixed-number is an added line that binds a number literal (or a sum, product or the like of literals, both arms of a
+conditional, or a literal default in an `os.environ.get(...)` or `os.getenv(...)` read, cast or not) to a name of any
+case with a time or size word in it (timeout, poll, interval, ttl, age, wait, delay, sleep, limit, cap, max, size, bytes,
+lines, tokens, chars, seconds, minutes, hours, days, or a last word s or ms), as a plain, attribute (`self.x`) or local
+name or as a function default (`def f(timeout=30)`). It also lists `timeout=<number literal>` passed to a call, and a bare
+number as the first argument of `.wait(`, `.settimeout(` or `sleep(`. The number belongs in hooks/limits.json, read as
+`limits.limit("<id>")`. A line that reads it so holds no literal, so it passes. A line whose own comment holds
+`time-pinned-ok: <reason>` passes (a number that only changes what a person reads). Test files are never judged by this
+category. The listing and `--check` without `--base` read no source file, so an old number never fails; a changed line
+does. YAML, JSON and shell constants are out of step one. Limit: a number reached through another name or a helper
+(`n = 30; timeout = n`) is not read.
 Cost: one `git ls-files` (or one folder walk outside a git tree) and one read of each test file. No
 process stays running.
 """
@@ -94,14 +108,17 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 
 MAX_BYTES = 8 * 1024 * 1024
-CATEGORIES = ("sleep", "elapsed-assert", "test-cap", "wait-cap")
+CATEGORIES = ("sleep", "elapsed-assert", "test-cap", "wait-cap")  # the listing's categories; fixed-number (FIXED) is read only under --base
 CHECK_FAILS = ("sleep", "elapsed-assert")  # the categories --check fails on, besides an unread file
+FIXED = "fixed-number"  # fails only under --check --base, on an added line of a non-test .py file
+NEW_FAILS = CHECK_FAILS + (FIXED,)  # the categories --check --base fails on
 WALK_SKIP = {".git", "node_modules", ".build", "DerivedData", "venv", ".venv"}
 JS_EXTS = (".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts")
 TEXT_MAX = 120
 REMEDY = {
     "sleep": "remedy: wait on the event, or inject a fake clock; a real wait needs `time-pinned-ok: <reason>` in a comment on that line",
     "elapsed-assert": "remedy: inject a synthetic clock and assert on it; time-pinned-ok does not keep an elapsed-assert",
+    FIXED: "remedy: read an outsider's number from hooks/limits.json with limits.limit(\"<id>\"); a number that only changes what a person reads needs `time-pinned-ok: <reason>` in a comment on that line; any other number goes",
 }
 
 
@@ -122,6 +139,13 @@ def kind_of(rel):
     elif base.endswith(".swift"):
         if base.endswith(("Tests.swift", "Test.swift")) or any(f.endswith("Tests") for f in folders):
             return "swift"
+    return None
+
+
+def source_kind(rel):
+    """"python-source" for a non-test .py file, which only the fixed-number category reads, else None."""
+    if rel.endswith(".py") and kind_of(rel) is None:
+        return "python-source"
     return None
 
 
@@ -878,6 +902,115 @@ def python_kept(text):
     return kept
 
 
+# ---- fixed numbers in source files (Python, through ast) -------------------------------------------
+
+# A time or size word in a name of any case (`FOO_TIMEOUT`, `self.poll_interval`, `maxBytes`). S and MS count only as the
+# last word of a name with more than one word (`POLL_S`, `wait_ms`), so a bare `s` or `ms` stays clean.
+FIXED_WORDS = {"TIMEOUT", "POLL", "INTERVAL", "TTL", "AGE", "WAIT", "DELAY", "SLEEP", "LIMIT", "CAP", "MAX", "SIZE",
+               "BYTES", "LINES", "TOKENS", "CHARS", "SECONDS", "MINUTES", "HOURS", "DAYS"}
+FIXED_LAST_WORDS = {"S", "MS"}
+FIXED_OPS = (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Pow, ast.Mod)
+FIXED_CALLS = {"wait", "settimeout", "sleep"}  # a bare number as the first argument of one of these is a fixed time
+ENV_READS = {"get", "getenv"}  # `os.environ.get("X", "30")`, `os.getenv("X", "30")`: the default is a literal
+
+
+def fixed_name(name):
+    """True for a name with a time or size word, such as FOO_TIMEOUT, max_bytes, self.poll_interval or POLL_S."""
+    words = [w for w in re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).upper().split("_") if w]
+    if len(words) > 1 and words[-1] in FIXED_LAST_WORDS:
+        return True
+    return any(w in FIXED_WORDS or (w.endswith("S") and w[:-1] in FIXED_WORDS) for w in words)
+
+
+def fixed_value(node):
+    """True for a number literal, or a sum, product or the like of number literals (`10 * 60`), so a sum is no way round."""
+    if py_number(node):
+        return True
+    if isinstance(node, ast.BinOp) and isinstance(node.op, FIXED_OPS):
+        return fixed_value(node.left) and fixed_value(node.right)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        return fixed_value(node.operand)
+    return False
+
+
+def numeric_text(node):
+    """True for a string literal that reads as a number (`"30"`): an env default is text until it is cast."""
+    if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
+        return False
+    try:
+        float(node.value)
+    except ValueError:
+        return False
+    return True
+
+
+def holds_literal(node):
+    """True when the value is a fixed number: a literal, both arms of a conditional, a literal default in an env read,
+    or one of those cast by int() or float(). A call to limits.limit(...) holds none, so it is clean."""
+    if fixed_value(node):
+        return True
+    if isinstance(node, ast.IfExp):
+        return holds_literal(node.body) and holds_literal(node.orelse)
+    if isinstance(node, ast.Call):
+        name = target_name(node.func)
+        if name in ("int", "float") and len(node.args) == 1:
+            return holds_literal(node.args[0])
+        if name in ENV_READS and len(node.args) >= 2:
+            return fixed_value(node.args[1]) or numeric_text(node.args[1])
+    return False
+
+
+def target_name(t):
+    """The name an assignment target sets or a call names: a bare name, or the attribute of `self.X`; else None."""
+    if isinstance(t, ast.Name):
+        return t.id
+    if isinstance(t, ast.Attribute):
+        return t.attr
+    return None
+
+
+def default_pairs(args):
+    """(argument name, default node) for each default in a function signature, positional and keyword-only."""
+    pos = args.posonlyargs + args.args
+    pairs = list(zip([a.arg for a in pos[len(pos) - len(args.defaults):]], args.defaults))
+    pairs += [(a.arg, d) for a, d in zip(args.kwonlyargs, args.kw_defaults) if d is not None]
+    return pairs
+
+
+def scan_fixed_numbers(text):
+    """(findings as (line, "fixed-number") pairs, lines whose statement or argument holds the keep marker).
+    A finding is an assignment of a number to a name with a time or size word, a function default for such a name, a
+    `timeout=<number>` argument, or a bare number as the first argument of `.wait(`, `.settimeout(` or `sleep(`. A value
+    read from limits.limit(...) is a call, not a number, so it is never a finding."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # an odd escape in a string is a warning, not a reason to skip the file
+        tree = ast.parse(text)
+    marked = python_kept(text)
+    found, kept = set(), set()
+
+    def add(line, first, last):
+        found.add((line, FIXED))
+        if any(first <= n <= last for n in marked):
+            kept.add(line)
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None and holds_literal(node.value):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if any(fixed_name(n) for n in (target_name(t) for t in targets) if n):
+                add(node.lineno, node.lineno, node.end_lineno or node.lineno)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            for name, default in default_pairs(node.args):
+                if fixed_name(name) and holds_literal(default):
+                    add(default.lineno, default.lineno, default.end_lineno or default.lineno)
+        elif isinstance(node, ast.Call):
+            for kw in node.keywords:
+                if kw.arg == "timeout" and fixed_value(kw.value):
+                    add(kw.value.lineno, kw.value.lineno, kw.value.end_lineno or kw.value.lineno)
+            if target_name(node.func) in FIXED_CALLS and node.args and fixed_value(node.args[0]):
+                add(node.args[0].lineno, node.args[0].lineno, node.args[0].end_lineno or node.args[0].lineno)
+    return found, kept
+
+
 # ---- JS and TS: one-pass masker, then patterns -------------------------------------------------------
 
 _RE_PREV = set("(,=:[!&|?{};+-*%<>~^")
@@ -1425,7 +1558,8 @@ def scan_file(root, rel, kind):
     except UnicodeDecodeError:
         return None, "not UTF-8", set()
     try:
-        found, kept = {"python": scan_python, "js": scan_js, "swift": scan_swift}[kind](text)
+        found, kept = {"python": scan_python, "js": scan_js, "swift": scan_swift,
+                       "python-source": scan_fixed_numbers}[kind](text)
     except SyntaxError as e:
         return None, f"syntax error at line {e.lineno}: {e.msg}", set()
     except (ValueError, RecursionError, MemoryError) as e:
@@ -1438,12 +1572,23 @@ def report_new_only(root, base, findings, unread, counts, kept_total):
     """--check --base: print each sleep or elapsed-assert on an added line, then the summary; the exit code."""
     import check_comment_narration as narration  # the one home of the added-line reader; loaded only by this mode
     try:
-        added = narration.added_lines(base, None, cwd=root, classify=kind_of)
+        added = narration.added_lines(base, None, cwd=root, classify=lambda rel: kind_of(rel) or source_kind(rel))
     except narration.Unread as e:
         print(f"unknown: base {base} cannot be read ({' '.join(str(e).split())})")
         return 2
-    new = [f for f in findings if f["category"] in CHECK_FAILS and f["line"] in added.get(f["path"], (None, ()))[1]]
-    old = sum(1 for f in findings if f["category"] in CHECK_FAILS) - len(new)
+    for rel in sorted(added):  # only a touched source file is read: an old number never fails
+        if source_kind(rel) is None:
+            continue
+        found, detail, held = scan_file(root, rel, "python-source")
+        if found is None:
+            unread.append({"path": rel, "reason": detail})
+            continue
+        kept_total += len(held)
+        for line, category in sorted(found):
+            src = detail[line - 1].strip() if 0 < line <= len(detail) else ""
+            findings.append({"path": rel, "line": line, "category": category, "lang": "python", "text": src[:TEXT_MAX]})
+    new = [f for f in findings if f["category"] in NEW_FAILS and f["line"] in added.get(f["path"], (None, ()))[1]]
+    old = sum(1 for f in findings if f["category"] in NEW_FAILS) - len(new)
     for f in new:
         print(f"{f['path']}:{f['line']}: {f['category']}: {f['text']}")
         print(f"    {REMEDY[f['category']]}")
@@ -1454,7 +1599,8 @@ def report_new_only(root, base, findings, unread, counts, kept_total):
     kept = f"; kept {kept_total}" if kept_total else ""
     print(f"{len(new)} new time-pinned in {len({f['path'] for f in new})} files "
           f"(sleep {sum(f['category'] == 'sleep' for f in new)}, "
-          f"elapsed-assert {sum(f['category'] == 'elapsed-assert' for f in new)}); {old} old (allowed until a change touches the line); "
+          f"elapsed-assert {sum(f['category'] == 'elapsed-assert' for f in new)}, "
+          f"fixed-number {sum(f['category'] == FIXED for f in new)}); {old} old (allowed until a change touches the line); "
           f"hang guards {hang} (allowed); {len(unread)} unread{kept}")
     if new:
         return 1

@@ -263,6 +263,28 @@ Text: `PLACEHOLDER_REASON`. Rule `style-hand-off-runs-as-is` (a handed block run
 - A fenced bash, sh, zsh, powershell, pwsh, ps1 or shell block outside the report blockquote holds an unfilled token: `/dev/sdX` with an optional digit, an angle-bracket word like `<branch>`, a word starting `YOUR_` or `your-`, `REPLACE_ME`, `CHANGEME`, or a standalone `xxx` or `XXX`. Look the value up and put it in the block, or ask the owner for it in Input Needed.
 - A heredoc body that is data (a file written with `cat > f <<'EOF'`) is not read; a body that a shell runs is. An angle-bracket word passes when its name is a known HTML or XML tag (`KNOWN_MARKUP_TAGS`: `br`, `title`, `div`, `html`, `body`, `head`, `p`, `b`, `i`, `a`, `span`, `dict`, `key`, `string`, `array`, `plist`, `true`, `false`, `integer`, `real`, `data`, `date`) or is a closing tag like `</b>`, so `sed 's/<br>//g'` passes; any other angle word counts, quoted or not (`cd "<repo>"` is refused). A comment (`#` to the end of its line, outside quotes, at line start or after whitespace) is not read. Redirects, `$VAR` and `${VAR}`, all-caps env vars, `/dev/sda1`, regex alternation, URL queries, git ranges and `xxx` inside a longer word pass.
 
+### Search-claim guard (any reply)
+
+Text: `SEARCH_CLAIM_REASON`. Decision `search-claim-matches-search` (a Sheet check line must rest on a search that ran). The reason lists each line that rests on no search.
+
+- Run the search over the places the line names: a Grep or a shell grep whose pattern holds each word of the line's terms, over the open sheet file itself: `git show <ref>:ledger/<repo>-open-work.md | grep -n <words>`, a `git grep` with that file as its pathspec, or a Grep or Read of that file. A ledger word in another path or another segment of the command does not count. Then post the line again in a correction. A line that says none needs `bin/item-search <words>` instead: its last line `0 hits in <stores> for <words>`, with the sheet among the stores, backs the none. A grep that exits 1 backs no none.
+- For a none asked of the owner, such as "the repo has no merge queue", the correction carries a `Sheet check: <term> -> none` line that rests on that search. For a none "in any state" of PRs, also run the PR search over every state (`gh pr list --state all --search "<words>"`).
+- A line inside a fence, a blockquote with no report label, a template line with `<placeholders>` and a line that does not start its row are not checked.
+
+### Search-claim guard (a send)
+
+Text: `SEARCH_CLAIM_REASON` in `hooks/guard_search_claim.py`. Decision `search-claim-matches-search`. The reason lists each Sheet check line that rests on no search. It is a send-time refusal, so it names no reply and no correction.
+
+- Run the search first, as under the reply form above: a Grep or a shell grep whose pattern holds each word of the line's terms, over the open sheet file itself. Then send the message again. A line that says none needs `bin/item-search <words>` instead: its last line `0 hits in <stores> for <words>`, with the sheet among the stores, backs the none. A grep that exits 1 backs no none. A search a lane ran and relayed does not count.
+- The reason names no branch to check out and no target of the refused act.
+
+### Check-before-add guard (a gripe)
+
+Text: `GRIPE_REASON` in `hooks/guard_search_claim.py`. Decision `check-before-add`. The reason lists what is missing: a stated `Check: new`, `Check: fits <id>` or `Check: changes <id>` on the added gripe, or an item-search this session whose stores line names the sheet.
+
+- Run `bin/item-search --in <the sheet being edited> <words of the gripe>`, read the hits, add one of the three marks to the gripe's line, and make the edit again.
+- The reason names no path and no target of the refused act.
+
 ## Shared tails
 
 - Every refusal, except a notes fix (R14; not built; step `notes-fix-no-owner-line`), opens with the owner line from `owner_line()`, which cites this record, and ends with ` (rule reports-order-of-labels)`, then, from a reply guard, the correction line below. That rule says the report's four labels go in order: Done, Deviations, Input Needed, Next. On the rewrite after a refusal, a triage hold gets the tail too.

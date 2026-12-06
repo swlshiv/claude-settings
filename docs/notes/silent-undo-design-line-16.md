@@ -1,0 +1,1 @@
+- silent-undo-design-line-16: Line 16 of decision silent-undo-check-design (the silent-undo check's design) states the lost-lines pairwise read and the UNKNOWN refusal with no file or test cite. Decision: silent-undo-check-design. Seen: 2026-12-03 x1

@@ -1,0 +1,1 @@
+- page-push-wording-on-ready: PR 4239 (records page pushed before the debt-retire check), review F1 (Nit): the words "only the rebuilt records page was pushed" in merge/merge.py are false on `--ready` with a clean base merge, since send() also pushes the merge. Wording only. Seen: 2026-12-03 x1

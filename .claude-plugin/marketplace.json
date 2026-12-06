@@ -2,7 +2,7 @@
   "name": "claude-settings",
   "description": "Vetted mods vendored in the claude-settings repo",
   "owner": {
-    "name": "shivinate7"
+    "name": "swlshiv"
   },
   "plugins": [
     {

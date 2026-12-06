@@ -9,8 +9,9 @@ other verdicts verbatim, bad-line count.
 first line in the whole log, whatever --days says, or "never". A line of any decision counts as
 fired; a combined STE line (`STE007,STE008`) credits each code; an id only the log holds keeps its row,
 and so does every whole STE code with a first line in the log (no hook writes one now).
-A line ends in the hook's session_id as a sixth field; a five-field line, or "-", is "unknown
-session". --session <id> keeps one session's lines. --by-session adds counts per session.
+A line carries the hook's session_id as a sixth field; a five-field line, or "-", is "unknown
+session". A seventh field, written only for a call an agent made, is that agent's id (`Row.agent`, "" for none).
+--session <id> keeps one session's lines. --by-session adds counts per session.
 A line starts with its time and UTC offset (2026-11-01T12:00:00+05:00). `Row.when` is that instant as
 a naive time on the reading machine's clock; `Row.at` is the aware instant. A line from before the offset
 was written has no zone: `when` is its naked time and `at` is None, never assumed Central.
@@ -45,7 +46,7 @@ OUTCOME = "outcome"  # the decision bin/guard-outcome writes; the claim is the f
 CLAIM_FALSE, CLAIM_RIGHT = "false-alarm", "right"
 REFUSALS = ("deny", "ask")
 BY_SESSION_ROWS = 200
-Row = namedtuple("Row", "line when tool decision rule matched session at", defaults=(None,))
+Row = namedtuple("Row", "line when tool decision rule matched session agent at", defaults=("", None))
 MAX_ZONE_HOURS = 14  # the widest UTC offset in use is +14:00, the narrowest -12:00
 COMBINED_CODE = re.compile(r"STE\d+")
 WHOLE_CODE = re.compile(r"STE\d{3}")  # a whole STE code: STE and three digits
@@ -66,13 +67,13 @@ def codes(rule):
 def parse_line(raw):
     """Return the Row for one guard.log line, or None when it is unreadable.
 
-    The one reader of guard.log lines. Both shapes: five tab fields, or six with the session last.
+    The one reader of guard.log lines. Five to seven tab fields: the session is field 6, the agent id field 7.
     The time is ISO 8601, with a UTC offset or without. `at` is the aware instant for an offset
     time, None for an old one; `when` is naive reader-local: an offset line is
     converted to the reader's clock, an old line keeps its wall time as written.
     `session` is field 6 alone, or UNKNOWN for a five-field line, an empty field or the
-    placeholder. A tab beyond field 6 stays in `matched`, never in `session`. Unreadable: fewer
-    than four fields, or a bad timestamp.
+    placeholder. `agent` is field 7 alone, "" when the line has none: it is never part of `matched`
+    or `session`. A field past the seventh is ignored. Unreadable: fewer than four fields, or a bad timestamp.
     """
     line = raw.rstrip("\r\n")
     parts = line.split("\t")
@@ -82,14 +83,14 @@ def parse_line(raw):
         when = datetime.fromisoformat(parts[0])
     except ValueError:
         return None
-    parts += [""] * (6 - len(parts))
+    parts += [""] * (7 - len(parts))
     session = parts[5] if parts[5] not in ("", SESSION_LOG_PLACEHOLDER) else UNKNOWN
-    matched = "\t".join([parts[4]] + parts[6:])
+    matched, agent = parts[4], parts[6]
     at = None
     if when.tzinfo is not None:
         at = when
         when = when.astimezone().replace(tzinfo=None)
-    return Row(line, when, parts[1], parts[2], parts[3], matched, session, at)
+    return Row(line, when, parts[1], parts[2], parts[3], matched, session, agent, at)
 
 
 def window(lines, start, end, rule=None):

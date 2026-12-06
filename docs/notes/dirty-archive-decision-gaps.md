@@ -1,0 +1,1 @@
+- dirty-archive-decision-gaps: the decision for the dirty-tree archive (PR 4057, decision when-a-worktree-may-be-removed) omits the ignored-kept rule in its dirty-tree section, and calls __pycache__ build output. Seen: 2026-12-02 x1

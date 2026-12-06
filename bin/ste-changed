@@ -25,6 +25,7 @@ import git_reads  # noqa: E402  the one home of the ancestry read (hooks/git_rea
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py)
 from pin_note import ENV as PIN_NOTE_ENV, MARKER as NOTE  # noqa: E402  the one home of the pin note's names (hooks/pin_note.py)
 from action_pin import pin_regex  # noqa: E402  the one home of the sha pin's pattern (hooks/action_pin.py)
+import pin_files  # noqa: E402  the one home of the import walk behind LINT_FILES (hooks/pin_files.py)
 
 LINT_ACTION = os.path.join("actions", "ste-lint", "action.yml")
 
@@ -47,12 +48,15 @@ def find_root():
 
 ROOT = find_root()
 ACTION = os.path.join(ROOT, "actions", "ste-lint")
-# Every file of this repo the CI step runs: the action, run.sh's linter, and the linter's own imports.
-LINT_FILES = ("actions/ste-lint/action.yml", "actions/ste-lint/run.sh", "lint/ste_lint.py",
-              "lint/layout.py", "lint/layout.json", "lint/ui_suffixes.py", "lint/stale_cites.py",
-              "lint/rule_audit.py", "hooks/_nowindow.py", "hooks/git_reads.py", "hooks/precompact_handoff.py",
-              "hooks/route_match.py", "hooks/shared_names.py",
-              "skills/plain-english-map/scripts/lib/py-facts.py")
+# Every file of this repo the CI step runs: LINT_HAND, which no walk root reaches, and each lint/ and hooks/ file that
+# LINT_ENTRIES import at any depth (hooks/pin_files.py, the one home of the walk; bin/ci-job and merge/merge.py read the two
+# tuples below through it). The hand files: the step's action files, the data files the linter reads, the file stale_cites loads
+# by path, and stale_cites with its direct imports. The walk starts at the linter's own entries, not stale_cites's.
+LINT_ENTRIES = ("lint/ste_lint.py", "lint/layout.py")
+LINT_HAND = ("actions/ste-lint/action.yml", "actions/ste-lint/run.sh", "lint/layout.json", "hooks/limits.json",
+             "lint/stale_cites.py", "lint/rule_audit.py", "hooks/precompact_handoff.py", "hooks/route_match.py",
+             "skills/plain-english-map/scripts/lib/py-facts.py")
+LINT_FILES = pin_files.pin_files(ROOT, LINT_ENTRIES, LINT_HAND)
 # The one table of pinned actions: {action: (files CI runs for it, what the verdict lines call them, the
 # remedy's clause on who may move the pin)}. The "with no question" grant is the owner's for ste-lint pins only.
 PINNED = {"ste-lint": (LINT_FILES, "lint", ", with no question (rule git-integration-branch-merge)"),
@@ -61,11 +65,12 @@ PIN = pin_regex(PINNED)
 
 
 def out(*a):
-    return _nowindow.run(["git", *a], capture_output=True, text=True).stdout.strip()
+    # git writes ref names and paths as UTF-8; text=True alone decodes with the Windows locale (cp1252); a name that is not UTF-8 round-trips (surrogateescape), never a changed one
+    return _nowindow.run(["git", *a], capture_output=True, text=True, encoding="utf-8", errors="surrogateescape").stdout.strip()
 
 
 def here(*a):
-    p = _nowindow.run(["git", "-C", ROOT, *a], capture_output=True, text=True)
+    p = _nowindow.run(["git", "-C", ROOT, *a], capture_output=True, text=True, encoding="utf-8", errors="surrogateescape")
     return p.stdout.strip() if p.returncode == 0 else None
 
 

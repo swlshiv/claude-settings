@@ -1,0 +1,1 @@
+- lease-repo-dir-defaults-to-cwd: From PR 4256. `--repo-dir` in `main()` of hooks/lease.py defaults to the shell's working directory, not to the checkout that a guard refused. Whether the cloud PATH and environment change this is unmeasured. Decision `lease` holds the lease rules. Seen: 2026-12-04 x1

@@ -6,7 +6,7 @@ Swift, .entitlements and zsh files have rows and zsh skips ShellCheck, an Xcode 
 standard's table is whole (every layer runs or has a one-line reason). The comment check reads only added
 lines; with no base it is skipped with a reason, and with a base outside the clone it is unknown, never red.
 Every package.json and package-lock.json in the repo states the typescript version lint/code_check_standard.json pins, exactly, and no overrides or resolutions entry names typescript at another version.
-A .mjs file's broken or extensionless relative import, and TS-only syntax in it, is red; its builtin, bare, JSON, .cjs and type-error imports, a JSDoc type, and npm notice lines on stderr are not; a .js or .cjs file is not checked, and a clean .mjs with no tsc on PATH is red.
+A .mjs file's broken or extensionless relative import, and TS-only syntax in it, is red; its builtin, bare, JSON, .cjs and type-error imports, a JSDoc type, and npm notice lines on stderr are not; a .js or .cjs file is not checked, and a clean .mjs with no tsc on PATH is red. The tsc command that names many tracked .mjs files stays under CMD_LIMIT, the cmd.exe line length, so the file list cannot fail on Windows.
 The tools run from PATH (CODE_CHECK_TOOLS=path), so ruff, mypy, shellcheck (the --pins specs, via pipx) and
 astro-check (the tools/ lockfile, via npm ci, bin on PATH) must be installed. Without astro-check the Astro tests
 skip and say so, except under CI, where they fail."""
@@ -17,6 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import _test_standin  # noqa: E402  the one home of a stand-in program, with its .cmd twin on Windows (lint/_test_standin.py)
 RUN_FOLDER = _test_temp.run_folder()
 RUNNER = os.path.join(HERE, "code_check.py")
 # Loaded from its file: the runner's top level only builds constants, and its main runs under __main__ alone.
@@ -41,6 +42,9 @@ NEEDS_ASTRO = unittest.skipUnless(shutil.which("astro-check") or os.environ.get(
                                   "astro-check not on PATH; npm ci in actions/code-check/tools (CI does)")
 NEEDS_TSC = unittest.skipUnless(shutil.which("tsc") or os.environ.get("CI"),
                                 "tsc not on PATH; npm ci --ignore-scripts --prefix actions/code-check/tools (CI does)")
+# cmd.exe runs a .cmd shim (npx.cmd on Windows) only up to 8191 characters. A tsc line that names every tracked .mjs file
+# fails past it with "The command line is too long." and no file name in its output.
+CMD_LIMIT = 8191
 with open(STANDARD, encoding="utf-8") as f:
     TS_PIN = json.load(f)["tools"]["typescript"]
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
@@ -118,14 +122,16 @@ def head(d):
     return subprocess.run(["git", "rev-parse", "HEAD"], cwd=d, capture_output=True, text=True).stdout.strip()
 
 
-def check(files, base_files=None, base=None, main_files=None, main=None, send_base=True, path_tools=True, unset=(), extra=(), **env):
+def check(files, base_files=None, base=None, main_files=None, main=None, send_base=True, path_tools=True, unset=(), extra=(), repo=True, **env):
     """Commit base_files (when given) as the base, then files on top (None deletes); run the runner.
     main_files (when given) are a commit on top of the base that the PR does not hold, passed as --main;
     the PR's files then go on the base. `base` and `main` name a ref outright; send_base=False omits --base.
     extra is more argv for the runner, such as a flag. unset names are dropped from the run env; env adds or
-    replaces variables there. Returns (exit, output)."""
+    replaces variables there. repo=False makes the root no repo at all (no init, no head commit),
+    so git ls-files fails there. Pass no base_files or main_files with it: their git add raises there. Returns (exit, output)."""
     with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
-        git(d, "init", "-q", "-b", "main")
+        if repo:
+            git(d, "init", "-q", "-b", "main")
         if base_files is not None:
             put(d, base_files)
             git(d, "add", "-A"); git(d, "commit", "-qm", "base")
@@ -136,7 +142,8 @@ def check(files, base_files=None, base=None, main_files=None, main=None, send_ba
             main = head(d)
             git(d, "checkout", "-q", base)
         put(d, files)
-        git(d, "add", "-A"); git(d, "commit", "-qm", "head", "--allow-empty")
+        if repo:
+            git(d, "add", "-A"); git(d, "commit", "-qm", "head", "--allow-empty")
         args = [sys.executable, RUNNER, "--root", d] + (["--base", base] if base and send_base else []) + (["--main", main] if main else []) + list(extra)
         run_env = dict(os.environ, **env)
         for name in unset:
@@ -584,6 +591,40 @@ class CodeCheck(unittest.TestCase):
         self.assertIn("javascript typecheck: mjs-imports pass", out, out)
         self.assertEqual(rc, 0, out)
 
+    def test_mjs_command_line_stays_under_the_shim_limit(self):
+        # Shape only, no tsc and no files on disk: the command run_mjs_imports builds for many .mjs files, with the launcher
+        # CI and the action use (CODE_CHECK_TOOLS unset). Every command must stay under CMD_LIMIT, so the file list does not
+        # ride on it. A fix that chunks the list passes here; one that drops files is for the verdict case to catch.
+        names = mjs_names(300)
+        self.assertGreater(len(" ".join(names)), CMD_LIMIT, "fixture too small to probe the limit")
+        plan = mjs_plan(names)
+        self.assertIsNotNone(plan)
+        longest = max(len(subprocess.list2cmdline(cmd)) for cmd in mjs_commands(plan))
+        self.assertLess(longest, CMD_LIMIT,
+                        "the tsc command for %d .mjs files is %d characters, over the %d cmd.exe allows: the file list rides on the command line"
+                        % (len(names), longest, CMD_LIMIT))
+
+    def test_mjs_plan_for_few_or_no_files_is_short_or_none(self):
+        # The control for the case above: a few .mjs files stay under the limit, and a list with no .mjs file plans nothing.
+        few = mjs_plan(mjs_names(3))
+        self.assertIsNotNone(few)
+        for cmd in mjs_commands(few):
+            self.assertLess(len(subprocess.list2cmdline(cmd)), CMD_LIMIT)
+        self.assertIsNone(mjs_plan(["b.cjs", "lib/a.js"]))
+
+    @NEEDS_TSC
+    def test_mjs_verdict_is_the_same_with_many_files(self):
+        # End to end: a broken import in the file that sorts last is named with TS2307, with few tracked .mjs files and with
+        # many. On Windows the long list alone reads "printed no diagnostics", which names no file.
+        broken = {".code-check.json": config([]), "zz_broken.mjs": 'import { x } from "./gone.mjs";\nexport default x;\n'}
+        many = dict(broken)
+        many.update({n: "export const v = 1;\n" for n in mjs_names(300)})
+        for label, files in (("few", broken), ("many", many)):
+            with self.subTest(files=label):
+                rc, out = check(files)
+                self.assertEqual(rc, 1, out)
+                self.assertTrue(one_line_with(out, "zz_broken.mjs", "TS2307"), out)
+
 
 NARRATED = "# fixed on 2026-10-28\n"
 NARRATED_FN = "def add(a: int, b: int) -> int:\n    # fixed on 2026-10-28\n    return a + b\n"
@@ -595,26 +636,41 @@ def one_line_with(out, *needles):
     return any(all(n in row for n in needles) for row in out.splitlines())
 
 
+def mjs_names(n):
+    """n tracked .mjs paths under one deep folder. At n=300 their joined paths pass CMD_LIMIT."""
+    return ["src/modules/feature_%03d/component_%03d.mjs" % (i // 10, i) for i in range(n)]
+
+
+def mjs_plan(names):
+    """The mjs-imports plan run_mjs_imports builds over names, with CODE_CHECK_TOOLS unset: the npx launch the action uses."""
+    with mock.patch.dict(os.environ):
+        os.environ.pop("CODE_CHECK_TOOLS", None)
+        return code_check.run_mjs_imports({"std": code_check.load_standard(), "files": names, "found": {}, "modules": []})
+
+
+def mjs_commands(plan):
+    """The command lines of a plan: one, or a list of them when a plan splits its files. execute reads the same two shapes."""
+    cmd = plan[1]
+    return cmd if cmd and isinstance(cmd[0], list) else [cmd]
+
+
 def path_with(*tools):
-    """A PATH folder that links only the named tools from this machine. Returns the folder."""
+    """A PATH folder that holds only the named tools from this machine. Returns the folder. On Windows a link named `git` cannot
+    start (a start by name finds only `<name>.exe`), so each tool there is a stand-in that runs the real program, with its .cmd twin."""
     folder = tempfile.mkdtemp(dir=RUN_FOLDER)
     for tool in tools:
-        os.symlink(shutil.which(tool), os.path.join(folder, tool))
+        real = shutil.which(tool)
+        if os.name == "nt":
+            _test_standin.write_standin(folder, tool, '#!/bin/sh\nexec "%s" "$@"\n' % real.replace("\\", "/"))
+        else:
+            os.symlink(real, os.path.join(folder, tool))
     return folder
 
 
-def path_shim(name, body, cmd_body=None):
-    """A PATH folder holding one executable `name`, an sh script of `body`. Returns the folder. On Windows, given cmd_body, the
-    folder holds `name`.cmd, a batch file of cmd_body instead: the form a launcher such as npx has there."""
+def path_shim(name, body):
+    """A PATH folder holding one stand-in `name`, an sh script of `body`, with its .cmd twin on Windows (lint/_test_standin.py)."""
     folder = tempfile.mkdtemp(dir=RUN_FOLDER)
-    if cmd_body is not None and os.name == "nt":
-        with open(os.path.join(folder, name + ".cmd"), "w", newline="\r\n") as f:
-            f.write("@echo off\n" + cmd_body + "\n")
-        return folder
-    path = os.path.join(folder, name)
-    with open(path, "w", newline="\n") as f:
-        f.write("#!/bin/sh\n" + body + "\n")
-    os.chmod(path, 0o755)
+    _test_standin.write_standin(folder, name, "#!/bin/sh\n" + body + "\n")
     return folder
 
 
@@ -669,10 +725,8 @@ def stand_in_path(pipx=None, npx=None):
     calls = os.path.join(folder, "calls.txt")
     for shim, tools in (("pipx", pipx or {}), ("npx", npx or {})):
         arms = "".join("*%s==*|*%s@*) %s ;;\n" % (tool, tool, body) for tool, body in tools.items())
-        path = os.path.join(folder, shim)
-        with open(path, "w", newline="\n") as f:
-            f.write('#!/bin/sh\necho "%s $*" >> "%s"\ncase "$*" in\n%s*) exit 0 ;;\nesac\n' % (shim, calls, arms))
-        os.chmod(path, 0o755)
+        _test_standin.write_standin(folder, shim, '#!/bin/sh\necho "%s $*" >> "%s"\ncase "$*" in\n%s*) exit 0 ;;\nesac\n'
+                                    % (shim, calls.replace("\\", "/"), arms))
     return os.pathsep.join([folder, path_with("git")]), calls
 
 
@@ -753,12 +807,32 @@ class CodeCheckCouldNotStart(unittest.TestCase):
         self.assertIn("mypy found problems", out, out)
 
 
+class CodeCheckFileListing(unittest.TestCase):
+    """A file listing that git cannot read is unknown, never a PASS: with no file list the check would pass having checked nothing.
+    The control is the same files in a repo, whose listing reads, and that one passes."""
+
+    def test_a_root_that_is_not_a_repo_is_not_a_pass(self):
+        # Scope first: the run folder is no repo, so git ls-files fails there, and that failure is all the case probes.
+        probe = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=RUN_FOLDER, capture_output=True)
+        self.assertNotEqual(probe.returncode, 0, "the run folder is inside a repo, so no listing fails and the case proves nothing")
+        rc, out = check({".code-check.json": config([]), "a.py": GOOD_PY}, repo=False)
+        self.assertNotEqual(rc, 0, out)
+        self.assertNotIn("Traceback", out, out)
+        self.assertNotIn("code-check: PASS", out, out)
+        self.assertTrue("code-check: FAIL" in out or one_line_with(out, "ls-files"), "the listing failed and the check did not say so: " + out)
+
+    def test_the_same_files_in_a_repo_are_green(self):  # control: the listing reads, so the same files pass
+        rc, out = check({".code-check.json": config([]), "a.py": GOOD_PY})
+        self.assertEqual(rc, 0, out)
+        self.assertIn("code-check: PASS", out, out)
+
+
 class ShimLaunch(unittest.TestCase):
     """sh() starts a launcher that PATH holds only as a .cmd shim, as npx is on Windows (npx.cmd, no npx.exe). CreateProcess
     tries a bare name with .exe only, so sh() must resolve the name on PATH first. The control starts the same shim by full path."""
 
     def setUp(self):
-        self.shim_dir = path_shim("fakel", "echo ok\nexit 0", cmd_body="echo ok\nexit /b 0")
+        self.shim_dir = path_shim("fakel", "echo ok\nexit 0")
         self.cwd = tempfile.mkdtemp(dir=RUN_FOLDER)
         patch = mock.patch.dict(os.environ, {"PATH": self.shim_dir + os.pathsep + os.environ.get("PATH", "")})
         patch.start()

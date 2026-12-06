@@ -190,7 +190,7 @@ Design:
   `git log` for the ages. Unread = a file still under `mail/<addr>/`. It keeps no log. On a move it
   writes one listing file to the cache, `listing-<hash>.json`. It prints one line per open message: id,
   from, kind, re, age, and the `mail read --addr` and `mail take --addr` commands. The four git bounds sum
-  to 10 s: ls-remote 3 s, fetch 4 s, grep 2 s, log 1 s. A timeout prints `mail unknown: timeout`. A failed
+  to 10 s: ls-remote 3 s, fetch 4 s, grep 2 s, log 1 s. A timeout prints `mail unknown: timeout in <step>`, naming the git step that timed out. A failed
   age lookup prints "age unknown" and keeps the line. No prompt can open: GIT_TERMINAL_PROMPT=0,
   GCM_INTERACTIVE=never, and ssh in BatchMode with a 3 s ConnectTimeout, unless the caller set its own
   ssh command. A failure prints "mail unknown: <reason>", never "no mail". Cost per turn: one git start

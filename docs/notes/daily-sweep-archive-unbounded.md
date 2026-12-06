@@ -1,0 +1,1 @@
+- daily-sweep-archive-unbounded: the daily launchd sweep runs archive with no outside time bound on its push and ls-remote after PR 4191; no session waits on it (ruling r3 keeps no arbitrary limit). Seen: 2026-12-02 x1

@@ -132,6 +132,7 @@ they use. Interface the generator must meet. One home: the same generator, no se
   quote or backtick in text must not open a string.
 """
 import ast
+import builtins
 import collections
 import hashlib
 import json
@@ -161,6 +162,8 @@ from check_skill_model_rows import skill_names  # noqa: E402  one home for "a sk
 from hook_catalog import pull_request_run  # noqa: E402  one home for the records waiver: the generator's own rule for a waived run
 import hook_catalog  # noqa: E402  the generator; render_concept is looked up by name (ConceptPage.render)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
+
+RUN_DIR = _test_temp.run_folder()  # the fixture trees of Tree below live in this run folder, never in the system temp dir
 
 
 def read(path, encoding="utf-8-sig"):
@@ -298,6 +301,16 @@ def generator(root, *args, cwd=None, flag_root=False, env=None):
                           capture_output=True, text=True, encoding="utf-8", errors="replace",
                           timeout=120)
     return proc.returncode, proc.stdout, proc.stderr
+
+
+def fixture_git(root, *args):
+    """One git start in the fixture repo `root`, without the variables ruled_store strips, so an outer repo never answers.
+    Returns its stdout, stripped."""
+    env = {key: value for key, value in os.environ.items() if key not in hook_catalog.ruled_store.STRIPPED}
+    done = subprocess.run(["git", "-C", root, "-c", "commit.gpgsign=false", "-c", "user.name=fixture",
+                           "-c", "user.email=fixture@example.invalid", *args],
+                          check=True, env=env, capture_output=True, text=True, timeout=60)
+    return done.stdout.strip()
 
 
 # Text markers the SessionStart refresh must keep: the remote exit, the fast-forward-only move of
@@ -669,7 +682,7 @@ class Tree(unittest.TestCase):
     """Cases that build a temp tree and run the generator on it. Holds no test of its own."""
 
     def tree(self, tree_files):
-        root = tempfile.mkdtemp(prefix="hook_catalog_")
+        root = tempfile.mkdtemp(prefix="hook_catalog_", dir=RUN_DIR)
         self.addCleanup(shutil.rmtree, root, True)
         for rel, text in tree_files.items():
             put(root, rel, text)
@@ -1243,6 +1256,46 @@ class RecordsStale(Tree):
         self.assertEqual(generator(root, "--check"), (0, "", ""))
         return root
 
+    def listed_tree(self, gitignore):
+        """A published tree that git holds, with a committed root .gitignore of text `gitignore`. Git does not track the
+        pages that the file lists, so each of them is an ignored local copy."""
+        root = self.published()
+        put(root, ".gitignore", gitignore)
+        fixture_git(root, "init", "-q")
+        fixture_git(root, "add", "-A")
+        fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
+        return root
+
+    def untracked_tree(self, gitignore=None, commit_gitignore=True, nested=None, exclude=None):
+        """A tree whose records page is on disk, untracked, and stale. `gitignore` is the root .gitignore, committed
+        unless commit_gitignore is False, which leaves it untracked. `nested` is the text of docs/.gitignore, committed.
+        `exclude` is the text of .git/info/exclude."""
+        root = self.published()
+        if gitignore is not None and commit_gitignore:
+            put(root, ".gitignore", gitignore)
+        if nested is not None:
+            put(root, "docs/.gitignore", nested)
+        fixture_git(root, "init", "-q")
+        fixture_git(root, "add", "-A")
+        fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
+        fixture_git(root, "rm", "-q", "--cached", "--ignore-unmatch", "docs/records.md")
+        fixture_git(root, "commit", "-q", "--no-verify", "--allow-empty", "-m", "records page untracked")
+        if exclude is not None:
+            put(root, ".git/info/exclude", exclude)
+        if gitignore is not None and not commit_gitignore:
+            put(root, ".gitignore", gitignore)
+        put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))  # the page on disk is now stale
+        return root
+
+    def check_exit(self, root, name, want):
+        """Run the plain check on root: exit `want`, naming docs/records.md when red and printing nothing when green."""
+        code, out, err = generator(root, "--check")
+        self.assertEqual(code, want, "%s: exit %d, want %d:\n%s%s" % (name, code, want, out, err))
+        if want:
+            self.assertIn("docs/records.md", out + err, name)
+        else:
+            self.assertEqual(out + err, "", "%s prints: %s" % (name, out + err))
+
     def test_b1_a_new_debt_fails_the_check_until_the_page_is_written_again(self):
         root = self.published()
         put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
@@ -1284,11 +1337,12 @@ class RecordsStale(Tree):
         self.assertIn("docs/records.md", out + err)
 
     def test_b4_the_check_reads_both_pages(self):
+        # A stale copy of either page is refused on a plain run. A missing copy passes: b7 and b10 pin that.
         for rel in ("docs/catalog.md", "docs/records.md"):
             with self.subTest(rel):
                 root = self.published()
                 self.assertTrue(os.path.exists(os.path.join(root, *rel.split("/"))), "%s was not written" % rel)
-                os.remove(os.path.join(root, *rel.split("/")))
+                put(root, rel, "# stale copy\n")
                 code, out, err = generator(root, "--check")
                 self.assertEqual(code, 1, out + err)
                 self.assertIn(rel, out + err)
@@ -1304,6 +1358,11 @@ class RecordsStale(Tree):
     # GITHUB_REF under refs/pull/, and each alone counts.
     PULL_REQUEST_RUNS = ({"GITHUB_BASE_REF": "main"}, {"GITHUB_REF": "refs/pull/12/merge"},
                          {"GITHUB_BASE_REF": "main", "GITHUB_REF": "refs/pull/12/merge"})
+    # Every kind of run: the pull request runs, no Actions variables, a push and a dispatch of main, and each run that is
+    # no lane's dispatch.
+    ANY_RUN = (("no Actions variables", {}), ("push of main", {"GITHUB_REF": "refs/heads/main"}),
+               ("dispatch of main", dispatched("main"))) + NOT_A_LANE_RUNS + tuple(
+                   ("pull request %d" % i, env) for i, env in enumerate(PULL_REQUEST_RUNS))
 
     def test_b6_on_a_pull_request_a_stale_page_is_not_red(self):
         for pr_env in self.PULL_REQUEST_RUNS:
@@ -1312,13 +1371,28 @@ class RecordsStale(Tree):
                 put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
                 self.assertEqual(generator(root, "--check", env=pr_env), (0, "", ""))
 
-    def test_b7_on_a_pull_request_a_missing_records_page_is_not_red(self):
-        for pr_env in self.PULL_REQUEST_RUNS:
-            with self.subTest(pr_env):
+    # A missing records page passes only when the tracked .gitignore lists it, so git holds no copy and the page is off the
+    # tree. Unlisted, it is judged as before: a pull request run waives it, and every other run is red.
+    def test_b7_a_missing_records_page_is_red_off_a_pull_request_unless_gitignore_lists_it(self):
+        pulls = {"pull request %d" % i for i in range(len(self.PULL_REQUEST_RUNS))}
+        for name, env in self.ANY_RUN:
+            want = 0 if name in pulls else 1
+            with self.subTest("not listed, " + name):
                 root = self.published()
                 self.records_text(root)  # a failure, not an error, while the page is not written
                 os.remove(os.path.join(root, "docs", "records.md"))
-                self.assertEqual(generator(root, "--check", env=pr_env), (0, "", ""))
+                code, out, err = generator(root, "--check", env=env)
+                self.assertEqual(code, want, "an unlisted missing records page: exit %d, want %d on %s:\n%s%s" % (code, want, name, out, err))
+                if want:
+                    self.assertIn("docs/records.md", out + err, name)
+                else:
+                    self.assertEqual(out + err, "", "a waived missing records page prints on %s: %s" % (name, out + err))
+            with self.subTest("listed, " + name):
+                root = self.listed_tree("docs/records.md\n")
+                os.remove(os.path.join(root, "docs", "records.md"))
+                code, out, err = generator(root, "--check", env=env)
+                self.assertEqual(code, 0, "a listed missing records page is red on %s:\n%s%s" % (name, out, err))
+                self.assertEqual(out + err, "", "a listed missing records page prints on %s: %s" % (name, out + err))
 
     def test_b8_on_a_push_to_the_default_branch_a_stale_page_is_red(self):
         # The signal that a merge made without the tool, or a failed rebuild, left main with a stale index.
@@ -1329,11 +1403,6 @@ class RecordsStale(Tree):
                 code, out, err = generator(root, "--check", env=push_env)
                 self.assertEqual(code, 1, out + err)
                 self.assertIn("docs/records.md", out + err)
-        self.records_text(root)
-        os.remove(os.path.join(root, "docs", "records.md"))
-        code, out, err = generator(root, "--check", env={"GITHUB_REF": "refs/heads/main"})
-        self.assertEqual(code, 1, out + err)
-        self.assertIn("docs/records.md", out + err)
 
     def test_b9_a_problem_is_red_on_a_pull_request_too(self):
         # Only a stale page is waived. A history marker, an empty record or an unreadable file fails everywhere:
@@ -1346,14 +1415,35 @@ class RecordsStale(Tree):
         self.assertIn("decisions/old.md:7", out + err)
         self.assertIn("debts/empty.md", out + err)
 
-    def test_b10_the_catalog_page_stays_strict_on_a_pull_request(self):
-        # The pull request waiver covers the records page only.
+    def test_b10_the_catalog_page_is_red_when_stale_on_a_pull_request_or_missing_unless_listed(self):
+        # The pull request waiver covers the records page only, so a stale catalog stays red on a pull request.
         root = self.published()
         put(root, "hooks/ok.py", '"""Does another thing now."""\nprint("ok")\n')
         code, out, err = generator(root, "--check", env={"GITHUB_BASE_REF": "main"})
         self.assertEqual(code, 1, out + err)
         self.assertIn("docs/catalog.md", out + err)
         self.assertNotIn("docs/records.md", out + err)
+        # A missing catalog is red on every kind of run, since no waiver covers it, unless the tracked .gitignore lists it.
+        for name, env in self.ANY_RUN:
+            with self.subTest("not listed, " + name):
+                root = self.published()
+                os.remove(os.path.join(root, "docs", "catalog.md"))
+                code, out, err = generator(root, "--check", env=env)
+                self.assertEqual(code, 1, "an unlisted missing catalog page is not red on %s:\n%s%s" % (name, out, err))
+                self.assertIn("docs/catalog.md", out + err, name)
+            with self.subTest("a tracked .gitignore lists only the records page, and a commit deletes the catalog, " + name):
+                root = self.listed_tree("docs/records.md\n")
+                fixture_git(root, "rm", "-q", "docs/catalog.md")
+                fixture_git(root, "commit", "-q", "--no-verify", "-m", "catalog deleted")
+                code, out, err = generator(root, "--check", env=env)
+                self.assertEqual(code, 1, "a catalog page that a commit deletes is not red on %s:\n%s%s" % (name, out, err))
+                self.assertIn("docs/catalog.md", out + err, name)
+            with self.subTest("listed, " + name):
+                root = self.listed_tree("docs/catalog.md\n")
+                os.remove(os.path.join(root, "docs", "catalog.md"))
+                code, out, err = generator(root, "--check", env=env)
+                self.assertEqual(code, 0, "a listed missing catalog page is red on %s:\n%s%s" % (name, out, err))
+                self.assertEqual(out + err, "", "a listed missing catalog page prints on %s: %s" % (name, out + err))
 
     # A dispatched run of a lane branch waives the records page as a pull request run does. A lane cannot
     # commit the page (the guard records-page refuses it), so its run would be red for a page only the merge writes.
@@ -1376,15 +1466,10 @@ class RecordsStale(Tree):
                 self.assertEqual(code, 0, "a missing page is red on a dispatched run of %s:\n%s%s" % (branch, out, err))
                 self.assertEqual(out + err, "", "a waived run prints nothing: %s" % branch)
 
-    def test_b13_on_a_dispatch_of_main_a_stale_or_missing_page_is_red(self):
+    def test_b13_on_a_dispatch_of_main_a_stale_page_is_red(self):
         # main is the default branch, so the signal that a merge left it stale holds on a dispatch of main too.
         root = self.published()
         put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
-        code, out, err = generator(root, "--check", env=dispatched("main"))
-        self.assertEqual(code, 1, out + err)
-        self.assertIn("docs/records.md", out + err)
-        self.records_text(root)
-        os.remove(os.path.join(root, "docs", "records.md"))
         code, out, err = generator(root, "--check", env=dispatched("main"))
         self.assertEqual(code, 1, out + err)
         self.assertIn("docs/records.md", out + err)
@@ -1417,6 +1502,52 @@ class RecordsStale(Tree):
                 code, out, err = generator(root, "--check", env=env)
                 self.assertEqual(code, 1, "a stale page is waived on %s:\n%s%s" % (name, out, err))
                 self.assertIn("docs/records.md", out + err, name)
+
+    # A page is missing, and so passes, only when a tracked root .gitignore lists it by an exact line. Any other page on
+    # disk is read: a tracked one is stale when it differs, listed or not, and an untracked one is read too.
+    def test_b17_a_page_is_missing_only_when_a_tracked_gitignore_line_lists_it_and_a_tracked_one_is_stale(self):
+        for name, ignore, forced in (("tracked, and stale", None, False),
+                                     ("tracked though .gitignore lists it, and stale", "docs/records.md\n", True)):
+            with self.subTest(name):
+                root = self.published()
+                if ignore is not None:
+                    put(root, ".gitignore", ignore)
+                fixture_git(root, "init", "-q")
+                if forced:
+                    fixture_git(root, "add", "-f", "docs/records.md")
+                fixture_git(root, "add", "-A")
+                fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
+                put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))  # the page on disk is now stale
+                self.check_exit(root, name, 1)
+        # Untracked and on disk, stale: only a tracked .gitignore line that names the page makes it missing.
+        for name, kwargs, want in (
+                ("listed by a tracked .gitignore, and untracked", {"gitignore": "docs/records.md\n"}, 0),
+                ("untracked and not ignored", {}, 1),
+                ("listed by a .gitignore that is not tracked", {"gitignore": "docs/records.md\n", "commit_gitignore": False}, 1),
+                ("listed only by .git/info/exclude", {"exclude": "docs/records.md\n"}, 1),
+                ("a pattern line that matches it", {"gitignore": "docs/*.md\n"}, 1),
+                ("a nested docs/.gitignore that lists it", {"nested": "records.md\n"}, 1),
+                ("listed, then cancelled by a ! line", {"gitignore": "docs/records.md\n!docs/records.md\n"}, 1),
+                ("named in a comment line", {"gitignore": "# docs/records.md\n"}, 1)):
+            with self.subTest(name):
+                self.check_exit(self.untracked_tree(**kwargs), name, want)
+        # Outside git no .gitignore is tracked, so a listed page is judged as before: missing is red, present is read.
+        for name, remove in (("outside git, listed, and missing", True), ("outside git, listed, and present and stale", False)):
+            with self.subTest(name):
+                root = self.published()
+                put(root, ".gitignore", "docs/records.md\n")
+                if remove:
+                    os.remove(os.path.join(root, "docs", "records.md"))
+                else:
+                    put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
+                self.check_exit(root, name, 1)
+        # The exact line passes with a leading slash, with CRLF, and with trailing spaces, as git reads each of them.
+        for name, text in (("a leading slash", "/docs/records.md\n"), ("CRLF", "docs/records.md\r\n"),
+                           ("trailing spaces", "docs/records.md   \n")):
+            with self.subTest(name):
+                root = self.listed_tree(text)
+                os.remove(os.path.join(root, "docs", "records.md"))
+                self.check_exit(root, name, 0)
 
 
 NOT_HISTORY = [
@@ -2528,11 +2659,8 @@ class ConceptPage(unittest.TestCase):
     FIXTURE_PAGE = "docs/concepts/x.md"
 
     def git(self, root, *args):
-        """One git start in the fixture repo `root`, without the variables ruled_store strips, so an outer repo never answers."""
-        env = {key: value for key, value in os.environ.items() if key not in hook_catalog.ruled_store.STRIPPED}
-        subprocess.run(["git", "-C", root, "-c", "commit.gpgsign=false", "-c", "user.name=fixture",
-                        "-c", "user.email=fixture@example.invalid", *args],
-                       check=True, env=env, capture_output=True, timeout=60)
+        """One git start in the fixture repo `root`, as fixture_git runs it."""
+        fixture_git(root, *args)
 
     def store_repo(self, files, rulings):
         """A fixture repo with `files` in its working tree, and origin/roadmap a ref of its own that holds each ruling
@@ -2642,6 +2770,71 @@ class ConceptPage(unittest.TestCase):
                          "the block should hold the regenerated line")
         code, _out = self.cli(root, "--check")
         self.assertEqual(code, 0, "the page that --concepts just wrote should check clean, got %d" % code)
+
+    def raw(self, path):
+        """The bytes of the file at `path`."""
+        with open(path, "rb") as handle:
+            return handle.read()
+
+    # The store stamp moves with the store tip. A page whose rulings lines did not change keeps its bytes, old stamp included.
+    def test_concepts_keeps_the_bytes_of_a_page_whose_rulings_did_not_change_when_the_store_tip_moved(self):
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        built = self.head(root)
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page at the first store commit")
+        before = self.raw(path)
+        self.assertIn(("\n" + self.built_from(built) + "\n").encode("utf-8"), before,
+                      "scope: the page must record the first store commit: %r" % before)
+        moved = self.add_store_commit(root, [concept_entry("r-two", AT, "Ruling two.", quote="Ruling two.")])
+        self.assertEqual(hook_catalog.ruled_store.store_commit(root), moved, "scope: the store tip must move to the new commit")
+        self.assertNotEqual(moved, built, "scope: the new store commit must differ from the page's commit")
+        code, out = self.cli(root)
+        self.assertEqual(code, 0, "--concepts should exit 0 on the moved store, got %d (stdout %r)" % (code, out))
+        after = self.raw(path)
+        changed = sorted(set(after.decode("utf-8").splitlines()) ^ set(before.decode("utf-8").splitlines()))
+        self.assertEqual(after, before, "the store tip moved and ruling r-one did not, so the page should keep its bytes; "
+                         "the write changed these lines: %r" % changed)
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "a page with current rulings and an old store stamp should pass --check, got %d (output %r)" % (code, out))
+
+    def test_concepts_keeps_the_bytes_of_an_old_form_page_with_no_records_line_when_its_rulings_did_not_change(self):
+        """An old-form page has no records line, but its rulings lines are current. A write must keep its bytes."""
+        root, sha = self.records_repo(page=concept_page(["ruling: r-one", "record: concept-decision"]))
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page at the first commit")
+        old = read(path).replace(self.built_records(sha) + "\n\n", "")
+        self.assertNotIn(self.built_records(sha), old, "scope: the old form must carry no records line")
+        put(root, self.FIXTURE_PAGE, old)
+        before = self.raw(path)
+        code, out = self.cli(root)
+        self.assertEqual(code, 0, "--concepts should exit 0 on the old-form page, got %d (stdout %r)" % (code, out))
+        after = self.raw(path)
+        changed = sorted(set(after.decode("utf-8").splitlines()) ^ set(before.decode("utf-8").splitlines()))
+        self.assertEqual(after, before, "the rulings did not change, so the page should keep its bytes; "
+                         "the write changed these lines: %r" % changed)
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "an old-form page with current rulings should pass --check, got %d (output %r)" % (code, out))
+
+    def test_concepts_writes_a_page_missing_only_its_store_line_since_check_needs_that_line(self):
+        """The control: a page whose only missing stamp is the store line is written, because --check fails it without that line."""
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        sha = self.head(root)
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
+        full = read(path)
+        self.assertIn("\n" + self.built_from(sha) + "\n", full, "scope: the written page must carry its store line")
+        bare = full.replace(self.built_from(sha) + "\n\n", "")
+        self.assertNotIn(self.built_from(sha), bare, "scope: the page must lack its store line")
+        put(root, self.FIXTURE_PAGE, bare)
+        code, out = self.cli_text(root, "--check")
+        self.assertNotEqual(code, 0, "scope: --check must fail a page with no store line, got %d (output %r)" % (code, out))
+        self.assertIn("records no store commit", out, "scope: --check must name the missing store line, got %r" % out)
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write a page that lacks only its store line")
+        self.assertEqual(read(path), full, "--concepts should restore the store line and change nothing else")
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "a page with its store line restored should pass --check, got %d (output %r)" % (code, out))
 
     def test_concept_check_fails_a_hand_edit_of_a_page_built_from_its_recorded_commit(self):
         root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
@@ -2756,13 +2949,15 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(code, 0, "--records-only --check should check docs/records.md alone, so a stale concept page passes, got %d (output %r)" % (code, out + err))
 
     def test_concept_unknown_with_a_catalog_failure_exits_with_the_unknown_code(self):
+        # A present, tracked, stale records page is a page failure that still stands. A missing page passes (ruled 23:16 CST Dec 4, 2026, slice A).
         block = concept_line("owner", AT, "Ruling one.", "store r-one") + "\n" + self.built_from("1" * 40) + "\n"
-        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"], block=block), "debts/gap-one.md": DEBT},
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"], block=block), "debts/gap-one.md": DEBT,
+                                "docs/records.md": "# stale copy\n"},
                                [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
         code, out = self.cli(root, "--check")
         self.assertEqual(code, self.EXIT_UNKNOWN, "scope: --concepts --check should exit unknown on the unreadable commit, got %d (stdout %r)" % (code, out))
         code, out, err = generator(root, "--records-only", "--check")
-        self.assertEqual(code, 1, "scope: --records-only --check should fail on the missing records page, got %d (output %r)" % (code, out + err))
+        self.assertEqual(code, 1, "scope: --records-only --check should fail on the stale records page, got %d (output %r)" % (code, out + err))
         code, out, err = generator(root, "--check")
         self.assertEqual(code, self.EXIT_UNKNOWN, "plain --check should exit unknown, not the catalog's 1, got %d (output %r)" % (code, out + err))
 
@@ -2894,12 +3089,18 @@ class ConceptPage(unittest.TestCase):
         env = {key: value for key, value in os.environ.items() if key not in hook_catalog.ruled_store.STRIPPED}
         return subprocess.run(["git", "-C", root, *args], env=env, capture_output=True, timeout=60).returncode
 
+    def drop_loose(self, root, obj, what):
+        """Remove the loose object `obj` of the fixture repo `root`; `what` names it in a scope message. Git writes loose
+        objects read-only, which Windows will not let os.remove take."""
+        loose = os.path.join(root, ".git", "objects", obj[:2], obj[2:])
+        self.assertTrue(os.path.isfile(loose), "scope: %s must be a loose object this case can remove" % what)
+        os.chmod(loose, 0o666)
+        os.remove(loose)
+
     def drop_tree(self, root, commit):
         """Remove the loose root tree of `commit`: git still reads the commit, but cannot read the files it holds."""
         tree = self.git_out(root, "rev-parse", commit + "^{tree}")
-        loose = os.path.join(root, ".git", "objects", tree[:2], tree[2:])
-        self.assertTrue(os.path.isfile(loose), "scope: the root tree must be a loose object this case can remove")
-        os.remove(loose)
+        self.drop_loose(root, tree, "the root tree")
         self.assertNotEqual(self.git_rc(root, "cat-file", "-e", tree), 0, "scope: the root tree must be unreadable after the removal")
 
     def test_concept_check_stays_green_when_a_member_record_is_committed_after_the_build(self):
@@ -3169,6 +3370,357 @@ class ConceptPage(unittest.TestCase):
         self.assertIn("%s: member record concept-decision has no file" % self.FIXTURE_PAGE, out,
                       "the message should name the page, then the deleted member's slug: %r" % out)
         self.assertNotIn("- unknown:", read(path), "--concepts should not write an unknown line for a deleted member: %r" % read(path))
+
+    # Read cost (cases B to E). run_check runs run_concepts in this process, so the opens of layout.json and the git
+    # starts can be counted. Each fixture is built by --concepts, then checked in this process.
+    def run_check(self, root):
+        """(exit code, output pieces) of run_concepts(True) on the fixture `root`, in this process."""
+        pieces = []
+        with mock.patch.object(hook_catalog, "ROOT", root), mock.patch.object(hook_catalog, "emit", side_effect=pieces.append):
+            code = hook_catalog.run_concepts(True)
+        return code, pieces
+
+    def layout_opens(self, root):
+        """(exit code, output pieces, opens): opens counts the opens of the real layout.json made through the layout
+        module's `open` during the check. An earlier run's memo is cleared first, when the module has one."""
+        getattr(hook_catalog.layout, "_reset", lambda: None)()
+        want = os.path.normcase(os.path.realpath(hook_catalog.layout.LAYOUT_PATH))
+        real, seen = builtins.open, []
+
+        def opener(file, *args, **kwargs):
+            if isinstance(file, (str, os.PathLike)) and os.path.normcase(os.path.realpath(os.fsdecode(file))) == want:
+                seen.append(file)
+            return real(file, *args, **kwargs)
+
+        with mock.patch.object(hook_catalog.layout, "open", opener, create=True):
+            code, pieces = self.run_check(root)
+        return code, pieces, len(seen)
+
+    def git_starts(self, root):
+        """(exit code, output pieces, starts): starts counts the git starts that ruled_store._git makes during the check."""
+        real, starts = hook_catalog.ruled_store._git, []
+
+        def counting(repo_dir, args, text=None):
+            starts.append(list(args))
+            return real(repo_dir, args, text)
+
+        with mock.patch.object(hook_catalog.ruled_store, "_git", counting):
+            code, pieces = self.run_check(root)
+        return code, pieces, len(starts)
+
+    def record_bullet(self, slug):
+        return "- **%s rule** Owner ruling, 2026-11-20: the text of %s." % (slug, slug)
+
+    def cost_repo(self, pages, members):
+        """(root, page paths): a fixture with `pages` concept pages that each list the same `members` records, built by
+        --concepts. Each record holds its own ruling, so no two records share a blob."""
+        slugs = ["cost-record-%d" % n for n in range(members)]
+        files = {"docs/decisions/%s.md" % slug: concept_decision(bullets=(self.record_bullet(slug),)) for slug in slugs}
+        rels = ["docs/concepts/cost-page-%d.md" % n for n in range(pages)]
+        for rel in rels:
+            files[rel] = concept_page(["record: %s" % slug for slug in slugs])
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        self.assertEqual(self.cli(root)[0], 0, "scope: --concepts should build %d pages of %d members" % (pages, members))
+        return root, rels
+
+    def recorded_commits(self, root, rels):
+        """The distinct commits the pages at `rels` record: each page's store commit and its records commit."""
+        commits = set()
+        for rel in rels:
+            text = read(os.path.join(root, *rel.split("/")))
+            commits.update(found for found in (hook_catalog.recorded_commit(text), hook_catalog.recorded_records_commit(text)) if found)
+        return commits
+
+    def drop_blob(self, root, commit, rel):
+        """Remove the loose object of `rel` at `commit`: git still reads the commit, but cannot read that file."""
+        blob = self.git_out(root, "rev-parse", "%s:%s" % (commit, rel))
+        self.drop_loose(root, blob, "the blob of %s" % rel)
+        self.assertNotEqual(self.git_rc(root, "cat-file", "-e", blob), 0, "scope: the blob of %s is still readable" % rel)
+
+    def test_doubling_the_record_members_leaves_the_layout_opens_of_the_check_unchanged(self):
+        """Two pages, each listing 2 records, then 4: the check opens layout.json as often in both. A layout read for
+        each record lookup would double the opens."""
+        small_root, _rels = self.cost_repo(2, 2)
+        code, pieces, small = self.layout_opens(small_root)
+        self.assertEqual((code, pieces), (0, []), "scope: the 2-member fixture should check clean (exit %d, output %r)" % (code, pieces))
+        self.assertGreaterEqual(small, 1, "scope: the counter saw no read of layout.json, so the count proves nothing")
+        big_root, _rels = self.cost_repo(2, 4)
+        code, pieces, big = self.layout_opens(big_root)
+        self.assertEqual((code, pieces), (0, []), "scope: the 4-member fixture should check clean (exit %d, output %r)" % (code, pieces))
+        self.assertEqual(big, small, "doubling the record members changed the layout.json opens of the check: %d with 2 members, %d with 4"
+                         % (small, big))
+
+    def test_check_git_starts_stay_within_three_per_page_plus_distinct_commits(self):
+        """Three pages of two records: the check starts git at most three times for each page, plus once for each
+        distinct commit the pages record."""
+        root, rels = self.cost_repo(3, 2)
+        code, pieces, starts = self.git_starts(root)
+        self.assertEqual((code, pieces), (0, []), "scope: the fixture should check clean (exit %d, output %r)" % (code, pieces))
+        self.assertGreaterEqual(starts, 1, "scope: the counter saw no git start, so the count proves nothing")
+        commits = self.recorded_commits(root, rels)
+        bound = 3 * len(rels) + len(commits)
+        self.assertLessEqual(starts, bound, "the check started git %d times for %d pages and %d distinct commits, want at most %d"
+                             % (starts, len(rels), len(commits), bound))
+
+    def test_doubling_the_record_members_does_not_grow_the_check_git_starts(self):
+        small_root, _rels = self.cost_repo(3, 2)
+        code, pieces, small = self.git_starts(small_root)
+        self.assertEqual((code, pieces), (0, []), "scope: the 2-member fixture should check clean (exit %d, output %r)" % (code, pieces))
+        big_root, _rels = self.cost_repo(3, 4)
+        code, pieces, big = self.git_starts(big_root)
+        self.assertEqual((code, pieces), (0, []), "scope: the 4-member fixture should check clean (exit %d, output %r)" % (code, pieces))
+        self.assertLessEqual(big, small, "doubling the record members grew the check's git starts: %d with 2 members, %d with 4" % (small, big))
+
+    def test_pages_with_no_records_stay_within_the_same_bound(self):
+        """Three pages with no record member, the empty state: the same bound, with the store commit the one distinct commit."""
+        root, rels = self.cost_repo(3, 0)
+        code, pieces, starts = self.git_starts(root)
+        self.assertEqual((code, pieces), (0, []), "scope: the empty fixture should check clean (exit %d, output %r)" % (code, pieces))
+        self.assertGreaterEqual(starts, 1, "scope: the counter saw no git start, so the count proves nothing")
+        bound = 3 * len(rels) + len(self.recorded_commits(root, rels))
+        self.assertLessEqual(starts, bound, "the check started git %d times for %d empty pages, want at most %d" % (starts, len(rels), bound))
+
+    def test_a_lost_blob_for_one_record_gives_its_page_an_unknown_line_and_exit_3(self):
+        """Page one lists records A and B, page two lists A alone. B's blob is lost at the records commit: page one gets
+        the unknown line, page two checks clean, and the exit is 3."""
+        slugs = ("lost-a", "lost-b")
+        files = {"docs/decisions/%s.md" % slug: concept_decision(bullets=(self.record_bullet(slug),)) for slug in slugs}
+        files["docs/concepts/lost-one.md"] = concept_page(["record: lost-a", "record: lost-b"])
+        files["docs/concepts/lost-two.md"] = concept_page(["record: lost-a"])
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        records = self.head(root)
+        self.assertEqual(self.cli(root)[0], 0, "scope: --concepts should build both pages")
+        self.drop_blob(root, records, "docs/decisions/lost-b.md")
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, self.EXIT_UNKNOWN, "a lost blob should exit unknown (%d), got %d (output %r)" % (self.EXIT_UNKNOWN, code, out))
+        self.assertEqual(out.splitlines(), ["unknown: docs/concepts/lost-one.md records records commit %s, whose files git cannot read here" % records],
+                         "only page one should say unknown, once: %r" % out)
+
+    def test_a_record_the_records_commit_does_not_hold_is_not_unreadable(self):
+        """A page names a record that no listed folder holds. git reads the records commit fine, so the check does not say
+        unknown: it reads the page as the build left it, exit 0."""
+        files = {"docs/decisions/absent-a.md": concept_decision(bullets=(self.record_bullet("absent-a"),)),
+                 "docs/concepts/absent-page.md": concept_page(["record: absent-a", "record: absent-missing"])}
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        self.assertEqual(self.cli(root)[0], 0, "scope: --concepts should build the page with the missing record")
+        self.assertIn("has no file in a listed record folder", read(os.path.join(root, "docs", "concepts", "absent-page.md")),
+                      "scope: the build should write the missing record's unknown line")
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual((code, out), (0, ""), "a record the commit does not hold should check clean, got exit %d (output %r)" % (code, out))
+
+    def test_a_broken_page_between_two_stale_pages_keeps_the_output_order_and_exit_1(self):
+        """Pages a, b and c: a and c are stale, b has no markers. The output holds a's line, then b's error, then c's line,
+        and the exit is 1, as today."""
+        rels = ["docs/concepts/order-a.md", "docs/concepts/order-b.md", "docs/concepts/order-c.md"]
+        files = {rel: concept_page(["ruling: r-one"]) for rel in rels}
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        self.assertEqual(self.cli(root)[0], 0, "scope: --concepts should build the three pages")
+        for rel in (rels[0], rels[2]):
+            edited = read(os.path.join(root, *rel.split("/"))).replace('"Ruling one."', '"Ruling one, edited by hand."')
+            self.assertIn("edited by hand", edited, "scope: the hand edit of %s changed nothing" % rel)
+            put(root, rel, edited)
+        put(root, rels[1], "# Broken page\n\nNo markers here.\n")
+        code, out = self.cli_text(root, "--check")
+        want = ["%s is stale: run %s --concepts" % (rels[0], hook_catalog.REGEN),
+                "%s: the page needs one %s, then one %s" % (rels[1], CONCEPT_BEGIN, CONCEPT_END),
+                "%s is stale: run %s --concepts" % (rels[2], hook_catalog.REGEN)]
+        self.assertEqual(out.splitlines(), want, "the output lines or their order changed (exit %d)" % code)
+        self.assertEqual(code, 1, "a stale page and a broken page should exit 1, got %d" % code)
+
+    def test_a_git_read_that_failed_once_does_not_mark_the_next_page_unknown(self):
+        """Two pages cite one record at one commit. The first record read git makes fails once, so page one prints an
+        unknown line for the record. Page two reads the same record at the same commit and git answers, so page two
+        prints no unknown line for it: a failed read is not held for the rest of the run."""
+        first, second = "docs/concepts/a-first.md", "docs/concepts/b-second.md"
+        files = {rel: concept_page(["record: concept-decision"]) for rel in (first, second)}
+        files[self.RECORD] = self.RECORD_TEXT
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        self.assertEqual(self.cli(root)[0], 0, "scope: --concepts should build both pages")
+        records = {hook_catalog.recorded_records_commit(read(os.path.join(root, *rel.split("/")))) for rel in (first, second)}
+        self.assertEqual(len(records), 1, "scope: the two pages should record one records commit, got %r" % records)
+        real, failed = hook_catalog.ruled_store._git, []
+
+        def first_record_read_fails(repo_dir, args, text=None):
+            # The first cat-file of the run reads the store, so the failure is keyed to the first one that names the record.
+            if not failed and list(args) == ["cat-file", "--batch"] and text and self.RECORD.encode() in text:
+                failed.append(list(args))
+                return 128, b""
+            return real(repo_dir, args, text)
+
+        with mock.patch.object(hook_catalog.ruled_store, "_git", first_record_read_fails):
+            code, pieces = self.run_check(root)
+        self.assertEqual(len(failed), 1, "scope: the injected failure never reached a record read (exit %d, output %r)" % (code, pieces))
+        self.assertTrue(any(first in piece and "unknown" in piece for piece in pieces),
+                        "scope: page one should read the failed record as unknown (exit %d, output %r)" % (code, pieces))
+        held = [piece for piece in pieces if second in piece and "unknown" in piece]
+        self.assertEqual(held, [], "page two printed an unknown line for a record git reads at its commit, carried over from "
+                         "page one's failed read: %r" % pieces)
+
+
+# ---- the outsider fixed numbers section: one page section rendered from hooks/limits.json --------------
+
+LIMITS_PY = os.path.join(ROOT, "hooks", "limits.py")
+LIMITS_ROWS = [
+    {"id": "fixture-read-limit", "value": 4321, "unit": "tokens", "imposer": "Claude Code Read tool",
+     "source": 'https://example.invalid/read-tool, "one call returns at most 4,321 tokens"', "date": "2026-11-01",
+     "source_kind": "outside-doc"},
+    {"id": "fixture-review-rounds", "value": 3, "unit": "rounds", "imposer": "owner", "owner_picked": True,
+     "source": "owner, 12:59 CST Dec 2 2026: keep", "date": "2026-12-02", "source_kind": "owner-ruling"},
+]
+LIMITS_COLUMNS = ["id", "value", "unit", "imposer", "source", "date"]
+SECTION_HEAD = re.compile(r"^(#+) Outsider fixed numbers$", re.M)
+
+
+def table_cells(line):
+    return [cell.strip().strip("`").strip() for cell in line.strip().strip("|").split("|")]
+
+
+class OutsiderNumbersSection(Tree):
+    """docs/catalog.md's "Outsider fixed numbers" section renders from hooks/limits.json: one row per limit, and a
+    change to that file makes the page stale until it is regenerated (decision outsider-fixed-numbers)."""
+
+    def limits_root(self, rows):
+        tree = clean()
+        tree["hooks/limits.json"] = json.dumps({"rows": rows}, indent=1)
+        root = self.tree(tree)
+        if os.path.isfile(LIMITS_PY):  # the reader, for a generator that imports it from the fixture's hooks folder
+            put(root, "hooks/limits.py", read(LIMITS_PY))
+        return root
+
+    def section(self, page):
+        """The text under the section's heading, up to the next heading of the same or a higher level, or None."""
+        found = SECTION_HEAD.search(page)
+        if not found:
+            return None
+        rest = page[found.end():]
+        nxt = re.search(r"^#{1,%d} " % len(found.group(1)), rest, re.M)
+        return rest[:nxt.start()] if nxt else rest
+
+    def test_section_has_one_row_per_limit_read_from_the_fixture_file(self):
+        root = self.limits_root(LIMITS_ROWS)
+        self.publish(root)
+        section = self.section(read(os.path.join(root, "docs", "catalog.md")))
+        self.assertIsNotNone(section, "docs/catalog.md has no Outsider fixed numbers section")
+        self.assertIn("hooks/limits.json", section,
+                      "the Outsider fixed numbers section does not name hooks/limits.json as the one home")
+        lines = [table_cells(line) for line in section.splitlines() if line.strip().startswith("|")]
+        self.assertTrue([cells for cells in lines if [c.lower() for c in cells] == LIMITS_COLUMNS],
+                        "the section has no table with the columns id, value, unit, imposer, source, date")
+        for row in LIMITS_ROWS:
+            found = [cells for cells in lines if cells[:1] == [row["id"]]]
+            self.assertTrue(found, "the section has no row for limit %s" % row["id"])
+            cells = dict(zip(LIMITS_COLUMNS, found[0]))
+            for column in ("value", "unit", "date"):
+                self.assertEqual(cells[column], str(row[column]),
+                                 "limit %s: its %s cell is %r, not %r" % (row["id"], column, cells[column], str(row[column])))
+            for column in ("imposer", "source"):  # an owner-picked row may carry a marker after its imposer
+                self.assertTrue(cells[column].startswith(row[column]),
+                                "limit %s: its %s cell is %r, which does not start with %r"
+                                % (row["id"], column, cells[column], row[column]))
+
+    def test_a_changed_limits_file_makes_the_page_stale_until_regenerated(self):
+        root = self.limits_root(LIMITS_ROWS)
+        self.publish(root)
+        code, out, err = generator(root, "--check")
+        self.assertEqual(code, 0, "scope: a page just published does not pass --check: " + out + err)
+        changed = [dict(LIMITS_ROWS[0], value=9999), LIMITS_ROWS[1]]
+        put(root, "hooks/limits.json", json.dumps({"rows": changed}, indent=1))
+        code, out, err = generator(root, "--check")
+        self.assertEqual(code, 1, "--check exits %d after hooks/limits.json changed, not 1: the page is not rendered from that file"
+                         % code)
+        self.assertIn("catalog", out + err, "--check does not name the stale page: %r" % (out + err))
+
+
+class GeneratedPageSet(unittest.TestCase):
+    """The generated pages a page-only commit may carry (decision records-index-at-merge). One constant names the fully generated pages, and
+    is_generated_page answers for a path: the concept pages come from is_concept_page. merge.py asks the predicate and keeps no copy of the list."""
+
+    def test_generated_pages_names_the_records_and_catalog_pages_as_one_constant(self):
+        pages = getattr(hook_catalog, "GENERATED_PAGES", None)
+        self.assertIsNotNone(pages, "lint/hook_catalog.py has no GENERATED_PAGES constant, so the page-only set has no home")
+        self.assertEqual(set(pages), {"docs/records.md", "docs/catalog.md"}, "GENERATED_PAGES does not list exactly the records and catalog pages")
+
+    def test_is_generated_page_accepts_the_two_pages_and_each_concept_page_and_no_other_path(self):
+        predicate = getattr(hook_catalog, "is_generated_page", None)
+        self.assertIsNotNone(predicate, "lint/hook_catalog.py has no is_generated_page predicate, so merge.py has no home to ask")
+        for rel in ("docs/records.md", "docs/catalog.md", "docs/concepts/merge-pilot.md", "docs\\catalog.md", "docs\\concepts\\merge-pilot.md"):  # the backslash spellings: a Windows path reads the same page
+            self.assertTrue(predicate(rel), "is_generated_page refuses %s, which the generator writes" % rel)
+        for rel in ("docs/concepts/README.md", "docs/concepts/sub/merge-pilot.md", "docs/decisions/merge-pilot.md", "docs/notes.md",
+                    "docs/catalog.md.bak", "notes.txt"):
+            self.assertFalse(predicate(rel), "is_generated_page accepts %s, which the generator does not write" % rel)
+
+
+class OutFolder(Tree):
+    def test_g1_out_writes_the_pages_under_the_folder_and_changes_no_tracked_file(self):
+        # The tracked records page is stale and the tree is clean. --out writes the fresh pages to its folder and touches
+        # no tracked file.
+        root = self.tree(with_records())
+        self.publish(root)
+        fixture_git(root, "init", "-q")
+        fixture_git(root, "add", "-A")
+        fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
+        put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
+        fixture_git(root, "add", "-A")
+        fixture_git(root, "commit", "-q", "--no-verify", "-m", "debt, page not regenerated")
+        self.assertEqual(fixture_git(root, "status", "--porcelain"), "", "scope: the fixture tree must start clean")
+        folder = self.tree({})
+        code, out, err = generator(root, "--out", folder)
+        self.assertEqual(code, 0, "--out exit %d:\n%s%s" % (code, out, err))
+        for rel in ("docs/records.md", "docs/catalog.md"):
+            self.assertTrue(os.path.isfile(os.path.join(folder, *rel.split("/"))), "%s was not written under the --out folder" % rel)
+        self.assertIn("new-gap", read(os.path.join(folder, "docs", "records.md")))
+        self.assertEqual(fixture_git(root, "status", "--porcelain"), "", "--out changed a tracked file")
+
+    def stale_git_tree(self):
+        """A committed tree, clean, whose committed records page is stale: a debt was committed and the page was not written."""
+        root = self.tree(with_records())
+        self.publish(root)
+        fixture_git(root, "init", "-q")
+        fixture_git(root, "add", "-A")
+        fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
+        put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
+        fixture_git(root, "add", "-A")
+        fixture_git(root, "commit", "-q", "--no-verify", "-m", "debt, page not regenerated")
+        self.assertEqual(fixture_git(root, "status", "--porcelain"), "", "scope: the fixture tree must start clean")
+        return root
+
+    def assert_out_refused(self, name, root, arg):
+        """--out `arg` exits 2 with --out named, and changes no file in the tree."""
+        records = os.path.join(root, "docs", "records.md")
+        before = read(records)
+        code, out, err = generator(root, "--out", arg)
+        self.assertEqual(code, 2, "--out %s was not refused (exit %d):\n%s%s" % (name, code, out, err))
+        self.assertIn("--out", out + err, name)
+        self.assertEqual(read(records), before, "--out %s changed the tracked records page" % name)
+        self.assertEqual(fixture_git(root, "status", "--porcelain"), "", "--out %s changed the tree" % name)
+
+    def test_g2_out_refuses_a_folder_inside_the_root_and_writes_nothing(self):
+        # --out writes the pages under a folder outside the repo. A folder inside the root is refused, by any path that
+        # resolves there, before anything is written. Each leg runs on its own tree, since a run that is not refused writes.
+        legs = (
+            ("dot", lambda root: "."),
+            ("an empty string", lambda root: ""),
+            ("a folder in the tree", lambda root: "docs"),
+            ("a folder the tree does not have yet", lambda root: os.path.join(root, "made-by-out")),
+            ("up and back down", lambda root: os.path.join("docs", "..")),
+            ("the root, absolute", lambda root: root),
+            ("the root's realpath", lambda root: os.path.realpath(root)),
+            ("a folder's realpath", lambda root: os.path.realpath(os.path.join(root, "docs"))),
+        )
+        for name, arg in legs:
+            with self.subTest(name):
+                root = self.stale_git_tree()
+                self.assert_out_refused(name, root, arg(root))
+        with self.subTest("a symlink into the tree"):
+            root = self.stale_git_tree()
+            link_home = tempfile.mkdtemp(prefix="out_link_", dir=RUN_DIR)
+            self.addCleanup(shutil.rmtree, link_home, True)
+            link = os.path.join(link_home, "into-docs")
+            try:
+                os.symlink(os.path.join(root, "docs"), link, target_is_directory=True)
+            except (OSError, NotImplementedError) as err:
+                self.skipTest("this machine cannot make a symlink, so the symlink leg is not run: %s" % err)
+            self.assert_out_refused("a symlink into the tree", root, link)
 
 
 if __name__ == "__main__":

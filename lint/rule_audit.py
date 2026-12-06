@@ -103,8 +103,8 @@ CI_STEP_RE = re.compile(r'^\s*-\s*name:\s*(.+?)\s*$', re.MULTILINE)
 # mechanism (lower it) or adds an unmechanized rule (raise it, and say why in the message).
 # JUDGMENT_EXPECTED moves the same way for a rule only judgment can apply.
 RULE_FLOOR = 98
-UNMECHANIZED_EXPECTED = 61
-JUDGMENT_EXPECTED = 28
+UNMECHANIZED_EXPECTED = 60
+JUDGMENT_EXPECTED = 30
 REASON_MIN_WORDS = 8
 
 KINDS = {"guard", "check", "ci", "unmechanized", "judgment"}
@@ -238,21 +238,32 @@ def _with_sections(tree, full):
     return ast.Module(body=body, type_ignores=[])
 
 
-def citation_problem(test_id: str, root: str = ROOT):
+def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
     """Return why `test_id` names no test that provably runs, or None when it does.
 
     `path::name`, `path::Class.name`. The file must exist; the name must resolve as the module
     docstring says. Refused: a name defined twice in a class (the last `def` wins), a skip
     marker, a `test*` method outside a TestCase subclass, a case function that only dead code
     names, and a registration inside a function that live code never calls.
+
+    `exists_only` asks a weaker question: does the name exist in the file. Any def or literal
+    `add`/`sh`/`check` registration of it passes, and no "runs" proof is made. It also takes the
+    pytest forms `path::Class::test_m` and `path::test_f[param]`. An id whose file is not .py
+    passes when the file exists and holds the literal case name, and starts no node.
     """
     path, sep, name = test_id.partition("::")
     if not sep or not name:
         return f"test id {test_id!r} is not `path::name`."
+    if exists_only and path.endswith(".py"):
+        raw, name = name, re.sub(r"\[[^\]]*\]$", "", name.replace("::", "."))
+    if exists_only and (os.path.isabs(path) or ".." in path.replace("\\", "/").split("/")):
+        return f"test file `{path}` is not a path inside the tree."  # the existence read never leaves `root`
     full = os.path.join(root, path)
     if not os.path.exists(full):
         return f"test file `{path}` does not exist."
     text = read(full)
+    if exists_only and not path.endswith(".py"):
+        return None if name in text else f"`{path}` does not hold the case name {name!r}."
     if path.endswith(".mjs"):
         if "node:test" in text:
             cmd, env = ["node", "--import", NODE_TEST_STUB, full], None
@@ -283,8 +294,17 @@ def citation_problem(test_id: str, root: str = ROOT):
     tree = _with_sections(tree, full)
     cls_name, _, func = name.rpartition(".")
     classes = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}
+    if exists_only:
+        cls_name = cls_name.rpartition(".")[2]  # the nearest class names the owner
     matches = [(c, n) for c, n in _defs(tree)
                if n.name == func and (not cls_name or (c is not None and c.name == cls_name))]
+    if exists_only:
+        registered = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in CASE_REGISTRARS
+                         and n.args and isinstance(n.args[0], ast.Constant) and n.args[0].value in (name, raw)
+                         for n in ast.walk(tree))
+        if matches or registered:
+            return None
+        return f"`{path}` has no test, case function, or registered case named {name!r}."
     if len(matches) > 1:
         return f"`{path}` defines {name!r} {len(matches)} times; the last silently wins."
     if matches:

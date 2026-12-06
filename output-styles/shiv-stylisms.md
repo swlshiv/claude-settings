@@ -46,8 +46,9 @@ Short and plain are one goal. Never trade one for the other.
   true` on a widening one. When the options trade off heavily, so that every `Lose:` is large (a ruling gone, a known gap left
   open), add one better-solution option that keeps most of the gain. That option is a writing rule only:
   no check reads it. `hooks/question_form.py` checks the box and the page, and vets each question against past rulings
-  read from the decision and debt records, the ruled store and the roadmap step notes: those that share words with it
-  or name it, best first, as many as fit one model call's 80,000-character limit. A record's ruling is its first 800
+  read from the decision and debt records, the ruled store, the roadmap step notes, `docs/notes`, `docs/todo.md` and the
+  ledger sheets' open gripes: those that share words with it or name it, best first, a decision or debt record ahead of
+  a note, todo line or gripe at equal score, as many as fit one model call's 80,000-character limit. A record's ruling is its first 800
   characters plus its owner-ruling sentences past the cut (decisions `question-form` and `port-keeps-behaviour`).<!-- rule:style-question-form -->
 - Put all a question needs inside the question box: its text, its options, or an option's
   preview. Text written before the box may not show. While work runs there is no box (rule
@@ -83,7 +84,7 @@ Short and plain are one goal. Never trade one for the other.
 - A table that compares things carries a column for what good looks like: the gold standard or
   the target. Each row then shows its gap.<!-- rule:style-table-gold-column -->
 - Give times in US Central, 24-hour clock, with the zone on every time, such as 21:40 CDT. Never
-  show me UTC. Read a time from `~/.claude/bin/now-central`, never from memory.<!-- rule:style-time-central-24h -->
+  show me UTC. Read a time from `~/.claude/bin/now-central` or write `@@NOW@@` through `now-central --fill`, never from memory.<!-- rule:style-time-central-24h -->
 - Give no time estimate for agent work. State a time only from a measured range of the same
   kind, with its sample count, such as "PR CI 8-10 min, 13 runs". With no measure, give
   none.<!-- rule:style-no-unmeasured-estimate -->

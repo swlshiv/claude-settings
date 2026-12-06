@@ -1,0 +1,418 @@
+#!/usr/bin/env python3
+"""Cases for the CPU each compile-queue run logs (CPU queue plan, Step 1): `--work LABEL` sets `work=`, and the log line gains
+`cpu_s=` and `wall_s=` after `exit=`. The CPU counts the run's whole process tree, a grandchild too. A nested run logs it as well.
+A CI or GITHUB_ACTIONS run takes no slot and loads no sim-lease. Without --work the label is `compile`, and `kind=` keeps its
+grant meaning. Stdlib and unittest, on Windows and POSIX. The `sh -c` cases run where Git for Windows puts sh on PATH.
+
+    python3 hooks/test_compile_queue_cpu.py
+
+Each run is bin/compile-queue in a child process, with CLAUDE_CONFIG_DIR at a folder under this run's folder, so the log and the
+state never reach the real ~/.claude. The granted path runs on a Mac, and on Windows when COMPILE_SLOTS is set: its one case runs on both.
+"""
+import contextlib
+import importlib.util
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "lint"))
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+
+ROOT = os.path.dirname(HERE)
+QUEUE_CMD = os.path.join(ROOT, "bin", "compile-queue")
+QUEUE_MODULE = os.path.join(HERE, "compile_queue.py")
+RUN_FOLDER = _test_temp.run_folder()
+HANG_S = 120  # a hang guard well above one run; each run here burns about 0.5 s of CPU
+BUSY_SRC = "import time\nwhile time.process_time() < 0.5: pass\n"  # a busy loop: this process reaches 0.5 s of CPU
+CPU_FLOOR_S = 0.2  # a run's cpu_s must be above this: a child's own start is far below it, the busy loop is 0.5 s
+GRANT_KINDS = ("taken", "takeover", "unread", "nested", "skip", "timeout", "refused", "stopped", "error")
+CALLER_VARS = ("CI", "GITHUB_ACTIONS", "CLAUDE_CODE_REMOTE", "COMPILE_SLOTS", "COMPILE_SLOT_HELD", "COMPILE_QUEUE_CPUS",
+               "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_FROM_SIM_TEST", "COMPILE_QUEUE_WAIT_S", "COMPILE_QUEUE_LOAD_PER_CPU",
+               "COMPILE_QUEUE_PLATFORM")
+QUEUE_HOST = "cpu-test-host"  # COMPILE_QUEUE_HOST: the host id is fixed, so no case reads the hardware id
+QUIET_LOAD = "0.5"  # the CPU stand-in every case pins: well under the darwin row's 4.0, so no case waits on this host's load
+QUIET_PLATFORM = "darwin"  # the platform whose row judges the stand-in
+NUMBER = r"^[0-9]+(\.[0-9]+)?$"
+
+
+def clean_env(config, **extra):
+    """The caller's environment with the queue's own variables stripped, CLAUDE_CONFIG_DIR at `config`, the CPU stand-ins pinned
+    quiet, then `extra`. A case outside CpuWaitTest that reads the host's live load at 4.0 per CPU would hang to HANG_S."""
+    env = {key: value for key, value in os.environ.items() if key not in CALLER_VARS}
+    env.update(CLAUDE_CONFIG_DIR=config, COMPILE_QUEUE_HOST=QUEUE_HOST,
+               COMPILE_QUEUE_LOAD_PER_CPU=QUIET_LOAD, COMPILE_QUEUE_PLATFORM=QUIET_PLATFORM)
+    env.update(extra)
+    return env
+
+
+def busy_cmd():
+    return [sys.executable, "-c", BUSY_SRC]
+
+
+def grandchild_cmd():
+    """A child that starts the busy loop as its own child and waits for it, so the loop is a grandchild of the queue's run."""
+    child = "import subprocess, sys\nsubprocess.run([sys.executable, '-c', %r], check=True)\n" % BUSY_SRC
+    return [sys.executable, "-c", child]
+
+
+def load_queue_module():
+    spec = importlib.util.spec_from_file_location("compile_queue_cpu_under_test", QUEUE_MODULE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def tearDownModule():
+    shutil.rmtree(RUN_FOLDER, ignore_errors=True)
+
+
+class CompileCpuCase(unittest.TestCase):
+    """A config folder per case, under the run folder, and helpers that run the queue and read its last log line."""
+
+    def setUp(self):
+        self.config = tempfile.mkdtemp(prefix="config-", dir=RUN_FOLDER)
+
+    def run_queue(self, args, cmd, **extra):
+        """bin/compile-queue `run ARGS -- CMD` in a child process, with the caller's queue variables stripped."""
+        return subprocess.run([sys.executable, QUEUE_CMD, "run", *args, "--", *cmd], env=clean_env(self.config, **extra),
+                              stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+
+    def last_run(self, label):
+        """The fields of the last compile-queue log line, as a dict. The case fails when the run wrote no line."""
+        try:
+            with open(os.path.join(self.config, "state", "compile-queue.log"), encoding="utf-8") as handle:
+                lines = handle.read().splitlines()
+        except FileNotFoundError:
+            lines = []
+        self.assertTrue(lines, "%s: the run wrote no compile-queue log line" % label)
+        return dict(re.findall(r"(\w+)=(\S+)", lines[-1]))
+
+    def assert_exit(self, proc, want=0):
+        self.assertEqual(proc.returncode, want, "exit %s, want %s: %s" % (proc.returncode, want, proc.stderr.strip()))
+
+    def assert_cpu_logged(self, fields, what):
+        """The line holds cpu_s and wall_s, and cpu_s is above the floor: the CPU of `what` is counted."""
+        self.assertIn("cpu_s", fields, "the log line has no cpu_s field: %s" % fields)
+        self.assertIn("wall_s", fields, "the log line has no wall_s field: %s" % fields)
+        self.assertRegex(fields["cpu_s"], NUMBER, "cpu_s=%s is not a number" % fields["cpu_s"])
+        self.assertRegex(fields["wall_s"], NUMBER, "wall_s=%s is not a number" % fields["wall_s"])
+        self.assertGreater(float(fields["cpu_s"]), CPU_FLOOR_S,
+                           "cpu_s=%s: %s is not counted (the loop burns 0.5 s)" % (fields["cpu_s"], what))
+
+    def assert_counted_or_floor(self, fields, floor_s, what):
+        """cpu_s is at least floor_s, or cpu_src names a floor: any value but the job total or the direct child."""
+        self.assertRegex(fields.get("cpu_s", ""), NUMBER, "the log line has no cpu_s for %s: %s" % (what, fields))
+        counted = float(fields["cpu_s"]) >= floor_s
+        marked = fields.get("cpu_src", "") not in ("", "job", "child")
+        self.assertTrue(counted or marked, "cpu_s=%s cpu_src=%s: %s is short of %.2f s and the line marks no floor"
+                        % (fields["cpu_s"], fields.get("cpu_src", "-"), what, floor_s))
+
+
+class CpuLogTest(CompileCpuCase):
+    """The CPU and the work label on each log line, on the skip path (Windows and no-op hosts) and the granted path (a Mac)."""
+
+    def test_work_label_and_cpu_on_the_direct_child(self):
+        proc = self.run_queue(["--work", "lint"], busy_cmd())
+        self.assert_exit(proc)
+        fields = self.last_run("--work lint")
+        self.assertEqual(fields.get("work"), "lint", "work=%s: --work lint did not name the run" % fields.get("work"))
+        self.assert_cpu_logged(fields, "the busy loop of the direct child")
+
+    def test_cpu_logged_without_the_work_flag(self):
+        proc = self.run_queue([], busy_cmd())
+        self.assert_exit(proc)
+        self.assert_cpu_logged(self.last_run("no --work"), "the busy loop of the direct child")
+
+    def test_cpu_counts_a_grandchild(self):
+        proc = self.run_queue([], grandchild_cmd())
+        self.assert_exit(proc)
+        self.assert_cpu_logged(self.last_run("grandchild"), "the grandchild's busy loop, which the child waits for")
+
+    def test_nested_run_logs_cpu(self):
+        proc = self.run_queue([], busy_cmd(), COMPILE_SLOT_HELD="compile-cpu-test-1")
+        self.assert_exit(proc)
+        self.assert_cpu_logged(self.last_run("nested"), "the busy loop of a nested run")
+
+    def test_work_defaults_to_compile_and_kind_keeps_its_grant_meaning(self):
+        proc = self.run_queue([], [sys.executable, "-c", "pass"])
+        self.assert_exit(proc)
+        fields = self.last_run("no --work")
+        self.assertEqual(fields.get("work"), "compile", "work=%s: a run with no --work is logged as compile" % fields.get("work"))
+        self.assertIn(fields.get("kind"), GRANT_KINDS,
+                      "kind=%s is not a grant result: kind= names the grant, not the work type" % fields.get("kind"))
+
+    def test_control_exit_code_passes_through(self):
+        """The run returns CMD's exit code. A control: it proves the harness reaches the queue and its result."""
+        proc = self.run_queue([], [sys.executable, "-c", "import sys; sys.exit(3)"])
+        self.assertEqual(proc.returncode, 3, "exit %s: the run did not return CMD's code 3" % proc.returncode)
+
+    @unittest.skipUnless(sys.platform in ("darwin", "win32"),
+                         "the granted path runs on a Mac and on Windows (with COMPILE_SLOTS); Linux takes the skip path")
+    def test_granted_run_logs_cpu(self):
+        proc = self.run_queue(["--work", "lint"], busy_cmd(), COMPILE_QUEUE_CPUS="4", COMPILE_SLOTS="3")
+        self.assert_exit(proc)
+        fields = self.last_run("granted --work lint")
+        self.assertEqual(fields.get("kind"), "taken", "kind=%s: a fresh store grants the slot at once" % fields.get("kind"))
+        self.assertEqual(fields.get("work"), "lint", "work=%s: --work lint did not name the granted run" % fields.get("work"))
+        self.assert_cpu_logged(fields, "the busy loop of the granted run")
+
+
+class NoOpRunTest(CompileCpuCase):
+    """A CI or GITHUB_ACTIONS run skips the queue: it takes no slot, logs kind=skip, loads no sim-lease and creates no store."""
+
+    def check_noop(self, var):
+        env = clean_env(self.config, **{var: "true"})
+        module = load_queue_module()
+        with mock.patch.dict(os.environ, env, clear=True):
+            rc = module.main(["run", "--", sys.executable, "-c", "pass"])
+        self.assertEqual(rc, 0, "%s=true: exit %s, want 0" % (var, rc))
+        fields = self.last_run("%s=true" % var)
+        self.assertEqual(fields.get("kind"), "skip", "%s=true: kind=%s, want skip" % (var, fields.get("kind")))
+        self.assertEqual(fields.get("slot"), "-", "%s=true: a slot was taken (slot=%s)" % (var, fields.get("slot")))
+        self.assertFalse(os.path.exists(os.path.join(self.config, "state", "compile-queue.git")),
+                         "%s=true: the run created the local store, though it takes no slot" % var)
+        self.assertFalse(os.path.exists(os.path.join(self.config, "state", "sim-lease")),
+                         "%s=true: the run made state/sim-lease, though it skips the queue" % var)
+
+    def test_ci_true_takes_no_slot_and_loads_no_sim_lease(self):
+        self.check_noop("CI")
+
+    def test_github_actions_true_takes_no_slot_and_loads_no_sim_lease(self):
+        self.check_noop("GITHUB_ACTIONS")
+
+    def check_queue_off_reads_var_first(self, var):
+        """queue_off is True for `var` alone when the host reads say Mac (not Windows, `uname -s` Darwin). Windows would force
+        the skip by itself, so its read is patched away. The control: with `var` unset, the same reads give False."""
+        module = load_queue_module()
+        host = [mock.patch.object(module, "on_windows", lambda: False), mock.patch.object(module, "uname_s", lambda: "Darwin")]
+        with mock.patch.dict(os.environ, clean_env(self.config), clear=True), contextlib.ExitStack() as stack:
+            for patch in host:
+                stack.enter_context(patch)
+            self.assertFalse(module.queue_off(), "control: queue_off is True on a Mac host with %s unset" % var)
+            with mock.patch.dict(os.environ, clean_env(self.config, **{var: "true"}), clear=True):
+                self.assertTrue(module.queue_off(), "%s=true: queue_off is False on a Mac host, so the variable is not read" % var)
+
+    def test_queue_off_reads_ci_on_a_mac_host(self):
+        self.check_queue_off_reads_var_first("CI")
+
+    def test_queue_off_reads_github_actions_on_a_mac_host(self):
+        self.check_queue_off_reads_var_first("GITHUB_ACTIONS")
+
+
+FLOOR_FRACTION = 0.8  # a run under sh -c counts at least this share of the busy loop's CPU, as a direct child measures it
+REFUSE_OPEN = ('q._WinTimes.open_process = lambda self, pid: (_ for _ in ()).throw(OSError(5, "test: OpenProcess refused")); '
+               'sys.exit(q.main(sys.argv[1:]))')
+REFUSE_JOIN = ('q._WinTimes.join_new_job = lambda self: (_ for _ in ()).throw(OSError(5, "test: nested job refused")); '
+               'sys.exit(q.main(sys.argv[1:]))')
+# A stop lands during Popen, after the child has started: run_cmd holds it, TERMs the child and waits. The parent ignores TERM across
+# the start, so the child inherits the ignore on its exec and the held stop's TERM cannot end it before it has used its CPU. The patch
+# takes **kw as subprocess.run does: kill_tree's `ps` read passes text= through it.
+STOP_IN_POPEN = ('import signal; real = q.subprocess.Popen; '
+                 'q.subprocess.Popen = lambda cmd, **kw: (signal.signal(signal.SIGTERM, signal.SIG_IGN), real(cmd, **kw), '
+                 'q._on_signal(signal.SIGTERM, None))[1]; '
+                 'q.host_hash = lambda: "abcd1234"; q.start_time = lambda pid: "start"; '
+                 'store = type("Store", (), {"give": lambda self, *a: None}); '
+                 'q.default_store = store; '
+                 'q.acquire = lambda *a, **k: q.Grant("compile-abcd1234-1", "taken"); '
+                 'import argparse; sys.exit(q.queued(argparse.Namespace(repo_dir=None, remote=None, work="lint"), sys.argv[1:], 5))')
+UNREAD_CPU = "q.CpuMeter.close = lambda self, _c=q.CpuMeter.close: dict(_c(self), cpu=None, src=''); "  # the meter reads no CPU
+SAMPLE_LOG = ("t=2026-01-01T00:00:00Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00\n"
+              "t=2026-01-01T00:00:01Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00\n"
+              "t=2026-01-01T00:00:02Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=- wall_s=0.00\n"
+              "t=2026-01-01T00:00:03Z slot=- waited=0 kind=skip exit=0 work=compile cpu_s=2.00 wall_s=1.00\n")
+# A floor run's CPU is a lower bound that `waits` keeps out of the totals: its 3.00 s would move lint's CPU and max cores if it counted.
+FLOOR_LOG = SAMPLE_LOG + ("t=2026-01-01T00:00:04Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=3.00 wall_s=1.00 cpu_src=floor\n")
+
+
+def windowsapps_python():
+    """The WindowsApps `python3` alias when this machine has one. Its launcher starts the program outside the job, so the job total misses it."""
+    found = shutil.which("python3") or ""
+    return found if "windowsapps" in found.lower() else None
+
+
+def direct_busy_cpu():
+    """The CPU seconds a direct child of this process spends in the busy loop, read by the child at its end."""
+    proc = subprocess.run([sys.executable, "-c", BUSY_SRC + "print(time.process_time())\n"], stdin=subprocess.DEVNULL,
+                          capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+    return float(proc.stdout.strip())
+
+
+def sh_python_cmd(program, src):
+    """CMD as `sh -c "PROGRAM -c SRC"`: the shell starts the program, as a CI shell step does."""
+    return ["sh", "-c", "%s -c %s" % (shlex.quote(program), shlex.quote(src))]
+
+
+class JobEscapeTest(CompileCpuCase):
+    """The CPU line says where its CPU came from when the job total may not hold the work."""
+
+    def run_driver(self, body, args):
+        """`body` run against the queue module as q, in a child process; `args` are its argv. The patches are this test's."""
+        code = "import sys; sys.path.insert(0, %r); import compile_queue as q; %s" % (HERE, body)
+        return subprocess.run([sys.executable, "-c", code, *args], env=clean_env(self.config), stdin=subprocess.DEVNULL,
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+
+    @unittest.skipUnless(os.name == "nt", "the Job Object and its child handle are Windows only")
+    def test_a_refused_child_handle_still_logs_a_cpu_src_marker(self):
+        proc = self.run_driver(REFUSE_OPEN, ["run", "--work", "lint", "--", sys.executable, "-c", BUSY_SRC])
+        self.assert_exit(proc)
+        fields = self.last_run("OpenProcess refused")
+        self.assert_cpu_logged(fields, "the busy loop of a run whose child handle was refused")
+        self.assertIn("cpu_src", fields, "cpu_s=%s came from the job total with no child handle, and the line has no cpu_src marker"
+                      % fields["cpu_s"])
+
+    @unittest.skipUnless(os.name == "nt" and windowsapps_python() and shutil.which("sh"),
+                         "needs Windows, the WindowsApps python3 alias and sh on PATH (Git for Windows): the alias is the launcher "
+                         "that starts its program outside the job")
+    def test_the_alias_under_sh_c_counts_its_cpu_or_marks_a_floor(self):
+        floor = FLOOR_FRACTION * direct_busy_cpu()
+        proc = self.run_queue(["--work", "lint"], sh_python_cmd("python3", BUSY_SRC))
+        self.assert_exit(proc)
+        self.assert_counted_or_floor(self.last_run("the alias under sh -c"), floor,
+                                     "the busy loop the alias starts under sh -c")
+
+    @unittest.skipUnless(os.name == "nt" and shutil.which("sh"),
+                         "the sh -c shape needs Windows and sh on PATH (Git for Windows)")
+    def test_a_real_python_under_sh_c_is_counted_in_full(self):
+        """The control for the alias case: the same shape with the interpreter itself, which the job total does count."""
+        floor = FLOOR_FRACTION * direct_busy_cpu()
+        proc = self.run_queue(["--work", "lint"], sh_python_cmd(sys.executable.replace("\\", "/"), BUSY_SRC))
+        self.assert_exit(proc)
+        fields = self.last_run("a real python under sh -c")
+        self.assertRegex(fields.get("cpu_s", ""), NUMBER, "the log line has no cpu_s: %s" % fields)
+        self.assertGreaterEqual(float(fields["cpu_s"]), floor,
+                                "cpu_s=%s: a real python under sh -c is short of %.2f s" % (fields["cpu_s"], floor))
+
+    @unittest.skipUnless(os.name == "nt", "the Job Object is Windows only")
+    def test_a_refused_job_join_logs_cpu_src_child(self):
+        proc = self.run_driver(REFUSE_JOIN, ["run", "--work", "lint", "--", sys.executable, "-c", BUSY_SRC])
+        self.assert_exit(proc)
+        fields = self.last_run("job join refused")
+        self.assertEqual(fields.get("cpu_src"), "child", "cpu_src=%s: the join was refused, so the CPU is the direct child's own"
+                         % fields.get("cpu_src"))
+        self.assert_cpu_logged(fields, "the busy loop of the direct child, with no job")
+
+
+class StopDuringStartTest(CompileCpuCase):
+    """A stop that lands during Popen is held and the child is waited, so its CPU is read: a 0.00 for a started child is a lost meter,
+    and a child whose CPU is unread logs a dash."""
+
+    def held_stop_line(self, prelude):
+        """The queue run with a stop landing during Popen, after `prelude`. Returns the last log line's fields."""
+        code = "import sys; sys.path.insert(0, %r); import compile_queue as q; %s%s" % (HERE, prelude, STOP_IN_POPEN)
+        subprocess.run([sys.executable, "-c", code, sys.executable, "-c", BUSY_SRC], env=clean_env(self.config),
+                       stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+        return self.last_run("the stop during Popen")
+
+    @unittest.skipUnless(os.name == "posix", "the held child is kept to its own CPU by the TERM the parent ignores: Windows "
+                         "TerminateProcess ends a child at once, so its CPU would be the start-up alone")
+    def test_a_stop_during_popen_never_logs_zero_cpu_for_a_started_child(self):
+        """The child burns 0.5 s of CPU before it ends, and the held stop waits for all of it: the reading is above the floor. With the
+        CPU unread, the same stop logs `-`, never 0.00."""
+        fields = self.held_stop_line("")
+        self.assertEqual(fields.get("kind"), "taken", "kind=%s: the stop was not held, so the run did not reach its child" % fields.get("kind"))
+        self.assert_cpu_logged(fields, "the busy loop of the child the held stop let run to its end")
+        unread = self.held_stop_line(UNREAD_CPU)
+        self.assertEqual(unread.get("cpu_s"), "-", "cpu_s=%s with the CPU unread: a child whose CPU is unknown logs a number"
+                         % unread.get("cpu_s"))
+
+
+class WaitsAndWorkTest(CompileCpuCase):
+    """The per-work line of `waits`, and the refusal of a bad --work label."""
+
+    def waits_lines(self, log):
+        """Writes LOG as the queue's log, runs `waits` on it, and returns the stdout lines. The exit must be 0."""
+        os.makedirs(os.path.join(self.config, "state"), exist_ok=True)
+        with open(os.path.join(self.config, "state", "compile-queue.log"), "w", encoding="utf-8") as handle:
+            handle.write(log)
+        proc = subprocess.run([sys.executable, QUEUE_CMD, "waits"], env=clean_env(self.config), stdin=subprocess.DEVNULL,
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+        self.assertEqual(proc.returncode, 0, "waits exited %s" % proc.returncode)
+        return proc.stdout.splitlines()
+
+    def test_waits_prints_one_line_per_work_type(self):
+        lines = self.waits_lines(SAMPLE_LOG)
+        self.assertIn("work compile: runs 1, CPU 2.0 s, median cores 2.00, max cores 2.00", lines, "no per-work line for compile: %s" % lines)
+        self.assertIn("work lint: runs 3, CPU 1.0 s, median cores 0.50, max cores 0.50", lines, "no per-work line for lint: %s" % lines)
+
+    def test_a_floor_run_is_left_out_of_the_cpu_and_cores_and_counted_apart(self):
+        lines = self.waits_lines(FLOOR_LOG)
+        work = [line for line in lines if line.startswith("work lint:")]
+        self.assertEqual(len(work), 1, "want one per-work line for lint, got %s" % work)
+        self.assertIn("CPU 1.0 s, median cores 0.50, max cores 0.50", work[0],
+                      "the floor run's 3.00 s is in the CPU or cores of lint: %s" % work[0])
+        self.assertIn(", floor runs 1 (not in the CPU or cores)", work[0],
+                      "the lint line has no `floor runs 1` text: %s" % work[0])
+
+    def test_no_floor_line_prints_no_floor_runs_text(self):
+        lines = self.waits_lines(SAMPLE_LOG)
+        self.assertFalse([line for line in lines if "floor runs" in line],
+                         "waits printed floor runs text with no floor line: %s" % lines)
+
+    def test_a_work_label_with_a_space_is_refused_before_any_run(self):
+        proc = self.run_queue(["--work", "bad label"], [sys.executable, "-c", "pass"])
+        self.assertEqual(proc.returncode, 2, "exit %s for a bad --work label, want 2" % proc.returncode)
+        self.assertIn("--work takes letters", proc.stderr, "the refusal does not name the label rule: %s" % proc.stderr.strip())
+        self.assertFalse(os.path.exists(os.path.join(self.config, "state", "compile-queue.log")), "a refused --work label wrote a log line")
+
+
+class CpuWaitTest(CompileCpuCase):
+    """The compile queue waits while the CPU is over its row (owner B1 a, 18:02 CST Dec 3 2026: the brake's compile-queue
+    action is "wait"). Two stand-ins are injected, so no case reads this host's load or platform: COMPILE_QUEUE_LOAD_PER_CPU
+    is the 5-minute load per CPU, and COMPILE_QUEUE_PLATFORM is the platform whose row judges it. Whether the command ran
+    is read from a marker file the command writes, so the case needs no message text from the queue."""
+
+    def run_at(self, marker_name, per_cpu, platform):
+        """Runs `run` with the reading and platform injected. Returns (the process, whether the command ran)."""
+        marker = os.path.join(self.config, marker_name)
+        proc = self.run_queue([], [sys.executable, "-c", "import sys; open(sys.argv[1], 'w').close()", marker],
+                              COMPILE_QUEUE_LOAD_PER_CPU=per_cpu, COMPILE_QUEUE_PLATFORM=platform, COMPILE_QUEUE_WAIT_S="0.5")
+        return proc, os.path.exists(marker)
+
+    def test_a_run_waits_and_does_not_start_its_command_at_a_darwin_load_per_cpu_of_4_0(self):
+        proc, ran = self.run_at("ran-under", "3.9", "darwin")
+        self.assertTrue(ran, "scope: the command did not run at a darwin load per CPU of 3.9, under the row's limit of 4.0, "
+                             "so the 4.0 case below proves nothing: %s" % proc.stderr.strip())
+        self.assert_exit(proc, 0)
+        proc, ran = self.run_at("ran-at", "4.0", "darwin")
+        self.assertFalse(ran, "the command ran at a darwin load per CPU of 4.0 (the row's limit): the queue must wait, not start it")
+        self.assertNotEqual(proc.returncode, 0, "exit 0 at a darwin load per CPU of 4.0: a run that waits must not read as granted")
+
+    def test_control_a_platform_with_no_row_judges_no_cpu(self):
+        proc, ran = self.run_at("ran-linux", "9.0", "linux")
+        self.assertTrue(ran, "the command did not run on linux at 9.0 per CPU: linux has no CPU row, so it judges no CPU")
+        self.assert_exit(proc, 0)
+
+    def test_an_unreadable_store_still_waits_at_a_darwin_load_per_cpu_of_9_0(self):
+        """The CPU wait does not depend on the slot: a store that cannot be read still waits while the CPU is over its row.
+        `state` is a file, so the queue cannot make or read its store. The scope run at 0.5 per CPU shows that the same store
+        runs a command when the CPU is under the row, so the 9.0 result is the wait's."""
+        with open(os.path.join(self.config, "state"), "w", encoding="utf-8") as handle:
+            handle.write("a file where the state folder belongs\n")
+        proc, ran = self.run_at("ran-under", "0.5", "darwin")
+        self.assertTrue(ran, "scope: the command did not run with an unreadable store at 0.5 per CPU, so the store case proves "
+                             "nothing: %s" % proc.stderr.strip())
+        self.assert_exit(proc, 0)
+        proc, ran = self.run_at("ran-at", "9.0", "darwin")
+        self.assertFalse(ran, "the command ran with an unreadable store at a darwin load per CPU of 9.0: the queue skipped the CPU "
+                              "wait because the store was unread")
+        self.assertEqual(proc.returncode, 1, "exit %s with an unreadable store at 9.0 per CPU, want 1: the bounded wait ends in a "
+                         "timeout" % proc.returncode)
+
+    def test_control_a_readable_store_waits_at_a_darwin_load_per_cpu_of_9_0(self):
+        """The control for the unreadable store: with a readable store the same 9.0 reading waits and exits 1, so the store case
+        above fails on the store and not on the wait itself."""
+        proc, ran = self.run_at("ran-readable", "9.0", "darwin")
+        self.assertFalse(ran, "the command ran at a darwin load per CPU of 9.0 with a readable store: the queue did not wait")
+        self.assertEqual(proc.returncode, 1, "exit %s with a readable store at 9.0 per CPU, want 1: the bounded wait ends in a "
+                         "timeout" % proc.returncode)
+
+
+if __name__ == "__main__":
+    unittest.main()

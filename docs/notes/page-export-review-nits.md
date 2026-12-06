@@ -1,0 +1,1 @@
+- page-export-review-nits: PR 4185's git_out cites decision hang-stop for an unbounded git call (that decision covers CI and lane lint); four git-read refusals name no act; a copy reached through a symlink uses abspath, not the physical path. Seen: 2026-12-02 x1

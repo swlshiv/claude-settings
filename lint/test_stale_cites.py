@@ -1096,19 +1096,183 @@ class ResolveTests(StaleCase):
                 self.assertEqual(self.stale.resolves(rev), expected, "%s does not resolve as pinned" % rev)
 
 
+def pinned_set():
+    """The files bin/ste-changed pins: hooks/pin_files.py reads LINT_ENTRIES and LINT_HAND from that source and walks the imports,
+    the one home of the walk. Imported here, not at the top, so an old commit without the module fails on an assert."""
+    hooks = os.path.join(ROOT, "hooks")
+    if hooks not in sys.path:
+        sys.path.insert(0, hooks)
+    import pin_files  # noqa: E402  the one home of the pinned set (hooks/pin_files.py)
+    return set(pin_files.from_source(os.path.join(ROOT, "bin", "ste-changed"), ROOT))
+
+
 class PinTests(unittest.TestCase):
-    """bin/ste-changed LINT_FILES is the pin check's list of files the step runs. It must name each one."""
+    """The files bin/ste-changed pins for the step must name each one the pin check imports."""
 
     def test_lint_files_holds_every_repo_file_the_check_imports(self):
-        listed = tuple_named(os.path.join(ROOT, "bin", "ste-changed"), "LINT_FILES")
+        listed = pinned_set()
         needed = repo_modules_imported(MODULE) + paths_loaded_by_path(MODULE) + ["lint/stale_cites.py"]
-        self.assertEqual([f for f in needed if f not in listed], [], "bin/ste-changed LINT_FILES lacks these")
+        self.assertEqual([f for f in needed if f not in listed], [], "bin/ste-changed's pinned set lacks these")
 
     def test_the_py_facts_file_stale_cites_loads_by_path_is_in_lint_files(self):
         self.assertIn("skills/plain-english-map/scripts/lib/py-facts.py", paths_loaded_by_path(MODULE))  # scope
-        listed = tuple_named(os.path.join(ROOT, "bin", "ste-changed"), "LINT_FILES")
+        listed = pinned_set()
         self.assertIn("skills/plain-english-map/scripts/lib/py-facts.py", listed,
-                      "bin/ste-changed LINT_FILES lacks the py-facts file stale_cites loads by path")
+                      "bin/ste-changed's pinned set lacks the py-facts file stale_cites loads by path")
+
+
+# The pin check in bin/ste-changed hashes the files in LINT_FILES. A module the linter imports that the list leaves out
+# drifts no CI pin of ste-lint, so a lane that adds an import ships unpinned. These cases run the command on a fixture
+# repo, a copy of this tree at a pinned commit, and read what it reports for one change. None reads the list, so the
+# list can move to a derived form, with one home for the import walk, without these cases moving.
+PIN_ENTRIES = ("lint/ste_lint.py", "lint/layout.py")  # where the linter's import walk starts, as actions/ste-lint/test_action.py starts it
+PIN_FOLDERS = ("bin", "hooks", "lint", "actions/ste-lint", "actions/zizmor",
+               "skills/plain-english-map/scripts/lib")  # what the command and its linter run from, py-facts.py among them
+PIN_STEP_ENV = ("STE_CHANGED_PIN_NOTE", "TREE_CITES", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GITHUB_STEP_SUMMARY")  # each changes the verdict, the repo, or a file the step writes
+PIN_TIMEOUT = 300  # a hang guard, far above one run
+
+
+def linter_closure(root, entries=PIN_ENTRIES):
+    """The lint/ and hooks/ files that `entries` import, at any depth, with the entries. Read with the stdlib's modulefinder:
+    a second reading of the imports the walk reads, so these cases never import the walk, which moves in the fix."""
+    from modulefinder import ModuleFinder
+    folders = [os.path.join(root, "lint"), os.path.join(root, "hooks")]
+    finder = ModuleFinder(path=folders)
+    for entry in entries:
+        finder.run_script(os.path.join(root, *entry.split("/")))
+    found = set(entries)
+    for module in finder.modules.values():
+        where = getattr(module, "__file__", None)
+        if where and os.path.dirname(os.path.abspath(where)) in folders:
+            found.add(os.path.relpath(os.path.abspath(where), root).replace(os.sep, "/"))
+    return sorted(found)
+
+
+def pin_repo(name, edit=None):
+    """A fixture repo under RUN_FOLDER: PIN_FOLDERS of this tree, with `edit(root)` applied first, committed as the pinned
+    tree. Then a commit adds .github/workflows/checks.yml, which pins that tree's ste-lint. Branch main is that commit.
+    Returns (repo, pinned sha)."""
+    repo = tempfile.mkdtemp(prefix=name + "-", dir=RUN_FOLDER)
+    tracked_tree.copy_tracked(repo, *PIN_FOLDERS)
+    if edit:
+        edit(repo)
+    git(repo, "init", "-q", "-b", "main")
+    commit(repo)
+    pinned = git(repo, "rev-parse", "HEAD")
+    write(repo, ".github/workflows/checks.yml", "jobs:\n  checks:\n    steps:\n"
+          "      - uses: swlshiv/claude-settings/actions/ste-lint@%s\n" % pinned)
+    commit(repo)
+    git(repo, "update-ref", "refs/remotes/origin/main", "main")  # the step diffs against origin/main; the fixture has no origin
+    return repo, pinned
+
+
+def change_commit(repo, rel):
+    """A commit on main that adds one newline to `rel`, so that file's bytes differ and nothing else does. Returns its sha."""
+    git(repo, "checkout", "-q", "main")
+    with open(os.path.join(repo, *rel.split("/")), "a", encoding="utf-8", newline="") as f:
+        f.write("\n")
+    commit(repo)
+    return git(repo, "rev-parse", "HEAD")
+
+
+def run_pin(repo):
+    """bin/ste-changed main, run from the fixture's root with the step's env stripped: (exit code, output)."""
+    env = {k: v for k, v in os.environ.items() if k not in PIN_STEP_ENV}
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    done = subprocess.run([sys.executable, os.path.join(repo, "bin", "ste-changed"), "main"], cwd=repo, env=env,
+                          capture_output=True, text=True, timeout=PIN_TIMEOUT)
+    return done.returncode, done.stdout + done.stderr
+
+
+def pin_drifted(rc, out, pinned):
+    """True when the command reports drift on CI's pin of ste-lint at `pinned`: exit 3, and that pin's line."""
+    return rc == 3 and any(line.startswith("ste-changed: CI pins ste-lint at %s" % pinned[:7]) for line in out.splitlines())
+
+
+class PinnedSetTests(unittest.TestCase):
+    """The files the pin check hashes include each module the linter imports, with no hand edit, and each data file the
+    step reads. A red case names the cause it fails on; a control passes on the product as it stands and holds the harness honest."""
+
+    def test_a_module_the_linter_imports_drifts_the_pin_with_no_hand_edit(self):
+        def add_sibling(root):
+            write(root, "lint/probe_sibling.py", "PROBE = 1\n")
+            with open(os.path.join(root, "lint", "ste_lint.py"), encoding="utf-8", newline="") as f:
+                text = f.read()
+            write(root, "lint/ste_lint.py", text.replace("import layout  # noqa: E402",
+                                                         "import probe_sibling  # noqa: E402\nimport layout  # noqa: E402", 1))
+        repo, pinned = pin_repo("sibling", add_sibling)
+        self.assertIn("lint/probe_sibling.py", linter_closure(repo),
+                      "scope: the fixture's lint/ste_lint.py does not import lint/probe_sibling.py")
+        change_commit(repo, "lint/probe_sibling.py")
+        rc, out = run_pin(repo)
+        self.assertTrue(pin_drifted(rc, out, pinned),
+                        "lint/probe_sibling.py, which lint/ste_lint.py imports, drifts no CI pin of ste-lint "
+                        "(bin/ste-changed exit %d):\n%s" % (rc, out))
+
+    def test_a_module_the_linter_does_not_import_drifts_no_pin(self):
+        def add_unrelated(root):
+            write(root, "lint/probe_unrelated.py", "PROBE = 2\n")
+        repo, _ = pin_repo("unrelated", add_unrelated)
+        self.assertNotIn("lint/probe_unrelated.py", linter_closure(repo),
+                         "scope: the fixture's linter imports lint/probe_unrelated.py")
+        change_commit(repo, "lint/probe_unrelated.py")
+        rc, out = run_pin(repo)
+        self.assertEqual(rc, 0, "a module no linter file imports drifts a pin, or the lint fails (exit %d):\n%s" % (rc, out))
+
+    def test_a_listed_linter_file_drifts_the_pin(self):
+        repo, pinned = pin_repo("listed")
+        change_commit(repo, "lint/ste_lint.py")
+        rc, out = run_pin(repo)
+        self.assertTrue(pin_drifted(rc, out, pinned),
+                        "lint/ste_lint.py, a listed file, drifts no CI pin of ste-lint (exit %d):\n%s" % (rc, out))
+
+    def test_an_import_dropped_from_the_source_list_still_drifts_the_pin(self):
+        def drop_entry(root):
+            with open(os.path.join(root, "bin", "ste-changed"), encoding="utf-8", newline="") as f:
+                text = f.read()
+            # The entry is the last item of LINT_ENTRIES, or the first of a pair in a hand list (the form an older commit's
+            # bin/ste-changed holds; bin/red-run runs this case against it). Either way the regex leaves a tuple:
+            # ("lint/ste_lint.py", ) has one item and stays a tuple.
+            text, n = re.subn(r'"lint/layout\.py",?\s*', "", text)
+            self.assertEqual(n, 1, "scope: bin/ste-changed's source list does not name lint/layout.py exactly once")
+            write(root, "bin/ste-changed", text)
+        repo, pinned = pin_repo("dropped", drop_entry)
+        self.assertIn("lint/layout.py", linter_closure(repo, ("lint/ste_lint.py",)),
+                      "scope: lint/ste_lint.py does not reach lint/layout.py through its imports")
+        change_commit(repo, "lint/layout.py")
+        rc, out = run_pin(repo)
+        self.assertTrue(pin_drifted(rc, out, pinned),
+                        "lint/layout.py, which lint/ste_lint.py imports, drifts no CI pin once the source list drops it "
+                        "(bin/ste-changed exit %d):\n%s" % (rc, out))
+
+    def test_every_module_the_linter_imports_drifts_the_pin(self):
+        repo, pinned = pin_repo("closure")
+        closure = linter_closure(repo)
+        self.assertGreater(len(closure), len(PIN_ENTRIES), "scope: the linter imports no module past its entries")
+        unpinned = []
+        for rel in closure:
+            change_commit(repo, rel)
+            rc, out = run_pin(repo)
+            if not pin_drifted(rc, out, pinned):
+                unpinned.append(rel)
+        self.assertEqual(unpinned, [], "bin/ste-changed does not pin these modules the linter imports: "
+                                       "a change to each drifts no CI pin of ste-lint")
+
+    def test_the_layout_data_file_the_linter_reads_drifts_the_pin(self):
+        repo, pinned = pin_repo("layout-data")
+        change_commit(repo, "lint/layout.json")
+        rc, out = run_pin(repo)
+        self.assertTrue(pin_drifted(rc, out, pinned),
+                        "lint/layout.json, the data file lint/layout.py reads, drifts no CI pin of ste-lint "
+                        "(bin/ste-changed exit %d):\n%s" % (rc, out))
+
+    def test_the_limits_data_file_the_step_reads_drifts_the_pin(self):
+        repo, pinned = pin_repo("limits-data")
+        change_commit(repo, "hooks/limits.json")
+        rc, out = run_pin(repo)
+        self.assertTrue(pin_drifted(rc, out, pinned),
+                        "hooks/limits.json, which hooks/limits.py reads for the step's stale-cites script, drifts no CI pin "
+                        "of ste-lint (bin/ste-changed exit %d):\n%s" % (rc, out))
 
 
 class CostTests(StaleCase):
@@ -1822,6 +1986,24 @@ class ReportTests(StaleCase):
                         "the anchor line does not list the changed file under hooks/\n" + out)
         self.assertFalse(any("touched" in line for line in lines),
                          "the anchor line gives a touched or untouched verdict\n" + out)
+        self.assertEqual(rc, 0, out)
+
+    def test_an_edit_past_word_forty_of_a_long_anchor_is_still_reported(self):
+        # The anchor's prose is over forty words, and the edit sits past word forty: the report compares whole sentences.
+        filler = " ".join(["Each check-in waits on the run and reads its status."] * 5)  # fifty words
+        base_claude = filler + " Main moves only by pull request. <!-- rule:git-main-only-by-pr -->\n"
+        head_claude = filler + " Main moves only by a reviewed pull request. <!-- rule:git-main-only-by-pr -->\n"
+        mech = mechanisms({"git-main-only-by-pr": {"kind": "guard", "ref": "main-moves-by-pull-request"}})
+
+        def change(repo):
+            write(repo, CLAUDE, head_claude)
+            commit(repo)
+        rng = self.make_range(base_files(extra={CLAUDE: base_claude, MECH: mech}), change)
+        self.assertEqual(touched(rng), {CLAUDE}, "scope: only CLAUDE.md changed")
+        self.assertGreater(len(filler.split()), 40, "scope: the edit must sit past word 40 of the anchor's prose")
+        rc, out = self.run_check(rng)
+        self.assertTrue(slug_lines(out, "git-main-only-by-pr"),
+                        "an edit past word 40 of a long anchor is not reported\n" + out)
         self.assertEqual(rc, 0, out)
 
     def test_code_change_lists_each_decision_whose_home_names_the_file(self):
@@ -4031,6 +4213,73 @@ class NameCiteTests(StaleCase):
         subs = [command.split()[0] for command in commands]
         self.assertEqual(sorted(subs), ["cat-file", "diff", "log", "merge-base", "rev-parse"], subs)
         self.assertEqual(subs.count("log"), 1, subs)
+
+
+class AnchorSentenceTests(unittest.TestCase):
+    """anchor_sentences is the reader a brief's pointer `rule:<id>` resolves through (plan L3, the pointer resolver).
+    A pointer names the prose before its anchor, read from the text it is given, so an edit at the home reaches every
+    brief that points there. Each case is in-memory text: no repo, no temp folder."""
+
+    BUDGET_WORDS = 40  # the most words one pointer resolves to; the plan names no number, so this one is the test-author's pick
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stale = load_module_under_test()
+
+    def test_a_pointer_resolves_to_the_prose_before_its_anchor(self):
+        text = "Each brief points at its home.\n\nRead the home sentence first. <!-- rule:home-rule -->\n"
+        found = self.stale.anchor_sentences(text)
+        self.assertIn("home-rule", found, "the pointer home-rule is not read from its anchor line")
+        self.assertEqual(found["home-rule"], "Read the home sentence first.", "the pointer home-rule names other prose")
+
+    def test_a_pointer_whose_text_changed_returns_the_new_text(self):
+        before = "Old wording of the rule. <!-- rule:home-rule -->\n"
+        after = "New wording of the rule. <!-- rule:home-rule -->\n"
+        self.assertEqual(self.stale.anchor_sentences(before)["home-rule"], "Old wording of the rule.",
+                         "scope: the reader does not read the prose it is given")
+        self.assertIn("home-rule", self.stale.anchor_sentences(after), "the anchor is missing from the edited text")
+        self.assertEqual(self.stale.anchor_sentences(after)["home-rule"], "New wording of the rule.",
+                         "the pointer home-rule still reads the old wording")
+
+    def test_an_anchor_inside_a_code_span_is_a_mention_and_does_not_resolve(self):
+        text = "Write `<!-- rule:home-rule -->` to cite the rule.\n\nThe real prose. <!-- rule:other-rule -->\n"
+        found = self.stale.anchor_sentences(text)
+        self.assertIn("other-rule", found, "scope: the real anchor other-rule is not read")
+        self.assertNotIn("home-rule", found, "the mention of home-rule in a code span is read as an anchor")
+
+    def test_empty_text_names_no_pointer(self):
+        self.assertEqual(self.stale.anchor_sentences(""), {}, "an empty text names a pointer")
+
+    def test_a_pointer_to_a_renamed_anchor_raises_the_named_error(self):
+        renamed = "Read the home sentence first. <!-- rule:new-name -->\n"  # the anchor old-name was renamed to new-name
+        found = self.stale.anchor_sentences(renamed)
+        self.assertIn("new-name", found, "scope: the renamed anchor new-name is not read")
+        raised = None
+        try:
+            _ = found["old-name"]  # the brief's lookup of the old pointer
+        except Exception as exc:  # whatever the lookup raises; the assert below names it
+            raised = exc
+        self.assertIsInstance(raised, self.stale.Unknown,
+                              "a pointer to a renamed anchor did not raise the named error; it raised %r" % (raised,))
+        self.assertIn("old-name", str(raised), "the named error does not name the pointer old-name")
+
+    def test_a_whole_paragraph_anchor_is_cut_to_the_budget(self):
+        sentence = "Read the home paragraph, then the brief, before any spawn."  # ten words
+        text = " ".join([sentence] * 15) + " <!-- rule:long-rule -->\n"  # a full-size paragraph: 150 words
+        found = self.stale.anchor_sentences(text)
+        self.assertIn("long-rule", found, "scope: the anchor long-rule is not read")
+        words = len(found["long-rule"].split())
+        self.assertEqual(words, self.BUDGET_WORDS,
+                         "the pointer long-rule resolves to %d words; the budget is %d" % (words, self.BUDGET_WORDS))
+
+    def test_a_pointer_of_forty_words_stays_whole(self):
+        sentence = "Read the home paragraph, then the brief, before any spawn."  # ten words
+        prose = " ".join([sentence] * 4)  # exactly the budget: forty words
+        found = self.stale.anchor_sentences(prose + " <!-- rule:short-rule -->\n")
+        self.assertIn("short-rule", found, "scope: the anchor short-rule is not read")
+        self.assertEqual(len(prose.split()), self.BUDGET_WORDS, "scope: the fixture prose is not the budget long")
+        self.assertEqual(found["short-rule"], prose,
+                         "a pointer of %d words was cut: it resolves to %r" % (self.BUDGET_WORDS, found["short-rule"]))
 
 
 if __name__ == "__main__":

@@ -20,9 +20,10 @@ from guard_core import (
     REPLAY_MARKS, command_indexes, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
     is_cloud, lint_dir, shell_abs, strip_heredoc_bodies, strip_redirections,
 )
+import guard_core  # attribute call keeps `refuse` readable by rule_audit; a nested `refuse` below keeps its own name
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
 from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
-from shared_names import opens_fence, BUILD_TAG, CONSULTANT_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names  # the one home of the lane tags and head refs, shared with the roadmap build
+from shared_names import opens_fence, BUILD_TAG, CONSULTANT_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TASK_NOTIFICATION_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names  # the one home of the lane tags and head refs, shared with the roadmap build
 from guard_pointer import (
     pointer_checkout,
 )
@@ -74,6 +75,15 @@ def _gh_root_repo_flag(tokens, index):
     if token.startswith("--repo=") or (token.startswith("-R") and not token.startswith("--")):
         return 1
     return 0
+
+
+def gh_root_repo_value(tokens, index, taken):
+    """The repo a gh root repo flag at `index` names, given the `taken` count of _gh_root_repo_flag: the next token for
+    `-R o/r` and `--repo o/r` ("" when none follows), else the text after `--repo=` or `-R`."""
+    token = tokens[index]
+    if taken == 2:
+        return tokens[index + 1] if index + 1 < len(tokens) else ""
+    return token.split("=", 1)[1] if token.startswith("--repo=") else token[2:].removeprefix("=")
 
 
 def gh_call_of(segment: str):
@@ -142,7 +152,7 @@ MERGE_VALUE_FLAGS = {"-R", "--repo", "-b", "--body", "-F", "--body-file", "-t", 
 # deadline (merge.py's shared_deadline), each getting whatever of it the earlier calls left. The shared deadline bounds a
 # hung `gh` to this one budget (pinned in test_guard.py), so a merge with a dead `gh` is refused fast instead of waiting out
 # each call. From a Linux cloud session, REST calls take 0.3-0.7 s. Windows REST is unmeasured, so the
-# budget covers 5 calls at the 3.5 s a GraphQL call took there under load (17.5 s). The guard hook's own timeout is 60 s.
+# budget covers 5 calls at the 3.5 s a GraphQL call took there under load (17.5 s). The guard hook's own timeout is the `command-hook-timeout` row in hooks/limits.json.
 MERGE_READ_TIMEOUT = 25
 MERGE_TOOL_REL = os.path.join("merge", "merge.py")
 
@@ -417,13 +427,28 @@ GH_API_VALUE_FLAGS = {"-H", "--header", "-q", "--jq", "-t", "--template", "--cac
                       "--hostname", "-R", "--repo"}
 
 
-def _gh_api_write(args) -> str:
-    """The label of a `gh api` call that writes, else "". The last method flag wins, as gh reads it; an
-    explicit method alone decides, and with none a field or input flag makes it a POST."""
-    method, fields, index = "", False, 0
+# `gh api` flags that add a field or a request body, so a call with no method is a POST. The long forms and the short
+# forms with a separate value take the next token; `-fname=x` and `--field=x` carry it.
+GH_API_FIELD_FLAGS = ("-f", "-F", "--field", "--raw-field", "--input")
+
+
+def gh_api_parts(args):
+    """(method, fields, route, repo) of a `gh api` call's tokens after `api`, or None for help. `method` is the last method
+    flag, upper case, "" when none; `fields` is True when a field or input flag is present; `route` is the first token that
+    is no flag and no flag's value, else None; `repo` is the -R or --repo value, else "". gh reads a call with fields and no
+    method as a POST, so a caller that needs the effective method reads `method or ("POST" if fields else "GET")`. Every flag
+    that takes a separate value is skipped with it, so a header, a jq filter or a field never reads as the route."""
+    method, fields, route, repo, index = "", False, None, "", 0
     while index < len(args):
         arg = args[index]
+        taken = _gh_root_repo_flag(args, index)
+        if taken:
+            repo = gh_root_repo_value(args, index, taken)
+            index += taken
+            continue
         index += 1
+        if arg in ("-h", "--help"):
+            return None   # help writes and cancels nothing
         if arg in ("-X", "--method"):
             method = (args[index] if index < len(args) else "").upper()
             index += 1
@@ -433,11 +458,23 @@ def _gh_api_write(args) -> str:
             method = arg[2:].lstrip("=").upper()
         elif arg in GH_API_VALUE_FLAGS:
             index += 1
-        elif arg in ("-h", "--help"):
-            return ""   # help writes nothing
-        elif arg.startswith(("-f", "-F")) and not arg.startswith("--") or arg in ("--field", "--raw-field", "--input") \
-                or arg.startswith(("--field=", "--raw-field=", "--input=")):
+        elif arg in GH_API_FIELD_FLAGS:
             fields = True
+            index += 1
+        elif arg.startswith(("-f", "-F")) and not arg.startswith("--") or arg.startswith(("--field=", "--raw-field=", "--input=")):
+            fields = True
+        elif route is None and not arg.startswith("-"):
+            route = arg
+    return method, fields, route, repo
+
+
+def _gh_api_write(args) -> str:
+    """The label of a `gh api` call that writes, else "". The last method flag wins, as gh reads it; an
+    explicit method alone decides, and with none a field or input flag makes it a POST."""
+    parts = gh_api_parts(args)
+    if parts is None:
+        return ""
+    method, fields = parts[0], parts[1]
     if method:
         return "api " + method if method in GH_API_WRITE_METHODS else ""
     return "api with fields" if fields else ""
@@ -470,21 +507,75 @@ def gh_write_of(segment: str) -> str:
 # draft:false, or the gh ready command) skips that step, so the ready run is not the merge run. The read is merge.ready_page_state.
 # Cost: only a call that marks a pull request ready starts anything. Per such call: the pull request's REST reads, one git fetch of the
 # base and one of the head, a temporary worktree, one run of the generator and the worktree's removal. No file stays and no
-# process outlives the call. One call's ready reads (the page read, the worktree's removal and the head read of rule
-# ready-mcp-mark-guard) share READY_HOOK_BUDGET, counted from the first read, so a passing call ends well under the hook's 60 s
-# timeout, which a guard that runs past lets the call through. A page read gets at most READY_PAGE_TIMEOUT of it and keeps
-# READY_PAGE_CLEANUP_SECONDS back for the removal. A read that cannot run, or runs out of time, refuses as unknown (decision guard-hooks-fail-closed).
-READY_PAGE_TIMEOUT = 40
+# process outlives the call. One call's ready reads (the transcript read and agent scan and the head read of rule ready-mcp-mark-guard,
+# the page read and the worktree's removal) share ready_hook_budget(), counted from the hook's load start (HOOK_START, set by guard.py), else from the first read, so a passing call ends
+# under the hook's kill, which a guard that runs past lets the call through. A page read keeps READY_PAGE_CLEANUP_SECONDS back for the removal.
+# A read that cannot run, or runs out of time, refuses as unknown (decision guard-hooks-fail-closed).
+# Rule ready-mcp-mark-guard runs first. It judges a call whose transcript it can read, and that call makes no page read (the pass line names the head
+# after the page commit). A call it cannot judge (no transcript, an unreadable one, no merge tool, an MCP selector that is no number) is handed to this
+# rule, which reads its page live (ready_mark_hit's `unjudged` out-list, ready_page_hit's `unjudged`).
 READY_PAGE_CLEANUP_SECONDS = 10  # merge.py's own removal budget (READY_PAGE_CLEANUP_SECONDS there), kept back here
-READY_HOOK_BUDGET = 50
+READY_BUDGET_OUT_CAUSE = "the call's read budget of %g s ran out"
+READY_BUDGET_UNREAD_CAUSE = "the call's read budget could not be read from the limits file"
 _READY_START = []  # the monotonic time of the first ready read in this hook process: one call per process
+HOOK_START = None  # the monotonic time guard.py started loading, set by guard.py after its load loop; None when this module is loaded on its own
+_READY_BUDGET = []  # the budget read once per process: [seconds or None]
+
+
+def ready_hook_budget():
+    """Seconds the call's reads may take: limits.hook_budget with row ready-hook-cleanup as the reserve (ruling 59a), read once per
+    process. None when it cannot be read: a read that cannot run refuses (decision guard-hooks-fail-closed)."""
+    if not _READY_BUDGET:
+        try:
+            import limits  # lazy: the one home of the fixed limits, read only by a ready mark
+            budget = limits.hook_budget("ready-hook-cleanup")
+        except Exception:
+            budget = None
+        _READY_BUDGET.append(budget)
+    return _READY_BUDGET[0]
+
+
+def ready_start() -> float:
+    """The clock's start: the hook's load start when guard.py set it, else the call's first ready read."""
+    if HOOK_START is not None:
+        return HOOK_START
+    if not _READY_START:
+        _READY_START.append(time.monotonic())
+    return _READY_START[0]
+
+
+def ready_elapsed() -> float:
+    """Seconds since the clock's start."""
+    return time.monotonic() - ready_start()
 
 
 def ready_budget_left() -> float:
-    """Seconds left of READY_HOOK_BUDGET. The clock starts at the first call."""
-    if not _READY_START:
-        _READY_START.append(time.monotonic())
-    return READY_HOOK_BUDGET - (time.monotonic() - _READY_START[0])
+    """Seconds left of the call's budget (limits.seconds_left). A budget that cannot be read leaves nothing."""
+    started = ready_start()
+    try:
+        import limits
+    except Exception:
+        return 0.0
+    return limits.seconds_left(ready_hook_budget(), started, time.monotonic)
+
+
+def ready_head_reserve() -> float:
+    """Seconds the agent scan keeps back for the mark rule's head read: limits row ready-mark-head-read. A row that cannot be read
+    is the whole budget, so the scan opens no agent file and an agent-only pass is refused (it fails closed)."""
+    try:
+        import limits  # lazy: the one home of the fixed limits, read only by a ready mark's scan
+        return float(limits.limit("ready-mark-head-read"))
+    except Exception:  # a missing or malformed row, or a malformed file
+        return ready_hook_budget() or 0.0
+
+
+def ready_read_cause(error: Exception, seconds: float) -> str:
+    """The one cause text of a ready read that raised."""
+    if isinstance(error, subprocess.TimeoutExpired):  # its text names the resolved program path
+        return "a read timed out after %d s" % seconds
+    return " ".join(str(error).split()) or type(error).__name__
+
+
 READY_PAGE_MCP_TOOL = "mcp__github__update_pull_request"
 READY_PAGE_STALE_REASON = (
     "Rule (Git, records-index-at-merge): the records page on the head of #%s is stale, and a pull request marked ready "
@@ -549,27 +640,36 @@ def ready_page_read(selector: str, repo: str, where: str):
     if module is None:
         return "unknown", "the merge tool could not be loaded"
     selector = selector[1:] if selector[:1] == "#" and selector[1:].isdigit() else selector
-    seconds = min(READY_PAGE_TIMEOUT, ready_budget_left() - READY_PAGE_CLEANUP_SECONDS)
+    budget = ready_hook_budget()
+    if budget is None:
+        return "unknown", READY_BUDGET_UNREAD_CAUSE
+    seconds = ready_budget_left() - READY_PAGE_CLEANUP_SECONDS
     if seconds < 1:
-        return "unknown", "the call's read budget of %d s ran out" % READY_HOOK_BUDGET
+        return "unknown", READY_BUDGET_OUT_CAUSE % budget
     try:
         with module.shared_deadline(seconds):
             host = module.Host(repo=repo or None, cwd=where)
             number = host.pr_number(selector)
             state = module.ready_page_state(where, number, host)
-    except subprocess.TimeoutExpired:  # its text names the resolved program path
-        return "unknown", "a read timed out after %d s" % seconds
-    except Exception as e:  # a Stop, a missing gh, malformed JSON: all unread
-        return "unknown", " ".join(str(e).split()) or type(e).__name__
+    except Exception as e:  # a timeout, a Stop, a missing gh, malformed JSON: all unread
+        return "unknown", ready_read_cause(e, seconds)
     return state, str(number)
 
 
-def ready_page_hit(tool: str, tool_input: dict, command: str, where: str):
-    """(reason, matched) when a ready mark in this call must be refused, else None. Judged only in a repo that uses the
-    merge tool. The first stale or unread head ends the scan."""
+def ready_page_hit(tool: str, tool_input: dict, command: str, where: str, unjudged=None):
+    """(reason, matched) when a ready mark in this call must be refused, else None. Judged only in a repo that uses the merge
+    tool. The first stale or unread head ends the scan. `unjudged` is ready_mark_hit's out-list, the calls that rule could not
+    judge, as (selector, repo, cause): only those are read, and each read writes one noted row that names its cause. None reads
+    every ready mark of the call, with no row."""
     if not where or not uses_merge_tool(where):
         return None
-    for selector, repo in ready_page_calls(tool, tool_input, command):
+    if unjudged is None:
+        reads = [(selector, repo, "") for selector, repo in ready_page_calls(tool, tool_input, command)]
+    else:
+        reads = unjudged if isinstance(unjudged, list) else []  # a check never raises: a value that is no list holds no unjudged call
+    for selector, repo, cause in reads:
+        if cause:  # reader: lint/guard_log_report.py --rule records-page-ready
+            guard_core.record(tool, "noted", "records-page-ready", cause + ": live page read")
         state, detail = ready_page_read(selector, repo, where)
         if state == "stale":
             remedy = merge_module().stale_page_remedy(int(detail))
@@ -673,8 +773,9 @@ def ready_push_hit(stripped: str, cwd: str, read_verb):
     return warning
 
 
-def _ready_push_pulls(where: str):
-    """(host, [(number, pull request fields)]) of the open pull requests, or (None, why) when the read cannot run."""
+def _ready_push_pulls(where: str, repo: str = ""):
+    """(host, [(number, pull request fields)]) of the open pull requests, or (None, why) when the read cannot run. `repo` is the
+    OWNER/NAME a `-R` flag names; empty reads the repo of `where`."""
     module = merge_module()
     if module is None:
         return None, "the merge tool could not be loaded"
@@ -682,7 +783,7 @@ def _ready_push_pulls(where: str):
     required = "protection" if isinstance(pinned, UnknownPin) else pinned or "protection"  # an unread pin judges the push as on main: the list read needs no pin, and ready_push_hit reports the string
     try:
         with module.shared_deadline(READY_PUSH_LIST_SECONDS):
-            host = module.Host(required=required, cwd=os.path.normpath(where))
+            host = module.Host(required=required, cwd=os.path.normpath(where), repo=repo or None)
             return host, host.open_prs()
     except subprocess.TimeoutExpired:  # its text names the resolved program path
         return None, "a read timed out after %d s" % READY_PUSH_LIST_SECONDS
@@ -713,6 +814,151 @@ def _ready_push_run(host, number: int, head: str):
         return "red", ""
     done = rows and all(r.get("status") == "completed" for r in rows)
     return ("green" if done else "pending"), ""
+
+
+# ---- a manual workflow run on the head of an open pull request (rule dispatch-pr-head)
+# A BANDAID. The cause is that the merge tool counts a workflow_dispatch run on a pull request's head as that pull request's own run
+# (Host.runs reads every event; judge_runs keeps the newest run per workflow), so a red manual run blocks the merge until the head
+# moves. This guard stops the mistake that makes the run; the merge tool's counting is the owner's to change.
+# `gh workflow run <workflow> --ref X` is refused when X, or a local origin branch at X's commit, is the head of an open pull request
+# (a draft too) whose head already shows any run: queued, in progress or completed, a skipped one too. A head that shows no run is
+# allowed. A failed read is allowed, with one stderr line, as ready-pr-push allows it
+# (decision dispatch-not-on-pr-head). No tag form, and no `gh api .../dispatches` form.
+# A ref of `$(git branch --show-current)` or `$(git rev-parse --abbrev-ref HEAD)` is read as the folder's current branch, with git. Any
+# other ref that holds `$` or a backtick cannot be read: it is allowed with one stderr line and no gh call.
+# `-R <repo>` names the repo to gate on: the folder's merge-tool stamp is not read for it, and the open-pull-request list is the gate.
+# Cost: nothing is read unless a segment is `gh workflow run` with a ref that is not main or master. Then, in a repo that uses the merge
+# tool and runs CI, or in the repo `-R` names: local git reads (the folder's current branch, the default-branch lookup, the ref's tracking commit), one
+# open-pull-request list read (a gh call per 100 open pull requests, one for a repo with 100 or fewer), and one run-list read per matched
+# pull request head, so two gh calls for the one pull request a ref names. Each gh read has its own 10 s deadline. No timer, no process left running.
+DISPATCH_VALUE_FLAGS = ("-f", "-F", "--raw-field", "--field")  # flags whose next word is an input, never the ref
+DISPATCH_REPO_NAME = re.compile(r"^(?:https?://)?(?:[^/\s]+/)?([^/\s]+/[^/\s]+?)(?:\.git)?/?$")  # OWNER/NAME, HOST/OWNER/NAME or a URL
+DISPATCH_BRANCH_READS = {  # the two refs read as the folder's current branch, and the git read that answers each
+    "$(git branch --show-current)": ("branch", "--show-current"),
+    "$(git rev-parse --abbrev-ref HEAD)": ("rev-parse", "--abbrev-ref", "HEAD"),
+}
+DISPATCH_PR_HEAD_REASON = (
+    "Rule (Git, manual runs): this manual run goes to a ref whose commit is the head of open pull request #%s, and that head already "
+    "shows a run: queued, in progress or completed. The run's check runs attach to that commit, and the merge reads every check run on the head, so a red job "
+    "in this run blocks that merge until the head moves. "
+    "Remedy: to run these jobs on the same code, make a new branch for this run with one empty commit on top "
+    "(`git commit --allow-empty`), push it, run the workflow on that new branch, and delete that branch when the run ends. "
+    "A new branch at the same commit does not help: it marks the same commit. "
+    "The new branch is not on main, so deleting it goes through the archive push and leaves an archive branch. "
+    "(decision dispatch-not-on-pr-head) "
+    + COMPLY_TAIL
+)
+DISPATCH_PR_HEAD_WARNING = "dispatch-pr-head: the %s read failed (%s), so the manual run is allowed unchecked (decision dispatch-not-on-pr-head)"
+DISPATCH_REF_WARNING = "dispatch-pr-head: the ref of this manual run cannot be read, so the manual run is allowed unchecked (decision dispatch-not-on-pr-head)"
+
+
+def _dispatch_call(rest):
+    """(ref, repo) of a `gh workflow run` call read by gh_call_of, else None. The last `--ref`, `--ref=X`, `-r X`, `-rX` or `-r=X`
+    wins. A `-f ref=X` input is an input, never the ref. `repo` is the `-R` value, or "" when the call names none."""
+    if rest[:2] != ["workflow", "run"]:
+        return None
+    args = rest[2:]
+    if "-h" in args or "--help" in args:
+        return None  # help runs nothing
+    ref = repo = ""
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        taken = _gh_root_repo_flag(args, index)
+        if taken == 2:
+            repo = args[index + 1] if index + 1 < len(args) else ""
+        elif taken == 1:
+            repo = arg.split("=", 1)[1] if arg.startswith("--repo=") else arg[2:].removeprefix("=")
+        elif arg in ("--ref", "-r"):
+            ref = args[index + 1] if index + 1 < len(args) else ""
+            taken = 2
+        elif arg.startswith("--ref="):
+            ref = arg[len("--ref="):]
+        elif arg.startswith("-r") and not arg.startswith("--"):
+            ref = arg[2:].removeprefix("=")
+        elif arg in DISPATCH_VALUE_FLAGS:
+            taken = 2
+        index += taken or 1
+    found = DISPATCH_REPO_NAME.match(repo)
+    return ref, found.group(1) if found else repo
+
+
+def _dispatch_ref(where: str, ref: str):
+    """The branch name the call's ref reads as, or None when it cannot be read. `refs/heads/` is dropped. The two current-branch
+    substitutions read the folder's branch with git (None when git answers nothing, such as a detached HEAD); any other ref with
+    `$` or a backtick is a shell word the guard cannot resolve."""
+    ref = " ".join(ref.split())
+    if ref in DISPATCH_BRANCH_READS:
+        found = _git(where, *DISPATCH_BRANCH_READS[ref])
+        name = found.stdout.strip() if found is not None and found.returncode == 0 else ""
+        return name if name and name != "HEAD" else None
+    if "$" in ref or "`" in ref:
+        return None
+    return ref.removeprefix("refs/heads/")
+
+
+def _dispatch_matches(where: str, ref: str, rows):
+    """The (number, head) of each open pull request the ref names, branch match first: the one whose branch is the ref in this repo
+    (a fork's pull request on the same name does not match), and the one whose head is the commit of the local origin branch of that
+    name. One local git read, for the second."""
+    found = _git(where, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/%s^{commit}" % ref)
+    tip = found.stdout.strip() if found is not None and found.returncode == 0 else ""
+    hits = [(n, i["head"]) for n, i in rows if i["branch"] == ref and i["head_repo"] in (None, i["base_repo"])]
+    hits += [(n, i["head"]) for n, i in rows if tip and i["head"] == tip and (n, i["head"]) not in hits]
+    return hits
+
+
+def _dispatch_run_shown(host, head: str):
+    """(True or False, "") when the head's run list says whether it shows a run, of any status, else (None, why) when the read cannot run."""
+    try:
+        with merge_module().shared_deadline(READY_PUSH_LIST_SECONDS):
+            runs = host.runs(head)
+    except subprocess.TimeoutExpired:  # its text names the resolved program path
+        return None, "a read timed out after %d s" % READY_PUSH_LIST_SECONDS
+    except Exception as e:  # a Stop, a missing gh, malformed JSON: all unread
+        return None, " ".join(str(e).split()) or type(e).__name__
+    return bool(runs), ""
+
+
+def shell_hit(call):
+    """Refuse a `gh workflow run` whose ref is the head of an open pull request that shows a run (rule dispatch-pr-head).
+    A failed read, or a ref the guard cannot read, lets the call through with one stderr line."""
+    stripped = getattr(call, "stripped", None)
+    if not stripped or "workflow" not in stripped:
+        return
+    pulls = {}  # (folder, repo) -> (host, open pull requests) or the failure text: one list read per folder and repo
+    warning = None
+    for segment in split_segments(stripped):
+        rest = None if merge_tool_args(segment) is not None else gh_call_of(segment)
+        found = _dispatch_call(rest) if rest else None
+        if not found or not found[0]:
+            continue
+        repo = found[1]
+        where = push_target(segment, stripped, call.cwd)[0]
+        if repo:  # the repo `-R` names is the gate: the folder's stamp says nothing about it
+            where = where or call.cwd
+        elif not where or not uses_merge_tool(where) or runs_no_ci(where):
+            continue
+        ref = _dispatch_ref(where, found[0])
+        if ref is None:
+            warning = warning or DISPATCH_REF_WARNING
+            continue
+        if ref in DEFAULT_BRANCH_FALLBACK or ref == resolve_default_base(where):
+            continue
+        if (where, repo) not in pulls:
+            pulls[where, repo] = _ready_push_pulls(where, repo)
+        host, rows = pulls[where, repo]
+        if host is None:
+            warning = warning or DISPATCH_PR_HEAD_WARNING % ("pull request list", cap_safe(rows, 120))
+            continue
+        for number, head in _dispatch_matches(where, ref, rows):
+            shown, why = _dispatch_run_shown(host, head)
+            if shown:
+                guard_core.refuse(call.tool, "deny", "dispatch-pr-head", DISPATCH_PR_HEAD_REASON % number, "manual run on #%s" % number)
+            elif shown is None:
+                warning = warning or DISPATCH_PR_HEAD_WARNING % ("workflow run list", cap_safe(why, 120))
+    if warning:
+        print(warning, file=sys.stderr)
 
 
 # ---- a lane commit of the generated records page (decision records-index-at-merge)
@@ -747,7 +993,8 @@ RECORDS_PAGE_REASON = (
     "Rule (Git): this commit changes docs/records.md. The page is rebuilt only at merge, by the "
     "merge tool, and a lane never commits a change to it. A merge of the base into the lane "
     "brings the base's own page, and that is allowed. "
-    "Remedy: drop the page from this commit, and leave the rebuild to the merge."
+    "Remedy: drop the page from this commit, and leave the rebuild to the merge. A commit that deletes the page is "
+    "allowed only when the same commit's .gitignore lists docs/records.md: add that line, or restore the page."
 )
 _COMMIT_VALUE_LETTERS = "mFCct"   # short commit flags whose value is the rest of the token, or the next
 _COMMIT_VALUE_FLAGS = {"--message", "--file", "--reuse-message", "--reedit-message", "--fixup",
@@ -799,9 +1046,9 @@ def _add_shape(args):
     return whole and not specs, specs
 
 
-def _names_page(specs, where, top):
-    """True when a pathspec, read from `where`, names the page, a folder above it, or a glob over it."""
-    page = os.path.normcase(os.path.realpath(os.path.join(top, RECORDS_PAGE)))
+def _names_page(specs, where, top, rel=RECORDS_PAGE):
+    """True when a pathspec, read from `where`, names the file REL (the page by default), a folder above it, or a glob over it."""
+    page = os.path.normcase(os.path.realpath(os.path.join(top, rel)))
     for spec in specs:
         if spec.startswith(":"):   # pathspec magic: not read, so it may name the page
             return True
@@ -901,10 +1148,44 @@ def _commit_page_id(top, working):
     return "" if not rows else (rows[0].split()[1] if len(rows) == 1 else None)
 
 
+def _commit_lists_page(top, where, specs, all_flag, staged_ignore=False):
+    """True when the root .gitignore the commit will hold lists the page: an exact line and no later `!` line, read by
+    lint/hook_catalog.py `gitignore_lists`, the one home of that rule. The copy depends on the commit's form. A commit
+    with paths holds the working copy when a path names .gitignore, else HEAD's. `-a` holds the working copy of a
+    tracked .gitignore, even after `git rm` of the page. An earlier `git add` in the same call that reaches .gitignore
+    (`add -A`, `add .`, `add .gitignore`) makes any commit without paths hold the working copy. Any other commit holds
+    the index's. False (a refusal) when the file, the reader, or the read that says which copy the commit holds cannot
+    be answered."""
+    try:
+        lint = lint_dir()
+        if lint not in sys.path:
+            sys.path.append(lint)
+        import hook_catalog
+        if specs:
+            source = "working" if _names_page(specs, where, top, ".gitignore") else "HEAD"
+        elif staged_ignore:
+            source = "working"
+        elif all_flag:
+            tracked = _git(top, "ls-files", "--", ".gitignore")
+            if tracked is None or tracked.returncode != 0:
+                return False
+            source = "working" if tracked.stdout.strip() else "index"
+        else:
+            source = "index"
+        if source == "working":
+            with open(os.path.join(top, ".gitignore"), encoding="utf-8-sig") as handle:
+                return hook_catalog.gitignore_lists(handle.read(), RECORDS_PAGE)
+        done = _git(top, "cat-file", "-p", "HEAD:.gitignore" if source == "HEAD" else ":.gitignore")
+        return done is not None and done.returncode == 0 and hook_catalog.gitignore_lists(done.stdout, RECORDS_PAGE)
+    except (ImportError, OSError, UnicodeDecodeError):
+        return False
+
+
 def records_page_hit(stripped: str, cwd: str) -> str:
     """Return the commit when it would hold a records page that is none of HEAD's, the base tip's,
     origin/<base>'s and MERGE_HEAD's (`_merge_head_page` says when MERGE_HEAD's page counts), else ''. Each segment is judged from its own command word."""
     staged = generated = False   # an earlier `git add` reaches the page / an earlier segment rewrites it
+    staged_ignore = False   # an earlier `git add` reaches the root .gitignore, so the commit holds its working copy
     for segment in split_segments(stripped):
         call = git_call_of(segment) if segment.strip() else None
         if call is None or call[0] not in ("add", "commit"):
@@ -920,6 +1201,7 @@ def records_page_hit(stripped: str, cwd: str) -> str:
         if call[0] == "add":
             whole, specs = _add_shape(call[1])
             staged = staged or whole or _names_page(specs, where, top)
+            staged_ignore = staged_ignore or whole or _names_page(specs, where, top, ".gitignore")
             continue
         all_flag, specs = _commit_shape(call[1])
         # The working tree's page rides in when a path names it, or (no paths) an add reached it, or
@@ -940,6 +1222,8 @@ def records_page_hit(stripped: str, cwd: str) -> str:
             return "git commit " + RECORDS_PAGE
         page_id = _commit_page_id(top, working)
         if page_id is not None and page_id not in (head_id, base_id, origin_id):
+            if page_id == "" and _commit_lists_page(top, where, specs, all_flag, staged_ignore):   # a delete of a page the commit moves off the tree
+                continue
             if not page_id or page_id != _merge_head_page(top, base):
                 return "git commit " + RECORDS_PAGE
     return ""
@@ -1880,6 +2164,7 @@ def conflict_markers_hit(stripped: str, cwd: str, is_test_rel=None, raw=None, wr
 # ---- merge --role: the role is read from this session's own get_session record
 ROLE_TIERS = ("batch-runner", "lane", "standing")  # glossary-ok: ROLE_TIERS is the existing name; merge.py MERGE_ROLES names the same roles
 LOCAL_ROLE_TIERS = ("batch-runner",)  # glossary-ok: the name a test reads; the roles a local role file may name (merge.py LOCAL_MERGE_ROLES), the lane role is a cloud role only
+LEASE_BATCH = "batch-runner"  # the hat whose lease proves the batch merge (decision lease); the one lease the confirm arm reads
 ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by a cs-step tag of the own record
 STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges its own pull request
 STANDING_HOLDERS = ("coordinator", "triage", CONSULTANT_TAG.split(":", 1)[1])  # the cs-build tags that prove the standing session role (decision session-tiers)  # glossary-ok: session-tiers is the decision
@@ -1986,10 +2271,23 @@ def _tags_name_lane_merge_repo(tags) -> bool:
     return any(repo_tag_names(tag, LANE_MERGE_REPO) for tag in tags)
 
 
-def role_proof_hit(stripped: str, transcript: str) -> str:
+def _lease_names_for(role: str):
+    """The lease names whose live hold by this session proves the merge role `role`: the batch runner's lease alone for the batch role (the
+    one lease that proves the batch merge), any role lease for the standing role (the STANDING_HOLDERS leases and the batch runner's;
+    ruling 96b), none for any other role."""
+    if role == LEASE_BATCH:
+        return (LEASE_BATCH,)
+    return STANDING_HOLDERS + (LEASE_BATCH,) if role == STANDING_ROLE else ()
+
+
+def role_proof_hit(stripped: str, transcript: str, cwd: str = "") -> str:
     """Return the matched call when a segment runs the merge tool with a role the own record does not
     prove, else ''. Fails closed inside the clause: any error in the reads is a refusal, because the
     allow rule has no classifier behind it and the guard-wide crash path fails open.
+    A cloud session's role is also proved by a live hat lease it holds on the origin of the checkout at `cwd` (_lease_proves; the batch
+    runner's lease for the batch role, the STANDING_HOLDERS leases or the batch runner's for the standing role), read last and only when no tag proved the role and
+    no set_session_tags call follows the record. The lease arm needs no get_session record. Cost: none unless the tag fails; then one
+    rev-parse and a lease read (at most 4 git starts for one lease; for the standing role 1 ls-remote plus 3 per present lease of its four, at most 13, one 10 s budget).
     A script a wrapper hands on (`bash -c`, `$(...)`: _nested_segments) is judged as a top-level call is; one nested deeper than
     MERGE_NEST_DEPTH that holds a role flag is refused."""
     if "--role" not in stripped:   # the cheap filter: every spelling of the flag holds this text, so no other call is cut or read
@@ -2005,18 +2303,19 @@ def role_proof_hit(stripped: str, transcript: str) -> str:
         try:  # cost: one transcript read, only on a role-flag call
             from override import remote_session_id
             own_id = remote_session_id()
-            if own_id and transcript:
-                if role == STANDING_ROLE:  # a tag set after the record may have changed the role, so that record proves nothing
-                    tags, tagged_after = _own_session_read(transcript, own_id)
-                    if tags is not None and not tagged_after and any(ROLE_TAG_PREFIX + r in tags for r in STANDING_HOLDERS):
-                        continue
-                    return "merge role " + role
-                tags = _own_get_session_tags(transcript, own_id)
-                if role in ROLE_TIERS and tags is not None and ROLE_TAG_PREFIX + role in tags:  # glossary-ok: ROLE_TIERS is the existing name
-                    step = role_step_of(segment)
-                    # a lane's step must be a cs-step tag of its own record, exactly, and its record must name the lane-merge repo
-                    if role != ROLE_WITH_STEP or (step and STEP_TAG + step in tags and _tags_name_lane_merge_repo(tags)):
-                        continue
+            tags, tagged_after = _own_session_read(transcript, own_id) if own_id and transcript else (None, False)
+            if role == STANDING_ROLE:  # a tag set after the record may have changed the role, so that record proves nothing
+                if tags is not None and not tagged_after and any(ROLE_TAG_PREFIX + r in tags for r in STANDING_HOLDERS):
+                    continue
+            elif role in ROLE_TIERS and tags is not None and ROLE_TAG_PREFIX + role in tags:  # glossary-ok: ROLE_TIERS is the existing name
+                step = role_step_of(segment)
+                # a lane's step must be a cs-step tag of its own record, exactly, and its record must name the lane-merge repo
+                if role != ROLE_WITH_STEP or (step and STEP_TAG + step in tags and _tags_name_lane_merge_repo(tags)):
+                    continue
+            # The lease arm: a cloud session only (a local session is judged by its role file), outside the record read, so a session with no record is judged.
+            names = _lease_names_for(role)
+            if names and is_cloud() and own_id and not tagged_after and _lease_proves(names, own_id, _checkout_top(cwd)):
+                continue
         except Exception:
             pass
         return "merge role " + role
@@ -2260,13 +2559,12 @@ def _merge_flags(rest):
             raise _FlagsUnreadable("the parser exited")
 
 
-def _merge_target_repo(segments, number: int, cwd: str, ends, repo_dir):
-    """The `owner/name` of the checkout the merge in `segments[number]` acts in, or None: the -C value (relative to the shell directory
+def _merge_target_dir(segments, number: int, cwd: str, ends, repo_dir):
+    """The directory of the checkout the merge in `segments[number]` acts in, or None: the -C value (relative to the shell directory
     in force where that segment runs), else that directory. The directory comes from `dir_before_segment`, which walks each earlier
     segment's `cd` in order, ignores `git -C` (it does not move the shell) and returns None for a move it cannot follow (a variable,
     `cd -` with no earlier directory, `popd`): None here is a refusal. `command_root` is not used: it reads the last `cd` of the whole
     command, and its other callers want that."""
-    import git_reads
     where = dir_before_segment(segments, number, cwd, ends)
     if repo_dir is not None:
         if not repo_dir:
@@ -2276,6 +2574,13 @@ def _merge_target_repo(segments, number: int, cwd: str, ends, repo_dir):
             where = repo_dir
         else:
             where = os.path.join(where, repo_dir) if where else None
+    return where
+
+
+def _merge_target_repo(segments, number: int, cwd: str, ends, repo_dir):
+    """The `owner/name` of the checkout `_merge_target_dir` names, or None."""
+    import git_reads
+    where = _merge_target_dir(segments, number, cwd, ends, repo_dir)
     return git_reads.github_repo(where) if where and os.path.isdir(where) else None
 
 
@@ -2378,10 +2683,14 @@ def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int, local_se
             from override import remote_session_id
             from shared_names import repo_tag_names
             own_id = remote_session_id()
-            if repo and own_id and transcript:
-                tags, tagged_after = _own_session_read(transcript, own_id)
-                if tags is not None and not tagged_after and any(repo_tag_names(tag, repo) for tag in tags):
-                    continue
+            tags, tagged_after = _own_session_read(transcript, own_id) if own_id and transcript else (None, False)
+            if repo and tags is not None and not tagged_after and any(repo_tag_names(tag, repo) for tag in tags):
+                continue
+            # The lease arm, read after the tag: a live lease/batch-runner this session holds on the origin of the target checkout proves the
+            # confirm. Only a cloud session reaches here (a local one returned above). No record is needed; a set_session_tags call voids the arm.
+            if own_id and not tagged_after and repo and _lease_proves((LEASE_BATCH,), own_id,
+                                                                       _checkout_top(_merge_target_dir(segments, number, cwd, ends, flags.repo_dir))):
+                continue
         except Exception:
             pass
         return True
@@ -2474,22 +2783,35 @@ def lane_mcp_ready_hit(tool: str, tool_input, transcript: str) -> str:
 # and they reach the guard only as the result of the Bash call in this session's transcript (read by lint/_transcript.py, the one home).
 # The patterns are built from those templates (ready_line_pattern), never copied here. A run stands for a head when its pass line names it, when a dry-merge line maps the
 # pass's sha to it, or, in a repo with no ready checks, when a line of the step names it. `--fast-checks` prints the pass line but builds no records page: it stands for nothing.
-# Cost: a call that marks nothing ready reads nothing: a shell text holding `ready` is only parsed (ready_page_calls). A ready mark costs one transcript read, then the merge
-# tool's load and one pull request read when a stood head is found; that read takes what is left of READY_HOOK_BUDGET after the records-page read.
-# A call with no transcript, or one that cannot be read, is allowed, as the other transcript rules allow it.
-READY_MARK_READ_TIMEOUT = 20
+# Cost: a call that marks nothing ready reads nothing: a shell text holding `ready` is only parsed (ready_page_calls). A ready mark costs one transcript read, the merge
+# tool's load, the agent scan, and, once a pass stood, one read of the pull request's head per selector, made after the scan, so a head that moved during it is judged as it is.
+# The scan keeps the budget the head read needs: it stops at ready_head_reserve(), the measured read time (limits row ready-mark-head-read). A head read that raises, or finds
+# under 1 s of the budget left, refuses as unknown (decision guard-hooks-fail-closed).
+# A call with no transcript, or one that cannot be read, is not judged here: it is handed to rule records-page-ready, which reads the page live (ready_mark_hit's `unjudged` out-list).
 READY_RUN_FLAGS = ("--ready", "--confirm")
+READY_MARK_UNKNOWN_REASON = (
+    "Rule (Git, guard-hooks-fail-closed): the head of this pull request could not be read, so it is unknown whether a `merge %(n)s --ready` run "
+    "of this session passed its ready checks on it (rule ready-mcp-mark-guard): %(cause)s. A read that cannot run refuses. "
+    "Remedy: %(remedy)s "
+    "(decision guard-hooks-fail-closed, a guard that cannot run its read refuses)"
+)
+READY_MARK_UNKNOWN_REMEDY = "retry when the read works, as a separate command."
+READY_MARK_BEHIND_REMEDY = (
+    "the merge tool the guard loaded is behind %s, and a tool that old can fail this read. From the claude-settings clone, "
+    "run merge/install_from_main.sh, which moves the install to that ref, then retry."
+)
 READY_MARK_REASON = (
     "Rule (Git, ready-mcp-mark-guard): no `merge %(n)s --ready` run in this session passed its ready checks on %(head)s. A ready mark made without that pass "
     "skips the ready checks and the records step, so the confirm refuses it and costs a second CI run (PR 3255 and PR 3472, 2026-11-15). "
-    "Remedy: run `merge %(n)s --ready` in this session and let it pass, then retry this call once its draft run shows. "
+    "Remedy: run `merge %(n)s --ready` as its own command in this session and let it pass, then repeat this call as a separate command once its draft run shows. "
     "%(bg)s(decision ready-mcp-mark-guard, a ready mark needs a ready pass on the head)"
 )
-# Added when a background `merge <pr> --ready` run of this session has an output file that nothing read yet: the pass counts only once the transcript reads it.
+# Added when a background `merge <pr> --ready` run of this session has an output file that nothing counted yet: no completed notice names it and no read of it shows.
 READY_MARK_BG_NOTE = (
-    "A background `merge %(n)s --ready` run of this session wrote its output to %(path)s and no read of it shows: "
-    "Read that output file once the run finishes, then repeat the call. "
+    "A background `merge %(n)s --ready` run of this session wrote its output to %(path)s, and no completed notice or read of it shows: "
+    "wait for its completion notice, or Read that output file once the run finishes, then repeat the call. "
 )
+READY_OUTPUT_READ_MAX = 4_000_000  # bytes read from the end of a counted run's output file: the pass line is printed last
 
 
 def _ready_stood_shas(text: str, merge) -> set:
@@ -2518,28 +2840,51 @@ def _started_in_background(tool_input, rec, text: str) -> bool:
             or any(marker in text for marker in READY_BACKGROUND_MARKERS))
 
 
-def _ready_pass_shas(transcript: str, merge, unread=None):
-    """The shas that a `--ready` or `--confirm` Bash or PowerShell call of this transcript stood for (_ready_stood_shas), or None when the
-    transcript cannot be read. A run in the background stands for its shas once the transcript reads its output (whether it started in the background or the timeout moved it there, _started_in_background): a Read of the output file, or a
-    Bash or PowerShell command that names it, whose result holds the run's lines. The output path is the one the run's start result names
-    (stall_watch RESULT_PATH, the one home of that format), so a pass in any other file counts for nothing. The guard never opens the file.
-    A caller that passes a dict as `unread` gets it filled with {output path: the start command} for each background run whose file no call read.
-    That only feeds the refusal's text and never changes the shas."""
-    from guard_core import lint_dir  # lazy: the one home of where lint/ is
-    lint = lint_dir()
-    if lint not in sys.path:
-        sys.path.insert(0, lint)
+def _result_text(result) -> str:
+    """The text of one tool_result block: its string content, or the text blocks of a list content joined with a space."""
+    content = result.get("content")
+    return content if isinstance(content, str) else " ".join(
+        b.get("text", "") for b in content or [] if isinstance(b, dict) and isinstance(b.get("text"), str))
+
+
+def _notice_text(rec) -> str:
+    """The text of a task notice record, else '': a user record whose content is a string or holds text blocks (never a tool result, whose text may
+    quote a notice), or a queued_command attachment's prompt. stall_watch scan_jobs reads the same two forms."""
+    if rec.get("type") == "attachment":
+        att = rec.get("attachment")
+        prompt = att.get("prompt") if isinstance(att, dict) else None
+        return prompt if isinstance(prompt, str) else ""
+    if rec.get("type") != "user":
+        return ""
+    content = (rec.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return " ".join(b["text"] for b in content if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str))
+    return ""
+
+
+def _read_output_file(path: str):
+    """The last READY_OUTPUT_READ_MAX bytes of the file at `path` as text, or None when it cannot be read."""
     try:
-        import _transcript
-        records = _transcript.read_transcript(transcript)
-        result_path = importlib.import_module("stall_watch").RESULT_PATH
-    except Exception:
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, handle.tell() - READY_OUTPUT_READ_MAX))
+            return handle.read().decode("utf-8", "replace")
+    except OSError:
         return None
+
+
+def _scan_ready_records(records, merge, tools, outputs: dict, read_paths: set, shas: set, spawned=None) -> None:
+    """Add to `shas` the shas that the records of one transcript stand for (see _ready_pass_shas). `tools` is (the _transcript module, the stall_watch
+    module). `outputs` and `read_paths` hold the background-run bookkeeping of that transcript and are filled here. A dict passed as `spawned` is filled
+    with the agent ids that this transcript's own Agent results carry."""
+    from guard_rule9 import SPAWN_TOOLS  # lazy: guard_checkout imports this module
+    _transcript, stall = tools
     ready_calls = {}  # ready call id -> its input: only a background start result names an output file
     read_calls = set()
-    outputs = {}  # output file of each background ready run seen so far -> its start command
-    read_paths = set()
-    shas = set()
+    spawn_calls = set()
+    counted = set()  # output files that a completed notice already counted
     for rec in records:
         for use in _transcript.tool_uses(rec):
             tool_input = use.get("input") or {}
@@ -2555,19 +2900,78 @@ def _ready_pass_shas(transcript: str, merge, unread=None):
             elif shell and any(path in command for path in outputs):
                 read_calls.add(use["id"])
                 read_paths.update(path for path in outputs if path in command)
+            elif spawned is not None and use.get("name") in SPAWN_TOOLS:
+                spawn_calls.add(use["id"])
         for result in _transcript.tool_results(rec):
-            content = result.get("content")
-            text = content if isinstance(content, str) else " ".join(
-                b.get("text", "") for b in content or [] if isinstance(b, dict) and isinstance(b.get("text"), str))
+            text = _result_text(result)
             if result.get("tool_use_id") in read_calls:
                 shas |= _ready_stood_shas(text, merge)
             elif result.get("tool_use_id") in ready_calls:
                 shas |= _ready_stood_shas(text, merge)
-                started = result_path.search(text) if _started_in_background(ready_calls[result["tool_use_id"]], rec, text) else None
+                started = stall.RESULT_PATH.search(text) if _started_in_background(ready_calls[result["tool_use_id"]], rec, text) else None
                 if started:
                     outputs[started.group(1)] = ready_calls[result["tool_use_id"]].get("command")
+            elif result.get("tool_use_id") in spawn_calls:
+                tur = rec.get("toolUseResult")
+                if isinstance(tur, dict) and isinstance(tur.get("agentId"), str):
+                    spawned[tur["agentId"]] = True
+        notice = _notice_text(rec) if outputs else ""  # no background ready start yet: no notice can name its file
+        for note in notice.split(TASK_NOTIFICATION_TAG)[1:]:
+            status, named = stall.TASK_STATUS.search(note), stall.NOTICE_OUTPUT.search(note)
+            path = named.group(1).strip() if named else ""
+            if not status or status.group(1).strip().lower() != "completed" or path not in outputs or path in counted:
+                continue
+            counted.add(path)  # one read per file, a missing file included
+            body = _read_output_file(path)  # the notice names the file, and a ready start of this transcript named the same path
+            if body is not None:
+                read_paths.add(path)
+                shas |= _ready_stood_shas(body, merge)
+
+
+def _ready_pass_shas(transcript: str, merge, unread=None):
+    """The shas that a `--ready` or `--confirm` Bash or PowerShell call of this transcript stood for (_ready_stood_shas), or None when the
+    transcript cannot be read. Each counted pass names its head through its pass line, and the caller matches that sha to the pull request's head.
+    A run in the background stands for its shas once the transcript reads its output (whether it started in the background or the timeout moved it there,
+    _started_in_background): a Read of the output file, or a Bash or PowerShell command that names it, whose result holds the run's lines. The output path
+    is the one the run's start result names (stall_watch RESULT_PATH, the one home of that format), so a pass in any other file counts for nothing.
+    It also stands once a completed task notice of this transcript names that same path (stall_watch NOTICE_OUTPUT): the guard then opens that one file.
+    A failed notice, a path no ready start named and a file with no pass line count nothing.
+    A ready run of an agent this session spawned counts as the parent's run does. The agent ids are those the toolUseResult of this transcript's own
+    Agent results carry, and the only file read for each is `agent-<id>.jsonl` in this session's folder (own_session.agent_transcript_path), from its last
+    READY_OUTPUT_READ_MAX bytes only. The agent files are read newest first and only while the budget left (ready_budget_left()) is above ready_head_reserve(), so the head read
+    that follows keeps its time: the scan stops and counts nothing more from agents, and the refusal stands.
+    A caller that passes a dict as `unread` gets it filled with {output path: the start command} for each background run of this transcript whose
+    file no notice and no call counted. That only feeds the refusal's text and never changes the shas."""
+    from guard_core import lint_dir  # lazy: the one home of where lint/ is
+    lint = lint_dir()
+    if lint not in sys.path:
+        sys.path.insert(0, lint)
+    try:
+        import _transcript
+        records = _transcript.read_transcript(transcript)
+        stall = importlib.import_module("stall_watch")
+    except Exception:
+        return None
+    tools = (_transcript, stall)
+    outputs = {}  # output file of each background ready run seen so far -> its start command
+    read_paths = set()
+    shas = set()
+    spawned = {}
+    _scan_ready_records(records, merge, tools, outputs, read_paths, shas, spawned)
     if unread is not None:
         unread.update((path, command) for path, command in outputs.items() if path not in read_paths)
+    from guard_checkout import AGENT_ID  # lazy: guard_checkout imports this module
+    scan_ends = (ready_hook_budget() or 0.0) - ready_head_reserve()  # elapsed seconds at which the budget left is the reserve: the stop is compared on the elapsed clock, in the terms the clock counts
+    for agent in reversed(list(spawned)):  # the newest agent first: it is the likeliest to hold the pass
+        if ready_elapsed() >= scan_ends:  # keep back the head read's share: a call that runs past the hook's timeout is let through
+            break
+        path = own_session.agent_transcript_path(transcript, agent) if AGENT_ID.match(agent) else ""
+        try:
+            # Only the last READY_OUTPUT_READ_MAX bytes, oldest record first. A run whose start fell before that cut counts nothing.
+            agent_records = list(reversed(list(_transcript.tail_records(path, READY_OUTPUT_READ_MAX)))) if path and os.path.isfile(path) else []
+        except Exception:  # an agent file that cannot be read counts nothing
+            continue
+        _scan_ready_records(agent_records, merge, tools, {}, set(), shas)
     return shas
 
 
@@ -2582,51 +2986,76 @@ def _ready_bg_note(unread: dict, number: str) -> str:
     return ""
 
 
-def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: str = ""):
-    """(reason, matched) when a ready mark, by MCP update with draft false or by the shell `gh pr ready` (ready_page_calls, the one parser of both),
-    marks a pull request ready and this session's transcript shows no `merge <pr> --ready` or `--confirm` run that stood for the head the pull request
-    has now, else None. Judged only in a repo that uses the merge tool. A call that marks nothing ready, a missing or unreadable transcript, an unloadable
-    merge tool and an unreadable head pass (the records-page-ready rule reads the same head and refuses an unreadable one first). An MCP selector may carry a
+def _ready_mark_unknown(number: str, cause: str):
+    """(reason, matched) of a head read that could not run: the one refusal of an unread head, with the stale-install remedy when it fits."""
+    behind = merge_tool_behind_followed_ref()
+    remedy = READY_MARK_BEHIND_REMEDY % behind if behind else READY_MARK_UNKNOWN_REMEDY
+    return READY_MARK_UNKNOWN_REASON % {"n": number, "cause": cap_safe(cause, 200), "remedy": remedy}, "ready mark, head read unknown #" + number
+
+
+def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: str = "", *, unjudged=None):
+    """-> hit: (reason, matched) when a ready mark, by MCP update with draft false or by the shell `gh pr ready` (ready_page_calls, the one
+    parser of both), marks a pull request ready and this session's transcript shows no `merge <pr> --ready` or `--confirm` run that stood for the head the pull
+    request has now, else None. The head is read here, once per selector, after the agent scan, so a head that moved during the scan is judged as it is. A head
+    read that raises, or finds under 1 s of the call's budget left, refuses as unknown. The caller's `unjudged` list, when passed, gets the (selector, repo, cause)
+    of each call this rule could not judge (an out-list, so the return stays the hit that the refusal-cite audit reads), which the records-page-ready rule reads live: no transcript, an unreadable transcript, no merge tool, or an MCP selector that is no number.
+    Judged only in a repo that uses the merge tool: a call that marks nothing ready, or is made elsewhere, gives None and adds nothing. An MCP selector may carry a
     leading `#`, as ready_page_read reads it; a shell selector may also be a branch, a URL or empty, which `Host.pr_number` resolves."""
+    if not isinstance(unjudged, list):  # a check never raises: a value that is no list is a fresh out-list
+        unjudged = []
     mcp = tool == READY_PAGE_MCP_TOOL
     if mcp and (not isinstance(tool_input, dict) or tool_input.get("draft") is not False):
         return None
     if not mcp and (not isinstance(command, str) or "ready" not in command.lower()):
         return None
-    if not isinstance(transcript, str) or not transcript or not where or not uses_merge_tool(where):
+    if not where or not uses_merge_tool(where):
         return None
     calls = ready_page_calls(tool, tool_input if isinstance(tool_input, dict) else {}, command)  # before the merge tool loads: a text with no ready call starts nothing
     if not calls:
         return None
+
+    def not_judged(cause):
+        unjudged.extend((selector, repo, cause) for selector, repo in calls)
+    if not isinstance(transcript, str) or not transcript:
+        not_judged("no transcript")
+        return None
     module = merge_module()
     if module is None:
+        not_judged("no merge tool")
         return None
+    budget = ready_hook_budget()  # before the transcript read: a budget that cannot be read refuses the mark
+    if budget is None:
+        number = calls[0][0][1:] if calls[0][0][:1] == "#" else calls[0][0]
+        return _ready_mark_unknown(number if number.isdigit() else "<pr>", READY_BUDGET_UNREAD_CAUSE)
+    ready_budget_left()  # starts the call's clock (when guard.py set none) before the transcript read, so that read counts against the budget
     unread = {}
     shas = _ready_pass_shas(transcript, module, unread)
     if shas is None:
+        not_judged("unreadable transcript")
         return None
     for selector, repo in calls:
         selector = selector[1:] if selector[:1] == "#" and selector[1:].isdigit() else selector
         if mcp and not selector.isdigit():
+            unjudged.append((selector, repo, "MCP selector not a number"))
             continue
         number = selector if selector.isdigit() else "<pr>"
         head = ""
         if shas:  # no stood sha at all refuses without a head read
-            seconds = min(READY_MARK_READ_TIMEOUT, ready_budget_left())
-            if seconds < 1:  # the page read spent the call's budget: an unreadable head passes
-                continue
+            seconds = ready_budget_left()
+            if seconds < 1:
+                return _ready_mark_unknown(number, READY_BUDGET_OUT_CAUSE % budget)
             try:
                 with module.shared_deadline(seconds):
                     host = module.Host(repo=repo or None, cwd=where)
                     resolved = host.pr_number(selector)
                     number = str(resolved)
                     head = host.pr(int(resolved))["head"]
-            except Exception:
-                continue
+            except Exception as e:  # a timeout, a Stop, a missing gh, malformed JSON: the head is unread
+                return _ready_mark_unknown(number, ready_read_cause(e, seconds))
             if any(head.startswith(sha) for sha in shas):
                 continue
         named = "its current head " + head[:9] if head else "its current head"
-        return READY_MARK_REASON % {"n": number, "head": named, "bg": _ready_bg_note(unread, number)}, "ready mark with no ready pass #" + number
+        return (READY_MARK_REASON % {"n": number, "head": named, "bg": _ready_bg_note(unread, number)}, "ready mark with no ready pass #" + number)
     return None
 
 
@@ -2667,27 +3096,40 @@ RECORD_WRITER_TIER = "triage"
 DEFAULT_RECORD_BRANCH = "roadmap"
 RECORD_DECISION_CITE = "(decision session-tiers, the triage session is the only writer of the record branch)"  # glossary-ok: session-tiers is the decision's file name
 RECORD_CITE = (
-    "own turn, then retry. Before this session asks the owner to push a commit, run `git fetch origin <record "
+    "Before this session asks the owner to push a commit, run `git fetch origin <record "
     "branch>`, then `git merge-base --is-ancestor <commit> origin/<record branch>`: exit 0 means the commit is "
     "already there, so ask the owner only when it is not. "
     + RECORD_DECISION_CITE
 )
-RECORD_REASON = (
-    "roadmap-one-writer: the repo's record branch has one writer, the triage session, and this session's own "
-    "record does not prove it is triage. Send the step change to the triage session (list_sessions, tag "
-    "cs-build:triage, same cs-repo). A lane may push only its own roadmap/outbox/<slug>-handoff.md, as plain commits that "
+RECORD_WRITER_TEXT = (
+    "roadmap-one-writer: the repo's record branch has one writer, the triage session"
+)
+# The lease steps only a session that is not a lane can use. A lane's refusal omits them: it holds no hat to take.
+RECORD_LEASE_STEP = (
+    ", and this session does not hold the triage hat. To take the hat, run `lease take triage` (it needs no relaunch and no tag), then "
+    "retry. When the hat is held, run `lease show triage`: it names the holder, so send the step change to "
+    "that session. "
+)
+RECORD_LANE_STEP = ", and this session is a lane. A lane takes no hat: send a step change to the triage session. "
+RECORD_FORM_TEXT = (
+    "A lane may push only its own roadmap/outbox/<slug>-handoff.md, as plain commits that "
     "each add or change that file alone, with no force, lease or tags. If the lane's push was refused for that "
     "form: fetch the record branch's origin tip (a single-branch clone widens its fetch refspec first), then rebase "
     "the commits onto that tip, with no merge commit, since a pull's merge commit is refused. Make each commit in its "
     "own call first, then retry the handoff push in a later call: a push chained after a commit is read before that "
-    "commit exists. If this session is triage: run get_session (no argument) alone in its "
+    "commit exists. A cloud session that holds the triage tag: run get_session (no argument) alone in its own turn, "
+    "then retry. "
     + RECORD_CITE
 )
+RECORD_REASON = RECORD_WRITER_TEXT + RECORD_LEASE_STEP + RECORD_FORM_TEXT
+RECORD_LANE_REASON = RECORD_WRITER_TEXT + RECORD_LANE_STEP + RECORD_FORM_TEXT
+RECORD_MATCH = "git push to the record branch"
+RECORD_LANE_MATCH = RECORD_MATCH + " by a lane"  # a lane-tagged session's refusal, which record_reason words without the lease steps
 
 # A push whose folder still holds a variable or a substitution after the command's own assignments are read: the
 # folder is the shell's to know, so the push's repo and record branch are unknown. A cloud triage proof reads the
 # transcript, never the folder, so it still lets the push through.
-RECORD_FOLDER_MATCH = "git push to the record branch through an unreadable folder: "
+RECORD_FOLDER_MATCH = RECORD_MATCH + " through an unreadable folder: "
 RECORD_FOLDER_REASON = (
     "roadmap-one-writer: this push to the record branch runs in a folder this guard cannot read, because it holds "
     "{names} that the command does not assign. The push's repo and record branch are unknown, so a local "
@@ -2708,7 +3150,7 @@ def record_reason(matched: str) -> str:
     """The refusal text for a record_writer_hit result, with its names filled in."""
     if matched.startswith(RECORD_FOLDER_MATCH):
         return RECORD_FOLDER_REASON.format(names=matched[len(RECORD_FOLDER_MATCH):])
-    return RECORD_REASON
+    return RECORD_LANE_REASON if matched == RECORD_LANE_MATCH else RECORD_REASON
 
 
 def _own_proved_tags(transcript: str):
@@ -2726,22 +3168,65 @@ def _own_proved_tags(transcript: str):
     return None
 
 
+LEASE_REMOTE = "origin"  # the remote a hat lease lives on, as `lease take` names it by default (hooks/lease.py)
+
+
+def _checkout_top(where):
+    """The top of the checkout that holds the directory `where`, else None (no directory, not a checkout, or git cannot be read)."""
+    if not where or not os.path.isdir(where):
+        return None
+    top = _git(where, "rev-parse", "--show-toplevel")
+    return top.stdout.strip() if top is not None and top.returncode == 0 and top.stdout.strip() else None
+
+
+def _lease_proves(names, holder: str, root) -> bool:
+    """True when one of the leases `names` (a name or a tuple of names) on the checkout's origin is live and held by `holder`. The caller
+    names the holder: the hook payload's id for the triage proof, the environment's cloud id for the merge role. A lease held under another
+    id proves nothing. Any failed read (lease.Unknown), no name, no id or no checkout is False. Cost: one name is lease.holds, at most 4 git
+    starts (ls-remote, fetch and its one retry, log); several names are one ls-remote plus at most 3 starts for each lease present, and the
+    whole read is inside one 10 s budget."""
+    names = (names,) if isinstance(names, str) else tuple(names)
+    if not names or not holder or not root or not os.path.isdir(root):
+        return False
+    try:
+        import lease
+        if len(names) == 1:
+            return lease.holds(root, LEASE_REMOTE, names[0], holder)
+        deadline = time.monotonic() + lease.READ_BUDGET_S
+        present = lease.tips(root, LEASE_REMOTE, "", deadline - time.monotonic())
+        for name in names:
+            if name not in present:
+                continue
+            record = lease.record_of(root, LEASE_REMOTE, name, present[name], max(deadline - time.monotonic(), 0))
+            if not record.released and record.fields.get("holder") == holder:
+                return True
+        return False
+    except Exception:
+        return False
+
+
 def _own_role_proved(transcript: str, role: str, session_id: str = "", root=None) -> bool:
     """True when the own newest get_session record lists cs-build:<role> and no set_session_tags call
     follows it. A session with no cloud id is local: it is proved when the launcher's role file for its own id (the hook payload's id,
-    local_session_id) names `role` and the repo of the checkout at `root`. Fails closed: no id, no transcript or any read error is False."""
+    local_session_id) names `role` and the repo of the checkout at `root`. Triage is also proved by a live lease/triage on the checkout's
+    origin that holds the payload's id (_lease_proves), read last and only when the tag or the role file did not prove it and no set_session_tags call follows the record. Fails closed: no id,
+    no transcript or any read error is False."""
     try:
         from override import remote_session_id
         own_id = remote_session_id()
         if not own_id:
             import git_reads
-            return _local_role_proves(session_id, (role,), git_reads.github_repo(root) if root and os.path.isdir(root) else None)
-        if transcript:
+            if _local_role_proves(session_id, (role,), git_reads.github_repo(root) if root and os.path.isdir(root) else None):
+                return True
+        elif transcript:
             tags, tagged_after = _own_session_read(transcript, own_id)
-            return tags is not None and not tagged_after and ROLE_TAG_PREFIX + role in tags
+            if tags is not None and tagged_after:
+                return False  # tags set after the record are no proof, and no lease makes them one
+            if tags is not None and ROLE_TAG_PREFIX + role in tags:
+                return True
     except Exception:
         pass
-    return False
+    return role == RECORD_WRITER_TIER and _lease_proves(role, session_id, root)  # glossary-ok: RECORD_WRITER_TIER is the existing name
 
 
 def _open_substitutions(text: str) -> int:
@@ -2869,7 +3354,7 @@ def _lane_handoff_holds(args, where: str, overrides, root: str, destination, tag
 def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of, read_verb, session_id: str = "") -> str:
     """Return the reason text when a segment pushes to the checkout's record branch, or to the default
     name `roadmap`, and the own record proves neither the triage role nor a lane's own handoff push, else ''.
-    The text is "git push to the record branch", or `RECORD_FOLDER_MATCH` plus the unread variable names when
+    The text is `RECORD_MATCH` (`RECORD_LANE_MATCH` for a lane-tagged session), or `RECORD_FOLDER_MATCH` plus the unread variable names when
     the push goes to `roadmap` from a folder the command names with a variable or substitution it does not assign.
     `record_branch_of(root)` reads the checkout's branch (lint/layout.py); a read error means the default.
     `read_verb(subcommand, args)` is guard.py's own test for a dry run, which moves nothing. The proof is
@@ -2898,7 +3383,7 @@ def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of
             if (tags is not None and LANE_TAG in tags and len(destinations) == 1 and root
                     and _lane_handoff_holds(args, where, overrides, root, destinations[0], tags)):
                 continue
-            return "git push to the record branch"
+            return RECORD_LANE_MATCH if tags is not None and LANE_TAG in tags else RECORD_MATCH
     return ""
 
 
@@ -3577,45 +4062,139 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
 
 
 # ---- a build spawn names the prior work it searched (rule spawn-searches-existing-builds)
-# The line is `Prior work: #N (state) | <branch> | none found`, on a line of its own, with some text after the colon. The
-# text is not checked against GitHub: the guard reads the brief only. A line inside a ``` fence is a quoted example and
-# does not count. The marker matches without case, after optional markdown lead characters.
+# The line is `Prior work: #N (state) | <branch>` or `Prior work: none found for <words>`, on a line of its own, with some
+# text after the colon. A line that names something passes with no read: it is not checked against GitHub. A line that is
+# only `n/a`, a dash, `tbd` or a placeholder names nothing and is refused. A none passes only as `none found for <words>`
+# and only when the session's transcript (or its agents') shows the searches that back it (lint/search_claims.py): a
+# builder or a lane needs an every-state pull-request listing and one branch or main search of the words, a test-author an
+# item-search of a test suite with 0 hits. An unreadable or missing transcript lets the spawn through, as a hook timeout
+# does (decision guard-hooks-fail-closed). A line inside a ``` fence is a quoted example and does not count. The marker
+# matches without case, after optional markdown lead characters.
 PRIOR_WORK_LINE = "Prior work:"
 PRIOR_WORK_REASON = (
-    "this build spawn has no `Prior work:` line with text after it. Search the open and closed pull requests, the "
-    "branches and main for an existing build first, then add one line to the brief: `Prior work: #N (state) | <branch> "
-    "| none found`. A bare `Prior work:` line does not count. "
+    "this build spawn has no `Prior work:` line that names anything. Search the open and closed pull requests, the "
+    "branches and main for an existing build first, then add one line to the brief: `Prior work: #N (state) | <branch>`, "
+    "or `Prior work: none found for <words>`. A bare `Prior work:` line, a placeholder, `n/a`, a dash and `tbd` name "
+    "nothing. "
     "(decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
 )
+PRIOR_WORK_NONE_REASON = (
+    "this build spawn says `none found` for its prior work, and this session shows no search that backs it. Run an "
+    "every-state pull-request listing of the words (`gh pr list --state all --search \"<words>\"`) and one search of the "
+    "branches or main (`git branch -a`, `git log --all --grep \"<words>\"` or `git grep <words> origin/main`) in this "
+    "session, then write the line as `Prior work: none found for <words>`. A bare `none found` does not count. "
+    "(decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
+)
+PRIOR_WORK_NONE_TEST_REASON = (
+    "this test-author spawn says `none found` for its prior work, and this session shows no item-search of the test suite "
+    "with 0 hits that backs it. Run `bin/item-search --in <the test suite> <words>`, read its last line "
+    "(`0 hits in <suite> for <words>`), then write the line as `Prior work: none found for <words>`. A bare `none found` "
+    "does not count. (decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
+)
+TEST_AUTHOR_ROLE = "test-author"  # the role whose none means no covering case, so an item-search of the suite backs it
 # The colon may sit outside bold (`**Prior work**: x`), and a numbered-list lead (`1. `) may come before the marker.
 _PRIOR_WORK_LINE = re.compile(
     r"[-#*_>\s]*(?:\d+[.)]\s+)?[-#*_>\s]*" + re.escape(PRIOR_WORK_LINE[:-1]) + r"[*_]*:[ \t*_]*(?P<text>\S.*)?$",
     re.IGNORECASE)
 # An unfilled template placeholder (`<what you searched>`) names nothing.
 _PLACEHOLDER = re.compile(r"<[^<>]*>")
+# What a Prior work piece may say and still name nothing: `n/a`, a dash, `tbd`, a question mark.
+_PRIOR_WORK_NOTHING = re.compile(r"(?:|n/?a|-+|\u2013|\u2014|tbd|tba|todo|\?+)$")
+# A none: `none found ...` or the bare word. Another line that starts with a word of its own names something.
+_PRIOR_WORK_NONE = re.compile(r"none(?:\s+found\b|\s*[.!]?$)", re.IGNORECASE)
 
 
-def prior_work_named(text) -> bool:
-    """True when `text` has a Prior work line with text after the marker, outside a fence. Text that is only angle-bracket
-    placeholders does not count."""
+# A parenthesised qualifier (`n/a (new area)`, `none (checked open PRs)`) adds no name, so a line's kind is read without it.
+_PRIOR_WORK_QUALIFIER = re.compile(r"(?<=[^ (])[ ]*[(][^()]*(?:[)]|$)")  # follows a word: `(#3560)` alone names the number
+
+
+def prior_work_lines(text) -> list:
+    """The Prior work lines of `text` outside a fence, as (kind, text) pairs. `text` is what follows the marker, with the
+    angle-bracket placeholders cut. `kind` is "empty" (nothing, or only `n/a`, a dash, `tbd`), "none" (`none found ...`, or a
+    bare `none`) or "named" (anything else: it names something). No line, or a non-string, gives []."""
     if not isinstance(text, str):
-        return False
-    fenced = False
+        return []
+    lines, fenced = [], False
     for line in text.split("\n"):
         if opens_fence(line.strip()):
             fenced = not fenced
             continue
         found = None if fenced else _PRIOR_WORK_LINE.match(line.rstrip())
-        if found and found.group("text") and _PLACEHOLDER.sub("", found.group("text")).strip(" \t|,;"):
+        if not found:
+            continue
+        held = _PLACEHOLDER.sub("", found.group("text") or "").strip(" \t|,;")
+        bare = _PRIOR_WORK_QUALIFIER.sub(" ", held).strip(" \t|,;")
+        pieces = [piece.strip(" \t*_`.").lower() for piece in re.split(r"[|,;]", bare)]
+        if all(_PRIOR_WORK_NOTHING.match(piece) for piece in pieces):
+            lines.append(("empty", held))
+        elif _PRIOR_WORK_NONE.match(bare):
+            lines.append(("none", held))
+        else:
+            lines.append(("named", held))
+    return lines
+
+
+def _none_unbacked(held, transcript, test_author) -> bool:
+    """True when a none's line text `held` is unbacked: it names no words, or the session transcript (read once; the
+    agents' transcripts only when the session's own searches leave it unbacked) shows no search that backs it (see the
+    header above). An unreadable or missing transcript, or a failed read, is False: unknown is not a refusal."""
+    try:
+        lint = lint_dir()
+        if lint not in sys.path:
+            sys.path.insert(0, lint)
+        import search_claims
+        claim = search_claims.none_claim(held)
+        if claim is None:
             return True
-    return False
+        if not isinstance(transcript, str) or not os.path.isfile(transcript):
+            return False
+        from _transcript import read_transcript
+        backed = search_claims.suite_none_backed if test_author else search_claims.none_backed
+        found = search_claims.searches(read_transcript(transcript))
+        if backed(claim, found):
+            return False
+        return not backed(claim, found + search_claims.agent_searches(transcript))
+    except Exception as error:
+        print("prior-work none check failed open: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
+              file=sys.stderr)  # unknown is not clear
+        return False
 
 
-def prior_work_lane_hit(tool: str, tool_input):
-    """Return (matched, reason) when a lane start or a lane brief names no prior work, else None. A lane start is a
-    create_session that tags a lane (its prompt). A lane brief is a send_message whose first non-blank line after any
-    Grant line starts the Lane brief marker (its message), read as _step_call reads it. Pure text work: no read, no file.
-    The Agent side of the rule is guard.prior_work_agent_hit."""
+def _prior_work_verdict(text, what, transcript, test_author):
+    """(matched, reason) when the Prior work line(s) of `text` do not stand, else None. `what` names the call in the
+    matched text. A line that names something passes with no read of the transcript."""
+    lines = prior_work_lines(text)
+    if any(kind == "named" for kind, _ in lines):
+        return None
+    nones = [held for kind, held in lines if kind == "none"]
+    if not nones:
+        return what + " with no Prior work line that names anything", PRIOR_WORK_REASON
+    if any(not _none_unbacked(held, transcript, test_author) for held in nones):
+        return None
+    return (what + " whose none found rests on no search",
+            PRIOR_WORK_NONE_TEST_REASON if test_author else PRIOR_WORK_NONE_REASON)
+
+
+def prior_work_agent_hit(tool: str, tool_input, build_roles, transcript=""):
+    """Return (matched, reason) when an Agent or Task brief to a builder or a test-author names no prior work or rests a
+    none on no search (rule spawn-searches-existing-builds), else None. `build_roles` is guard.BRIEF_CLAIM_ROLES, the one
+    home of the roles judged, passed in because guard.py holds it. Another role passes. The lane forms are
+    prior_work_lane_hit."""
+    from guard_rule9 import SPAWN_TOOLS  # lazy: a later family
+    if tool not in SPAWN_TOOLS or not isinstance(tool_input, dict):
+        return None
+    role = str(tool_input.get("subagent_type") or "").strip().lower()
+    if role not in build_roles:
+        return None
+    return _prior_work_verdict(tool_input.get("prompt"), "build spawn", transcript,
+                               role == TEST_AUTHOR_ROLE)
+
+
+def prior_work_lane_hit(tool: str, tool_input, transcript=""):
+    """Return (matched, reason) when a lane start or a lane brief names no prior work or rests a none on no search, else
+    None. A lane start is a create_session that tags a lane (its prompt). A lane brief is a send_message whose first
+    non-blank line after any Grant line starts the Lane brief marker (its message), read as _step_call reads it. The
+    Agent side of the rule is prior_work_agent_hit."""
     if not isinstance(tool_input, dict):
         return None
     if tool == BRIEF_TOOL:
@@ -3625,19 +4204,20 @@ def prior_work_lane_hit(tool: str, tool_input):
             lines = lines[1:]
         if not (lines and _BRIEF_MARKER_LINE.match(lines[0])):
             return None
-        text, matched = message, "lane brief with no Prior work line"
+        text, what = message, "lane brief"
     elif is_lane_create_session(tool, tool_input):
-        text, matched = tool_input.get("prompt"), "lane start with no Prior work line"
+        text, what = tool_input.get("prompt"), "lane start"
     else:
         return None
-    return None if prior_work_named(text) else (matched, PRIOR_WORK_REASON)
+    return _prior_work_verdict(text, what, transcript, False)
 
 
 # ---- A lane brief names a slug or a role, never a session id (rule brief-ids-in-roster)
-# A session id as a brief types it, in any case. SESSION_ID_RE (guard_shared_tree) is a full match, so this scans: the id
-# is `session_`, a digit, then letters and digits, so a parameter name such as `session_id` is no id, and a `.md`, a dot or
-# a dash after the id is not part of it.
-_BRIEF_ID = re.compile(r"(?<![A-Za-z0-9_])session_[0-9][A-Za-z0-9]*", re.IGNORECASE)
+# A session id as a brief types it, in any case: the `session_` form, or a local id (own_session._LOCAL_ID, the one home of
+# that shape). SESSION_ID_RE (guard_shared_tree) is a full match, so this scans: a `session_` id is `session_`, a digit, then
+# letters and digits, so a parameter name such as `session_id` is no id, and a `.md`, a dot or a dash after the id is not
+# part of it.
+_BRIEF_ID = re.compile(r"(?<![A-Za-z0-9_])(?:session_[0-9][A-Za-z0-9]*|" + own_session._LOCAL_ID + ")", re.IGNORECASE)
 _DATA_QUOTES = "`\""  # an id with one of these right before it and right after it is data (an incident quote)
 # A line that opens a brief: an optional markdown lead, then Grant: or Lane brief:. The lead is _MARKDOWN_LEAD plus the
 # list dash, which the other readers of the lead do not take.
@@ -3679,7 +4259,7 @@ def brief_roster_hit(tool: str, tool_input, cwd: str):
         text = tool_input.get("prompt")
     else:
         return None
-    if not isinstance(text, str) or "session_" not in text.lower():
+    if not isinstance(text, str) or not any(word in text.lower() for word in ("session_", "local_")):
         return None
     try:
         bare = _bare_ids_in(text)

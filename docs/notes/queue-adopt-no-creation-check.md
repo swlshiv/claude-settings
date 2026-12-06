@@ -1,0 +1,1 @@
+- queue-adopt-no-creation-check: adopt in hooks/compile_queue.py (line 611) trusts a snapshot's parent pid with no creation-time check. The harm is capped and was not reproduced (0 of 150). Seen: 2026-12-01 x1

@@ -7,8 +7,12 @@ Rule index (the full entry; guard.py keeps one line):
   ask-alone            deny. The one remaining ask (the agent-model cap write) chained with other commands. (ask-commands-run-alone)
 """
 import json
+import os
 import re
+from datetime import datetime, timezone
 
+from shared_names import PROJECT_FROZEN_FILES
+from cap_deadline import expiry_of, instant_of
 from guard_core import (
     POWERSHELL_CALL, _resolved, basename, cap_safe, nested_script, refuse, segment_tokens, split_segments,
     strip_heredoc_bodies,
@@ -219,6 +223,40 @@ def cap_ask_reason(change: str, where: str) -> str:
     """
     return CAP_ASK_REASON.format(change=cap_safe(change, CAP_MAX_CHANGE),
                                  where=cap_safe(where, CAP_MAX_PATH))
+
+
+# THE LIFT PAST ITS DEADLINE, read before a spawn. `_agentCapUntil` is the field config_watch judges (its module doc says why it
+# sits outside `env`). config_watch starts only for a .json Edit or Write, so an expired lift can stand until the next shell
+# call or Stop. This reader gives the spawn the same answer for the one state that matters: a model key above Sonnet in a
+# project settings file, and a deadline in the past. Where the field sits (top level, inside `env`) and what instant
+# it names come from hooks/cap_deadline.py, the one reader config_watch uses too; that module imports no guard code, so a spawn
+# does not pay config_watch's import of the whole guard. A file it cannot read, a cap at Sonnet, and a deadline it cannot parse
+# give "": config_watch's own sweep judges those.
+
+
+def lift_past_deadline(cwd) -> str:
+    """The first project settings file of `cwd` that sets a model key above Sonnet (the Agent cap or the Workflow cap) and
+    holds a deadline in the past, else "". The deadline is read as config_watch reads it: `_agentCapUntil`, at the top level or
+    inside `env`. Reads the two files PROJECT_FROZEN_FILES names, once each; never raises."""
+    if not isinstance(cwd, str) or not cwd:
+        return ""
+    for name in PROJECT_FROZEN_FILES:
+        path = os.path.join(cwd, *name.lstrip("/").split("/"))
+        try:
+            with open(path, "rb") as handle:
+                parsed = json.loads(handle.read().decode("utf-8"))
+            env = parsed.get("env") if isinstance(parsed, dict) else None
+            env = env if isinstance(env, dict) else {}
+            raised = any(not isinstance(value, str) or value.strip().lower() != "sonnet"
+                         for key, value in env.items()
+                         if isinstance(key, str) and AGENT_CAP_KEY.fullmatch(key) and not key.endswith("_FORCE"))
+            _where, until = expiry_of(parsed)
+            deadline = instant_of(until) if raised and until is not None else None
+            if deadline is not None and deadline < datetime.now(timezone.utc):
+                return path
+        except Exception:
+            continue
+    return ""
 
 
 # ASK ALONE (ruling ask-commands-run-alone). A command that would ASK is held, not printed, while the other rules run, so a

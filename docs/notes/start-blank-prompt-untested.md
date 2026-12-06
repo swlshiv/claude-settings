@@ -1,0 +1,1 @@
+- start-blank-prompt-untested: PR 4334 (start check, `hooks/start_check.py`), review finding F14. `find_start_call` skips a start call whose prompt is blank (`said.strip()` must be non-empty). Without that skip, an empty prompt matches every first prompt. No case in `hooks/test_start_check.py` passes a blank start prompt, so the guard has no test. Seen: 2026-12-05 x1

@@ -36,9 +36,14 @@ The eighth part pins the resume of a shard: each mutant's verdict is saved as th
 MUTATE_VERDICT_DIR names, and a rerun skips each mutant judged at the same key (its id, the guarded file, the test
 file and the tool version). The cases drive `mutate_guard.main()` over a fixture target, so the key reads real files.
 The ninth part pins the saved-verdict key (`mutate_guard.verdict_digest`): an edit to any file a copied guard reads, testing/ included, changes it.
+The tenth part pins `safe_name` on Windows: a guard mutant's root path stays under the Windows path limit, every name is
+unique under a case-insensitive filesystem, and posix names keep their 60-character base.
 """
+import ast
 import contextlib
 import functools
+import hashlib
+import inspect
 import io
 import os
 import re
@@ -50,6 +55,7 @@ import textwrap
 import threading
 import time
 import unittest
+import uuid
 from unittest import mock
 
 HOOKS = os.path.dirname(os.path.abspath(__file__))
@@ -59,6 +65,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HOOKS), "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import mutate_guard  # noqa: E402
 import mutate_shared  # noqa: E402
+import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.py), read for the checkout's spawn row
 import mutate_sweep  # noqa: E402
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py), the seam the timeout cases shrink
 sys.path.insert(0, os.path.join(os.path.dirname(HOOKS), "testing"))
@@ -219,6 +226,14 @@ class GuardTreeTests(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.dest)),
                          ["git_reads.py", "guard.py", "guard_x.py", "new_shared.py", "shared_names.py"])
 
+    def test_guard_tree_copies_the_prompt_file_when_it_is_there(self):
+        # precompact_handoff reads its section names from this file; a copy without it makes no stand reads.
+        write_files(self.src, {"precompact_handoff_prompt.md": "## Step 4\n"})
+        mutate_shared.guard_tree(self.dest)
+        self.assertIn("precompact_handoff_prompt.md", os.listdir(self.dest),
+                      "guard_tree left hooks/precompact_handoff_prompt.md out of the copy")
+        self.assertEqual(read_file(self.dest, "precompact_handoff_prompt.md"), "## Step 4\n")
+
     def test_a_mutant_anchored_in_git_reads_mutates_git_reads(self):
         # The git and session reads the guard once held now live in git_reads.py, and the guard
         # mutants anchored on them must still land: a mutant no module holds reads STALE.
@@ -283,8 +298,9 @@ class GuardTreeTests(unittest.TestCase):
 
 
 class GuardTreeImportsTests(unittest.TestCase):
-    """The copy a mutation test runs must import: config_watch.py and guard_core.py need shared_names,
-    and a copy without it dies on the import, a kill with no bearing on the mutation."""
+    """The copy a mutation test runs must import and must read what its modules read: config_watch.py and guard_core.py
+    need shared_names, and a copy without it dies on the import, a kill with no bearing on the mutation. limits.py reads
+    limits.json beside itself, so a copy without that file fails every limit read."""
 
     def test_copied_guard_and_watch_import_from_the_tree_alone(self):
         dest = tempfile.mkdtemp()
@@ -296,6 +312,18 @@ class GuardTreeImportsTests(unittest.TestCase):
                 [sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import " + module, dest],
                 capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, module + ": " + result.stderr[-300:])
+        # call_judge's spawn check reads the command-hook-timeout row less its margin row through limits.json beside it. A copy
+        # without that file fails the read, and the judge fails open, so every mutant of its layout is judged on a broken copy.
+        # The child pins its clock, so no time has elapsed when the limit is read.
+        result = subprocess.run(
+            [sys.executable, "-c", "import sys, time; sys.path.insert(0, sys.argv[1]); time.monotonic = lambda: 1000.0; "
+             "import call_judge; print(call_judge.spawn_timeout(1000.0))", dest],
+            capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0,
+                         "call_judge's copy cannot read its spawn limit row: " + result.stderr[-300:])
+        expected = float(limits.limit(limits.COMMAND_HOOK_ROW)) - float(limits.limit("judge-margin-spawn-check"))
+        self.assertEqual(float(result.stdout), expected,
+                         "call_judge's copy reads a different spawn limit than the checkout: %r" % result.stdout)
 
 
 MOCKUP_HOME_ARM = "mockup-home: the refuse arm is dropped"  # the label prefix of the mockup-home guard mutant
@@ -400,6 +428,115 @@ class GuardMutantLayoutTests(unittest.TestCase):
                         "the mutant root lacks skills/impeccable/SKILL.md, which guard.py reads")
 
 
+WIN_PATH_LIMIT = 259  # a Windows path past this fails with WinError 206 unless LongPathsEnabled is set
+WIN_PATH_MARGIN = 20  # the production guard-root path stays this far under the limit (the case's docstring has the figures)
+TEMP_STANDIN = 36  # len(tempfile.gettempdir()) on the Windows PC this was measured on, a folder under AppData\Local\Temp. Both layouts use it
+PID_STANDIN = 12345  # a 5-digit pid, the digits in a run folder's name and in main's work folder's name
+TEST_WORK_PREFIX = "w"  # the one-character prefix run_main_outcome_on gives main's work folder under the run folder
+PROD_WORK_PREFIX = "mutate_guard_%d-"  # main's work folder prefix, the mkdtemp call in mutate_guard.main: 19 characters at a 5-digit pid
+GUARD_ROOT_TARGETS = ("guard", "simlease", "audit")  # the targets lay_out builds a guard root for, with the read folders in it
+
+
+def guard_root_stem_length():
+    """The longest stem of a guard root, which lay_out names `<stem>_<name>`, over the targets that copy the read folders."""
+    return max(len(mutate_guard.TARGETS[target][3]) for target in GUARD_ROOT_TARGETS)
+
+
+def longest_guard_read_path():
+    """The longest path a guard root copies: GUARD_READ_FOLDERS and GUARD_READ_FILES, relative to the checkout. A checkout
+    lists them from git, and an exported copy from its manifest (tracked_tree.tracked), so the copy reads the same list."""
+    listed = [folder + "/" + rel for folder in mutate_guard.GUARD_READ_FOLDERS for rel in tracked_tree.tracked(folder)]
+    listed += [path.replace(os.sep, "/") for path in mutate_guard.GUARD_READ_FILES]
+    return max(len(path) for path in listed)
+
+
+def run_folder_length():
+    """The length of a test run folder as lint/_test_temp.py names it: the temp root under the temp folder, then
+    `<pid>-<uuid hex>`. The temp folder is TEMP_STANDIN characters, and the pid is PID_STANDIN."""
+    root = TEMP_STANDIN + 1 + len(os.path.basename(_test_temp.TEMP_ROOT))
+    return root + 1 + len(str(PID_STANDIN)) + 1 + len(uuid.uuid4().hex)
+
+
+def random_tail_length(folder):
+    """The random part of a mkdtemp name, in characters, measured with one real mkdtemp under `folder`."""
+    probe = tempfile.mkdtemp(prefix="", dir=folder)
+    try:
+        return len(os.path.basename(probe))
+    finally:
+        os.rmdir(probe)
+
+
+class SafeNameTests(unittest.TestCase):
+    """mutate_shared.safe_name on Windows. A guard mutant's root is `<work folder>\\<stem>_<name>\\<tracked path>`, where
+    the work folder sits under the run folder (the tests) or the temp folder (production). Windows refuses a path past
+    WIN_PATH_LIMIT without LongPathsEnabled. The names are every MUTATIONS label and every control name, the keys main()
+    checks for path collisions."""
+
+    def setUp(self):
+        self.run = _test_temp.run_folder()
+        self.addCleanup(shutil.rmtree, self.run, True)
+
+    def labels(self):
+        targets = sorted({mutate_guard.mutation_parts(entry)[3] for entry in mutate_guard.MUTATIONS})
+        return ([mutate_guard.mutation_parts(entry)[0] for entry in mutate_guard.MUTATIONS]
+                + [mutate_guard.control_name(target) for target in targets])
+
+    def windows_names(self):
+        with mock.patch.object(mutate_shared.os, "name", "nt"):
+            return {label: mutate_shared.safe_name(label) for label in self.labels()}
+
+    def test_windows_names_keep_every_guard_root_path_under_the_limit(self):
+        """Two layouts, each with the longest stem, the longest read path and the longest name. (a) The tests' own:
+        the run folder, then main's work folder under it with TEST_WORK_PREFIX, then the root. Here it runs to 250
+        characters, a 9-character margin, and it holds the limit only while the temp path is 45 characters or less.
+        (b) Production: the temp folder, then main's work folder with PROD_WORK_PREFIX, then the root. Here it runs to
+        203 characters: it holds WIN_PATH_MARGIN while the temp path is 72 characters or less, and the limit while it
+        is 92 or less. Both use the stand-in temp and pid lengths, so the figures hold on any machine. A machine with a
+        temp path over 45 characters breaks the tests' own layout, and this case reads the stand-in, so it does not see that."""
+        stem, read = guard_root_stem_length(), longest_guard_read_path()
+        tail = random_tail_length(self.run)
+        names = self.windows_names()
+
+        def worst(parent):
+            paths = {label: parent + 1 + stem + 1 + len(name) + 1 + read for label, name in names.items()}
+            label = max(paths, key=paths.get)
+            return label, paths[label]
+
+        label, path = worst(run_folder_length() + 1 + len(TEST_WORK_PREFIX) + tail)
+        self.assertLessEqual(path, WIN_PATH_LIMIT,
+                             "the tests' own guard-root path is %d characters, for the label %r, over the limit %d"
+                             % (path, label, WIN_PATH_LIMIT))
+        label, path = worst(TEMP_STANDIN + 1 + len(PROD_WORK_PREFIX % PID_STANDIN) + tail)
+        self.assertLessEqual(path, WIN_PATH_LIMIT - WIN_PATH_MARGIN,
+                             "a production guard-root path is %d characters, for the label %r, over the limit %d "
+                             "less the margin %d" % (path, label, WIN_PATH_LIMIT, WIN_PATH_MARGIN))
+
+    def test_production_work_prefix_is_the_one_main_makes(self):
+        """The production side of the path case takes PROD_WORK_PREFIX from main's own work folder name. This fails when
+        main's prefix moves, so the case's figures do not go on measuring a folder main no longer makes."""
+        self.assertTrue(PROD_WORK_PREFIX in inspect.getsource(mutate_guard.main),
+                        "main no longer makes its work folder with the prefix %r: re-point PROD_WORK_PREFIX"
+                        % PROD_WORK_PREFIX)
+
+    def test_windows_names_stay_unique_case_insensitively(self):
+        with mock.patch.object(mutate_shared.os, "name", "nt"):
+            names = [mutate_shared.safe_name(label) for label in self.labels()]
+        folded = [name.lower() for name in names]
+        clashes = sorted({name for name in folded if folded.count(name) > 1})
+        self.assertEqual(clashes, [], "%d name(s) are shared under the Windows cap, the first is %r"
+                         % (len(clashes), clashes[:1]))
+
+    def test_posix_names_keep_the_sixty_character_base(self):
+        with mock.patch.object(mutate_shared.os, "name", "posix"):
+            got = [mutate_shared.safe_name(label) for label in self.labels()]
+        want = ["%s_%s" % ("".join(ch if ch.isalnum() else "_" for ch in label)[:60],
+                           hashlib.sha1(label.encode("utf-8")).hexdigest()[:8])
+                for label in self.labels()]
+        wrong = [(g, w) for g, w in zip(got, want) if g != w]
+        self.assertEqual(wrong, [], "%d posix name(s) left the 60-character base, the first is %r"
+                         % (len(wrong), wrong[:1]))
+
+
 def tree_text(copy_path):
     """Every module beside `copy_path`, joined: a mutant's new text lands in one of them."""
     folder = os.path.dirname(copy_path)
@@ -422,8 +559,8 @@ def pass_result(*names):
 
 
 JOIN_WAIT = 0.5  # a call waits this long for a second call to join it, so overlap shows without a fixed sleep
-RELEASE_WAIT = 1.0  # a held control waits this long for the mutant it is held on, so no case hangs
-RUN_LIMIT = 4.0  # main must return within this long, or the case reads a stall, not a hang
+RELEASE_WAIT = 30.0  # a held control waits this long for the mutant it is held on, so no case hangs. A guard copy takes 0.9 s to lay out here once warm and 4.6 s on the first call (mutate_guard.lay_out, measured on this PC), so the wait outlasts the copy the held mutant lays out
+RUN_LIMIT = 30.0  # main must return within this long, or the case reads a stall, not a hang. Each mutant and each control lays out a real copy, at 0.9 s warm here (measured as above): five warm copies take 4.5 s, so 4 s was too short
 
 
 def run_main_outcome_on(module, folder, entries, suite, env=None, limit=RUN_LIMIT):
@@ -436,7 +573,9 @@ def run_main_outcome_on(module, folder, entries, suite, env=None, limit=RUN_LIMI
     outcome = {}
 
     def mkdtemp_in_run(suffix=None, prefix=None, dir=None):
-        return real_mkdtemp(suffix=suffix, prefix=prefix, dir=folder)
+        # main names its folder mutate_guard_<pid>-, 19 characters before the random part at a 5-digit pid. Under the run
+        # folder that folder pushes a guard root past the Windows path limit, so the folder takes TEST_WORK_PREFIX here.
+        return real_mkdtemp(suffix=suffix, prefix=TEST_WORK_PREFIX, dir=folder)
 
     def call_main():
         try:
@@ -613,6 +752,9 @@ class CleanLayoutControlTests(unittest.TestCase):
         released = threading.Event()
 
         def slow_control():
+            # With one worker, the held control keeps the only slot, so `other` cannot start until RELEASE_WAIT ends.
+            # That lands after RUN_LIMIT (both 30 s, and the copies add to the control's wait), so main's run reads
+            # TimeoutError, not the ordering assert below. Still red, for the same cause: a control that holds the slot.
             released.wait(RELEASE_WAIT)  # bounded, and the case reads only the order the calls end in
             return pass_result()
 
@@ -707,9 +849,14 @@ class CleanLayoutControlTests(unittest.TestCase):
         def laid_out(sources, work, target, name, old, new):
             return os.path.join(self.run, mutate_shared.safe_name(name))
 
+        # A target whose every mutation is skipped on this platform has no control, as run_controls leaves it out:
+        # simlease's mutations are posix only, so a Windows run has none to ask about. Without this filter, Windows
+        # reaches control_case for simlease, which raises ValueError at hooks/mutate_guard.py:5698 (no simlease
+        # mutation runs there), and this case errors instead of asserting.
+        runnable = [e for e in mutate_guard.MUTATIONS if not mutate_shared.skip_reason(mutate_guard.mutation_parts(e)[5])]
         bad = []
-        for target in sorted({mutate_guard.mutation_parts(e)[3] for e in mutate_guard.MUTATIONS}):
-            fragments = [mutate_guard.mutation_parts(e)[4] for e in mutate_guard.MUTATIONS
+        for target in sorted({mutate_guard.mutation_parts(e)[3] for e in runnable}):
+            fragments = [mutate_guard.mutation_parts(e)[4] for e in runnable
                          if mutate_guard.mutation_parts(e)[3] == target]
             self.assertTrue(fragments, "no mutation entry names target %s" % target)
             del asked[:]
@@ -2128,6 +2275,71 @@ class VerdictKeyTests(unittest.TestCase):
                          "scope: the edit did not land in settings.json")
         self.assertNotEqual(self.key(), before,
                             "an edit to settings.json left the saved-verdict key unchanged, so a saved verdict would be reused")
+
+
+VERDICT_PREFIXES = {"PASS", "FAIL", "ok "}  # the case-line prefixes the run keeps from a suite's stdout
+
+
+def line_filter_functions(tree):
+    """Names of the functions that call `.startswith` on a tuple holding the three verdict prefixes. Read from the ast."""
+    names = set()
+    for fn in ast.walk(tree):
+        if not isinstance(fn, ast.FunctionDef):
+            continue
+        for node in ast.walk(fn):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "startswith"
+                    and node.args and isinstance(node.args[0], ast.Tuple)):
+                prefixes = {e.value for e in node.args[0].elts if isinstance(e, ast.Constant)}
+                if VERDICT_PREFIXES <= prefixes:
+                    names.add(fn.name)
+    return names
+
+
+def calls_any(tree, names):
+    """True when the tree calls one of `names`, bare or as an attribute such as mutate_shared.name."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            f = node.func
+            if (isinstance(f, ast.Name) and f.id in names) or (isinstance(f, ast.Attribute) and f.attr in names):
+                return True
+    return False
+
+
+class LineFilterHome(unittest.TestCase):
+    """The run keeps a suite's case lines (those that start PASS, FAIL or `ok `) with one filter, and it has one home:
+    hooks/mutate_shared.py, beside names_required. hooks/mutate_guard.py calls that home and keeps no copy. Both modules
+    are read with the ast module, never imported, so the cases read the source the runner ships."""
+
+    @staticmethod
+    def tree_of(rel):
+        with open(os.path.join(HOOKS, rel), encoding="utf-8") as f:
+            return ast.parse(f.read(), filename=rel)
+
+    def test_the_reader_finds_a_filter_inside_a_function_and_not_a_bare_tuple(self):  # control: green on the old code
+        """The reader itself. A tuple of the three prefixes inside a function is a filter; the same tuple with no startswith call is not."""
+        inside = ast.parse('def run_suite(lines):\n    return [x for x in lines if x.startswith(("PASS", "FAIL", "ok "))]\n')
+        self.assertEqual(line_filter_functions(inside), {"run_suite"},
+                         "the reader misses a filter inside a function, so the cases below probe nothing")
+        bare = ast.parse('PREFIXES = ("PASS", "FAIL", "ok ")\n')
+        self.assertEqual(line_filter_functions(bare), set(), "the reader counts a tuple that no startswith call uses")
+
+    def test_names_required_is_in_mutate_shared(self):  # control: green on the old code
+        """The home the filter sits beside. names_required is defined in hooks/mutate_shared.py, so the case below can hold the filter there."""
+        defined = {n.name for n in self.tree_of("mutate_shared.py").body if isinstance(n, ast.FunctionDef)}
+        self.assertIn("names_required", defined, "hooks/mutate_shared.py no longer defines names_required, the home the line filter sits beside")
+
+    def test_mutate_shared_holds_the_verdict_line_filter(self):
+        filters = line_filter_functions(self.tree_of("mutate_shared.py"))
+        self.assertTrue(filters, "hooks/mutate_shared.py holds no function that keeps the PASS, FAIL and `ok ` case lines, "
+                                 "so the run's line filter has no shared home")
+
+    def test_mutate_guard_keeps_no_copy_of_the_filter_and_calls_the_shared_one(self):
+        guard = self.tree_of("mutate_guard.py")
+        copies = line_filter_functions(guard)
+        self.assertFalse(copies, "hooks/mutate_guard.py keeps its own copy of the verdict-line filter in %s, not the shared one"
+                         % sorted(copies))
+        shared = line_filter_functions(self.tree_of("mutate_shared.py"))
+        self.assertTrue(calls_any(guard, shared), "hooks/mutate_guard.py calls no function of hooks/mutate_shared.py that holds the filter")
 
 
 if __name__ == "__main__":

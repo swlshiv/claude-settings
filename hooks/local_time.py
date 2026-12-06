@@ -6,13 +6,17 @@ Modes:
   session's inbox file (decision owner-feedback-inbox).
   A prompt whose first word is `override` also grants a one-act owner override, and the rest is the
   reason, logged to guard.log. `override <n>[m|h]` and `override off` mean that only as the whole prompt.
+  The owner's `in service <name>`, `in service here <name>` and `in service off [<name>]` words print one line too
+  (override.grant_service; decision in-service).
   A plain typed ask that holds the word `override` may grant one too, after a model call
   (decision owner-override; hooks/override.py). It prints one more line.
   When the session's folder is gone, it also prints a line that says so.
-- --agent: At SubagentStart, gives the agent the time in US Central as context.
+- --agent: Gives an agent the time in US Central as context. settings.json no longer runs it at SubagentStart,
+  because hooks/agent_brief.py prints the same text (`agent_context`) in the brief. The flag stays for a session that
+  read its hook list before that change.
 - --page-note: After an ArtifactData read of one waiting-page answer, saves the owner's note on it to the session's inbox, like a chat message (decision owner-feedback-inbox). It prints no time line.
 
-Sessions speak times in US Central, 24-hour clock (decision local-time-central). Prints one line, for example "Local time: YYYY-MM-DD 21:40 CDT (UTC-05:00) Later times: run ~/.claude/bin/now-central, never from memory."
+Sessions speak times in US Central, 24-hour clock (decision local-time-central). Prints one line, for example "Local time: YYYY-MM-DD 21:40 CDT (UTC-05:00) Later times: run ~/.claude/bin/now-central or write `@@NOW@@` through `now-central --fill`, never from memory."
 The pointer follows the time line on the same line. The inbox stamp and `line()` carry no pointer. The helper bin/now-central prints later times from this module's clock.
 Plain stdout is context for UserPromptSubmit. SubagentStart takes context only as JSON, so
 `--agent` prints `hookSpecificOutput` with `additionalContext` (Claude Code hooks reference).
@@ -128,11 +132,40 @@ def central_iso(at, seconds=True):
         return ""
 
 
+# The fill marks and the Central form each one stands for. bin/now-central --fill is the caller.
+FILL_TOKENS = (("@@NOW@@", central_hhmm), ("@@NOW:full@@", central_full), ("@@NOW:iso@@", central_iso))
+
+
+def fill(text, at):
+    """`text` with each fill mark replaced by the Central time of the instant `at`, through the helpers above:
+    `@@NOW@@` is central_hhmm, `@@NOW:full@@` is central_full, `@@NOW:iso@@` is central_iso. Other text is kept as it is."""
+    for token, form in FILL_TOKENS:
+        text = text.replace(token, form(at))
+    return text
+
+
+def service_line(result):
+    """The context line for an in service result (override.grant_service): the grant, its end, or the name no grant may
+    take. Each names the name, so the owner sees every change to what is in service."""
+    kind, name = result[0], result[2]
+    if kind == "service":
+        reach = "this session and its agents" if result[3] else "every session"
+        return ("In service: %s is off for %s until you type `in service off %s`. Each lift prints `in service: %s`."
+                % (name, reach, name, name))
+    if kind == "service-off":
+        if not name:
+            return "In service: all ended (%d)." % result[3]
+        return "In service: %s ended." % name if result[3] else "In service: %s was not in service." % name
+    return "In service: %s grants nothing: %s." % (name, result[3])
+
+
 def override_line(result):
     """The context line for a grant() result: names the override and when it ends, Central time."""
     kind, until = result[:2]
     if kind == "off":
         return "Override: ended."
+    if kind in ("service", "service-off", "service-refused"):
+        return service_line(result)
     if kind == "opus-off":
         return "Opus override: ended."
     if kind == "model-off":
@@ -144,8 +177,14 @@ def override_line(result):
         who = "%s agents" % roles if roles else "every agent"
         return ("Model override: %s run on %s until %s. Each reply until then carries the line `Model %s is on for "
                 "<why>; say \"no %s\" to end it.` (the turn-end check)." % (who, held, ends, held, held))
+    rule = result[2] if len(result) > 2 else None  # a scoped grant names its rule
     if kind == "once":
+        if rule:
+            return ("Override: the next refusal of %s goes through, once. It ends at %s if unused."
+                    % (rule, central_hhmm(until)))
         return "Override: the next refused act goes through, once. It ends at %s if unused." % central_hhmm(until)
+    if rule:
+        return "Override: every refusal of %s goes through until %s." % (rule, central_hhmm(until))
     return "Override: every refused act goes through until %s." % central_hhmm(until)
 
 
@@ -224,9 +263,24 @@ def save_message(inbox, stamp, text):
     return None
 
 
+NOT_SAVED_REMEDY = "Jot it by hand into the handoff."
+
+
 def not_saved(what, err):
     """The line that tells the session a capture failed. Stderr never reaches the owner or the session."""
-    return "Feedback capture: this %s was not saved (%s). Jot it by hand into the handoff." % (what, err)
+    return "Feedback capture: this %s was not saved (%s). %s" % (what, err, NOT_SAVED_REMEDY)
+
+
+def page_note_failure_text(failures):
+    """The additionalContext of a page note that was not saved: the remedy first, then the reason of each failure.
+    hook_text.fit keeps the remedy whole when the reasons pass the cap. A helper that will not load must not
+    silence the message, so it falls back to the plain join."""
+    reasons = "Feedback capture: this page note was not saved (%s)." % "; ".join(failures)
+    try:
+        import hook_text
+        return hook_text.fit(NOT_SAVED_REMEDY, [reasons], "", "the handoff inbox", "additionalContext")
+    except Exception:
+        return "\n".join([NOT_SAVED_REMEDY, reasons])
 
 
 def _only_blocks(tag, text):
@@ -359,7 +413,7 @@ def page_note(raw):
     if failures:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PostToolUse",
-            "additionalContext": not_saved("page note", "; ".join(failures))}}))
+            "additionalContext": page_note_failure_text(failures)}}))
 
 
 def grant_override(raw, at):
@@ -379,6 +433,9 @@ def grant_override(raw, at):
         import override
         result = override.grant(hook.get("session_id"), hook.get("prompt"), at,
                                 transcript=hook.get("transcript_path"), source=hook.get("source"))
+        if result is None:  # the owner's `in service ...` words: no override form reads them, and no judge is called
+            result = override.grant_service(hook.get("session_id"), hook.get("prompt"), at,
+                                            transcript=hook.get("transcript_path"), source=hook.get("source"))
         if result is None:
             result = override.grant_model_ask(hook.get("session_id"), hook.get("prompt"), at,
                                               transcript=hook.get("transcript_path"),
@@ -395,8 +452,33 @@ def grant_override(raw, at):
         print("local_time: override: %s" % e, file=sys.stderr)
 
 
-def mail_lines(raw):
-    """Prints the mailbox's open messages after the time line (hooks/mail.py). It starts no process of its own."""
+MAIL_POINTER = "run `mail read` to list them all"
+
+
+class Printed:
+    """Wraps stdout and keeps the text written to it, so the mail list can count what the turn already printed."""
+
+    def __init__(self, out):
+        self.out = out
+        self.written = []
+
+    def write(self, text):
+        count = self.out.write(text)
+        self.written.append(text)  # after the write: text that stdout refused was never printed
+        return count
+
+    def __getattr__(self, name):
+        return getattr(self.out, name)
+
+    def text(self):
+        return "".join(self.written)
+
+
+def mail_lines(raw, printed=""):
+    """Prints the mailbox's open messages after the time line (hooks/mail.py). It starts no process of its own.
+    PRINTED is what the turn has already put on stdout. Plain stdout has one cap for the whole turn (the stdout row of
+    hooks/limits.json), so hook_text.fit cuts the list to what is left: the header stays, then the first messages, then a
+    line naming `mail read`. mail.render is not cut, since bin/mail prints the whole list from it."""
     try:
         hook = json.loads(raw.decode("utf-8"))
     except ValueError:
@@ -406,8 +488,19 @@ def mail_lines(raw):
         lines = mail.turn_start_lines(hook if isinstance(hook, dict) else {}, os.environ)
     except Exception as e:  # an unread mailbox shows as unknown, never as empty
         lines = ["mail unknown: %s" % (" ".join(str(e).split())[:120] or type(e).__name__)]
-    for text in lines:
-        print(text)
+    if not lines:
+        return
+    try:
+        here = os.path.dirname(os.path.realpath(__file__))
+        if sys.path[0] != here:  # the helper and its limits file are the ones beside this hook, whatever an import put first
+            sys.path.insert(0, here)
+        import hook_text
+        # print() adds a newline after the last line, so that newline counts as printed too.
+        text = hook_text.fit(lines[0], lines[1:], "", MAIL_POINTER, "stdout", printed=printed + "\n")
+    except Exception as e:  # the list prints whole: a cut that cannot run must not hide the mail
+        print("local_time: mail cut: %s" % (" ".join(str(e).split())[:120] or type(e).__name__), file=sys.stderr)
+        text = "\n".join(lines)
+    print(text)
 
 
 def cwd_gone_line(raw):
@@ -439,23 +532,31 @@ def cwd_gone_line(raw):
 
 OLD_FLAG_ENDS = "2026-11-09"
 # Printed after the time line only, never in the capture stamp. The helper is bin/now-central.
-NOW_CENTRAL_POINTER = " Later times: run ~/.claude/bin/now-central, never from memory."
+NOW_CENTRAL_POINTER = " Later times: run ~/.claude/bin/now-central or write `@@NOW@@` through `now-central --fill`, never from memory."
+
+
+def agent_context(clock=clock):
+    """The text `--agent` gives a spawned agent: the time line, then the pointer. hooks/agent_brief.py prints the same text."""
+    return line(clock) + NOW_CENTRAL_POINTER
 
 
 def main(argv):
+    out = sys.stdout
     try:
         if "--page-note" in argv:
             page_note(sys.stdin.buffer.read())
             return 0
         now = clock()
-        stamp = text = line(lambda: now)
-        text += NOW_CENTRAL_POINTER
+        stamp = line(lambda: now)
+        text = agent_context(lambda: now)
         # `--subagent` is the flag's old name, kept until OLD_FLAG_ENDS for a session that read its
         # hook list before the rename. Delete it on that day.
         agent = "--agent" in argv or "--subagent" in argv
         if agent:
             text = json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart",
                                                       "additionalContext": text}})
+        if not agent:
+            sys.stdout = seen = Printed(out)  # the mail list is cut to the room the lines above it leave
         print(text)
         if not agent:
             raw = sys.stdin.buffer.read()
@@ -468,9 +569,11 @@ def main(argv):
             except Exception as e:  # a print error here (a path stdout cannot encode) never skips the later lines
                 print("local_time: cwd gone: %s" % e, file=sys.stderr)
             grant_override(raw, now)
-            mail_lines(raw)
+            mail_lines(raw, seen.text())
     except Exception as e:  # advisory hook: fail open; one stderr line shows in --debug
         print("local_time: %s" % e, file=sys.stderr)
+    finally:
+        sys.stdout = out
     return 0
 
 

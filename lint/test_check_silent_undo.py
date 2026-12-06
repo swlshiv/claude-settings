@@ -17,6 +17,8 @@ sys.path.insert(0, os.path.join(HERE, "..", "merge"))
 import check_silent_undo as C  # noqa: E402
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists files (testing/tracked_tree.py)
+import shallow_clone as SC  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
+from shards import shard_loader  # noqa: E402  the one shard helper: SILENT_UNDO_SHARD=<i>/<n> (testing/shards.py)
 sys.path.append(os.path.join(HERE, "..", "hooks"))
 import answered_claims as AC  # noqa: E402  the owner citation the lost-quote read takes (hooks/answered_claims.py OWNER_CITE), imported, never copied
 import question_form as QF  # noqa: E402  the owner date the lost-quote read takes (hooks/question_form.py _OWNER_DATE), imported, never copied
@@ -26,7 +28,17 @@ atexit.register(shutil.rmtree, RUN, True)
 
 ENV = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, GIT_AUTHOR_NAME="t",
            GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+# Fixture-only git config. The workflow's gc.auto=0 and maintenance.auto=false (checks.yml:34-39) never reach this suite:
+# bin/ci-job gives a step its own env only. Without these keys every commit, merge, fetch and revert starts a background
+# `git maintenance run --auto`. Appended after the signing opt-out's entries (lint/_test_git.py), which stay.
+GIT_FIXTURE_CONFIG = (("gc.auto", "0"), ("maintenance.auto", "false"), ("receive.autogc", "false"))
+_first = int(ENV.get("GIT_CONFIG_COUNT") or 0)
+for _index, (_key, _value) in enumerate(GIT_FIXTURE_CONFIG, start=_first):
+    ENV["GIT_CONFIG_KEY_%d" % _index] = _key
+    ENV["GIT_CONFIG_VALUE_%d" % _index] = _value
+ENV["GIT_CONFIG_COUNT"] = str(_first + len(GIT_FIXTURE_CONFIG))
 os.environ.update({k: ENV[k] for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL")})
+os.environ.update({k: v for k, v in ENV.items() if k.startswith(("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))})
 
 BODY = "".join("line %d\n" % i for i in range(1, 21))
 
@@ -58,7 +70,7 @@ class Repo:
         self.tmp = tempfile.TemporaryDirectory(dir=RUN)
         REPOS.append(self)
         self.dir = os.path.join(self.tmp.name, "w")
-        origin = os.path.join(self.tmp.name, "o.git")
+        origin = self.origin = os.path.join(self.tmp.name, "o.git")  # the bare that shallow_clone reads
         self.sh("init", "-q", "--bare", origin, cwd=self.tmp.name)
         if origin_head is False:
             self.sh("symbolic-ref", "HEAD", "refs/heads/unborn", cwd=origin)  # no branch: no fetch makes origin/HEAD
@@ -69,14 +81,16 @@ class Repo:
         env = dict(os.environ, GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date) if date else None
         if self.signs:
             env = without_opt_out(env or os.environ)
-        r = subprocess.run(["git", *a], cwd=cwd or self.dir, capture_output=True, text=True, env=env)
-        assert r.returncode == 0 or not ok, (a, r.stdout, r.stderr)
-        return r.stdout.strip()
+        r = subprocess.run(["git", *a], cwd=cwd or self.dir, capture_output=True, env=env)
+        out, err = r.stdout.decode("utf-8"), r.stderr.decode("utf-8", "replace")  # UTF-8, as put writes: cp1252 cannot read it
+        assert r.returncode == 0 or not ok, (a, out, err)
+        return out.strip()
 
     def put(self, path, text):
+        """Write `text` as UTF-8 with LF endings. The Windows locale codec (cp1252) cannot write the copied lint/hooks tree."""
         full = os.path.join(self.dir, path)
         os.makedirs(os.path.dirname(full), exist_ok=True)
-        with open(full, "w") as f:
+        with open(full, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
 
     def commit(self, msg, date=None, **files):
@@ -96,6 +110,14 @@ class Repo:
         got, self.notes = C.check(self.dir, "origin/main", head)
         return got
 
+    def shallow_clone(self, branch):
+        """A depth-1 clone of origin's `branch` in this repo's temp folder, made by the one shallow-clone fixture. Every branch
+        comes at depth 1, so origin/main is in the clone and the read has its base."""
+        dst = os.path.join(self.tmp.name, "clone-" + branch)
+        error = SC.make(self.origin, dst, self.sh("rev-parse", branch, cwd=self.origin), branch=branch)
+        assert not error, error
+        return dst
+
 
 def base_repo():
     r = Repo()
@@ -106,18 +128,23 @@ def base_repo():
     return r
 
 
+def land_pr_on_main(r, branch="pr1", msg="delete Card", **files):
+    """PR 1 on `branch`, cut from main: its commit `msg` (default: deletes Card from app.txt) merges into main with a merge commit.
+    `files` replaces that edit. Pushes main."""
+    r.sh("checkout", "-q", "-b", branch)
+    r.commit(msg, **(files or {"app_txt": BODY}))
+    r.sh("checkout", "-q", "main")
+    r.sh("merge", "-q", "--no-ff", "-m", "Merge pull request #1", branch)
+    r.push()
+
+
 class Red(unittest.TestCase):
     def setUp(self):
         self.r = base_repo()
 
     def merged_pr(self, branch="pr1", msg="delete Card", **files):
         """PR 1: deletes Card from app.txt, merges into main with a merge commit. `files` replaces that edit."""
-        r = self.r
-        r.sh("checkout", "-q", "-b", branch)
-        r.commit(msg, **(files or {"app_txt": BODY}))
-        r.sh("checkout", "-q", "main")
-        r.sh("merge", "-q", "--no-ff", "-m", "Merge pull request #1", branch)
-        r.push()
+        land_pr_on_main(self.r, branch, msg, **files)
 
     def test_revert_of_a_prior_pr(self):
         self.merged_pr()
@@ -506,6 +533,16 @@ class PrBodyEscape(unittest.TestCase):
         L, A, S = self.LINE, self.ATTR, self.SESSION
         ok, why = self.excused("Summary.\n\n%s\n%s\n%s\n" % (L, A, S))
         self.assertTrue(ok, "a key line in the attribution's paragraph with the URL stopped excusing: %r" % (why,))
+
+    def test_one_check_starts_at_most_fourteen_git_processes(self):
+        """One check() on this fixture, with no excuse, starts at most 14 git processes. A count of spawns, never a clock.
+        The long-lived cat-file --batch counts once. The fixture's own git calls run before the count is armed."""
+        spawns = SpawnCount()
+        with spawns.armed():
+            got, _ = C.check(self.r.dir, "origin/main", "HEAD")
+        self.assertTrue(any("app.txt" in p and "undoing" in p for p in got), "premise: the check did not reach its verdict: %r" % (got,))
+        self.assertGreater(spawns.n, 0, "premise: SpawnCount saw no git spawn")
+        self.assertLessEqual(spawns.n, 14, "git spawns for one check() on the PrBodyEscape fixture: %d, at most 14" % spawns.n)
 
 
 BLOCK = "alpha one\nbeta two\ngamma three\ndelta four\nepsilon five\nzeta six\n"
@@ -1513,6 +1550,183 @@ class MergeTool(unittest.TestCase):
         merge.undo_check(r.dir, "origin/main")  # a branch at main: green, no raise
 
 
+def undo_outcome(wt):
+    """(class name, message) of what merge.undo_check says about wt's HEAD against origin/main; ("clean", "") when it returns."""
+    import merge
+    try:
+        merge.undo_check(wt, "origin/main")
+    except merge.Stop as e:
+        return type(e).__name__, str(e)
+    return "clean", ""
+
+
+def undo_outcome_and_fetches(wt):
+    """(class name, message, steps): undo_outcome(wt), and the step of each fetch that deepen_shallow ran on wt, in order."""
+    import merge
+    steps, real = [], merge.git_fetch_retry_lock
+
+    def record(root, *args):
+        steps.append(args[0])  # deepen_shallow calls git_fetch_retry_lock(wt, step, *refs)
+        return real(root, *args)
+    with unittest.mock.patch.object(merge, "git_fetch_retry_lock", record):
+        kind, msg = undo_outcome(wt)
+    return kind, msg, steps
+
+
+def add_empty_commits(r, branch, n):
+    """`n` empty commits on `branch`, the first cut from main's tip. One fast-import stream writes them all: a 600-commit
+    history costs one git start."""
+    if not n:
+        return
+    stream = []
+    for i in range(n):
+        msg = "filler %d\n" % i
+        stream.append("commit refs/heads/%s\ncommitter t <t@t> 1700000000 +0000\ndata %d\n%s" % (branch, len(msg), msg))
+        if i == 0:
+            stream.append("from refs/heads/main\n")
+    subprocess.run(["git", "fast-import", "--quiet"], input="".join(stream).encode(), cwd=r.dir, check=True, capture_output=True)
+
+
+def landed_pr_repo(revert=True, fillers=0):
+    """PR 1 has landed on main, and branch `lane` is cut from main after that. With `revert`, lane reverts the merge, which puts
+    Card back: a silent undo of main's work. Without it, lane only edits other.txt. lane is pushed; the checkout is on lane.
+    With `fillers`, lane first takes that many empty commits, so the revert sits `fillers` + 2 commits past the merge."""
+    r = base_repo()
+    land_pr_on_main(r)
+    merged = r.sh("rev-parse", "main")
+    r.sh("branch", "lane")
+    add_empty_commits(r, "lane", fillers)
+    r.sh("checkout", "-q", "lane")
+    r.commit("tidy other", other_txt="other v2\n")
+    if revert:
+        r.sh("revert", "--no-edit", "-m", "1", merged)
+    r.sh("push", "-q", "origin", "lane")
+    return r
+
+
+class ShallowDeepen(unittest.TestCase):
+    """On a shallow clone the merge tool's gate deepens the history and reads the branch, where it read unknown. A deepen that
+    fails stays unknown and refuses. Each control reads the same fixture whole, so a red case fails on the shallow read, not on
+    its fixture."""
+
+    def assert_shallow_clone(self, r, sh, branch):
+        """Premise: the clone is shallow, holds origin/main, and its HEAD is origin's `branch` tip."""
+        self.assertEqual(r.sh("rev-parse", "--is-shallow-repository", cwd=sh), "true", "premise: the clone is not shallow")
+        self.assertTrue(r.sh("rev-parse", "--verify", "-q", "origin/main", cwd=sh, ok=False), "premise: the clone has no origin/main")
+        self.assertEqual(r.sh("rev-parse", "HEAD", cwd=sh), r.sh("rev-parse", "origin/" + branch, cwd=sh),
+                         "premise: HEAD is not origin/%s" % branch)
+
+    def failed_deepen_clone(self, how):
+        """A shallow clone of the landed-PR fixture whose deepen fetch fails and so stays shallow. `remote_gone` removes origin;
+        `no_remote` points the clone at a path that is not there."""
+        r = landed_pr_repo(revert=True)
+        sh = r.shallow_clone("lane")
+        self.assert_shallow_clone(r, sh, "lane")
+        if how == "remote_gone":
+            _test_temp.rmtree_quiet(r.origin)  # swallows its errors, so the premise below checks the remote is gone
+            self.assertFalse(os.path.exists(r.origin), "premise: the fixture remote survived its removal, so the deepen would not fail")
+        else:
+            r.sh("remote", "set-url", "origin", "file://" + os.path.join(r.tmp.name, "absent.git"), cwd=sh)
+        return sh
+
+    def test_a_shallow_clone_is_deepened_and_its_silent_undo_is_found(self):
+        r = landed_pr_repo(revert=True)
+        sh = r.shallow_clone("lane")
+        self.assert_shallow_clone(r, sh, "lane")
+        kind, msg = undo_outcome(sh)
+        self.assertEqual(kind, "Dropped", "the shallow clone's silent undo is not found; the read is %s: %s" % (kind, msg))
+        self.assertIn("app.txt", msg, "the refusal does not name the reverted file: %s" % msg)
+
+    def test_a_shallow_clone_with_no_undo_reads_clean_after_the_deepen(self):
+        r = landed_pr_repo(revert=False)
+        sh = r.shallow_clone("lane")
+        self.assert_shallow_clone(r, sh, "lane")
+        kind, msg = undo_outcome(sh)
+        self.assertEqual(kind, "clean", "a shallow clone with no undo is not read clean; the read is %s: %s" % (kind, msg))
+
+    def test_a_failed_deepen_stays_unknown_and_refuses(self):
+        for how in ("remote_gone", "no_remote"):
+            with self.subTest(how=how):
+                kind, msg = undo_outcome(self.failed_deepen_clone(how))
+                self.assertEqual(kind, "Unread", "a failed deepen is not refused as Unread; the read is %s: %s" % (kind, msg))
+
+    def test_the_reason_flag_does_not_lift_a_shallow_clone_it_could_not_deepen(self):
+        import merge
+        for how in ("remote_gone", "no_remote"):
+            with self.subTest(how=how):
+                sh = self.failed_deepen_clone(how)
+                try:
+                    lifted = merge.undo_check(sh, "origin/main", unknown_ok="octopus read it")
+                except merge.Unread:
+                    continue
+                self.fail("the reason flag lifted a shallow clone it could not deepen (undo_check returned %r); it must refuse as Unread" % (lifted,))
+        r = landed_pr_repo(revert=True)  # control: the flag still lifts an unknown that is not a shallow clone
+        lifted = merge.undo_check(r.dir, "origin/nope", unknown_ok="control reason")
+        self.assertEqual(lifted, "control reason", "control: the reason flag does not lift a whole clone's unknown; it returned %r" % (lifted,))
+
+    def test_control_full_clone_reads_both_fixtures(self):
+        for revert, want in ((True, "Dropped"), (False, "clean")):
+            with self.subTest(revert=revert):
+                r = landed_pr_repo(revert)
+                kind, msg = undo_outcome(r.dir)
+                self.assertEqual(kind, want, "the whole clone reads the fixture as %s, not %s: %s" % (kind, want, msg))
+                if revert:
+                    self.assertIn("app.txt", msg, "the whole clone's refusal does not name app.txt: %s" % msg)
+
+    def test_control_unshallowed_clone_refuses_the_same_undo(self):
+        r = landed_pr_repo(revert=True)
+        sh = r.shallow_clone("lane")
+        self.assert_shallow_clone(r, sh, "lane")
+        r.sh("fetch", "-q", "--unshallow", "origin", cwd=sh)
+        kind, msg = undo_outcome(sh)
+        self.assertEqual(kind, "Dropped", "the clone once unshallowed does not read the undo; the read is %s: %s" % (kind, msg))
+        self.assertIn("app.txt", msg, "the unshallowed clone's refusal does not name app.txt: %s" % msg)
+
+    def test_a_revert_past_the_first_deepen_step_is_read_after_the_second(self):
+        """The revert sits 62 commits past the merge: past --deepen=50, short of the whole history. The second step (--deepen=500)
+        must run and reach the merge. The clone must not need --unshallow for it."""
+        r = landed_pr_repo(revert=True, fillers=60)
+        span = int(r.sh("rev-list", "--count", "main..lane"))
+        self.assertTrue(50 < span <= 550, "premise: the revert is %d commits past the merge, not past the first step and within both" % span)
+        sh = r.shallow_clone("lane")
+        self.assert_shallow_clone(r, sh, "lane")
+        kind, msg, steps = undo_outcome_and_fetches(sh)
+        deepen = [s for s in steps if s.startswith("--deepen=")]
+        self.assertGreaterEqual(len(deepen), 2, "the second deepen step did not run; the fetches were %s" % steps)
+        self.assertNotIn("--unshallow", steps, "the clone needed --unshallow; the second deepen step did not reach the merge: %s" % steps)
+        self.assertEqual(kind, "Dropped", "the clone past the first step does not read the undo; the read is %s: %s" % (kind, msg))
+        self.assertIn("app.txt", msg, "the refusal does not name the reverted file: %s" % msg)
+        control = undo_outcome(r.dir)[0]
+        self.assertEqual(control, "Dropped", "control: the whole clone of the same fixture does not read the undo; it reads %s" % control)
+
+    def test_a_revert_past_both_deepen_steps_is_read_after_unshallow(self):
+        """The revert sits 602 commits past the merge, past --deepen=50 and --deepen=500 together, so only --unshallow reaches it."""
+        r = landed_pr_repo(revert=True, fillers=600)
+        span = int(r.sh("rev-list", "--count", "main..lane"))
+        self.assertGreater(span, 550, "premise: the revert is %d commits past the merge, not past both deepen steps" % span)
+        sh = r.shallow_clone("lane")
+        self.assert_shallow_clone(r, sh, "lane")
+        kind, msg, steps = undo_outcome_and_fetches(sh)
+        self.assertIn("--unshallow", steps, "the --unshallow step did not run; the fetches were %s" % steps)
+        self.assertEqual(kind, "Dropped", "the clone once unshallowed does not read the undo; the read is %s: %s" % (kind, msg))
+        self.assertIn("app.txt", msg, "the refusal does not name the reverted file: %s" % msg)
+        control = undo_outcome(r.dir)[0]
+        self.assertEqual(control, "Dropped", "control: the whole clone of the same fixture does not read the undo; it reads %s" % control)
+
+
+class OctopusUndoCheck(MainLineDrop, unittest.TestCase):
+    """The merge tool's gate passes a clean octopus merge with no reason flag. The flag's text lists an octopus merge among the
+    causes of an unread history. The check reads a clean octopus pairwise (lint/check_silent_undo.py, lost_lines), so it is not unknown."""
+
+    def test_a_clean_octopus_merge_passes_the_undo_check_with_no_flag(self):
+        for carrier in ("feat", "side-a", "side-b"):
+            with self.subTest(carrier=carrier):
+                head, _ = self.octopus_of(carrier, ("side-a", "side-b"))
+                self.assertEqual(self.parent_count(head), 3, "premise: the head is an octopus merge of three parents")
+                kind, msg = undo_outcome(self.r.dir)
+                self.assertEqual(kind, "clean", "a clean octopus merge with %s holding the line stops at the gate: %s: %s" % (carrier, kind, msg))
+
+
 # ------------------------------------------------------ scan cost and NUL lines
 
 
@@ -1857,10 +2071,11 @@ class RawBytes(unittest.TestCase):
 class FailReads:
     """Every read of `rev:path` fails while the block is armed, as a read fails mid-scan: `git show`
     exits 128, and cat-file answers `missing` for a blob it holds. Other reads are real. main reads with
-    `git show`; the Blobs reader reads with cat-file, so both are patched. `hits` counts the failed reads."""
+    `git show`; the Blobs reader reads with cat-file, so both are patched. `hits` counts the failed reads.
+    With no path, the spec is `rev` as it is, such as `origin/main^{commit}`, which Blobs.commit asks cat-file for."""
 
-    def __init__(self, rev, path):
-        self.want, self.hits = "%s:%s" % (rev, path), 0
+    def __init__(self, rev, path=None):
+        self.want, self.hits = (rev if path is None else "%s:%s" % (rev, path)), 0
         self.real_run, self.real_popen = subprocess.run, subprocess.Popen
 
     def run(self, args, *a, **k):
@@ -2724,12 +2939,9 @@ class RecordsPage(unittest.TestCase):
     PY = dict(ENV, PYTHONDONTWRITEBYTECODE="1")  # no __pycache__ in a fixture: `git add -A` would commit it
 
     def put_lf(self, r, files):
-        """Write files with LF endings, as the generator does. Repo.put writes the platform's endings."""
+        """Write files with LF endings, as the generator does: Repo.put's one write."""
         for path, text in files.items():
-            full = os.path.join(r.dir, *path.split("/"))
-            os.makedirs(os.path.dirname(full), exist_ok=True)
-            with open(full, "w", encoding="utf-8", newline="\n") as f:
-                f.write(text)
+            r.put(path, text)
 
     def commit_all(self, r, msg):
         r.sh("add", "-A")
@@ -2860,7 +3072,11 @@ class ConceptBlock(unittest.TestCase):
         return self.gen.render_concept(bare, root, entries=entries, commit=store, records_commit=records)
 
     def git_in(self, r, *args, text=None):
-        return subprocess.run(["git", "-C", r.dir, *args], input=text, capture_output=True, text=True, check=True).stdout.strip()
+        """The stdout of one git start in `r`, with `text` on stdin. Bytes both ways: text mode on Windows writes "\\r\\n" for
+        each "\\n", and mktree then stores the names with a "\\r" in them."""
+        done = subprocess.run(["git", "-C", r.dir, *args], input=None if text is None else text.encode("utf-8"),
+                              capture_output=True, check=True)
+        return done.stdout.decode("utf-8").strip()
 
     def store_commit(self, r, rulings, parent=None):
         """A commit whose tree holds each ruling as a file in the ruled store's folder. Built with plumbing, so the working
@@ -3924,25 +4140,33 @@ class OctopusCommonBase(MainLineDrop, unittest.TestCase):
         self.assert_drops(self.r.verdict(head), origin, head)
 
     def test_a_failed_read_of_upstream_inside_check_is_unknown(self):
-        """check() reads upstream's commit once more, after resolve_upstream has named it. The fault fails that one read, the
-        call with no ok=. resolve_upstream and the default-ref reads pass ok=, so the fault does not reach them. A failed git
-        read is UNKNOWN (silent-undo-check-design), so check() raises it and does not go on with no upstream sha."""
+        """check() reads upstream's commit twice. resolve_upstream reads it through C.git (`rev-parse --verify`, with ok=), and
+        check_run reads it again as up_sha through Blobs.commit (cat-file). Each leg fails one of those reads. A failed git read
+        is UNKNOWN (silent-undo-check-design), so check() raises it and does not go on with no upstream sha."""
         self.upstream_two_ahead_of_local_main()
         head = self.merge_upstream_into("clean")
         self.assertEqual(self.r.verdict(head), [], "premise: with no fault, check() gives no finding for the clean merge")
-        real, hits = C.git, []
+        with self.subTest(read="resolve_upstream's C.git read"):
+            real, hits = C.git, []
 
-        def faulty(cwd, *a, **k):
-            if a == ("rev-parse", "--verify", "-q", "origin/main^{commit}") and "ok" not in k:
-                hits.append(a)
-                raise C.Unknown("git rev-parse failed: injected read failure")
-            return real(cwd, *a, **k)
+            def faulty(cwd, *a, **k):
+                if a == ("rev-parse", "--verify", "-q", "origin/main^{commit}") and "ok" in k and sys._getframe(1).f_code.co_name == "resolve_upstream":
+                    hits.append(a)
+                    raise C.Unknown("git rev-parse failed: injected read failure")
+                return real(cwd, *a, **k)
 
-        with unittest.mock.patch.object(C, "git", faulty):
-            with self.assertRaises(C.Unknown, msg="check() went on after the read of upstream's commit failed") as cm:
-                C.check(self.r.dir, "origin/main", head)
-        self.assertEqual(len(hits), 1, "premise: the fault fired %d times, not once at check()'s read of upstream" % len(hits))
-        self.assertIn("injected", str(cm.exception), "check() raised an Unknown that is not the failed read: %r" % str(cm.exception))
+            with unittest.mock.patch.object(C, "git", faulty):
+                with self.assertRaises(C.Unknown, msg="check() went on after resolve_upstream's read of upstream failed") as cm:
+                    C.check(self.r.dir, "origin/main", head)
+            self.assertEqual(len(hits), 1, "premise: the fault fired %d times, not once at resolve_upstream's read of upstream" % len(hits))
+            self.assertIn("injected", str(cm.exception), "check() raised an Unknown that is not the failed read: %r" % str(cm.exception))
+        with self.subTest(read="check_run's Blobs.commit read of up_sha"):
+            fault = FailReads("origin/main^{commit}")  # cat-file answers `missing` for the commit read: Blobs.commit gives None
+            with fault.armed():
+                with self.assertRaises(C.Unknown, msg="check() went on after Blobs.commit's read of upstream's commit failed") as cm:
+                    C.check(self.r.dir, "origin/main", head)
+            self.assertEqual(fault.hits, 1, "premise: the fault fired %d times, not once at check_run's read of up_sha" % fault.hits)
+            self.assertIn("origin/main names no commit", str(cm.exception), "check() raised an Unknown that is not the failed read: %r" % str(cm.exception))
 
 
 class DefaultBase(unittest.TestCase):
@@ -4541,5 +4765,30 @@ class LostQuote(unittest.TestCase):
         self.clean(self.r.verdict(), "a stray opener before a real quote that a kept record holds")
 
 
+class ShardWiring(unittest.TestCase):
+    """SILENT_UNDO_SHARD=<i>/<n> is read by this file's entry point, as MERGE_SHARD is by merge/test_merge.py. A bad value fails
+    loudly and runs nothing."""
+
+    ONE_TEST = "Scanner.test_none_of_the_twenty_own_lines_is_flagged"  # one fast case, named by -k
+
+    def run_one(self, shard):
+        env = {k: v for k, v in os.environ.items() if k != "SILENT_UNDO_SHARD"}  # the caller's value never reaches the child
+        if shard is not None:
+            env["SILENT_UNDO_SHARD"] = shard
+        return subprocess.run([sys.executable, os.path.abspath(__file__), "-k", self.ONE_TEST],
+                              capture_output=True, text=True, env=env)
+
+    def test_a_bad_shard_value_fails_loudly_and_runs_nothing(self):
+        # Named failure: the entry point ignores SILENT_UNDO_SHARD, so 2/1 runs the test and exits 0 with a "Ran " line.
+        # The unset control first: the -k pattern must match one case, or the subject below is red for the wrong reason.
+        control = self.run_one(None)
+        self.assertEqual(control.returncode, 0, "no shard value: the one case did not pass: " + control.stdout + control.stderr)
+        self.assertIn("Ran 1 test", control.stdout + control.stderr, "the -k pattern matched no single case")
+        r = self.run_one("2/1")
+        self.assertNotEqual(r.returncode, 0, "SILENT_UNDO_SHARD=2/1 exited 0: " + r.stdout + r.stderr)
+        self.assertIn("SILENT_UNDO_SHARD", r.stdout + r.stderr, "the shard error does not name SILENT_UNDO_SHARD")
+        self.assertNotIn("Ran ", r.stdout + r.stderr, "SILENT_UNDO_SHARD=2/1 ran tests")
+
+
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(testLoader=shard_loader("SILENT_UNDO_SHARD"))

@@ -241,7 +241,8 @@ class RecordSlugsTests(unittest.TestCase):
         os.rename(os.path.join(self.tree, *old.split("/")), dest)
 
     def loose_blob(self, ref_path):
-        """The loose object file of the blob at `ref_path` on origin/main. Removing it makes git show fail."""
+        """The loose object file of the blob at `ref_path` on origin/main. Removing it makes git show fail.
+        Remove it with tracked_tree.clear_readonly(os.remove, loose, None): git makes objects read-only, and Windows will not delete one."""
         sha = subprocess.run(["git", "-C", self.tree, "rev-parse", "origin/main:" + ref_path],
                              capture_output=True, text=True, check=True).stdout.strip()
         return os.path.join(self.tree, ".git", "objects", sha[:2], sha[2:])
@@ -430,7 +431,7 @@ class RecordSlugsTests(unittest.TestCase):
         loose = self.loose_blob(FEEL_DEBT)
         # A packed blob would survive the removal, and git show would not fail, so the case would prove nothing.
         self.assertTrue(os.path.isfile(loose), loose)
-        os.remove(loose)
+        tracked_tree.clear_readonly(os.remove, loose, None)
         self.delete(FEEL_DEBT)
         self.commit_change()
         rc, out = self.lint()
@@ -467,7 +468,7 @@ class RecordSlugsTests(unittest.TestCase):
         for rel in (DEBT_README, DEBT_NOTES):
             loose = self.loose_blob(rel)
             self.assertTrue(os.path.isfile(loose), loose)
-            os.remove(loose)
+            tracked_tree.clear_readonly(os.remove, loose, None)
         self.put(DEBT_README, "# Debts\n\nOne debt per file.\n")
         self.delete(DEBT_NOTES)
         self.commit_change()
@@ -1252,7 +1253,7 @@ class RecordSlugsTests(unittest.TestCase):
         loose = self.loose_blob(FEEL_DEBT)
         # A packed blob would survive the removal, and git show would not fail, so the case would prove nothing.
         self.assertTrue(os.path.isfile(loose), loose)
-        os.remove(loose)
+        tracked_tree.clear_readonly(os.remove, loose, None)
         self.delete(FEEL_DEBT)
         self.commit_change()
         self.assert_tracked(SECTIONS + "/s43500-a.py", SECTIONS + "/s43500-b.py")
@@ -1352,6 +1353,17 @@ class SectionClashTests(unittest.TestCase):
 
     def test_an_empty_folder_gives_no_fault(self):
         self.assertEqual(_guard_sections.faults(_guard_sections.read(self.folder)), [])
+
+    def test_a_section_file_with_crlf_line_ends_reads_its_header_number(self):
+        # The texts of git's blobs keep each line's CRLF, so the header's line end is \r\n here, not \n.
+        read = _guard_sections.from_texts([("s1-x.py", "# section 43880\r\nbody\r\n")])
+        self.assertEqual([name for name, _, _ in read], ["s1-x.py"], "scope: the reader does not read the one file it was given")
+        self.assertEqual(read[0][1], 43880, "a section file with CRLF line ends reads no header number: HEADER needs a bare LF after the number")
+
+    def test_control_a_section_file_with_lf_line_ends_reads_its_header_number(self):  # control: green on the old code
+        read = _guard_sections.from_texts([("s1-x.py", "# section 43880\nbody\n")])
+        self.assertEqual([name for name, _, _ in read], ["s1-x.py"], "scope: the reader does not read the one file it was given")
+        self.assertEqual(read[0][1], 43880, "a section file with LF line ends reads no header number")
 
     def test_the_message_keeps_the_text_the_runner_looks_for(self):
         # hooks/test_guard.py reads the stop of a duplicate number by this text, so the new tail must follow it.

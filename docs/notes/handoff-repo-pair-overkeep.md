@@ -1,0 +1,1 @@
+- handoff-repo-pair-overkeep: `_REPO_PAIR` in `hooks/precompact_handoff.py` reads any `a/b` word pair as an owner/repo, so "CI/CD" or "11/26" on a `#N` line makes that id foreign and the drop check keeps it. It is an over-keep, the safe side; the id leaves by the audit's DONE list. Decision `precompact-handoff`, rule 4 (drop proofs). Seen: 2026-12-02 x1

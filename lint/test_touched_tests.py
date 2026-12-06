@@ -15,7 +15,7 @@ Output names pinned (the selector writes them to $GITHUB_OUTPUT):
   files_windows  a JSON list of the test files the Windows job runs
   files_macos    a JSON list of the test files the macOS job runs
   matrix         {"include": [{"os", "files": [path]}]}, one entry per OS with files
-  commands_windows, commands_macos   {path: cmd} over that OS's files; cmd is the interpreter the run line names
+  commands_windows, commands_macos, commands_linux   {path: cmd} over that OS's files; cmd is the interpreter the run line names
 
 Run with:  python3 lint/test_touched_tests.py -v
 """
@@ -45,6 +45,15 @@ MACOS_KEY = re.compile(r"macos", re.IGNORECASE)
 NO_JOB_KEY = re.compile(r"\bno\b.*\bjob runs it", re.IGNORECASE)  # "no CI job runs it", or a worded "no Windows or macOS job runs it"
 # The per-OS output names: one JSON list for the Windows job and one for the macOS job.
 OS_KEYS = ("files_windows", "files_macos")
+# The suites a Linux job runs after setup the draft Linux leg does not do, each with the word its skip line must name for that setup.
+LINUX_SETUP_SUITES = {
+    "actions/code-check/test_action.py": "pinned tools",
+    "hooks/test_mutate_replay.py": "npm ci",
+    "hooks/test_mutate_js.py": "npm ci",
+    "lint/test_zero_case_runs.py": "tsc",
+    "lint/test_retired_names.py": "history",
+    "lint/test_check_comment_narration.py": "tsc",
+}
 CI_PATH = ".github/workflows/checks.yml"
 # The checks.yml the derivation cases commit in place of the real one. Each runner names one test: the Windows job
 # test_a, the Linux job test_b, the macOS job test_c. A test named by none of them is in no job.
@@ -76,7 +85,7 @@ def git(cwd, *args):
 def write(root, rel, text):
     full = os.path.join(root, *rel.split("/"))
     os.makedirs(os.path.dirname(full), exist_ok=True)
-    with open(full, "w") as f:
+    with open(full, "w", encoding="utf-8") as f:  # a real test_merge.py holds characters the Windows code page lacks
         f.write(text)
 
 
@@ -100,6 +109,12 @@ def ci_for(paths):
     """A checks.yml whose windows-latest job runs each of `paths`, so the derivation selects them on Windows."""
     steps = "".join(f"      - run: python3 {p}\n" for p in paths)
     return "name: fixture checks\non: pull_request\njobs:\n  windows:\n    runs-on: windows-latest\n    steps:\n" + steps
+
+
+def linux_checks(paths):
+    """A checks.yml whose ubuntu-latest job runs each of `paths`, in the order given, so the derivation selects them on the Linux leg."""
+    steps = "".join(f"      - run: python3 {p}\n" for p in paths)
+    return "name: fixture checks\non: pull_request\njobs:\n  linux:\n    runs-on: ubuntu-latest\n    steps:\n" + steps
 
 
 def with_checks(base, text):
@@ -271,6 +286,29 @@ class SelectorBase(unittest.TestCase):
         return r.stderr
 
 
+# A change to hooks/guard_core.py, hooks/guard.py or hooks/override.py runs the whole guard suite on the Linux leg (decision
+# draft-until-reviewed), so the guard cases run before the ready mark. Each GUARD_SHARD value of checks-guard to checks-guard-4
+# gets one entry. Windows and macOS keep the HEAVY skip. Any other hooks/ file gets the default selection.
+GUARD_SUITE = "hooks/test_guard.py"
+GUARD_TRIGGERS = ("hooks/guard_core.py", "hooks/guard.py", "hooks/override.py")
+GUARD_SHARDS = ["1/4", "2/4", "3/4", "4/4"]
+# The suite imports guard_core, so the selector reads it as a candidate of that module and logs its HEAVY skip.
+GUARD_SUITE_TEXT = "import guard_core  # noqa: E402\n\n\ndef test_guard_core():\n    assert guard_core\n"
+
+
+def guard_checks():
+    """A checks.yml that runs hooks/test_guard.py on Windows, on macOS, and on each Linux shard as checks-guard to checks-guard-4 do."""
+    jobs = []
+    for i in range(1, 5):
+        job = "checks-guard" if i == 1 else f"checks-guard-{i}"
+        jobs.append(f"  {job}:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Guard fixture suite (shard {i} of 4)\n"
+                    f"        env:\n          GUARD_SHARD: {i}/4\n        run: python3 hooks/test_guard.py\n")
+    return ("name: fixture checks\non: pull_request\njobs:\n"
+            "  windows:\n    runs-on: windows-latest\n    steps:\n      - run: python hooks/test_guard.py\n"
+            + "".join(jobs)
+            + "  macos:\n    runs-on: macos-latest\n    steps:\n      - run: python3 hooks/test_guard.py\n")
+
+
 class Selector(SelectorBase):
     """The selector's cases over the scratch repos that fixture() builds."""
 
@@ -349,6 +387,72 @@ class Selector(SelectorBase):
         self.assertNotIn(section, files, "a section file was listed for a lane push")
         self.assertTrue(named(stdout, "hooks/test_guard.py", HEAVY_KEY),
                         "the log does not name hooks/test_guard.py with its HEAVY reason for a section file change")
+
+    def guard_base(self):
+        """The base of the guard cases: the three guard files and their suite, under a checks.yml that runs the suite on each OS."""
+        base = {module: "old\n" for module in GUARD_TRIGGERS}
+        base[GUARD_SUITE] = GUARD_SUITE_TEXT
+        return with_checks(base, guard_checks())
+
+    def guard_entries(self, outputs):
+        """The ubuntu-latest matrix entries that list hooks/test_guard.py, each as {name, files, commands, env} with its JSON text
+        decoded. An entry with no env holds {}."""
+        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
+        entries = []
+        for entry in self.json_value(outputs["matrix"], "matrix")["include"]:
+            if entry.get("os") != "ubuntu-latest" or GUARD_SUITE not in self.json_list(entry.get("files", "[]"), "files"):
+                continue
+            entries.append({"name": entry.get("name"), "files": self.json_list(entry["files"], "files"),
+                            "commands": self.json_value(entry.get("commands", "{}"), "commands"),
+                            "env": self.json_value(entry.get("env", "{}"), "env")})
+        return entries
+
+    def test_a_guard_core_guard_or_override_change_lists_the_whole_guard_suite_in_each_linux_shard(self):
+        for module in GUARD_TRIGGERS:
+            with self.subTest(module=module):
+                outputs, stdout = self.run_outputs(self.guard_base(), {module: "new\n"})
+                self.assertIn(f"touched {module}", stdout, f"the selector did not read the change to {module}, so this case probes nothing")
+                shards = sorted(str(e["env"].get("GUARD_SHARD")) for e in self.guard_entries(outputs))
+                self.assertEqual(shards, GUARD_SHARDS,
+                                 f"a change to {module} lists {GUARD_SUITE} on Linux in shards {shards}, not one entry per shard "
+                                 f"{GUARD_SHARDS}: {outputs.get('matrix')}")
+
+    def test_each_whole_guard_suite_linux_entry_names_its_file_its_command_and_its_shard_value(self):
+        outputs, stdout = self.run_outputs(self.guard_base(), {GUARD_TRIGGERS[0]: "new\n"})
+        self.assertIn(f"touched {GUARD_TRIGGERS[0]}", stdout, f"the selector did not read the change to {GUARD_TRIGGERS[0]}")
+        entries = self.guard_entries(outputs)
+        self.assertEqual(len(entries), len(GUARD_SHARDS),
+                         f"a change to {GUARD_TRIGGERS[0]} gives {len(entries)} Linux entries for {GUARD_SUITE}, not one per shard: "
+                         f"{outputs.get('matrix')}")
+        for entry in entries:
+            with self.subTest(name=entry["name"]):
+                self.assertEqual(entry["files"], [GUARD_SUITE], f"the entry {entry['name']} does not list only {GUARD_SUITE}: {entry}")
+                self.assertEqual(entry["commands"], {GUARD_SUITE: "python3"},
+                                 f"the entry {entry['name']} does not name the Linux command of {GUARD_SUITE}: {entry}")
+                self.assertEqual(list(entry["env"]), ["GUARD_SHARD"], f"the entry {entry['name']} does not carry GUARD_SHARD as its env: {entry}")
+        names = [str(e["name"]) for e in entries]
+        self.assertEqual(len(set(names)), len(names), f"two guard shard entries share a name, so their checks collide: {names}")
+        self.assertTrue(all(name.startswith("ubuntu-latest") for name in names),
+                        f"a guard shard entry name lacks the ubuntu token the merge tool reads (run (ubuntu...)): {names}")
+
+    def test_a_guard_core_change_keeps_the_heavy_skip_on_windows_and_macos(self):  # control: green on the old code
+        windows, macos, stdout = self.per_os(self.guard_base(), {GUARD_TRIGGERS[0]: "new\n"})
+        self.assertTrue(any(GUARD_SUITE in line for line in stdout.splitlines()),
+                        f"the selector does not read {GUARD_SUITE} for a change to {GUARD_TRIGGERS[0]}, so this case probes nothing")
+        self.assertNotIn(GUARD_SUITE, windows, f"{GUARD_SUITE} is listed for Windows, which is HEAVY: {windows}")
+        self.assertNotIn(GUARD_SUITE, macos, f"{GUARD_SUITE} is listed for macOS, which is HEAVY: {macos}")
+        self.assertTrue(skipped_on(stdout, GUARD_SUITE, HEAVY_KEY), f"the log has no skip line for {GUARD_SUITE} with its HEAVY reason")
+
+    def test_a_change_to_another_hook_lists_no_whole_guard_suite_on_linux(self):  # control: green on the old code
+        for module in ("hooks/guard_stream.py", "hooks/ci_wake.py"):
+            with self.subTest(module=module):
+                base = self.guard_base()
+                base[module] = "old\n"
+                outputs, stdout = self.run_outputs(base, {module: "new\n"})
+                self.assertIn(f"touched {module}", stdout, f"the selector did not read the change to {module}, so this case probes nothing")
+                self.assertEqual(self.guard_entries(outputs), [],
+                                 f"a change to {module} lists {GUARD_SUITE} on Linux, though only guard_core, guard and override changes do: "
+                                 f"{outputs.get('matrix')}")
 
     def test_needs_setup_suite_touched_is_not_listed_and_is_named(self):
         page = "skills/alpha/tests/page.test.mjs"
@@ -790,6 +894,66 @@ class Selector(SelectorBase):
         self.assertIn(f"line {self.line_of(text, 'PYTHONPATH')}", stderr,
                       f"the exit does not name the env-prefixed python3 run line: {stderr}")
 
+    # A Linux job's line with a leading VAR=value needs its job's setup, as NEEDS_SETUP's suites do: the job sets up what the
+    # line uses, and the draft leg does not. The leg skips the line with its reason, the full checks job runs it, and the
+    # selector does not exit 1 on it.
+    def assert_linux_leg_skips(self, outputs, stdout, path):
+        """The Linux leg lists no `path`, and the log skips `path` on Linux with a reason that names what it needs (NEEDS_SETUP_KEY)."""
+        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
+        entries = {e["os"]: e["files"] for e in self.include_entries(outputs["matrix"])}
+        self.assertNotIn(path, entries.get("ubuntu-latest", []),
+                         f"the Linux leg lists {path}, though its run line needs setup the leg lacks: {outputs['matrix']}")
+        self.assertTrue(skipped_on(stdout, path, NEEDS_SETUP_KEY),
+                        f"the log does not skip {path} on Linux with a reason that names what it needs: {stdout}")
+
+    def test_a_linux_env_prefix_before_node_is_skipped_on_the_leg_with_its_reason(self):
+        a = "lint/test_x.mjs"
+        text = dedent("""\
+            name: fixture checks
+            on: pull_request
+            jobs:
+              linux:
+                runs-on: ubuntu-latest
+                steps:
+                  - run: NODE_PATH="$PWD/x" node lint/test_x.mjs
+            """)
+        outputs, stdout = self.run_outputs(with_checks({a: "old\n"}, text), {a: "new\n"})
+        self.assert_linux_leg_skips(outputs, stdout, a)
+
+    def test_each_known_setup_suite_is_skipped_on_the_leg_naming_its_setup(self):
+        # Each suite needs setup its checks job gives it and the draft leg does not. The leg skips it, and the skip line names that
+        # setup. hooks/test_mutate_ci.py is not listed: its profiles install nothing, and no case in it runs a typescript suite.
+        for suite, word in LINUX_SETUP_SUITES.items():
+            with self.subTest(suite=suite):
+                text = dedent(f"""\
+                    name: fixture checks
+                    on: pull_request
+                    jobs:
+                      checks:
+                        runs-on: ubuntu-latest
+                        steps:
+                          - run: python3 {suite}
+                    """)
+                outputs, stdout = self.run_outputs(with_checks({suite: "old\n"}, text), {suite: "new\n"})
+                self.assert_linux_leg_skips(outputs, stdout, suite)
+                self.assertTrue(skipped_on(stdout, suite, re.compile(re.escape(word))),
+                                f"the Linux skip of {suite} does not name its setup ({word!r}): {stdout}")
+
+    def test_a_linux_env_prefix_with_no_interpreter_exits_1_naming_its_line(self):  # control: green on the old code, which exits 1 on any env word
+        a = "lint/test_x.mjs"
+        text = dedent("""\
+            name: fixture checks
+            on: pull_request
+            jobs:
+              linux:
+                runs-on: ubuntu-latest
+                steps:
+                  - run: FOO=1 ./run lint/test_x.mjs
+            """)
+        stderr = self.exits_1(with_checks({a: "old\n"}, text), {a: "new\n"})
+        self.assertIn(f"line {self.line_of(text, 'FOO=1')}", stderr,
+                      f"the exit does not name the Linux run line that has no interpreter: {stderr}")
+
     def test_a_cd_prefix_before_node_exits_1_naming_its_line(self):
         a = "lint/test_z.mjs"
         text = dedent("""\
@@ -843,6 +1007,58 @@ class Selector(SelectorBase):
                          "commands_windows does not name the Windows job's interpreter")
         self.assertEqual(self.commands_of(outputs, "commands_macos"), {a: "python3"},
                          "commands_macos does not name the macOS job's interpreter")
+
+    # The draft run's Linux leg runs the narrow pick. A test the ubuntu-latest job runs gets a matrix entry for that OS and a
+    # commands_linux line with the command its run line names. The Windows entry is the control.
+    def test_a_test_the_ubuntu_job_runs_gets_an_ubuntu_matrix_entry_and_a_linux_command(self):
+        a, b = "lint/test_a.py", "lint/test_b.py"  # FIXTURE_CI: the windows job runs a, the linux job runs b
+        outputs, _ = self.run_outputs(with_ci({a: "old\n", b: "old\n"}), {a: "new\n", b: "new\n"})
+        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
+        entries = {e["os"]: e["files"] for e in self.include_entries(outputs["matrix"])}
+        self.assertEqual(entries.get("windows-latest"), [a], f"the windows matrix entry is not the Windows job's test: {outputs['matrix']}")
+        self.assertEqual(entries.get("ubuntu-latest"), [b],
+                         f"the matrix has no ubuntu-latest entry for the test the Linux job runs: {outputs['matrix']}")
+        self.assertEqual(self.commands_of(outputs, "commands_linux"), {b: "python3"},
+                         "commands_linux does not name the Linux job's test with the command its run line names")
+
+    # The Linux leg is sharded: its pick is sorted by path, and suite i (0-based) goes to shard i mod 3, so each shard is one matrix
+    # entry. A sharded entry's job name carries the ubuntu token and its shard, and the entry has its own commands map.
+    def linux_entries(self, outputs):
+        """The ubuntu-latest entries of the matrix. Each entry's files and commands are JSON text."""
+        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
+        include = json.loads(outputs["matrix"])["include"]
+        return [e for e in include if e.get("os") == "ubuntu-latest"]
+
+    def test_the_linux_leg_has_one_named_shard_count_of_three(self):
+        value = getattr(self.selector_module(), "LINUX_SHARDS", None)
+        self.assertEqual(value, 3, f"the selector's LINUX_SHARDS is {value!r}, not the three shards the Linux leg is sharded into")
+
+    def test_a_linux_pick_of_five_splits_into_three_shards_by_sorted_path(self):
+        paths = ["lint/test_a.py", "lint/test_b.py", "lint/test_c.py", "lint/test_d.py", "lint/test_e.py"]
+        shuffled = [paths[i] for i in (3, 0, 4, 1, 2)]  # the checks.yml order is not the path order, so the sort is probed
+        outputs, _ = self.run_outputs(with_checks({p: "old\n" for p in paths}, linux_checks(shuffled)), {p: "new\n" for p in paths})
+        entries = {e.get("name"): e for e in self.linux_entries(outputs)}
+        self.assertEqual(sorted(entries), ["ubuntu-latest, shard 1 of 3", "ubuntu-latest, shard 2 of 3", "ubuntu-latest, shard 3 of 3"],
+                         f"the Linux pick of five is not three named shards: {outputs['matrix']}")
+        placed = sorted(f for entry in entries.values() for f in json.loads(entry["files"]))
+        self.assertEqual(placed, paths, f"the shards hold {placed}, not each suite of the pick on exactly one shard")
+        self.assertEqual(json.loads(entries["ubuntu-latest, shard 1 of 3"]["files"]), [paths[0], paths[3]],
+                         "shard 1 of 3 is not the sorted suites at positions 0 and 3")
+        self.assertEqual(json.loads(entries["ubuntu-latest, shard 2 of 3"]["files"]), [paths[1], paths[4]],
+                         "shard 2 of 3 is not the sorted suites at positions 1 and 4")
+        self.assertEqual(json.loads(entries["ubuntu-latest, shard 3 of 3"]["files"]), [paths[2]],
+                         "shard 3 of 3 is not the sorted suite at position 2")
+        for name, entry in entries.items():
+            files = json.loads(entry["files"])
+            self.assertEqual(json.loads(entry["commands"]), {f: "python3" for f in files},
+                             f"{name} does not carry a commands map for its own files: {entry}")
+
+    def test_a_linux_pick_of_one_gives_exactly_one_linux_entry(self):  # control: green on the old code
+        a = "lint/test_a.py"
+        outputs, _ = self.run_outputs(with_checks({a: "old\n"}, linux_checks([a])), {a: "new\n"})
+        entries = self.linux_entries(outputs)
+        self.assertEqual(len(entries), 1, f"a Linux pick of one gave {len(entries)} Linux entries: {outputs['matrix']}")
+        self.assertEqual(json.loads(entries[0]["files"]), [a], f"the one Linux entry does not hold the picked suite: {outputs['matrix']}")
 
     # F4: a mod source with no sibling test lists the mod's tests by the lint form, mods/<mod>/**/*.test.mjs.
     def test_a_mod_source_with_no_sibling_test_lists_the_mods_tests(self):
@@ -1311,6 +1527,177 @@ class Selector(SelectorBase):
         self.assertIn(importer, found, f"candidates({module!r}) does not include {importer}, which loads it through an `or` default")
 
 
+class GuardGlobSelection(SelectorBase):
+    """A change to a guard module selects the suite that imports a module whose glob names it. lint/rule_audit.py globs
+    hooks/guard*.py (guard_paths), and lint/test_rule_audit.py imports rule_audit. Each case writes a tiny tree and reads the
+    selection through the CLI, as the lane's derivation does. The controls hold a glob of other files, a docstring that names
+    the glob, a change to another hook, and a test that imports a changed module by name."""
+
+    MODULE = "hooks/guard_core.py"
+    GLOBBER = "lint/rule_audit.py"
+    SUITE = "lint/test_rule_audit.py"
+    GLOB_MODULE = ("import glob\nimport os\n\n\ndef guard_paths(root):\n"
+                   '    return sorted(glob.glob(os.path.join(root, "hooks", "guard*.py")))\n')
+    GLOB_SUITE = "import rule_audit\n\n\ndef test_guard_paths():\n    assert rule_audit.guard_paths('.') == []\n"
+
+    def test_a_guard_module_change_lists_the_suite_whose_import_globs_it(self):
+        """The defect: no selector follows a suite's import to a module whose glob reads the changed guard file."""
+        self.assertNotIn("guard_core", self.GLOB_SUITE, "the fixture: the suite names guard_core, so an import reaches it, not the glob")
+        self.assertIn("guard*.py", self.selector_module().load_profile(self.GLOB_MODULE)[2],
+                      "the fixture: the globbing module does not read guard*.py, so this case probes nothing")
+        base = with_ci({self.MODULE: "old\n", self.GLOBBER: self.GLOB_MODULE, self.SUITE: self.GLOB_SUITE}, [self.SUITE])
+        files, stdout = self.listed(base, {self.MODULE: "new\n"})
+        self.assertIn(f"touched {self.MODULE}", stdout, f"the selector did not read the change to {self.MODULE}, so this case probes nothing")
+        self.assertIn(self.SUITE, files,
+                      f"{self.SUITE} imports rule_audit, whose guard_paths globs hooks/guard*.py, and is not listed for a change to {self.MODULE}")
+
+    def test_a_report_guard_change_still_lists_the_suite_that_imports_it(self):
+        """The control for the import route. The suite is a stand-in named like lint/test_clause.py, which imports report_guard."""
+        module, suite = "lint/report_guard.py", "lint/test_clause.py"
+        base = with_ci({module: "old\n", suite: "import report_guard  # noqa: E402\n\n\ndef test_clause():\n    assert report_guard\n"},
+                       [suite])
+        files, stdout = self.listed(base, {module: "new\n"})
+        self.assertIn(f"touched {module}", stdout, f"the selector did not read the change to {module}, so this case probes nothing")
+        self.assertIn(suite, files, f"{suite} imports {module} by name and is not listed for a change to it")
+
+    def test_a_glob_of_other_files_does_not_list_the_suite_for_a_guard_change(self):
+        """The control for the pattern: the imported module globs hooks/zzz*.py, which no hooks/guard*.py name matches."""
+        other, suite = "lint/other_glob.py", "lint/test_other_glob.py"
+        other_text = self.GLOB_MODULE.replace("guard*.py", "zzz*.py")
+        self.assertIn("zzz*.py", self.selector_module().load_profile(other_text)[2],
+                      "the fixture: the other module does not read zzz*.py, so this case probes nothing")
+        suite_text = "import other_glob  # noqa: E402\n\n\ndef test_other():\n    assert other_glob\n"
+        base = with_ci({self.MODULE: "old\n", other: other_text, suite: suite_text}, [suite])
+        files, stdout = self.listed(base, {self.MODULE: "new\n"})
+        self.assertIn(f"touched {self.MODULE}", stdout, f"the selector did not read the change to {self.MODULE}, so this case probes nothing")
+        self.assertNotIn(suite, files, f"{suite} imports a module that globs zzz*.py, and is listed for a change to {self.MODULE}")
+
+    def test_a_guard_glob_named_only_in_a_docstring_does_not_list_the_suite(self):
+        """The control for a text match: the suite names hooks/guard*.py in its docstring and reads no glob."""
+        suite = "lint/test_glob_in_docstring.py"
+        text = '"""Covers hooks/guard*.py, the glob that lint/rule_audit.py reads."""\n\n\ndef test_docstring():\n    assert True\n'
+        self.assertNotIn("guard*.py", self.selector_module().load_profile(text)[2],
+                         "the fixture: the glob is read, not only named in the docstring, so this case probes nothing")
+        base = with_ci({self.MODULE: "old\n", self.GLOBBER: self.GLOB_MODULE, suite: text}, [suite])
+        files, stdout = self.listed(base, {self.MODULE: "new\n"})
+        self.assertIn(f"touched {self.MODULE}", stdout, f"the selector did not read the change to {self.MODULE}, so this case probes nothing")
+        self.assertNotIn(suite, files, f"{suite} names hooks/guard*.py only in a docstring, and is listed for a change to {self.MODULE}")
+
+    def test_a_change_to_another_hook_does_not_list_the_glob_suite(self):
+        """The control for the subject: a change to hooks/ci_wake.py matches no hooks/guard*.py name."""
+        module = "hooks/ci_wake.py"
+        base = with_ci({module: "old\n", self.GLOBBER: self.GLOB_MODULE, self.SUITE: self.GLOB_SUITE}, [self.SUITE])
+        files, stdout = self.listed(base, {module: "new\n"})
+        self.assertIn(f"touched {module}", stdout, f"the selector did not read the change to {module}, so this case probes nothing")
+        self.assertNotIn(self.SUITE, files, f"{self.SUITE} is listed for a change to {module}, which no hooks/guard*.py glob names")
+
+
+class CiWorkflowSelection(SelectorBase):
+    """A change to .github/workflows/checks.yml selects each suite that reads that file from its own reads. A suite reads it by a
+    path expression (os.path.join), by a helper that takes the path as a parameter, by a name it imports from another suite, or
+    by a module attribute. candidates() has no branch for a .yml path, so each read form fails on the selection. Each case
+    writes a tiny tree whose head workflow names the suites' jobs. The control is a suite that never reads the file."""
+
+    WORKFLOW = ".github/workflows/checks.yml"
+    PRELUDE = 'import os\n\nREPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n'
+    HELPER_SUITE = "lint/test_checks_step_scope.py"
+    HELPER_TEXT = PRELUDE + ('WORKFLOW = ".github/workflows/checks.yml"\n\n\ndef read_repo(rel):\n'
+                             '    with open(os.path.join(REPO, rel), encoding="utf-8") as f:\n        return f.read()\n\n\n'
+                             'def test_steps():\n    assert "jobs:" in read_repo(WORKFLOW)\n')
+    OPEN_SUITE = "lint/test_checks_reader.py"
+    OPEN_TEXT = PRELUDE + ('\n\ndef test_steps():\n'
+                           '    with open(os.path.join(REPO, ".github", "workflows", "checks.yml"), encoding="utf-8") as f:\n'
+                           '        assert f.read()\n')
+    DEFINER = "lint/test_defining_paths.py"
+    DEFINER_TEXT = PRELUDE + ('CHECKS = os.path.join(REPO, ".github", "workflows", "checks.yml")\n\n\ndef test_checks_file():\n'
+                              '    with open(CHECKS, encoding="utf-8") as f:\n        assert f.read()\n')
+    IMPORT_SUITE = "lint/test_importing_paths.py"
+    IMPORT_TEXT = ('from test_defining_paths import CHECKS  # noqa: E402\n\n\ndef test_steps():\n'
+                   '    with open(CHECKS, encoding="utf-8") as f:\n        assert f.read()\n')
+    ATTRIBUTE_SUITE = "lint/test_attribute_paths.py"
+    ATTRIBUTE_TEXT = ('import test_defining_paths as paths  # noqa: E402\n\n\ndef test_steps():\n'
+                      '    with open(paths.CHECKS, encoding="utf-8") as f:\n        assert f.read()\n')
+    UNRELATED = "lint/test_unrelated.py"
+    UNRELATED_TEXT = "def test_nothing():\n    assert True\n"
+
+    def selection(self, suites):
+        """The files a change to the workflow selects over a tree holding `suites` (path -> text), whose head workflow's windows
+        job runs each of them. The change is a comment line, so the head differs from the base only by that line."""
+        base = with_ci(dict(suites), list(suites))
+        files, stdout = self.listed(base, {CI_PATH: ci_for(list(suites)) + "# changed\n"})
+        self.assertIn(f"touched {CI_PATH}", stdout, f"the selector did not read the change to {CI_PATH}, so this case probes nothing")
+        return files
+
+    def test_a_checks_yml_change_lists_the_suite_that_reads_it_through_a_helper(self):
+        """The defect: the path reaches open() through a helper's parameter, which no selector follows."""
+        self.assertIn("read_repo(WORKFLOW)", self.HELPER_TEXT, "the fixture: the suite reads the workflow through a helper")
+        files = self.selection({self.HELPER_SUITE: self.HELPER_TEXT})
+        self.assertIn(self.HELPER_SUITE, files, f"{self.HELPER_SUITE} reads {self.WORKFLOW} through read_repo and is not listed for a change to it")
+
+    def test_a_checks_yml_change_lists_the_suite_that_opens_it_by_a_path_join(self):
+        """The common form: os.path.join of the workflow's path, in the suite's own text."""
+        files = self.selection({self.OPEN_SUITE: self.OPEN_TEXT})
+        self.assertIn(self.OPEN_SUITE, files, f"{self.OPEN_SUITE} opens {self.WORKFLOW} by a path join and is not listed for a change to it")
+
+    def test_a_checks_yml_change_lists_the_suite_that_imports_the_path_from_a_test(self):
+        """The defect: the name is bound by an import, not an assignment, so no selector follows it to the file."""
+        self.assertIn("checks.yml", self.selector_module().load_profile(self.DEFINER_TEXT)[2],
+                      "the fixture: the defining suite does not read checks.yml, so this case probes nothing")
+        files = self.selection({self.DEFINER: self.DEFINER_TEXT, self.IMPORT_SUITE: self.IMPORT_TEXT})
+        self.assertIn(self.IMPORT_SUITE, files, f"{self.IMPORT_SUITE} opens CHECKS, imported from {self.DEFINER}, and is not listed")
+
+    def test_a_checks_yml_change_lists_the_suite_that_reads_the_path_through_a_module_attribute(self):
+        """The defect: the path is an attribute of an imported module, which no selector follows."""
+        self.assertIn("checks.yml", self.selector_module().load_profile(self.DEFINER_TEXT)[2],
+                      "the fixture: the defining suite does not read checks.yml, so this case probes nothing")
+        files = self.selection({self.DEFINER: self.DEFINER_TEXT, self.ATTRIBUTE_SUITE: self.ATTRIBUTE_TEXT})
+        self.assertIn(self.ATTRIBUTE_SUITE, files, f"{self.ATTRIBUTE_SUITE} opens paths.CHECKS, a module attribute, and is not listed")
+
+    def test_a_checks_yml_change_does_not_list_a_suite_that_never_reads_it(self):
+        """The control: a suite with no read of the workflow is not listed."""
+        files = self.selection({self.UNRELATED: self.UNRELATED_TEXT})
+        self.assertNotIn(self.UNRELATED, files, f"{self.UNRELATED} never reads {self.WORKFLOW}, and is listed for a change to it")
+
+
+class AddedFileSelection(SelectorBase):
+    """A diff that ADDS a file selects each suite that reads .github/scripts/ci-scope.sh, the scope lists that name every file:
+    a new file changes what those suites see. lint/test_ci_scope.py reads the script by path, and lint/test_guard_inputs.py
+    runs it through test_ci_scope.run, a call into the module it imports. The stand-ins hold those reads. The control: an edit
+    to a file already there adds no file, and lists neither suite. Each case writes a tiny tree and reads the selection through
+    the CLI, as the lane's derivation does."""
+
+    CI_SCOPE = "lint/test_ci_scope.py"
+    GUARD_INPUTS = "lint/test_guard_inputs.py"
+    OLD = "lint/existing.py"
+    NEW = "lint/search_claims.py"
+    CI_SCOPE_TEXT = ("import os\nimport subprocess\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n"
+                     'SCRIPT = os.path.join(HERE, "..", ".github", "scripts", "ci-scope.sh")\n\n\n'
+                     'def run(paths):\n    return subprocess.run(["bash", os.path.abspath(SCRIPT), *paths], capture_output=True, text=True)\n\n\n'
+                     "def test_scope_lists():\n    assert run([]) is not None\n")
+    GUARD_INPUTS_TEXT = ("import test_ci_scope  # noqa: E402\n\n\ndef test_guard_inputs():\n"
+                         "    assert test_ci_scope.run([]) is not None\n")
+
+    def base(self):
+        """The base tree: the two stand-in suites, both named in the windows job, and a file the diff does not touch."""
+        return with_ci({self.CI_SCOPE: self.CI_SCOPE_TEXT, self.GUARD_INPUTS: self.GUARD_INPUTS_TEXT, self.OLD: "V = 1\n"},
+                       [self.CI_SCOPE, self.GUARD_INPUTS])
+
+    def test_a_file_the_diff_adds_lists_the_suites_that_read_the_scope_script(self):
+        """The defect: no selector lists a suite for a file the diff adds, though the scope lists those suites read name every file."""
+        base = self.base()
+        self.assertNotIn(self.NEW, base, "the fixture: the added file is already in the base, so the diff adds nothing")
+        files, _stdout = self.listed(base, {self.NEW: "V = 1\n"})
+        self.assertIn(self.CI_SCOPE, files, f"{self.CI_SCOPE} reads .github/scripts/ci-scope.sh and is not listed "
+                                            f"for the added {self.NEW}")
+        self.assertIn(self.GUARD_INPUTS, files, f"{self.GUARD_INPUTS} runs the scope script through test_ci_scope.run and is not "
+                                                f"listed for the added {self.NEW}")
+
+    def test_an_edit_to_a_file_already_there_lists_neither_suite(self):  # the control: an edit adds no file
+        files, _stdout = self.listed(self.base(), {self.OLD: "V = 2\n"})
+        self.assertNotIn(self.CI_SCOPE, files, f"{self.CI_SCOPE} is listed for an edit to {self.OLD}, which adds no file")
+        self.assertNotIn(self.GUARD_INPUTS, files, f"{self.GUARD_INPUTS} is listed for an edit to {self.OLD}, which adds no file")
+
+
 # Heavy suites: the touched job fails a heavy Python suite that calls a POSIX-only API outside a guard. A heavy suite is
 # skipped on a lane push, so a POSIX-only call in it reaches Windows CI unseen. The fixture templates are copied
 # from archive/posix-tests-skip-windows lint/test_check_posix_tests.py. That archive's repo-wide lint is dropped: the
@@ -1594,6 +1981,209 @@ class PosixOnlyInHeavySuites(SelectorBase):
         src = (HEAD + CLASS + "    def test_stop_group(self):\n" + '        note = "# runs on POSIX only"\n'
                + "        os.killpg(0, signal.SIGTERM)\n")
         self.fails_at(POSIX_PATH, src, "os.killpg(0, signal.SIGTERM)", "os.killpg")
+
+
+# The Linux leg's class units of merge/test_merge.py. A HEAVY suite is never listed whole on Linux: the leg lists one unit,
+# `merge/test_merge.py::<Class>`, for each reached class. A class is reached when the diff changes a line inside it, when it
+# inherits from a reached class (directly or through a chain), or when it names a changed module-level helper or constant.
+# A helper's reach runs to the classes that name it and to their subclasses. The Windows and macOS legs keep the HEAVY skip.
+MERGE = "merge/test_merge.py"
+UNIT = MERGE + "::"
+MERGE_CLASS_BASE = "\n".join([
+    "import unittest",
+    "",
+    "",
+    "FAKE_RECORDS = '''class Fake(object):",
+    "def put_lf(path, text):",
+    "'''",
+    "",
+    "",
+    "def put_lf(path, text):",
+    "    return text",
+    "",
+    "",
+    "class RecordsEnv(unittest.TestCase):",
+    "    def test_env(self):",
+    "        put_lf('a', FAKE_RECORDS)",
+    "",
+    "    def tearDown(self):",
+    "        self.assertTrue(True)",
+    "",
+    "",
+    "class RecordsRebuild(RecordsEnv):",
+    "    def test_rebuild(self):",
+    "        self.assertTrue(True)",
+    "",
+    "",
+    "class RecordsGrand(RecordsRebuild):",
+    "    def test_grand(self):",
+    "        self.assertTrue(True)",
+    "",
+    "",
+    "class Unrelated(unittest.TestCase):",
+    '    """Names put_lf in this docstring only, which is no use of it."""',
+    "",
+    "    def test_unrelated(self):",
+    "        self.assertTrue(True)",
+    "",
+    "",
+    "class Quoted(unittest.TestCase):",
+    "    def test_quoted(self):",
+    "        text = '#'; put_lf('c', text)  # don't stop the scan here",
+    "",
+])
+# The fixture runs the file on all three OS jobs, so a leg that lists it shows here.
+MERGE_CHECKS = ("name: fixture checks\non: pull_request\njobs:\n"
+                "  windows:\n    runs-on: windows-latest\n    steps:\n      - run: python3 merge/test_merge.py\n"
+                "  linux:\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 merge/test_merge.py\n"
+                "  macos:\n    runs-on: macos-latest\n    steps:\n      - run: python3 merge/test_merge.py\n")
+REPO_ROOT = os.path.abspath(os.path.join(HERE, ".."))
+# A real-history diff of merge/test_merge.py between two commits that are both ancestors of main.
+PR_4285_BASE = "e2be7471d1"
+PR_4285_HEAD = "b800dc15d"
+
+
+def edit_line(text, marker, suffix=" # edited"):
+    """`text` with the one line that holds `marker` changed: `suffix` is added at its end."""
+    lines = text.split("\n")
+    hits = [i for i, line in enumerate(lines) if marker in line]
+    if len(hits) != 1:
+        raise ValueError(f"marker {marker!r} is on {len(hits)} lines of the fixture, not one")
+    lines[hits[0]] += suffix
+    return "\n".join(lines)
+
+
+def delete_blank_after(text, marker):
+    """`text` with the one blank line that follows the line holding `marker` removed: a hunk that only deletes lines."""
+    lines = text.split("\n")
+    hits = [i for i, line in enumerate(lines) if marker in line]
+    if len(hits) != 1 or lines[hits[0] + 1] != "":
+        raise ValueError(f"marker {marker!r} is not on one line followed by a blank line")
+    del lines[hits[0] + 1]
+    return "\n".join(lines)
+
+
+def delete_def_and_body(text, def_line, count=2):
+    """`text` with the one line `def_line` and the `count` - 1 lines after it removed: a method at the end of a class, its blank
+    lines kept (the default), or a whole class when `count` is the class's line count."""
+    lines = text.split("\n")
+    hits = [i for i, line in enumerate(lines) if line == def_line]
+    if len(hits) != 1:
+        raise ValueError(f"line {def_line!r} is on {len(hits)} lines of the fixture, not one")
+    del lines[hits[0]:hits[0] + count]
+    return "\n".join(lines)
+
+
+class MergeClassUnits(SelectorBase):
+    """The Linux leg's class units for a change to merge/test_merge.py. Each case edits one line of MERGE_CLASS_BASE."""
+
+    def linux_units(self, outputs):
+        """The files the ubuntu-latest matrix entries list, across the shards, sorted."""
+        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
+        return sorted(f for e in self.include_entries(outputs["matrix"]) if e["os"] == "ubuntu-latest" for f in e["files"])
+
+    def run_edit(self, marker):
+        """Run the selector on MERGE_CLASS_BASE with the line that holds `marker` edited. -> (outputs, stdout)."""
+        base = with_checks({MERGE: MERGE_CLASS_BASE}, MERGE_CHECKS)
+        return self.run_outputs(base, {MERGE: edit_line(MERGE_CLASS_BASE, marker)})
+
+    def assert_linux_units(self, marker, classes):
+        """A change at `marker` lists exactly the units of `classes` on Linux, and no other unit or whole file."""
+        outputs, _ = self.run_edit(marker)
+        want = sorted(UNIT + name for name in classes)
+        self.assertEqual(self.linux_units(outputs), want,
+                         f"a change at {marker!r} lists the wrong Linux units: {outputs.get('matrix')}")
+
+    def test_a_change_inside_a_class_lists_that_class_and_its_subclass_on_linux(self):
+        self.assert_linux_units("def test_rebuild", ["RecordsRebuild", "RecordsGrand"])
+
+    def test_a_change_inside_a_leaf_class_lists_only_that_class_on_linux(self):
+        self.assert_linux_units("def test_unrelated", ["Unrelated"])
+
+    def test_a_change_to_a_base_class_lists_the_base_its_subclass_and_the_grandchild_on_linux(self):
+        self.assert_linux_units("def test_env", ["RecordsEnv", "RecordsRebuild", "RecordsGrand"])
+
+    def test_a_change_to_a_helper_lists_each_class_that_names_it_and_their_subclasses_on_linux(self):
+        # Unrelated names put_lf only in a docstring, and Fake is text inside FAKE_RECORDS: neither is listed.
+        # Quoted names put_lf after a '#' inside a string, and its comment holds a lone quote: it is listed.
+        self.assert_linux_units("return text", ["RecordsEnv", "RecordsRebuild", "RecordsGrand", "Quoted"])
+
+    def test_a_change_to_a_constant_lists_the_classes_that_name_it_and_no_class_in_its_text(self):
+        # The class line inside FAKE_RECORDS is text, not a class: no unit merge/test_merge.py::Fake.
+        self.assert_linux_units("FAKE_RECORDS = '''", ["RecordsEnv", "RecordsRebuild", "RecordsGrand"])
+
+    def test_a_change_outside_any_class_and_helper_lists_no_class_unit(self):  # control: green on the old code
+        self.assert_linux_units("import unittest", [])
+
+    def test_an_empty_diff_lists_no_class_unit(self):  # control: green on the old code
+        outputs, _ = self.run_outputs(with_checks({MERGE: MERGE_CLASS_BASE}, MERGE_CHECKS))
+        self.assertEqual(self.linux_units(outputs), [], f"an empty diff lists Linux units: {outputs.get('matrix')}")
+
+    def test_the_log_names_each_linux_unit_it_runs(self):
+        _, stdout = self.run_edit("def test_rebuild")
+        for name in ("RecordsRebuild", "RecordsGrand"):
+            self.assertIn(f"run {UNIT}{name} on linux", stdout, f"the log does not name the Linux unit {UNIT}{name}: {stdout}")
+
+    def test_the_whole_file_is_never_a_linux_unit_and_windows_and_macos_keep_the_heavy_skip(self):  # control: green on the old code
+        outputs, stdout = self.run_edit("def test_rebuild")
+        self.assertNotIn(MERGE, self.linux_units(outputs), "the whole merge/test_merge.py is listed as one Linux unit")
+        windows, macos = self.os_lists(outputs)
+        self.assertEqual(windows, [], f"the Windows leg lists merge/test_merge.py, which is HEAVY: {outputs}")
+        self.assertEqual(macos, [], f"the macOS leg lists merge/test_merge.py, which is HEAVY: {outputs}")
+        self.assertTrue(named(stdout, MERGE, HEAVY_KEY), "the log does not name merge/test_merge.py with its HEAVY reason")
+
+    def test_a_hunk_that_only_deletes_lines_inside_a_class_lists_that_class_on_linux(self):
+        # The hunk adds no line, so only the deleted line's place in the new file says which class it sat in.
+        base = with_checks({MERGE: MERGE_CLASS_BASE}, MERGE_CHECKS)
+        outputs, _ = self.run_outputs(base, {MERGE: delete_blank_after(MERGE_CLASS_BASE, 'no use of it."""')})
+        self.assertEqual(self.linux_units(outputs), [UNIT + "Unrelated"],
+                         f"a hunk that only deletes lines inside Unrelated lists no unit for it: {outputs.get('matrix')}")
+
+    def test_a_hunk_that_deletes_a_base_class_last_method_lists_the_base_and_its_subclasses_on_linux(self):
+        # Git puts the hunk at the blank line before the deleted method. With the method gone, that blank lies after
+        # RecordsEnv's last statement, outside its span, so the class and its subclasses are listed only if the blank counts.
+        base = with_checks({MERGE: MERGE_CLASS_BASE}, MERGE_CHECKS)
+        outputs, _ = self.run_outputs(base, {MERGE: delete_def_and_body(MERGE_CLASS_BASE, "    def tearDown(self):")})
+        units = self.linux_units(outputs)
+        want = sorted(UNIT + name for name in ("RecordsEnv", "RecordsRebuild", "RecordsGrand"))
+        self.assertEqual(units, want,
+                         f"deleting RecordsEnv's last method lists {units}, not the base and its subclasses {want}: {outputs.get('matrix')}")
+
+    def test_a_class_that_loses_its_only_test_method_has_no_unit_on_linux(self):
+        # RecordsEnv keeps tearDown and loses test_env, its only test: a unit for it would run no test and exit 5.
+        # Its subclasses still hold tests, so they stay listed.
+        base = with_checks({MERGE: MERGE_CLASS_BASE}, MERGE_CHECKS)
+        outputs, _ = self.run_outputs(base, {MERGE: delete_def_and_body(MERGE_CLASS_BASE, "    def test_env(self):")})
+        units = self.linux_units(outputs)
+        self.assertNotIn(UNIT + "RecordsEnv", units,
+                         f"RecordsEnv has no test left, yet its unit is listed on Linux (a unit with zero tests exits 5): {units}")
+        want = sorted(UNIT + name for name in ("RecordsRebuild", "RecordsGrand"))
+        self.assertEqual(units, want, f"the subclasses that still hold tests are not the listed Linux units: {units}")
+
+    def test_a_class_deleted_whole_has_no_unit_on_linux(self):
+        # Unrelated is deleted and no class of that name remains, so no unit may name it: its unit would run no class.
+        # The seven lines are its class line, docstring, blank, test, body and the two blanks after it.
+        base = with_checks({MERGE: MERGE_CLASS_BASE}, MERGE_CHECKS)
+        outputs, _ = self.run_outputs(base, {MERGE: delete_def_and_body(MERGE_CLASS_BASE, "class Unrelated(unittest.TestCase):", count=7)})
+        units = self.linux_units(outputs)
+        self.assertNotIn(UNIT + "Unrelated", units,
+                         f"the deleted class Unrelated still has a Linux unit, though no class of that name remains: {units}")
+
+    def git_blob(self, sha):
+        """merge/test_merge.py as it is at `sha`, read from this checkout. A missing commit skips the case by name."""
+        r = subprocess.run(["git", "-C", REPO_ROOT, "show", f"{sha}:{MERGE}"], capture_output=True)
+        if r.returncode:
+            self.skipTest(f"{sha} is not in this checkout, so {MERGE} at that commit cannot be read: "
+                          f"{r.stderr.decode('utf-8', 'replace').strip()}")
+        return r.stdout.decode("utf-8", "replace")
+
+    def test_pr_4285_on_its_real_history_lists_recordsrebuild_on_linux(self):
+        base = with_checks({MERGE: self.git_blob(PR_4285_BASE)}, MERGE_CHECKS)
+        outputs, _ = self.run_outputs(base, {MERGE: self.git_blob(PR_4285_HEAD)})
+        units = self.linux_units(outputs)
+        self.assertIn(UNIT + "RecordsRebuild", units,
+                      f"PR 4285's test_merge.py diff lists no RecordsRebuild unit on Linux: {units}")
+        self.assertNotIn(MERGE, units, "PR 4285's test_merge.py diff lists the whole file as one Linux unit")
 
 
 if __name__ == "__main__":

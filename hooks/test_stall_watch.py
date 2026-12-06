@@ -56,8 +56,10 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 from case_runner_test import Skip, run_cases
@@ -71,8 +73,9 @@ MODULE = os.environ.get("STALL_WATCH_MODULE") or os.path.join(HERE, "stall_watch
 PY = sys.executable
 VERDICT = os.path.join(os.path.dirname(HERE), "bin", "verdict")
 SCRATCH = _test_temp.run_folder()
-PIDS = set()
-MARKS = []  # tokens in job shells' argv that no other process carries, so reap() finds a stray job
+LOCK = threading.Lock()  # guards the job registries below: the workers of per_shell write them at once
+LOCAL = threading.local()  # one thread's job pids and marks, so reap() in one worker never ends another's job
+EVERY = {"pids": set(), "marks": []}  # every job this run started, from any thread: the exit cleanup ends them all
 CASES = []
 
 PID_RE = re.compile(r"\bpid\b\W{0,3}(\d+)")
@@ -180,20 +183,45 @@ def kill_all(pids):
             pass
 
 
-def reap():
+def own_jobs():
+    """This thread's job pids and marks. A mark is a token in a job shell's argv that no other process
+    carries, so reap() finds a stray job by it."""
+    if not hasattr(LOCAL, "pids"):
+        LOCAL.pids, LOCAL.marks = set(), []
+    return LOCAL.pids, LOCAL.marks
+
+
+def keep_pid(pid):
+    """Name a job pid for reap(): in this thread's set, and in the exit cleanup's."""
+    pids, _marks = own_jobs()
+    with LOCK:
+        pids.add(pid)
+        EVERY["pids"].add(pid)
+
+
+def reap(everything=False):
     """Kill the background jobs that reports named, with their descendants. Also kill each loop
     that carries a mark: a watcher that crashed names no pid, and its loop would spin on. Then
-    forget them."""
-    for root in list(PIDS):
+    forget the pids. Only this thread's jobs are reaped, so a worker never ends another's job;
+    everything=True (the exit cleanup) reaps every thread's."""
+    pids, marks = own_jobs()
+    with LOCK:
+        if everything:
+            pids, marks = set(EVERY["pids"]), list(EVERY["marks"])
+        else:
+            pids, marks = set(pids), list(marks)
+    for root in pids:
         kill_all(pid for pid, _args in tree(root))
     for pid, _ppid, args in process_table():
-        if any(mark in args for mark in MARKS):
+        if any(mark in args for mark in marks):
             kill_all(p for p, _a in tree(pid))
-    PIDS.clear()
+    with LOCK:
+        EVERY["pids"].difference_update(pids)
+        own_jobs()[0].difference_update(pids)
 
 
 def _cleanup():
-    reap()
+    reap(everything=True)
     shutil.rmtree(SCRATCH, ignore_errors=True)
 
 
@@ -202,7 +230,7 @@ atexit.register(_cleanup)
 
 def remember(text):
     for m in PID_RE.finditer(text):
-        PIDS.add(int(m.group(1)))
+        keep_pid(int(m.group(1)))
 
 
 def module_or_fail():
@@ -409,12 +437,12 @@ def zsh_glob_fails_as_zsh_does():
 @posix_case
 def quiet_sleep_stalls_and_exits_3():
     """3a. quiet sleep 30: STALL with a pid within about 4 s, exit 3, sleep still alive"""
-    problems = []
-    for shell in shells():
+    def shell_problems(shell):
         rc, text, secs, _cmd = run_rewritten("sleep 30", shell=shell)
-        problems += [f"{shell}: {p}" for p in stall_problems(rc, text, secs, sleep_args="sleep 30")]
+        found = [f"{shell}: {p}" for p in stall_problems(rc, text, secs, sleep_args="sleep 30")]
         reap()
-    return problems
+        return found
+    return [p for found in per_shell(shell_problems) for p in found]
 
 
 @posix_case
@@ -645,12 +673,35 @@ def stall_report_lists_lock_path():
     return problems
 
 
+def interpreter_form(word):
+    """A program word as one form: quotes off, forward slashes, lower case, and an MSYS drive (/c/) read as C:/."""
+    word = word.strip("'\"").replace("\\", "/").lower()
+    m = re.match(r"^/([a-z])/", word)
+    return m.group(1) + ":/" + word[3:] if m else word
+
+
 @case
-def non_posix_hook_prints_nothing():
-    """5. on a non-posix os.name the hook prints nothing; posix control prints the rewrite"""
+def non_posix_hook_rewrites_only_a_background_call():
+    """5. on a non-posix os.name a foreground call prints nothing; a background call gets the keeper prefix with the original unquoted, run by the hook's own interpreter; posix control prints the rewrite"""
+    rc, out, err = hook("echo hi", os_name="nt", background=False)
+    problems = expect(rc == 0, f"hook exit {rc} on nt for a foreground call, want 0: {err.strip()[:200]}")
+    problems += expect(out.strip() == "", f"hook printed on nt for a foreground call: {out.strip()[:120]!r}")
     rc, out, err = hook("echo hi", os_name="nt")
-    problems = expect(rc == 0, f"hook exit {rc} on nt, want 0: {err.strip()[:200]}")
-    problems += expect(out.strip() == "", f"hook printed on nt: {out.strip()[:120]!r}")
+    problems += expect(rc == 0, f"hook exit {rc} on nt for a background call, want 0: {err.strip()[:200]}")
+    try:
+        command = json.loads(out)["hookSpecificOutput"]["updatedInput"]["command"]
+    except (ValueError, KeyError, TypeError):
+        command = ""
+    if command:
+        problems += expect("echo hi" in command and "'echo hi'" not in command,
+                           "the nt rewrite does not carry the original unquoted: %r" % command[:200])
+        m = re.search(r"\bcoproc\s+(\S+)", command)
+        problems += expect(m is not None, "scope: the nt keeper prefix names no coproc program: %r" % command[:200])
+        if m is not None:
+            problems += expect(interpreter_form(m.group(1)) == interpreter_form(PY),
+                               "the keeper prefix runs %r, not the hook's own interpreter %r" % (m.group(1), PY))
+    else:
+        problems += ["hook printed no updatedInput.command on nt for a background call"]
     rc, out, err = hook("echo hi", os_name="posix")
     problems += expect(rc == 0 and "updatedInput" in out, "control: posix hook did not rewrite")
     return problems
@@ -752,9 +803,23 @@ def crash_line(text):
 
 
 def new_mark():
-    """A token for a job's command line. The job's shell copies in ps carry it, and no other process does."""
-    MARKS.append("7772%d%d" % (os.getpid(), len(MARKS)))
-    return MARKS[-1]
+    """A token for a job's command line. The job's shell copies in ps carry it, and no other process does.
+    Every mark is the same width, so no mark is a substring of another (mark 1 is in mark 10 otherwise)."""
+    _pids, marks = own_jobs()
+    with LOCK:
+        mark = "7772%d%06d" % (os.getpid(), len(EVERY["marks"]))
+        EVERY["marks"].append(mark)
+    marks.append(mark)
+    return mark
+
+
+def per_shell(fn):
+    """Run fn(shell) for each installed shell at once, one worker per shell (at most three), and return the
+    results in shell order. A worker's exception or Skip is raised here, so a failed worker never reads as a pass."""
+    found = shells()
+    with ThreadPoolExecutor(max_workers=len(found)) as pool:
+        futures = [pool.submit(fn, shell) for shell in found]
+        return [f.result() for f in futures]
 
 
 def ppids():
@@ -858,57 +923,61 @@ def job_problems(shell, template, pidfiles=()):
 
 
 def shape_problems(shapes):
-    """Run each (label, template) shape through job_problems, in each shell that parses it."""
-    problems, ran = [], 0
-    for shell in shells():
+    """Run each (label, template) shape through job_problems, in each shell that parses it. The shells run at once."""
+    def shell_part(shell):
+        ran, found = 0, []
         for label, template in shapes:
             if not parses(shell, template):
                 continue
             ran += 1
-            problems += [f"{shell} {label}: {p}" for p in job_problems(shell, template)]
+            found += [f"{shell} {label}: {p}" for p in job_problems(shell, template)]
             reap()
-    if not ran:
+        return ran, found
+    parts = per_shell(shell_part)
+    if not sum(ran for ran, _found in parts):
         raise Skip("no installed shell parses these shapes")
-    return problems
+    return [p for _ran, found in parts for p in found]
 
 
 @posix_case
 def pipeline_line_lists_the_shell_then_every_member():
     """13. a stalled pipeline: the line lists the job's shell, then every member, parent first; stopping them ends the job"""
-    problems = []
-    for shell in shells():
+    def shell_problems(shell):
         d = new_dir()
         first, first_file = pidfile_job(d, "first")
         second, second_file = pidfile_job(d, "second")
-        problems += [f"{shell}: {p}" for p in job_problems(
+        found = [f"{shell}: {p}" for p in job_problems(
             shell, first + " | " + second, [first_file, second_file])]
         reap()
-    return problems
+        return found
+    return [p for found in per_shell(shell_problems) for p in found]
 
 
 @posix_case
 def sequence_subshell_exec_line_lists_the_running_command():
     """14. a sequence, a subshell and an exec each stall on one command: the line lists its pid, parent first"""
     shapes = (("sequence", "true; %s; true"), ("subshell", "( %s )"), ("exec", "exec %s"))
-    problems = []
-    for shell in shells():
+
+    def shell_problems(shell):
+        found = []
         for label, template in shapes:
             d = new_dir()
             word, pidfile = pidfile_job(d, "job")
             rc, text, _secs, _cmd = run_rewritten(template % word, shell=shell)
-            problems += [f"{shell} {label}: {p}" for p in expect(rc == 3, f"exit {rc}, want 3")]
+            found += [f"{shell} {label}: {p}" for p in expect(rc == 3, f"exit {rc}, want 3")]
             listed, job = stall_pids(text), read_pid(pidfile)
             if not listed or job is None:
-                problems.append(f"{shell} {label}: report pid or job pid file missing")
+                found.append(f"{shell} {label}: report pid or job pid file missing")
             else:
-                problems += [f"{shell} {label}: {p}" for p in expect(
+                found += [f"{shell} {label}: {p}" for p in expect(
                     job in listed, f"the line lists pids {listed}, but the running command is pid {job}")]
-                problems += [f"{shell} {label}: {p}" for p in order_problems(listed, ppids())]
+                found += [f"{shell} {label}: {p}" for p in order_problems(listed, ppids())]
                 if label == "exec":  # the shell is the command: nothing else to list
-                    problems += [f"{shell} {label}: {p}" for p in expect(
+                    found += [f"{shell} {label}: {p}" for p in expect(
                         listed == [job], f"the line lists pids {listed}, want only the exec'd command, pid {job}")]
             reap()
-    return problems
+        return found
+    return [p for found in per_shell(shell_problems) for p in found]
 
 
 @posix_case
@@ -927,15 +996,17 @@ def polling_loop_line_lists_the_loop_shell_then_its_sleep():
 def nested_pipeline_line_lists_every_member_and_inner_shell():
     """17. (a|b)|c and { a|b; }|c: the line lists the job's shell, every inner shell copy, and a, b and c, parent first"""
     shapes = (("subshell", "(%s | %s) | %s"), ("group", "{ %s | %s; } | %s"))
-    problems = []
-    for shell in shells():
+
+    def shell_problems(shell):
+        found = []
         for label, template in shapes:
             d = new_dir()
             words = [pidfile_job(d, tag) for tag in ("a", "b", "c")]
-            problems += [f"{shell} {label}: {p}" for p in job_problems(
+            found += [f"{shell} {label}: {p}" for p in job_problems(
                 shell, template % tuple(w for w, _f in words), [f for _w, f in words])]
             reap()
-    return problems
+        return found
+    return [p for found in per_shell(shell_problems) for p in found]
 
 
 @posix_case
@@ -985,7 +1056,7 @@ def reap_ends_a_job_that_no_report_names():
     job = [pid for pid, _args in tree(int(m.group(1)))] if m else []
     try:
         problems += expect(m is not None, "report names no pid=")
-        PIDS.clear()  # as when a report names the wrong pid: only the mark is left to find the job
+        own_jobs()[0].clear()  # as when a report names the wrong pid: only the mark is left to find the job
         reap()
         wait_until(lambda: not alive(job), 2.5)
         problems += expect(not alive(job), f"reap() left the job running: pids {alive(job)}")
@@ -1085,19 +1156,43 @@ def load_module():
     return mod
 
 
-def simulated_watch(phase, ps_secs, tick_extra, quiet=2.0, period=1.7, writes=6):
+SIM_PATCHED = ("time", "os", "job_state", "log_marks", "report")  # the names simulated_watch patches, then puts back
+SIM_HOLD = []  # the one module simulated_watch reuses, see sim_module
+
+
+def sim_module():
+    """The module under test for the simulated runs, loaded once: a load costs about 6 ms, and case 23b2 makes
+    6,432 calls. Each call patches SIM_PATCHED and puts the originals back, so its answer depends on its
+    arguments only. Case 23b2 proves that against fresh loads."""
+    if not SIM_HOLD:
+        SIM_HOLD.append(load_module())
+    return SIM_HOLD[0]
+
+
+def simulated_watch(phase, ps_secs, tick_extra, quiet=2.0, period=1.7, writes=6, ends=True, reports=None, sw=None):
     """Run stall_watch.watch on a fake clock. The job writes a named log every `period` seconds from
-    `phase`, then ends 1 s after its last write. Each ps takes `ps_secs`, each sleep overshoots by
-    `tick_extra`, as on a loaded runner. Return watch's exit code."""
+    `phase`, then ends 1 s after its last write, or never when ends is False. Each ps takes `ps_secs`, each
+    sleep overshoots by `tick_extra`, as on a loaded runner. Return watch's exit code. reports, a list, gets
+    the fake time of each STALL report. sw is the module to run (default: sim_module())."""
     import builtins
-    sw = load_module()
+    sw = sw or sim_module()
     clock = [0.0]
-    stamps = [phase + period * i for i in range(writes)]
-    end = stamps[-1] + 1.0
+    write_times = [phase + period * i for i in range(writes)]
+    end = write_times[-1] + 1.0 if ends else float("inf")
+    cap = write_times[-1] + 121.0  # a watch that neither ends nor stalls fails here, not at a run's timeout
+
+    def tick(secs):
+        clock[0] += secs
+        if clock[0] > cap:
+            raise Fail("the fake clock passed %.0f s with no end and no STALL" % cap)
 
     def job_state(_pid):
-        clock[0] += ps_secs
+        tick(ps_secs)
         return "Z" if clock[0] >= end else "S"
+
+    def report(*_a):
+        if reports is not None:
+            reports.append(clock[0])
 
     class Empty:
         def __enter__(self):
@@ -1109,38 +1204,83 @@ def simulated_watch(phase, ps_secs, tick_extra, quiet=2.0, period=1.7, writes=6)
         def read(self):
             return b""
 
+    saved = {name: getattr(sw, name) for name in SIM_PATCHED}
     sw.time = type("Clock", (), {
         "monotonic": staticmethod(lambda: clock[0]),
-        "sleep": staticmethod(lambda secs: clock.__setitem__(0, clock[0] + secs + tick_extra))})
+        "sleep": staticmethod(lambda secs: tick(secs + tick_extra))})
     sw.os = type("Os", (), {"path": type("Path", (), {"exists": staticmethod(lambda _p: True)})})
     sw.job_state = job_state
-    sw.log_marks = lambda paths, base=None: {p: (sum(1 for w in stamps if w <= clock[0]), 0) for p in paths}
-    sw.report = lambda *_a: None
+    sw.log_marks = lambda paths, base=None: {p: (sum(1 for w in write_times if w <= clock[0]), 0) for p in paths}
+    sw.report = report
     real_open = builtins.open
     builtins.open = lambda *_a, **_k: Empty()
     try:
         return sw.watch(1, "log", quiet, ["named.log"])
     finally:
         builtins.open = real_open
+        for name, value in saved.items():
+            setattr(sw, name, value)
 
 
 @posix_case
 def named_log_written_slower_than_the_check_is_no_stall():
     """23b2. a named log written every 1.7 s under a 2 s quiet, with a slow ps and a late sleep, is no
     stall at any phase: the quiet test acts on a fresh sample, not the one from up to a second ago"""
+    # Control, before and after the grid: a stall that is due stalls and a quiet one does not, on the
+    # shared module and on a fresh load alike. Without it, the grid's zero count proves nothing.
+    fresh = control_answers(load_module())
+    problems = expect(fresh == SIM_CONTROL_WANT, f"control: a fresh module answers {fresh}, want {SIM_CONTROL_WANT}")
+    shared = sim_module()
+    before = control_answers(shared)
+    problems += expect(before == fresh, f"control: the shared module answers {before} before the grid, a fresh one {fresh}")
+    if problems:
+        return problems
     grid = [(ph, ps) for ps in range(0, 400, 3) for ph in range(0, 190, 4)]
     stalls = [(ph, ps) for ph, ps in grid if simulated_watch(ph / 100, ps / 1000, 0.005) == 3]
-    return expect(not stalls, f"{len(stalls)} of {len(grid)} runs reported a STALL, first (phase, ps ms): {stalls[:3]}")
+    problems += expect(not stalls, f"{len(stalls)} of {len(grid)} runs reported a STALL, first (phase, ps ms): {stalls[:3]}")
+    after = control_answers(shared)
+    return problems + expect(after == fresh, f"control: the shared module answers {after} after the grid, a fresh one {fresh}")
+
+
+# The control of case 23b2: a stall due (writes 3 s apart under a 2 s quiet), a quiet run, and a stall due again.
+SIM_CONTROL = (
+    dict(phase=0.0, ps_secs=0.0, tick_extra=0.005, period=3.0),
+    dict(phase=0.0, ps_secs=0.0, tick_extra=0.005),
+    dict(phase=0.0, ps_secs=0.0, tick_extra=0.005, period=3.0),
+)
+SIM_CONTROL_WANT = [3, 0, 3]
+
+
+def control_answers(sw):
+    return [simulated_watch(sw=sw, **cfg) for cfg in SIM_CONTROL]
+
+
+def stall_prompt_problems():
+    """Case 23c on the fake clock: the job's log stopped at its last write (phase 0, period 1.7, six writes), and
+    the job never ends, so the watch must stall. The report lands after quiet (2 s) from the first sample that sees
+    the last write, which is at most one check later, so it falls in [last + 2, last + 4] s."""
+    last = 1.7 * 5
+    reports = []
+    rc = simulated_watch(0.0, 0.0, 0.005, period=1.7, writes=6, ends=False, reports=reports)
+    problems = expect(rc == 3 and len(reports) == 1,
+                       f"fake clock: exit {rc} with {len(reports)} reports, want exit 3 with one report")
+    if problems:
+        return problems
+    lo, hi = last + 2.0, last + 4.0
+    return expect(lo <= reports[0] <= hi,
+                  f"fake clock: the STALL report came at {reports[0]:.2f} s, want {lo:.2f} to {hi:.2f} s "
+                  f"(quiet 2 s after the last write at {last:.2f} s, one check of slack)")
 
 
 @posix_case
 def named_log_that_stops_growing_stalls():
-    """23c. the same job whose log stops growing: STALL within about 4 s, exit 3, the job alive"""
+    """23c. the same job whose log stops growing: STALL within about 4 s, exit 3, the job alive. The fake clock
+    (stall_prompt_problems) gives the window the report must fall in, to the second"""
     log = shlex.quote(os.path.join(new_dir(), "merge.log"))
     rc, text, secs, _cmd = run_rewritten("echo once >> %s; sleep 30 >> %s 2>&1" % (log, log))
     problems = stall_problems(rc, text, secs, sleep_args="sleep 30")
     reap()
-    return problems
+    return problems + stall_prompt_problems()
 
 
 @posix_case
@@ -1598,28 +1738,26 @@ def stall_then_end_problems(shell):
 def stalled_job_leaves_no_files_when_it_ends():
     """A1. a job that stalls, then ends: the STALL report reaches stdout with the pre-stall line in its
     tail, and once the job ends neither LOG nor BEAT is left"""
-    problems = []
-    for shell in shells():
-        problems += ["%s: %s" % (shell, p) for p in stall_then_end_problems(shell)]
-    return problems
+    def shell_problems(shell):
+        return ["%s: %s" % (shell, p) for p in stall_then_end_problems(shell)]
+    return [p for found in per_shell(shell_problems) for p in found]
 
 
 @posix_case
 def exit_code_job_leaves_no_files():
     """A2. a job that exits 7 with no stall: the wrapper returns 7, and neither LOG nor BEAT is left"""
-    problems = []
-    for shell in shells():
+    def shell_problems(shell):
         rc, text, _secs, cmd = run_rewritten('echo out; echo x >> "$STALL_WATCH_BEAT"; exit 7', shell=shell)
         reap()
         log, beat = job_files(cmd)
         if log is None or beat is None:
-            return problems + ["the rewrite names no --log or no --beat"]
+            return ["%s: the rewrite names no --log or no --beat" % shell]
         found = expect(rc == 7, f"exit {rc}, want 7")
         found += expect("out" in text.splitlines(), f"the job's line is not relayed: {text!r}")
         found += expect(not os.path.exists(log), f"LOG {log} is left after the wrapper returned")
         found += expect(not os.path.exists(beat), f"BEAT {beat} is left after the wrapper returned")
-        problems += ["%s: %s" % (shell, p) for p in found]
-    return problems
+        return ["%s: %s" % (shell, p) for p in found]
+    return [p for found in per_shell(shell_problems) for p in found]
 
 
 @posix_case
@@ -1632,17 +1770,22 @@ def fast_job_output_is_relayed_on_every_run():
          "".join("l%d\n" % i for i in range(200))),
         ("true", ""),
     )
-    problems = []
-    for shell in shells():
+    want_runs = len(fast) * 20
+
+    def shell_problems(shell):
+        runs = 0
         for orig, want in fast:
             for n in range(20):
                 rc, text, _secs, _cmd = run_rewritten(orig, shell=shell)
                 reap()
+                runs += 1
                 found = expect(rc == 0, f"exit {rc}, want 0")
                 found += expect(text == want, f"output {text[:80]!r}, want {want[:80]!r}")
                 if found:  # the first bad run says enough; a long list hides it
-                    return problems + ["%s, %r, run %d: %s" % (shell, orig[:20], n + 1, p) for p in found]
-    return problems
+                    return ["%s, %r, run %d: %s" % (shell, orig[:20], n + 1, p) for p in found]
+        # Scope: every run of the table happened, so a worker that stopped early cannot pass.
+        return expect(runs == want_runs, f"{shell}: {runs} runs, want {want_runs}")
+    return [p for found in per_shell(shell_problems) for p in found]
 
 
 # Parity table. A row is one case body from above, and keeps its label. A failing row
@@ -1670,6 +1813,11 @@ def table_parity_and_exit_codes():
 # What one background call costs (decision stall-watch). The hook runs in process, so cost_probe.children() counts
 # each child it starts. The watch's ps reads run on a fake clock.
 
+# On non-posix the hook gives each background call the shell-job keeper, never the posix wrapper that these
+# cases read (decision windows-shell-job-keeper). The reason is one home, so each skip names the same record.
+POSIX_WRAPPER_SKIP = "posix only: on Windows the hook gives the shell-job keeper, never the wrapper (decision windows-shell-job-keeper)"
+
+
 class CostTests(unittest.TestCase):
     """What one background call costs (rule outcomes-mechanize-rules)."""
 
@@ -1685,12 +1833,18 @@ class CostTests(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.folder, ignore_errors=True)
 
-    def hook_in_process(self, command):
-        """The hook on one background call, in process, with its temp folder of its own.
+    def hook_in_process(self, command, agent_id=None, cwd=None, folder=None):
+        """The hook on one background call, in process, with its temp folder of its own (folder, when given, is that
+        folder). agent_id and cwd, when not None, go in the payload as the harness sends them.
         -> (rc, stdout text, child log, files the hook left in its folder)."""
-        folder = tempfile.mkdtemp(dir=self.folder)
-        payload = json.dumps({"session_id": "cost-stall", "hook_event_name": "PreToolUse", "tool_name": "Bash",
-                              "tool_input": {"command": command, "description": "cost", "run_in_background": True}})
+        folder = folder or tempfile.mkdtemp(dir=self.folder)
+        call = {"session_id": "cost-stall", "hook_event_name": "PreToolUse", "tool_name": "Bash",
+                "tool_input": {"command": command, "description": "cost", "run_in_background": True}}
+        if agent_id is not None:
+            call["agent_id"] = agent_id
+        if cwd is not None:
+            call["cwd"] = cwd
+        payload = json.dumps(call)
         out = io.StringIO()
         with cost_probe.children() as log, mock.patch.object(sys, "stdin", io.StringIO(payload)), \
                 mock.patch.object(tempfile, "tempdir", folder), contextlib.redirect_stdout(out):
@@ -1705,13 +1859,70 @@ class CostTests(unittest.TestCase):
         self.assertEqual(left, [], "the hook writes no file; the job makes its files when it runs; got %r" % left)
 
     def test_a_command_ending_in_an_odd_backslash_starts_one_sh_probe(self):
+        if os.name != "posix":
+            self.skipTest(POSIX_WRAPPER_SKIP)
         rc, text, log, left = self.hook_in_process("echo hi\\")
         self.assertEqual(rc, 0)
         self.assertEqual(cost_probe.names(log.argvs), ["sh"],
                          "the one child is the shell probe for a trailing backslash; got %r" % log.argvs)
         self.assertEqual(left, [])
 
+    def test_a_non_posix_background_call_starts_no_child_writes_no_file_and_names_one_keeper(self):
+        # The Windows rewrite runs in process too. The keeper is started by the shell, never by the hook, so the
+        # hook starts no child and writes no file, and its prefix names exactly one keeper entry.
+        with mock.patch.object(os, "name", "nt"):
+            rc, text, log, left = self.hook_in_process("sleep 1")
+        self.assertEqual(rc, 0)
+        self.assertIn("updatedInput", text, "the non-posix background call is not rewritten")
+        command = json.loads(text)["hookSpecificOutput"]["updatedInput"]["command"]
+        self.assertEqual(log.argvs, [], "the non-posix hook starts a child; got %r" % log.argvs)
+        self.assertEqual(left, [], "the non-posix hook writes a file; got %r" % left)
+        self.assertEqual(command.count("--shell-job"), 1, "the prefix does not name exactly one keeper: %r" % command[:200])
+        # A command ending in an odd backslash: on Windows eof_backslash_literal is True with no child, so the hook asks the shell nothing.
+        with mock.patch.object(os, "name", "nt"):
+            rc, text, log, left = self.hook_in_process("echo hi\\")
+        self.assertIn("updatedInput", text, "scope: the non-posix call ending in an odd backslash is not rewritten")
+        self.assertEqual(log.argvs, [], "the non-posix hook starts a child for an odd trailing backslash; got %r" % log.argvs)
+        # A worktree agent's background call: on Windows the hook leaves it unchanged and unmarked (decision windows-shell-job-keeper).
+        worktree = os.path.join(self.folder, "primary", ".claude", "worktrees", "agent-" + AGENT_ID)
+        with mock.patch.object(os, "name", "nt"):
+            rc, text, log, left = self.hook_in_process("true", agent_id=AGENT_ID, cwd=worktree)
+        self.assertEqual(rc, 0)
+        self.assertEqual(text, "", "the non-posix hook rewrote a worktree agent's background call; it leaves the call unchanged: %r" % text[:200])
+        self.assertEqual(log.argvs, [], "the non-posix hook starts a child for a worktree agent's background call; got %r" % log.argvs)
+        self.assertEqual(left, [], "the non-posix hook writes a file for a worktree agent's background call; got %r" % left)
+
+    def test_a_worktree_agent_background_call_starts_no_child_and_writes_no_file(self):
+        # 15h. the marker-only rewrite starts no watcher and writes no log or beat file. The hook writes nothing
+        # for the full wrapper either, since the job makes those files when it runs. So the command text names
+        # no watcher and no log path, and the job itself finds its state dir empty (a wrapper's files are there).
+        if os.name != "posix":
+            self.skipTest(POSIX_WRAPPER_SKIP)
+        folder = tempfile.mkdtemp(dir=self.folder)
+        listing = os.path.join(self.folder, "listing.txt")
+        worktree = os.path.join(self.folder, "primary", ".claude", "worktrees", "agent-" + AGENT_ID)
+        _rc, scope_text, _log, _left = self.hook_in_process("true")
+        self.assertIn("updatedInput", scope_text, "scope: a top-level background call is rewritten")
+        rc, text, log, left = self.hook_in_process('ls -A "$TMPDIR" > "$LISTING"', agent_id=AGENT_ID, cwd=worktree,
+                                                   folder=folder)
+        self.assertEqual(rc, 0)
+        self.assertTrue(text.strip(), "the worktree agent's background call is rewritten; the hook printed nothing")
+        cmd = json.loads(text)["hookSpecificOutput"]["updatedInput"]["command"]
+        self.assertNotIn("--watch-pid", cmd, "the marker-only rewrite names no watcher")
+        self.assertNotIn("stall-watch", cmd, "the marker-only rewrite names no log or beat path")
+        self.assertEqual(log.argvs, [], "the hook starts no child; got %r" % log.argvs)
+        self.assertEqual(left, [], "the hook writes no file in its folder; got %r" % left)
+        run = subprocess.run(["/bin/sh", "-c", cmd], env=dict(os.environ, TMPDIR=folder, LISTING=listing),
+                             stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+        self.assertEqual(run.returncode, 0, "the rewritten command exits %d, want 0" % run.returncode)
+        self.assertTrue(os.path.exists(listing), "the job wrote no listing of its state dir")
+        with open(listing) as f:
+            found = f.read()
+        self.assertEqual(found, "", "the job found files in its state dir before it ran: %r" % found)
+
     def test_the_rewritten_command_carries_one_watch_pid_flag_per_background_call(self):
+        if os.name != "posix":
+            self.skipTest(POSIX_WRAPPER_SKIP)
         rc, text, log, left = self.hook_in_process("sleep 1")
         cmd = json.loads(text)["hookSpecificOutput"]["updatedInput"]["command"]
         self.assertEqual(cmd.count("--watch-pid"), 1,
@@ -1750,6 +1961,8 @@ class CostTests(unittest.TestCase):
                          "one state read is one ps child; got %r" % log.argvs)
 
     def test_a_job_makes_two_files_and_neither_is_left_when_it_ends(self):
+        if os.name != "posix":
+            self.skipTest(POSIX_WRAPPER_SKIP)
         rc, text, secs, cmd = run_rewritten("echo ok")
         log, beat = job_files(cmd)
         self.assertEqual((rc, text), (0, "ok\n"), "the job runs and its output is relayed")
@@ -1888,7 +2101,7 @@ def agent_foreground_child_holds_no_tag_on_linux():
             pid = int(f.read().strip())
     except (OSError, ValueError):
         return ["the original command wrote no child pid"]
-    PIDS.add(pid)
+    keep_pid(pid)
     problems = expect(pid_alive(pid), f"child pid {pid} is not alive")
     if problems:
         return problems
@@ -1974,37 +2187,90 @@ def agent_fixture(agent_id):
     return primary, worktree
 
 
-def skip_problems(orig, primary, cwd):
+def marker_form(agent_id, command):
+    """The whole rewrite of a worktree agent's background call: the marker export, `; `, then the original."""
+    return "export %s=%s; %s" % (AGENT_TAG, agent_id, command)
+
+
+def marker_problems(orig, primary, cwd):
     """Problems with a background call from a worktree agent (agent_id AGENT_ID, payload cwd `cwd`). Scope first: a
     top-level call from the primary checkout is still rewritten, so the hook is live and a silent answer below is a
-    skip. Then the agent call must give no rewrite: no updatedInput, or the original command back unchanged."""
+    miss. Then the agent call must be rewritten to the marker form only, with no wrapper."""
     if updated_command(hook(orig, cwd=primary)[1]) is None:
         return ["scope: a top-level background call from the primary checkout is not rewritten"]
     rc, out, err = hook(orig, agent_id=AGENT_ID, cwd=cwd)
     problems = expect(rc == 0, f"hook exit {rc}, want 0: {err.strip()[:200]}")
     cmd = updated_command(out)
-    if cmd is not None and cmd != orig:
-        problems += [f"worktree agent's background call was rewritten: command starts {cmd[:60]!r}, want no rewrite"]
-    return problems
+    if cmd is None:
+        return problems + ["worktree agent's background call: no rewrite, want the marker form"]
+    return problems + expect(cmd == marker_form(AGENT_ID, orig),
+                             f"worktree agent's background call: rewritten to {cmd[:80]!r}, want the marker form only")
 
 
 @posix_case
-def worktree_agent_background_call_is_not_rewritten():
-    """15a. a background call from a worktree agent (agent_id A, payload cwd its own `.claude/worktrees/agent-A`)
-    gets no rewrite: the hook gives no updatedInput, so the harness runs the command as typed"""
+def worktree_agent_background_call_gets_marker_only():
+    """15a. a background call from a worktree agent (agent_id A, payload cwd its own `.claude/worktrees/agent-A`) is
+    rewritten to `export CLAUDE_AGENT_ID=A; <command>`, with no wrapper"""
     orig = "echo worktree-bg"
     primary, worktree = agent_fixture(AGENT_ID)
-    return skip_problems(orig, primary, worktree)
+    return marker_problems(orig, primary, worktree)
 
 
 @posix_case
-def worktree_agent_nested_cwd_is_not_rewritten():
-    """15b. the same agent call from a folder inside its worktree (`<worktree>/hooks`) gets no rewrite either"""
+def worktree_agent_nested_cwd_gets_marker_only():
+    """15b. the same agent call from a folder inside its worktree (`<worktree>/hooks`) is rewritten to the marker form too"""
     orig = "echo worktree-nested"
     primary, worktree = agent_fixture(AGENT_ID)
     nested = os.path.join(worktree, "hooks")
     os.makedirs(nested)
-    return skip_problems(orig, primary, nested)
+    return marker_problems(orig, primary, nested)
+
+
+# 15i. the command's text after the marker prefix is the original, byte for byte: quotes, `&&`, a heredoc, and a
+# trailing newline, the shapes a wrapper or a re-quote could break.
+ORIG_TEXT_KEPT = ORIG_QUOTING + "\n" + ORIG_HEREDOC + "\n"
+
+
+@posix_case
+def worktree_agent_command_text_is_kept_byte_for_byte():
+    """15i. a worktree agent's background command with quotes, `&&`, a heredoc and a trailing newline: after the
+    marker prefix the rewrite is the command's own text, byte for byte"""
+    primary, worktree = agent_fixture(AGENT_ID)
+    if updated_command(hook(ORIG_TEXT_KEPT, cwd=primary)[1]) is None:
+        return ["scope: a top-level background call from the primary checkout is not rewritten"]
+    cmd = updated_command(hook(ORIG_TEXT_KEPT, agent_id=AGENT_ID, cwd=worktree)[1])
+    if cmd is None:
+        return ["worktree agent's background call: no rewrite, want the marker form"]
+    prefix = "export %s=%s; " % (AGENT_TAG, AGENT_ID)
+    problems = expect(cmd.startswith(prefix), f"worktree agent's background call: no `{prefix}` prefix, got {cmd[:80]!r}")
+    return problems + expect(cmd[len(prefix):] == ORIG_TEXT_KEPT,
+                             "worktree agent's background call: the text after the prefix is not the command's text")
+
+
+# 15j. an agent_id that is not the hex form the harness sends never reaches the shell text. A worktree-shaped cwd
+# with such an id gets no rewrite. Left out: an empty id, a number and a list. Those are not worktree calls (the
+# hook reads only a string id as one), and 12d already pins what they get.
+INJECTION_IDS = [bad for bad in MALFORMED_AGENT_IDS if isinstance(bad, str) and bad]
+
+
+@posix_case
+def malformed_agent_id_in_a_worktree_folder_is_not_rewritten():
+    """15j. a worktree-shaped cwd with an agent_id that is not the hex form the harness sends: the id stays out of the
+    shell text, so the call gets no rewrite"""
+    orig = "echo injected-bg"
+    primary, _worktree = agent_fixture(AGENT_ID)
+    if updated_command(hook(orig, cwd=primary)[1]) is None:
+        return ["scope: a top-level background call from the primary checkout is not rewritten"]
+    problems = []
+    for bad in INJECTION_IDS:
+        folder = os.path.join(primary, ".claude", "worktrees", "agent-" + bad)
+        os.makedirs(folder, exist_ok=True)
+        rc, out, err = hook(orig, agent_id=bad, cwd=folder)
+        problems += expect(rc == 0, f"agent_id {bad!r}: hook exit {rc}, want 0: {err.strip()[:200]}")
+        cmd = updated_command(out)
+        if cmd is not None and cmd != orig:
+            problems += [f"agent_id {bad!r} in a worktree folder: rewritten to {cmd[:80]!r}, want no rewrite"]
+    return problems
 
 
 @posix_case

@@ -24,16 +24,6 @@ A repo that adopts this engine meets each item below.
    `examples/frontmatter-prefixed-cite.stamp.json`.
 2. **Number in frontmatter and in the filename.** A file `_<slug>.md` with an empty `id:`
    becomes `D42_<slug>.md` with `id: D42`. See `examples/frontmatter-filename.stamp.json`.
-3. **Number in a heading.** The config sets `"format": "heading"`. The code is its own
-   module, `formats/heading.mjs`. See `examples/heading.stamp.json`. A kind has one of two
-   corpus shapes.
-   - `folder`: one file per record, with the heading on line 1. The file
-     `D-<slug>.md` that starts `## D-<slug> — Title` becomes `D258-<slug>.md` that starts
-     `## D258 — Title`. A debt is a `folder` kind whose `filenameTemplate` has no
-     `{prefix}`: `DEBT-<slug>.md` starting `## DEBT-<slug> — Title` becomes `079-<slug>.md`
-     starting `## DEBT79 — Title`. Its `numberedRegex` may accept a bare `## 12` too.
-   - `file`: one flat file, and every heading is a record. `## C-<slug> — Title` becomes
-     `## C12 — Title`. The file keeps its name.
 
 A shape that no config field can state is not covered. Bring it to the owner as a
 question. Do not add a repo name here to fit it.
@@ -72,7 +62,7 @@ It asks one more question, and the question depends on the branch.
 - **On the default branch**, it refuses any pending record, HEAD's own included. The
   claim runs before the merge, so a pending record there was never claimed.
 - **Off the default branch**, it compares this tree with the base tree. It asks the
-  question for all three shapes, with the same loader that reads this tree. It refuses
+  question for both shapes, with the same loader that reads this tree. It refuses
   these states:
   - A record whose number in this tree is not its number in the base tree. This catches a
     new record with a number. It also catches a record that was pending on the base and
@@ -87,9 +77,6 @@ It asks one more question, and the question depends on the branch.
   must add the number itself: its parent lacks the number, and it holds the number. A later
   edit of a number that another commit wrote is not vouched for. A number with no trailer stays refused. A number that the
   base ref took after the claim, or held before it, is refused, and the fix is to claim again.
-
-  A flat-file entry keys by its number and heading title. A title change under one number is
-  refused as a rename: delete the entry and claim a new number.
 
   A record may be deleted. The check does not refuse a removed record. Its number stays
   taken, because the claim reads the highest number ever used from the history of the base
@@ -120,16 +107,9 @@ The remedy is to fetch the base branch with its history, or to pass `--base <ref
 job needs `actions/checkout` with `fetch-depth: 0`. A shallow fetch of the base is not
 enough, because git must find the merge base of HEAD and the base ref.
 
-**Record identity across the two trees.** A frontmatter record is the same record when it
-has the same kind and slug. Its key is the slug. A `folder` heading record is the same
-record when it has the same file. Its key is the file path. A `file` heading record's key is
-its number plus its title, so a title change under one number is refused as a rename. A branch
-that renames a numbered `folder` heading file is refused too. So is a branch that changes the
-slug of a numbered frontmatter record. A rename of a frontmatter file with the same slug passes.
-
-**A same-number swap.** A branch can delete a `file` heading record and write a different
-record with the same number. The new record reads as a rename, and the rename is refused. The engine does not compare
-content.
+**Record identity across the two trees.** A record is the same record when it has the same
+kind and slug. Its key is the slug. A branch that changes the slug of a numbered record is
+refused. A rename of a file with the same slug passes.
 
 ## The retired-numbers list
 
@@ -152,8 +132,6 @@ The rules:
   So a deleted top number is never given out again.
 - A number that is in the list and still held by a record is refused. Remove one of them.
 
-The heading format (`"format": "heading"`) does not read the list. A deleted heading record keeps its number through the history read only.
-
 ## The config file
 
 The config is JSON. `loadConfig` rejects a missing required field before it reads the
@@ -163,16 +141,14 @@ tree. A default applies when a field is not set.
 
 | Field | Shapes | Meaning |
 |---|---|---|
-| `format` | all | Not set for shapes 1 and 2. `"heading"` for shape 3. |
+| `format` | all | Not set. `"heading"` is retired, and a config that sets it is refused. |
 | `regenerate` | all | Your own generator, a shell command. `--claim` runs it after the claim. |
 | `defaultBranch` | all | The default branch name. `--check` needs it to find the branch. Without it, `--check` needs `--base` or `GITHUB_BASE_REF`. |
 | `kinds` | all | A list of record kinds. It must not be empty. |
-| `cite` | all | How a cite of a slug is found and rewritten. Omit it for shapes 1 and 2 if the repo cites by path. |
-| `slugRegex` | 3 | The slug grammar. A pending token is `<prefix>-<slug>` and nothing else. |
-| `walk` | 3 | Which files the cite rewrite opens. |
-| `unclaimed` | 3 | Markers the engine refuses and never numbers. |
+| `cite` | all | How a cite of a slug is found and rewritten. Omit it if the repo cites by path. |
+| `unclaimed` | all | Markers the engine refuses and never numbers. |
 
-### Kind fields, shapes 1 and 2
+### Kind fields
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -194,8 +170,10 @@ tree. A default applies when a field is not set.
 | `dateField` | `date` | The frontmatter field that `order: "date"` reads. |
 | `glossField` | `title` | The frontmatter field that `{gloss}` renders. |
 | `requireFieldsOnPending` | `[]` | A pending record without one of these fields is malformed. |
+| `filenamePad` | the kind's `pad` | Shape 2. The number width in the filename, apart from the id. With `pad: 0` and `filenamePad: 3`, the id is `D2` and the file is `D002_...md`. |
+| `pathCite` | not set | A regex for a path cite of a pending record. `{token}` is the slug. The match becomes the bare id, with no `cite.template`. In a file that `glossFirstUse` names, that id gains a gloss like any other claimed cite. It needs `cite`, which names the files it reads. The longest slug is tried first. |
 
-### Cite fields, shapes 1 and 2
+### Cite fields
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -206,6 +184,8 @@ tree. A default applies when a field is not set.
 | `form` | not set | The cite form as a literal, with `{slug}` and `{prefix}` filled in, such as `{prefix}‹{slug}›` or `[[{slug}]]`. The near-miss check names it in its remedy. Without it, the remedy points at `pattern`. |
 | `scanGlobs` | `["**/*.md"]` | The files the rewrite and the dangling-cite check read. |
 | `excludeGlobs` | `[]` | Files that neither reads. |
+| `glossFirstUse` | `[]` | Globs of files. In each, a claimed cite gains ` (gloss)` at its first use in a paragraph. The gloss is the first six words of the record's `glossField`, with `(`, `)` and backticks dropped. A blank line or a bullet starts a paragraph. A cite already followed by ` (` is left alone, and so is one followed by `, title words`. A cite followed by a comma and another cite claimed in this run, or by `, and` or `, or`, still gains its gloss. A comma then a cite of a record numbered earlier stays unglossed, as before. A heading line is skipped. Only a file that `scanGlobs` also names is read. |
+| `stemLines` | `[]` | Entries `{ "files": [globs], "line": "<regex>", "kinds": [kind ids] }`. On a line of a listed file that matches `line`, a cite of a listed kind is written as the stem of the record's new file name, not as `template`. Any other cite takes `template`. |
 
 The near-miss check flags a record's prefix letter and known slug in a wrapper that is not the cite form, such as ``D`slug` ``. It skips ``` and ~~~ fences only.
 Both checks use one CommonMark fence rule. A fence has 0-3 columns of indent past the content column of its blockquote or list item, such as column 4 under `10.`. A tab counts to the next multiple of 4. A top-level line with 4 columns of indent, or a tab, is an indented code block, not a fence.
@@ -213,46 +193,17 @@ The dangling-cite check skips frontmatter, fenced blocks, code spans, and link t
 file that teaches the cite syntax in plain text needs an `excludeGlobs` entry. Find each
 entry from a refusal of `--check` on your own tree. Do not guess the list.
 
-### Kind fields, shape 3
+### Unclaimed fields
 
 | Field | Default | Meaning |
 |---|---|---|
-| `id` | required | A label for log lines and record keys. |
-| `prefix` | required | The id prefix. |
-| `folder` or `file` | one required | `folder` for one file per record. `file` for one flat file. Never both. |
-| `pendingRegex` | required | The heading that may hold a pending id. Group 1 is the token. A token that is not a number and not `-<slug>` is malformed. |
-| `numberedRegex` | required | Each numbered heading. Group 1 is the number. The next id is the highest match plus one. |
-| `idTemplate` | required | The heading and cite form of an id. |
-| `pad` | `0` | The number width in the id. |
-| `filenameTemplate` | required for `folder` | The numbered filename. It uses `{prefix}`, `{n}`, and `{rest}`. |
-| `filenamePad` | `0` | The number width in the filename. |
-| `manifest` | not set | A JSON file that lists the folder's filenames in order. A listed pending name is renamed in place. Nothing is appended. |
-| `manifestKey` | `order` | The key of the list in the manifest. |
-| `manifestAscii` | `true` | `true` writes the manifest as Python's `json.dumps(indent=2)` does, with each non-ASCII character escaped. `false` writes plain UTF-8. |
-| `pathCite` | not set | A regex for a path cite of a pending file. `{token}` is the slug. The match becomes the bare id. |
-| `numbering` | `max_plus_one` | Shape 3 accepts `max_plus_one` only. |
-
-A `folder` record's file is found by its slug. The first name in corpus order that is
-`<slug>.md` or starts with `<slug>-` is the file. The numbered name keeps only the text
-after `<slug>-`.
-
-### Cite, walk, and unclaimed fields, shape 3
-
-| Field | Default | Meaning |
-|---|---|---|
-| `cite.before`, `cite.after` | `(?<![-\p{L}\p{N}_])`, `(?![-\p{L}\p{N}_])` | The boundary around a slug token. Write Python's Unicode `\w` as `[\p{L}\p{N}_]`. |
-| `cite.glossFirstUse` | `[]` | Globs of files. In each, a claimed cite of a `folder` record gains ` (gloss)` at its first use in a paragraph. The gloss is the first six words of the record title, with `(`, `)` and backticks dropped. A blank line or a bullet starts a paragraph. A cite already followed by ` (` or `, word` is left alone. A heading line is skipped. A `file` record has no gloss. The gloss boundary is fixed, and it ignores `cite.before` and `cite.after`. |
-| `walk.textSuffixes` | required | The file suffixes the rewrite opens. |
-| `walk.skipDirs` | `[]` | Folder names the walk does not enter. |
-| `walk.skipDotDirs` | `true` | The walk does not enter a folder whose name starts with a dot. |
-| `walk.extensionlessDirs` | `[]` | Folders whose files without a suffix the walk opens too. |
 | `unclaimed[].folder` | required | The folder whose `.md` files are read. |
 | `unclaimed[].pattern` | required | A regex with the flags `gmu` and a named group `(?<slug>...)`. |
 | `unclaimed[].message` | required | The text of the refusal. |
 | `unclaimed[].label` | not set | When set, the refusal names `<label> <slug>`, not the matched line. |
 
-The walk never follows a symlink. Use `unclaimed` for a marker that your repo has no claim
-rule for yet. `--claim` and `--check` refuse it before they write anything.
+Use `unclaimed` for a marker that your repo has no claim rule for yet. `--claim` and
+`--check` refuse it before they write anything.
 
 ## The composite action
 
@@ -378,6 +329,7 @@ meets each item below. What the tool does when it runs is written in `confirm` i
    The files written are ci-job's log and the temporary worktrees.
 9. `merge.lintSuites` is an optional list of step names, read as `merge.readyChecks` reads them: a bare name is a step of the repo's `checks` job, and `<job>:<step>` is a step of another job. Local lane lint (`merge --lane-lint`) runs each listed step the change reaches, whatever its language. It reads the list from the tree under test, not from the base that item 1 names. A listed name the workflow lacks is a FAIL. Absent or empty: nothing is listed (decision `lanes-run-no-full-ci-job`).
 10. `merge.lintJobs` is an optional list of job names, the lint family: the jobs that hold the repo's lint steps, when it splits them over more than one job. Local lane lint (`merge --lane-lint`) runs `bin/ci-job <first name> --lint`, which also plans and runs the lint steps of every other job in the list, from one selector pick. It reads the list from the tree under test. A name the workflow lacks is a FAIL; a job on a runner that is not `ubuntu-*` is unknown; a value that is not a non-empty list of names stops at preview. Absent: the family is `["checks"]`, the job named on the command line (decision `lanes-run-no-full-ci-job`). A new key lands after the merge tool that reads it is on the stable branch (decision `config-lands-after-its-reader`).
+11. `merge.readyDiffChecks` is an optional list of step names, in `merge.readyChecks`' form: the ready checks that go red from the change's own lines (STE lint, Comment narration check, Ruling kind check and Silent undo check). `bin/cheap-lints --diff <base>` runs only these, through the same pre-ready path, with the base the PR targets. Absent: `--diff` prints `unknown` and runs nothing. The merge tool checks the list for shape. Add the key in a second pull request, after the stable branch holds the tool that reads it (decision `config-lands-after-its-reader`).
 
 ## Adoption checklist, the merge tool
 

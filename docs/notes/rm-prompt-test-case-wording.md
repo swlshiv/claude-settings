@@ -1,0 +1,1 @@
+- rm-prompt-test-case-wording: PR 4262 (agent MCP prompt hook, head cd8ef714d, merged or not), fix verifier F9: the case names and docstring in hooks/test_rm_prompt_answer.py use `denied`. The glossary term is refuse. The docstring's "exit 1 ... imports sit outside its try" is stale. Seen: 2026-12-03 x1

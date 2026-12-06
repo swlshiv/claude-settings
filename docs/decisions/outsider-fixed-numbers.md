@@ -1,0 +1,190 @@
+# Only an outsider's or the owner's number may stop or alter a run
+
+## The ruling
+
+A fixed number may stop, refuse, fail, cut, alter or affect a run only when an outsider imposes it or the
+owner picked it. Each such number is one row in `hooks/limits.json`, the one home. Step one lists the
+numbers there, with a reader, `hooks/limits.py`. Only the catalog generator reads the home today. Step two
+moves each reader to the home and deletes the copies. Copies stand until then. `hooks/precompact_handoff.py`
+holds 0.2 (`DEFAULT_SUMMARY_FRACTION`). `hooks/ci_wait_cap.json` holds 3600 (`cache_lifetime_seconds`).
+`hooks/cc_compaction_baseline.json` holds 0.2, 13000 and 20000. A number that no outsider imposes and the
+owner did not pick does not stop a run.
+
+The owner's own words, with their times:
+
+- Owner, 2026-12-02 10:27 CST: "the only fixed nubmers i want anywhere like time/size/etc are for outsiders enforcement on us, for example the amount of tokens a sesison will read in a handoff, the duration a check needs to be to not time out on another platform, etc, i never wanna be the imposer of any of them, and i only want to oblige to the ones that need them and i want them clearly noted in one referenceable area so they can be changed in one spot and others just point to it yanno? (ig glossary?)"
+- Owner, 2026-12-02 11:25 CST, on option 45a (this record's build): "ok 45a is approved then"
+- Owner, 2026-12-02 12:06 CST, on option 46a ("only numbers that stop, refuse, fail or cut a run"): "id use/include the words alter/affect a run too ? but yea prose numbers were a bit too broad i remember last time u thought a number couldn't eixst anywhere  even if it wa slike the page telling me this question is 5 days old -- if u need a planner to set this delineation more clearly for  u to then execute on that is allowed"
+- Owner, 2026-12-02 12:59 CST, on "three review rounds per change. Round 4 needs your grant.": "keep"
+- Owner, 2026-12-02 13:25 CST, on the 10,000-character hook cap: "ah i see -- this is probably still a worthwhile number to keep tucked away somehwere cuz im sure its applicable somewhere of ours?"
+- Owner, 2026-12-02 13:25 CST, on changing the handoff's 10,000 tokens: "wait on changing this for now"
+- Owner, 2026-12-02 15:23 CST, on the one local test of the hook cap (plan 52a): "approved, but note i don't mind an immediatel paid lkocal test now, it's just 12k tokens"
+- Owner, 2026-12-02 15:40 CST, on plan 54d ("build the safe part, test the rest, then flip a row"): "go"
+- Owner, 2026-12-02 20:07 CST, on QUESTION 55 (option 55a: "one more one-cent test of plain output, then cut it at prompt and session start if the test shows the cap"): "55 a is approved"
+- Owner, 2026-12-02 20:56 CST, relayed by the session that holds the gripe lists, on 58b (the guard hook's kill goes from 60 s to the app's 600 s): "approving this for now with follow ups/re-check as a debt".
+- Owner, 2026-12-03 09:24 CST, on adding `source_kind` to each row of the home (feedback fb-0924-2): "ah understood add iii". The four kinds and their evidence are in the step-one list below.
+- Owner, 2026-12-04 09:26 CST, answering question 92 in the Sim Manager's chat (ruling 92), on options 92b (a flat 600 s) and 92c (raise those hooks above 600 s): "one of these, the goal is that ok first let's just ensure they're not timing out as in bandaid for now and then we measure and cut as we can". The option taken is pick 92b, the Sim Manager's pick (section Judge limits), not an owner ruling.
+- Owner, 2026-12-04 23:12 CST, by Mac mail, quoting option 107a ("107a (Windows' pick): yes, one line per judge call, written after the verdict; reader: step judge-limits-drawn-down-to-measure. Gain: the later cut of each limit rests on every call's real time, timeouts included. Lose: one more appended log line per judge call (each Stop, each question, each agent spawn, each message send); a refused call writes two lines; about ten tests change what they pin."): "approved". Ruling 107a replaces pick 94b (section Judge limits).
+- Owner, 2026-12-05 00:28 CST, on question 109 (the seven margin rows of `hooks/limits.json`), typed on the Mac: "i never recall saying these words - can you just do whatever's generous in making sure it works for rn with no  time worry".
+
+Sim Manager's reading, 2026-12-02 22:49 CST. Not an owner ruling.
+
+- The cut at session start runs at the source of each part that can grow: the roster rows in `hooks/own_session.py`, and the caution facts in `lint/layout.py`. Each goes through `hook_text.fit`. No new process starts.
+- A CI worst-case test proves the whole session-start output stays under `field_cap("stdout")`.
+- Measured size: 2,278 characters, the largest across 34 local transcripts. In a cloud session it is about 5K characters (an estimate, not measured).
+- The fixed parts are not cut: the checkout, tier, main-ref and grant lines. They are bounded.
+- The exact size where the app's cut starts is untested.
+
+Reading of the 13:25 CST words: the hook-cap number stays in the home, as an outsider row. Its imposer is
+Claude Code hooks, and its row names the hooks page as source. It is not owner-picked: its row has no
+`owner_picked`. The handoff's 10,000 tokens do not change in step one. The three-round cap (rule
+`roles-review-cap-three`) is an owner-picked row too, from the 12:59 CST word; its row has `owner_picked: true`.
+
+## Scope test
+
+- IN: our code uses the number to stop, refuse, fail, cut, alter or affect a run.
+- OUT: the number only changes what a person reads, and nothing downstream reads it to stop, refuse or hold
+  a run. Example: a page line that says a question is 5 days old.
+- An IN number is one of two kinds. An outsider imposes it: its row names the imposer, a source, a date and a `source_kind`.
+  Or the owner picked it: its row is marked `owner_picked: true`.
+- An OUT number stays where it is. It keeps the existing keep marker, `time-pinned-ok: <reason>`, in a comment
+  on its line.
+- The reader cannot check a `time-pinned-ok:` reason, so a marker on an IN number is caught only by review.
+
+This scope replaces the broader one in restart plan item R37, whose home is decision `plain-prose-lint` (the plain-prose lint).
+
+Two terms, one meaning each. A fixed limit is an IN number in the home. A fixed number is a time or size
+number set in code outside the home. The lint flags a fixed number. The glossary row defines the fixed limit.
+
+## What step one builds
+
+- The home, `hooks/limits.json`: `{"rows": [...]}`. Each row has `id`, `value`, `unit`, `imposer`, `source`,
+  `date` and `source_kind`, and may have `owner_picked`, `note`, and the hook text fields `fields`, `enforced`
+  and `verified` (see the section on hook text rows below).
+- `source_kind` is where the number came from. It is one of four kinds, and the `source` text must hold that
+  kind's evidence:
+  - `owner-ruling`: `owner_picked` is true, and the source holds a clock time, H:MM or HH:MM.
+  - `outside-doc`: the source holds an http or https URL and a quoted passage in double quotes of at least 3
+    words, with no space at either end of the quote. A field label is not a quote.
+  - `outside-code`: the source holds a dotted app version, N.N.N, of the outside app the number was read from.
+  - `outside-measured`: the source holds a sample count written `n = N` and a date written YYYY-MM-DD.
+- The reader, `hooks/limits.py`, standard library only. `rows()` returns the validated rows. `limit(id)`
+  returns the value. An unknown id raises `KeyError`. A row with no imposer, source or date raises
+  `LimitsError`, as does an owner row without `owner_picked`, and as does a duplicate id.
+  It also refuses a row with no `source_kind`, an unknown kind, or a source that lacks its kind's evidence
+  (`hooks/limits.py` `KIND_EVIDENCE`). It still refuses a row whose source or imposer names a self-pick
+  (`NAMES_SELF_PICK`), as the backstop for a wording the kind check cannot see.
+- The table: `docs/catalog.md` gets an "Outsider fixed numbers" section, rendered by `lint/hook_catalog.py`
+  from the rows.
+- The lint: `lint/find_time_pinned.py` gets the category `fixed-number`. Under `--check --base REF` it reads
+  added lines of non-test `.py` files. It flags a number bound to a name of any case that a time or size word
+  matches (plain, `self.x`, local, or a function default), including a literal default in an env read and both
+  arms of a conditional. It also flags a call with `timeout=<number>` and a bare number given to `.wait(`,
+  `.settimeout(` or `sleep(`. It passes a line that calls `limits.limit("<id>")` or holds the
+  keep marker. A full-tree `--check` does not fail on it. YAML and JSON timeouts and shell constants are out
+  of step one.
+- The glossary row for `fixed limit`.
+
+Step one deletes and moves no existing number.
+
+## Hook text rows
+
+A row may cap the text of hook output fields. The owner's 15:40 CST "go" on plan 54d set the order: build the
+safe part, test the rest, then flip a row.
+
+- `fields`: a list of hook output field names that the row caps, such as `additionalContext`. It may name
+  `stdout`, meaning a hook's plain stdout, not a JSON field. A row with no `fields` caps no field.
+- `enforced`: true or false. A row with `enforced: false` cuts nothing. It stays in the home as a reference
+  for a later flip. Switching a row on needs no code change.
+- `verified`: true only when a test has confirmed the row's value on the Claude Code version the row names.
+  A read of the code is not a test.
+- An unverified row is never enforced.
+- For a field, the cap is the smallest enforced row that names it. The smallest enforced row for a field wins.
+
+## Judge limits
+
+The app's limit for a command hook is the `command-hook-timeout` row in `hooks/limits.json`, 600 s. Every judge hook's model call takes that row (ruling 86e). Seven calls take the row less a margin row and less the time since their hook started. The reply judge takes the row whole. The three `local_time` asks keep their own limits (pick 93a, below).
+
+The seven calls, as the code has them:
+
+- Question box and page-item write (`hooks/call_judge.py`, `main` and `call_timeout`): `judge-margin-question`, 30 s. Fails closed: an error or a timeout refuses the question as Unvetted.
+- Past-ruling vetter (`lint/report_guard.py`, `past_ruling_problem`, line 3825): `judge-margin-past-ruling`, 90 s. Fails closed: an error refuses as Unvetted.
+- Feedback repeat check (`hooks/feedback_guard.py`, `judge`, line 1494): `judge-margin-repeat-check`, 90 s. Fails open: an error prints its note and refuses nothing.
+- SendMessage busy call and wording call (`hooks/sendmessage_state.py`, `main`, lines 358-373): `judge-margin-send-busy`, 30 s, sets one deadline, the row less 30 s, counted from the hook's start (570 s). The wording call ends `judge-margin-send-wording`, 30 s, before that deadline. Both fail open. A row that cannot be read refuses the send before any call (lines 350-357).
+- Prose judge (`hooks/prose_judge.py`, `model_timeout`, line 46): `judge-margin-prose`, 30 s. Fails open.
+- Agent spawn check (`hooks/call_judge.py`, `spawn_timeout`, line 258): `judge-margin-spawn-check`, 30 s. Fails open.
+- Reply judge (`hooks/reply_judge.py`, `main`, line 465): no margin. Fails open. Its Stop entry in `settings.json` is async, with timeout 600 (lines 180-182).
+
+The three: `local_time`'s model ask and override ask (`hooks/call_judge.py`, `_ask_verdict`, 20 s) and its scope read (`opus_scope`, 8 s). They pass no `log_as`, so they write no judge-call line. The typed-prompt hook keeps its 30 s limit. This is the Mac lane's pick 93a, not an owner ruling.
+
+A call's time left is `limits.judge_seconds_left` (`hooks/limits.py`, line 186): the row less the margin row, less the seconds since the hook's `started` reading, never below 0. Before any time has passed, that ceiling is 570 s with a 30 s margin and 510 s with a 90 s margin. `started` is read at the top of each hook's `main()`, so the time before `main()` runs (interpreter start and module imports) is in no row (note `pre-main-time-uncounted`). A row that cannot be read leaves 0. The call then runs with a 0 limit and ends as a timeout (`hooks/decision_watch.py`, `_run_model`, lines 786-800). The question and past-ruling calls refuse as Unvetted, and the repeat check prints its note.
+
+Pick 92b (the Sim Manager's pick, not an owner ruling): a flat 600 s. No limit goes above the row, because the app's
+hook docs name no maximum above 600 s, so a higher value is unmeasured.
+
+Margin rows. A margin row is the seconds the hook keeps back for the work after its call, which the time left does not count. As the code has it:
+
+- `judge-margin-question`, 30 s: after the question or page-item call, its judge-call line and its refusal line. Each log line waits at most 2.0 s for the lock (`LOG_LOCK_WAIT`, `hooks/guard_core.py`). One override read follows (unmeasured).
+- `judge-margin-prose`, 30 s, and `judge-margin-spawn-check`, 30 s: the same two lines and one override read, after the prose judge's call and after the spawn check's call.
+- `judge-margin-past-ruling`, 90 s: after the vetter's call, its judge-call line and its refusal line, then the Stop checks that run after the call in `relay_reasons` (`lint/report_guard.py`, line 3906). Its budget is 50 s of git reads (five reads at 10 s each) and 10 s of up to five log lines at 2.0 s, 60 s in all, so the 90 s margin keeps 30 s past it. Both budgets are unmeasured.
+- `judge-margin-repeat-check`, 90 s: after the repeat check's call, the Stop's git prefetch for one repo root in `problems()` (`hooks/feedback_guard.py`, line 1888, and `homes.prefetch`, line 1190). That is a fast read, a for-each-ref and a slow read, each at its own limit (`hooks/ruling_home.py`, lines 91-94: 10 s, 10 s and a 30 s cap, 50 s). Then come up to two log lines at 2.0 s each, then the item marks and the output. The budget is 54 s, so the 90 s margin keeps 36 s past it. Unmeasured. Not covered: a second repo root, and one rev-parse per absolute home folder (`hooks/feedback_guard.py`, lines 607-625; note `repeat-margin-second-root`).
+- `judge-margin-send-busy`, 30 s: the deadline. The busy call's judge-call line can land at the deadline, and a refusal adds its own line: up to 4 s of lock waits, then one override read (unmeasured).
+- `judge-margin-send-wording`, 30 s: how far the wording call ends before the deadline. Its judge-call line is written before its answer is stored, so the answer is held before the join ends.
+
+Measured: none. The post-call work is not timed on this branch. Each lock wait is a bound (2.0 s per line, `LOG_LOCK_WAIT`), not a measure. The owner ruled that these margins be generous (question 109, above) and named no number. The numbers, 30 s and 90 s, are the Sim Manager's under that grant. They are unmeasured. Step `judge-limits-drawn-down-to-measure` replaces them with measured values. Open: the scope test above admits an IN number only when an outsider imposes it or the owner picks it. The owner's grant picks no number, so whether it admits these seven rows is not decided here.
+
+A judge that the app cuts first lets its act go on (decision `guard-hooks-fail-closed`). When a margin holds, the judge's own
+answer prints before the app's cut: an Unvetted refusal from the past-ruling, question or page-item call, and the repeat
+check's note. The SendMessage calls fail open. A wording refusal already held prints before the deadline.
+
+Ruling 107a (owner, 2026-12-04 23:12 CST, by Mac mail, "approved"; the words are in the list above) sets one guard.log line
+per judge call. It replaces pick 94b, which no owner ruling covered. Its home is `decision_watch.log_judge_call`, which
+`invoke_model` calls when a judge passes `log_as`, on every return from the model call, after the verdict is out. The
+fields are the tool (the judge's label: Agent, AskUserQuestion, ArtifactData, Edit, Write, SendMessage, or Stop for a Stop
+hook), decision `noted`, rule `judge-call`, and a matched field of `duration_ms=<n> duration_api_ms=<n> limit=<s>
+outcome=<verdict|timeout|error> model=<m>`. The durations come first and are left out when the call has none, as on a
+timeout or an error. Calls that write one: the spawn check, the question and page-item reviewer, the prose judge, the
+SendMessage busy and wording calls, the reply judge, the past-ruling vetter and the feedback repeat check. The
+`local_time` calls pass no `log_as`, so they write no line. A refused call writes two lines: its judge-call line, then its
+refusal line. A line that cannot be written is dropped, never raised. A raise that escapes `_run_model` writes no
+judge-call line (note `judge-line-raise-path`).
+
+Reader: step `judge-limits-drawn-down-to-measure`, through `lint/guard_log_report.py --between START END --rule judge-call`.
+
+Cost: one appended guard.log line per judge call (`hooks/test_decision_watch.py`, case `case_judge_call_line_per_call_after_the_verdict`). Two lines for a refused call (`hooks/test_call_judge.py`, test `test_a_refused_page_write_adds_the_guard_log_line_and_no_other_file`). No new file, process or timer. The 107a words name the test change: about ten tests change what they pin.
+
+Deleted note: `sendmessage-wording-judge-unrun` leaves `docs/debts/notes.md`. Ruling 107a answers its question in form. Each SendMessage wording call writes its judge-call line with the call's real duration and outcome (`hooks/sendmessage_state.py`, `log_as`), so a logged call can show whether it answered inside its limit. No such line is logged yet, and the note's 30 s limit no longer applies.
+
+Window: a session started before the 600 s settings landed may hold an older, shorter kill until it reloads settings. No
+merge waits on the hook-changes-live step (PR 4310). Ruling 64c (owner, 2026-12-03 09:47 CST, decision `guard-hooks-fail-closed`)
+accepted the same window for the guard's kill.
+
+## Not decided here
+
+Each of these waits for its own record or for the owner:
+
+- Pacing waits that never end a run. The scope test points at them, but step one does not sort them.
+- Safety margins under an outsider number, such as 540 s under the 600 s Bash call limit. The guard's ready budget is one. It derives from the `command-hook-timeout` row less the `ready-hook-cleanup` row (ruling 59a, "approved", owner, 2026-12-02 20:56 CST, relayed by the session that holds the gripe lists). The judges' margins are generous under the owner's grant of 2026-12-05 00:28 CST (question 109). The numbers are the Sim Manager's under that grant, and ruling 92 does not set them (section Judge limits). Other margins still wait.
+- Measured floors and ratchets, such as `RULE_FLOOR`. Other floors still wait.
+- The handoff's 10,000 tokens. Owner, 2026-12-02 13:25 CST: "wait on changing this for now".
+- Hook timeouts other than the guard's and the judge hooks', and CI job caps. They wait on decision `hang-stop` (the CI and lint hang stop), whose owner ruling reads "no arbitrary
+  time limits, only hangs" (owner, 2026-11-23 10:49 CST). The guard's PreToolUse timeout is settled for now by 58b (2026-12-02 20:56 CST): 600 s, the `command-hook-timeout` row in `hooks/limits.json`. The re-check it owes is debt `guard-hook-600s-recheck`. The judge hooks are settled by ruling 86e (owner, 01:38 CST Dec 4, 2026, "86e approved and we follow up later"): each command hook that makes a model-judge call takes the same row. The reply judge takes it whole, as its Stop entry is async. The seven calls in section Judge limits take it less their margin rows. The `local_time` hook on UserPromptSubmit keeps its present 30 s: the Mac lane's pick 93a of 02:57 CST Dec 4, 2026, not an owner ruling; the owner was told and may overrule. Ruling 92 (quoted in the list above) does not set the margins. The option taken is pick 92b, the Sim Manager's pick, not an owner ruling (section Judge limits). Cost of ruling 86e for the judges that run in the turn: a stuck judge call can hold a Stop or a tool call for up to the row's limit, 10 minutes, until the measured cuts land (the owner's approved text said so). The judges with margin rows end sooner (section Judge limits).
+
+## Why and harm
+
+Mistake: we set time, size and count numbers ourselves, and spread them across files. Each one stops or
+refuses a run that no outsider asked us to stop. Restart plan item R37 (no fixed word cap) lists about 45 of them. Two contradict
+their own decisions: `merge/merge.py` warns at 70% of a job cap where decision `ci-job-caps` (the CI job caps) says 80%, and
+`bin/sim-lease` refuses on load average, which decision `machine-load-brake` (the machine load brake) forbids.
+
+Harm: a run stops or refuses on a number we chose, and the owner did not pick it. He said he does not want to
+be the one who imposes them: "i never wanna be the imposer of any of them" (owner, 2026-12-02 10:27 CST). A
+change to one number means finding every copy, and a copy that drifts makes two rules disagree. Unmeasured:
+how often a run stopped on one of these numbers.
+
+Cost: no new process and no long-lived one. The lint adds one pass over the added lines of a check that
+already runs (unmeasured). The reader reads `hooks/limits.json` in the process that imports it (unmeasured;
+no test counts it). No file is written, except that each judge call appends its judge-call line to guard.log (ruling 107a).
+
+Kind: process
+Home: lint/find_time_pinned.py

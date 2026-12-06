@@ -1,0 +1,1 @@
+- auto-mode-lint-push-stale: On PR 4221's head (read-only merge modes from one constant), docs/decisions/auto-mode-owner-acts.md lines 95 and 97 say the lane lint push runs "until 2026-12-03" and keep the withdrawn push text. The push stopped in commit ae51c7856d (Lane lint: a PASS pushes no merge of main), merged 2026-11-29 00:26 CST. Seen: 2026-12-03 x1

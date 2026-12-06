@@ -1,0 +1,1 @@
+- stall-raw-isabs-caller: hooks/stall_watch.py: _shell_isabs (:254) has two callers (:272 and :410), but the read at :2084 (`os.path.isabs(p)`) still calls os.path.isabs directly. The _shell_isabs docstring (:255-256) says that on Windows, Python 3.13 and later read a leading `/` as rooted, not absolute. From PR 4319 (stall-watch-windows) round 1 review. Seen: 2026-12-04 x1

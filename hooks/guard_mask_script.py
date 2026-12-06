@@ -17,7 +17,7 @@ SCRIPT_REGEX_AFTER = frozenset(",=:[!&|?{;(+-*%<>^~")
 # character is an operator, one of ( , = { ; : [ ! & | ? + - * % < > ^ ~, or the script starts. A
 # postfix ++ or -- reads as division. A quote inside a regex literal after any other character (for
 # example after a `)`), or a regex right after `return` or `typeof`, can hide an agent() call.
-def mask_script(script: str):
+def mask_script(script: str, skips=None):
     """Drop comments and replace each string literal with a \\x00N\\x00 token. Return (text, strings).
     One pass, linear. A backslash escapes the next character, so an escaped quote never closes a
     string. An unclosed opener stays as code. Once a scan for a closer fails, no later one can
@@ -27,7 +27,10 @@ def mask_script(script: str):
     each `${...}` replaced by one \\x00, so no text line runs across an interpolation. The code in each `${...}` stays visible after the
     token, in parentheses. A `{` or `}` in that code moves a depth counter, and the `}` at depth 0
     resumes the template text. A template never closed by the end of the script is undone and its
-    backtick stays as code."""
+    backtick stays as code. With a `skips` list, each skipped span of the script is appended to it as
+    (start, end, kind): kind "c" for a comment or a regex literal, "s" for the text of a string or the
+    static text of a template (a string's quotes and a template's `${` code are not in a span). The
+    default return is the same with or without it."""
     out, strings, dead = [], [], set()
     stack = []  # brace depth inside each open `${`
     tstack = []  # [strings index, source start, has `${`, static text pieces] of each open template
@@ -50,6 +53,8 @@ def mask_script(script: str):
         nonlocal mark
         k = SCRIPT_TEMPLATE_TEXT.match(script, j).end()
         tstack[-1][3].append(script[j:k])
+        if skips is not None:
+            skips.append((j, k, "s"))
         if script.startswith("${", k):
             stack.append(0)
             tstack[-1][2] = True
@@ -66,6 +71,8 @@ def mask_script(script: str):
     while True:
         if i < 0 or (i >= n and tstack):  # a template never closed: undo it, keep its backtick
             del out[mark[0]:], strings[mark[1]:]
+            if skips is not None:
+                del skips[mark[3]:]
             out.append("`")
             i, mark = mark[2] + 1, None
             stack.clear()
@@ -76,6 +83,8 @@ def mask_script(script: str):
         ch = script[i]
         if ch == "/" and script.startswith("//", i):
             j = script.find("\n", i)
+            if skips is not None:
+                skips.append((i, n if j < 0 else j, "c"))
             i = n if j < 0 else j
             out.append(" ")
         elif ch == "/" and script.startswith("/*", i) and "*/" not in dead:
@@ -85,6 +94,8 @@ def mask_script(script: str):
                 out.append(ch)
                 i += 1
             else:
+                if skips is not None:
+                    skips.append((i, j + 2, "c"))
                 out.append(" ")
                 i = j + 2
         elif ch == "/" and i >= regex_dead and not script.startswith("/*", i) and regex_ok(i):
@@ -95,6 +106,8 @@ def mask_script(script: str):
                 out.append(ch)
                 i += 1
             else:
+                if skips is not None:
+                    skips.append((i, m.end(), "c"))
                 out.append(" ")
                 i = m.end()
         elif ch in SCRIPT_STRING and ch not in dead:
@@ -104,12 +117,14 @@ def mask_script(script: str):
                 out.append(ch)
                 i += 1
             else:
+                if skips is not None:
+                    skips.append((i + 1, m.end() - 1, "s"))
                 strings.append(m.group(1))
                 out.append("\x00%d\x00" % (len(strings) - 1))
                 i = m.end()
         elif ch == "`" and "`" not in dead:
             if not tstack:
-                mark = (len(out), len(strings), i)
+                mark = (len(out), len(strings), i, len(skips) if skips is not None else 0)
             tstack.append([len(strings), i + 1, False, []])
             strings.append(None)
             out.append("\x00%d\x00" % (len(strings) - 1))
@@ -131,6 +146,32 @@ def mask_script(script: str):
             out.append(ch)
             i += 1
     return "".join(out), strings
+
+# The one string whose text `js_views` keeps in the code view: a node script reaches a shell through child_process,
+# and `guard_env._js_module_names` reads the module name where `require(` takes it.
+JS_MODULE_NAMES = ("child_process", "node:child_process")
+
+
+def js_views(script: str):
+    """(stripped, code): two copies of a js script, each as long as the script, so an index in one is an index in
+    the original. `stripped` has each comment and regex literal blanked. `code` also has the text of each string
+    and template blanked, except a string that holds only the module name (`JS_MODULE_NAMES`). A newline is kept
+    where text is blanked, so a statement still ends where it did. A call text, a require and a name use are
+    found in `code`, and the arguments of a call are cut from `stripped`. The code inside a template's `${...}`
+    is code in both. The reading is `mask_script`'s, so its known limit on regex literals holds here too."""
+    spans = []
+    mask_script(script, spans)
+    stripped, code = list(script), list(script)
+    for start, end, kind in spans:
+        keep = kind == "s" and script[start:end] in JS_MODULE_NAMES
+        for at in range(start, end):
+            if script[at] != "\n":
+                if kind == "c":
+                    stripped[at] = " "
+                if not keep:
+                    code[at] = " "
+    return "".join(stripped), "".join(code)
+
 
 # The installer swaps the next line for `INSTALL_ID = "<id>"` at copy time; guard.py compares the
 # ids across the modules it loads. In the repo it stays a comment, which counts as a match.

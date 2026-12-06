@@ -1,0 +1,1 @@
+- retire-test-extras-spacing: On PR 4220's head (the exit-77 Retire tests), lint/test_check_debt_retire.py line 45 writes `EXTRAS ={` with no space before the brace. No linter catches it, because ruff selects only F and E9. Seen: 2026-12-03 x1

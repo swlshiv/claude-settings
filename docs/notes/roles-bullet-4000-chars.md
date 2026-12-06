@@ -1,0 +1,1 @@
+- roles-bullet-4000-chars: From PR 4261. Line 102 of docs/decisions/session-tiers.md is one bullet of 4000 characters. It holds the cost of `merge --idle-lanes`. Split it. Seen: 2026-12-04 x1

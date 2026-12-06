@@ -6,6 +6,10 @@ Run it from the repository root:
 
     python hooks/test_agent_brief.py
 
+A name prefix after the file runs only the cases whose name starts with it:
+
+    python hooks/test_agent_brief.py cut
+
 Contract (the hook's own docstring). On each agent start
 the hook prints one JSON object on stdout and exits 0:
     {"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": "<text>"}}
@@ -35,8 +39,16 @@ the hook prints one JSON object on stdout and exits 0:
   with the note folder and the old notes file from lint/layout.py. The note form sits on one line, and the
   old notes file line says it takes deletes only. A changed or added rule in that list reaches the brief
   with no edit to the hook.
-- Junk or empty stdin, or an internal error: no output on stdout, exit 0, and at most one stderr
-  line that starts `agent_brief:`. The hook fails open.
+- A notes list past the enforced cap of additionalContext (hooks/limits.json, cut by hooks/hook_text.py fit) keeps the
+  standing rules whole and first and the first notes in order, and ends with an "N more" line and a pointer. A brief
+  under the cap is not cut.
+- The brief holds one `Local time: ...` line, the line `local_time.py --agent` prints for the same clock, so the
+  SubagentStart event starts this hook alone. The clock is pinned by LOCAL_TIME_NOW (TIME_ENV). A local_time that fails
+  on import drops that line only: the brief still prints, exit 0.
+- Junk or empty stdin, or a guard_core that fails on import: the time line alone on stdout (the line
+  `local_time.py --agent` prints for the same clock), exit 0, and at most one stderr line that starts
+  `agent_brief:`. An internal error that also fails the time line: no stdout, exit 0, one stderr line.
+  The hook fails open.
 
 Interface (Claude Code hooks reference, SubagentStart): stdin is one JSON object with
 `hook_event_name` "SubagentStart", `agent_id`, and `agent_type`.
@@ -59,6 +71,8 @@ import guard  # noqa: E402  the one reader of agent frontmatter keys (guard.fron
 import guard_core  # noqa: E402  the one home of the refuter role's name (REFUTER_ROLE), read below and never typed here
 import guard_shared_tree  # noqa: E402  the one home of the discard flags (RESET_DISCARD_FLAGS), read below and never typed here
 from tool_lists_test import tokens, unread_list  # noqa: E402  the one reader of tool lists (hooks/tool_lists_test.py)
+import hook_text  # noqa: E402  the one cutter of hook text (hooks/hook_text.py): the brief's size and more line are checked against it
+import limits  # noqa: E402  the one reader of the caps (hooks/limits.py field_cap), so the cap is never a literal here
 sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))  # appended: a module already in sys.modules wins
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
@@ -103,13 +117,16 @@ STAGED_KEY = "git diff --cached --stat"  # the stable fragment of the staged-dif
 # Non-scope lines in hook order, after the scope line. Builder, test-author, record-writer, designer and any
 # unknown type commit and push; reviewer, Explore, Plan, claude-code-guide and design-reviewer do not, so they
 # get the shorter set. The staged-diff line is not in this list: line_set_check(staged=True) leaves it out.
+# The report line, pinned in full: a report is succinct and kept to the big rocks, and the brief may name a size.
+REPORT_LINE = ("- Keep the report succinct and to the big rocks; the brief may name a size for it. "
+               "Order: Done, Deviations, Input Needed, Next.")
 WRITER_RULES = [
     "Standing rules for this agent:",
     STASH_LINE,
     RESET_LINE,
     "- Push only with: git push origin HEAD:<branch>.",
     "- Make no gh call unless your brief names it.",
-    "- Report in 25 lines or fewer unless the brief sets a cap. Order: Done, Deviations, Input Needed, Next.",
+    REPORT_LINE,
     "- End each commit message with: Co-Authored-By: <model> <noreply@anthropic.com>",
     "- Name no record path in a commit message. The only exception is the Drops-lines: trailer.",
     "- Before you end, stop each server you started, by the $! from the same call or through the harness.",
@@ -119,7 +136,7 @@ READER_RULES = [
     STASH_LINE,
     RESET_LINE,
     "- Make no gh call unless your brief names it.",
-    "- Report in 25 lines or fewer unless the brief sets a cap. Order: Done, Deviations, Input Needed, Next.",
+    REPORT_LINE,
 ]
 # The commit-evidence line goes to every writer: the four writer roles, and a general or missing type, which the hook
 # treats as a writer. Its place in the brief is not pinned here: line_set_check leaves it out, and the commit-evidence
@@ -140,6 +157,7 @@ EVIDENCE_NONWRITERS = ["reviewer", "Explore", "Plan", "claude-code-guide", "desi
 PUSH_KEY = "Push only with"
 TRAILER_KEY = "End each commit message with"
 RECORD_KEY = "Name no record path"
+TIME_KEY = "Local time: "  # the start of the time line local_time prints; the line-set and cut cases skip it, its own cases pin it
 INJECT_ERROR = (  # runs the hook with json.loads and json.dumps raising, to force an internal error
     "import json, runpy, sys\n"
     "def boom(*args, **kwargs):\n"
@@ -169,12 +187,17 @@ def payload(agent_type=MISSING, cwd=CWD):
     return json.dumps(body)
 
 
-def run(stdin_text):
+def child_env(extra_env):
+    """The environment for a child run: the caller's, plus `extra_env` (None keeps the caller's as it is)."""
+    return None if extra_env is None else dict(os.environ, **extra_env)
+
+
+def run(stdin_text, extra_env=None):
     """Return (rc, stdout, stderr) for one run of the hook, or None when the hook file is absent."""
     if not os.path.exists(HOOK):
         return None
     result = subprocess.run([sys.executable, HOOK], input=stdin_text, capture_output=True,
-                            encoding="utf-8", timeout=30)
+                            encoding="utf-8", timeout=30, env=child_env(extra_env))
     return result.returncode, result.stdout, result.stderr
 
 
@@ -202,9 +225,9 @@ def context_of(out):
     return text, None
 
 
-def context_for(stdin_text):
+def context_for(stdin_text, extra_env=None):
     """Run the hook and return (additionalContext, None), or (None, problem)."""
-    got = run(stdin_text)
+    got = run(stdin_text, extra_env)
     if got is None:
         return None, "the hook file is missing: %s" % HOOK
     rc, out, err = got
@@ -324,14 +347,15 @@ def dispatch(case):
     if case["kind"] == "custom":
         return case["fn"]()
     if case["kind"] == "bad":
-        got = run(case["stdin"])
+        got = run(case["stdin"], TIME_ENV)  # pinned: the fail-open path reads the clock for its time line
         if got is None:
             return "the hook file is missing: %s" % HOOK
         rc, out, err = got
         if rc != 0:
             return "exit %d: %s" % (rc, err.strip()[:120])
-        if out.strip():
-            return "expected no stdout, got %s" % out.strip()[:120]
+        problem = time_alone_problem(out)
+        if problem:
+            return problem
         err_lines = err.strip().splitlines() if err.strip() else []
         if len(err_lines) > 1:
             return "want at most one stderr line, got %d" % len(err_lines)
@@ -358,8 +382,8 @@ RULES = [
      ("Push only with", "git push origin HEAD:<branch>")),
     ("rule: no gh call unless the brief names it",
      ("Make no gh call", "unless your brief names it")),
-    ("rule: report cap of 25 lines, then the label order Done, Deviations, Input Needed, Next",
-     ("25 lines or fewer", "Done,", "Deviations,", "Input Needed,", "Next.")),
+    ("rule: report is succinct and kept to the big rocks, a brief may name a size, then the label order Done, Deviations, Input Needed, Next",
+     ("Keep the report succinct and to the big rocks", "the brief may name a size", "Done,", "Deviations,", "Input Needed,", "Next.")),
     ("rule: each commit message ends with the Co-Authored-By trailer",
      ("End each commit message with", "Co-Authored-By: <model> <noreply@anthropic.com>")),
     ("rule: no record path in a commit message, except the Drops-lines trailer",
@@ -377,6 +401,7 @@ def line_set_check(expected, staged=False):
         if staged:
             rules = [line for line in rules if STAGED_KEY not in line]
         rules = [line for line in rules if not any(key in line for key in EVIDENCE_KEYS)]  # its own cases: commit evidence
+        rules = [line for line in rules if TIME_KEY not in line]  # its own cases: the local time line
         noted = rendered_rules()  # the note rules have their own cases below, so a line that holds one is left out here
         rules = [line for line in rules if not any(rule in line for rule in noted)]
         if rules == expected:
@@ -704,10 +729,10 @@ HOOK_RUNNER = (
 )
 
 
-def run_hook_after(prelude, stdin_text):
+def run_hook_after(prelude, stdin_text, extra_env=None):
     """Run the hook in a child that runs `prelude` first, then the hook file as __main__."""
     return subprocess.run([sys.executable, "-c", prelude + HOOK_RUNNER, HOOK], input=stdin_text,
-                          capture_output=True, encoding="utf-8", timeout=30)
+                          capture_output=True, encoding="utf-8", timeout=30, env=child_env(extra_env))
 
 
 def last_stderr_line(result):
@@ -717,16 +742,17 @@ def last_stderr_line(result):
 
 def guard_core_fails_check():
     """A guard_core that fails on import: the hook fails open, as its docstring says. Exit 0, no traceback,
-    no stdout, and one stderr line that starts `agent_brief:`."""
+    the time line alone on stdout (TIME_ENV pins its clock), and one stderr line that starts `agent_brief:`."""
     if not os.path.exists(HOOK):
         return "the hook file is missing: %s" % HOOK
-    result = run_hook_after(BROKEN_GUARD_CORE, payload("builder"))
+    result = run_hook_after(BROKEN_GUARD_CORE, payload("builder"), TIME_ENV)
     if result.returncode != 0:
         return "exit %d when guard_core fails on import, want 0: %s" % (result.returncode, last_stderr_line(result))
     if "Traceback" in result.stderr:
         return "stderr holds a traceback when guard_core fails on import, want one agent_brief: line"
-    if result.stdout.strip():
-        return "expected no stdout, got %s" % result.stdout.strip()[:120]
+    problem = time_alone_problem(result.stdout)
+    if problem:
+        return problem
     err = result.stderr.strip().split("\n") if result.stderr.strip() else []
     if len(err) != 1:
         return "want one stderr line, got %d" % len(err)
@@ -735,7 +761,7 @@ def guard_core_fails_check():
     return None
 
 
-add("error: a guard_core that fails on import gives no stdout, one agent_brief: stderr line, exit 0", "custom",
+add("error: a guard_core that fails on import gives the time line alone, one agent_brief: stderr line, exit 0", "custom",
     fn=guard_core_fails_check)
 
 
@@ -814,8 +840,8 @@ def shared_tree_control_check():
 add("control: with guard_shared_tree working, the builder gets the stash line and a reset line through the same runner",
     "custom", fn=shared_tree_control_check)
 
-# SILENT: junk or empty stdin gives no stdout, exit 0, and at most one stderr line that starts
-# `agent_brief:`.
+# TIME ALONE ON BAD INPUT: junk or empty stdin makes the brief fail open. It prints the time line alone, exit 0, and at
+# most one stderr line that starts `agent_brief:`. The clock is pinned by TIME_ENV (see dispatch).
 BAD_CASES = [
     ("empty stdin", ""),
     ("whitespace-only stdin", "  \n"),
@@ -824,7 +850,7 @@ BAD_CASES = [
     ("non-text bytes on stdin", "\x00\x01 junk {"),
 ]
 for _name, _stdin in BAD_CASES:
-    add("bad input: %s gives no stdout, exit 0, at most one agent_brief: stderr line" % _name,
+    add("bad input: %s gives the time line alone, exit 0, at most one agent_brief: stderr line" % _name,
         "bad", _stdin)
 
 # CITE FORM: the brief names the repo's record cite form. The hook reads `.github/stamp.json`
@@ -1184,11 +1210,11 @@ def stand_in_prelude(rules):
             "sys.modules['check_record_slugs'] = _stand_in\n" % (NOTE_RULES_NAME, tuple(rules)))
 
 
-def stand_in_context(rules, agent_type="builder"):
+def stand_in_context(rules, agent_type="builder", extra_env=None):
     """(additionalContext, None) from the hook run with a stand-in check_record_slugs, or (None, problem)."""
     if not os.path.exists(HOOK):
         return None, "the hook file is missing: %s" % HOOK
-    result = run_hook_after(stand_in_prelude(rules), payload(agent_type))
+    result = run_hook_after(stand_in_prelude(rules), payload(agent_type), extra_env)
     if result.returncode != 0:
         return None, "exit %d with a stand-in check_record_slugs: %s" % (result.returncode, last_stderr_line(result))
     return context_of(result.stdout)
@@ -1381,28 +1407,228 @@ add("note rules unread: a check_record_slugs that will not import leaves the bri
     "custom", fn=note_rules_unread_check)
 
 
+# HOOK TEXT CAP: additionalContext goes through hook_text.fit, so a notes list past the enforced cap is cut. The standing
+# rules stay whole and first, the first notes stay in order, and the brief ends with an "N more" line and a pointer.
+CUT_RULES = ["SENTINEL cut rule %04d, a note line that the cut may drop" % i for i in range(220)]  # past the cap
+SHORT_RULES = ["SENTINEL short rule %d, kept whole" % i for i in range(3)]  # under the cap
+MORE_LINE = re.compile(r"(\d+) more\b.*?: (.*?)\]?$")  # the count and the pointer, when a line is a more line
+
+
+def cut_check():
+    """A notes list past the cap: the brief is no larger than the cap, its first line is the standing rules, its
+    standing lines are whole, its last line is hook_text's more line with a pointer, the notes it keeps are the first,
+    and the time line survives the cut once, word for word."""
+    text, problem = stand_in_context(CUT_RULES, extra_env=TIME_ENV)
+    if problem:
+        return problem
+    scope = scope_check("builder")(text)  # scope before the subject
+    if scope:
+        return scope
+    lines = without_time(text.split("\n"))  # the time line has its own check at the end
+    if lines[0] != WRITER_RULES[0]:
+        return "the first line is %r, want %r" % (lines[0][:90], WRITER_RULES[0])
+    cap = limits.field_cap("additionalContext")
+    if cap is None:
+        return "limits.field_cap('additionalContext') is None: no enforced row caps the brief"
+    size = hook_text._size(text)
+    if size > cap:
+        return "the brief is %d characters, over the cap of %d, and is not cut" % (size, cap)
+    have = set(lines)
+    for rule in WRITER_RULES:
+        if rule not in have:
+            return "the cut drops a standing line: %r" % rule[:90]
+    found = MORE_LINE.search(lines[-1])
+    if not found:
+        return "the last line is not an 'N more' line: %r" % lines[-1][:90]
+    count, pointer = int(found.group(1)), found.group(2)
+    if not pointer.strip():
+        return "the 'N more' line names no pointer: %r" % lines[-1][:90]
+    if lines[-1] != hook_text._more(count, pointer):
+        return "the 'N more' line is not hook_text's form: %r" % lines[-1][:90]
+    kept = [rule for rule in CUT_RULES if "- " + rule in have]
+    if not kept:
+        return "the cut keeps no note"
+    if kept != CUT_RULES[:len(kept)]:
+        return "the notes kept are not the first ones, in order"
+    if len(kept) + count != len(CUT_RULES):
+        return "the brief keeps %d notes and says %d more, want %d in all" % (len(kept), count, len(CUT_RULES))
+    want, problem = reference_line()
+    if problem:
+        return problem
+    got = time_lines(text)
+    if len(got) != 1:
+        return "the cut brief holds %d time lines, want 1" % len(got)
+    if got[0] != want:
+        return "the cut brief's time line is %r, want %r" % (got[0][:120], want[:120])
+    return None
+
+
+def short_check():
+    """Control, green on the old code: a short notes list stays whole, every rule in order, the last line the last rule,
+    and no more line."""
+    text, problem = stand_in_context(SHORT_RULES)
+    if problem:
+        return problem
+    scope = scope_check("builder")(text)  # scope before the subject
+    if scope:
+        return scope
+    lines = without_time(text.split("\n"))  # the time line has its own cases
+    if any(MORE_LINE.search(line) for line in lines):
+        return "a short notes list holds an 'N more' line"
+    for rule in SHORT_RULES:
+        if "- " + rule not in lines:
+            return "a short notes list lacks its rule %r" % rule[:90]
+    if lines[-1] != "- " + SHORT_RULES[-1]:
+        return "a short brief does not end with its last rule: %r" % lines[-1][:90]
+    return None
+
+
+add("cut: a notes list past the enforced cap keeps the standing rules first, the first notes, and an N more line with a pointer",
+    "custom", fn=cut_check)
+add("cut control: a short notes list stays whole, with every rule and no more line", "custom", fn=short_check)
+
+
+# LOCAL TIME: the brief carries the line that `local_time.py --agent` prints, so the SubagentStart event runs this hook
+# alone. TIME_ENV pins the clock to a July instant, so the line reads CDT: a build that reads the real clock (December)
+# cannot match the reference. The reference comes from local_time.py itself, never from a copy of its text here.
+TIME_ENV = {"LOCAL_TIME_NOW": "2026-07-15T18:23:00+00:00"}
+TIME_START = "Local time: 2026-07-15 13:23 CDT (UTC-05:00)"  # the reference must open with the pinned Central time
+LOCAL_TIME = os.path.join(HERE, "local_time.py")
+
+
+def local_time_line(agent_type=MISSING):
+    """The additionalContext that `local_time.py --agent` prints under TIME_ENV, as (text, None) or (None, problem)."""
+    if not os.path.exists(LOCAL_TIME):
+        return None, "the local_time file is missing: %s" % LOCAL_TIME
+    done = subprocess.run([sys.executable, LOCAL_TIME, "--agent"], input=payload(agent_type), capture_output=True,
+                          encoding="utf-8", timeout=30, env=child_env(TIME_ENV))
+    if done.returncode != 0:
+        return None, "local_time.py --agent exit %d: %s" % (done.returncode, done.stderr.strip()[:120])
+    return context_of(done.stdout)
+
+
+def reference_line():
+    """The line `local_time.py --agent` prints under TIME_ENV, as (text, None) or (None, problem). It is one line that
+    opens with the pinned time, so an empty or wrong reference cannot pass for the line."""
+    ref, problem = local_time_line()
+    if problem:
+        return None, problem
+    if "\n" in ref or not ref.startswith(TIME_KEY):
+        return None, "local_time.py --agent is not one %r line: %r" % (TIME_KEY, ref[:90])
+    if not ref.startswith(TIME_START):
+        return None, "local_time.py --agent reads %r for the pinned clock, want it to open %r" % (ref[:90], TIME_START)
+    return ref, None
+
+
+def time_alone_problem(stdout):
+    """None when stdout is the one documented JSON line that holds the time line alone: the text `local_time.py --agent`
+    prints for the pinned clock, word for word. The brief's fail-open path prints that line alone."""
+    ref, problem = reference_line()
+    if problem:
+        return problem
+    text, problem = context_of(stdout)
+    if problem:
+        return problem
+    if text != ref:
+        return "stdout holds %r, want the time line alone: %r" % (text[:120], ref[:120])
+    return None
+
+
+def time_lines(text):
+    """The lines of the brief that hold the time-line start."""
+    return [line for line in text.split("\n") if TIME_KEY in line]
+
+
+def without_time(lines):
+    return [line for line in lines if TIME_KEY not in line]
+
+
+def time_line_check(agent_type):
+    """Build a check: the brief for `agent_type`, run under TIME_ENV, holds the reference line once, word for word."""
+    def check():
+        want, problem = reference_line()
+        if problem:
+            return problem
+        text, problem = context_for(payload(agent_type), TIME_ENV)
+        if problem:
+            return problem
+        got = time_lines(text)
+        if len(got) != 1:
+            return "want one time line, got %d" % len(got)
+        if got[0] != want:
+            return "time line is %r, want %r" % (got[0][:120], want[:120])
+        return None
+    return check
+
+
+for _label, _t in [("a builder", "builder"), ("a reviewer", "reviewer"), ("a missing agent type", MISSING)]:
+    add("local time: %s holds the line local_time.py --agent prints for the same clock, once" % _label,
+        "custom", fn=time_line_check(_t))
+
+
+# LOCAL TIME FAILS ON IMPORT: the time line comes from local_time, so its failure drops that line and nothing else. The
+# stand-in check_record_slugs stops the note rules from importing local_time too (lint/check_record_slugs.py imports it),
+# so the one stderr line the case allows is the time part's own.
+BROKEN_LOCAL_TIME = "import sys\nsys.modules['local_time'] = None\n"
+
+
+def local_time_fails_check():
+    """A local_time that fails on import: exit 0, one JSON object on stdout that holds the scope line and every standing
+    line, no time line, and at most one stderr line that starts `agent_brief:`."""
+    if not os.path.exists(HOOK):
+        return "the hook file is missing: %s" % HOOK
+    result = run_hook_after(BROKEN_LOCAL_TIME + stand_in_prelude(()), payload("builder"))
+    if result.returncode != 0:
+        return "exit %d when local_time fails on import, want 0: %s" % (result.returncode, last_stderr_line(result))
+    if "Traceback" in result.stderr:
+        return "stderr holds a traceback when local_time fails on import, want one agent_brief: line"
+    text, problem = context_of(result.stdout)
+    if problem:
+        return "with local_time failing on import, %s" % problem
+    scope = scope_check("builder")(text)
+    if scope:
+        return "with local_time failing on import, %s" % scope
+    lines = text.split("\n")
+    for want in WRITER_RULES:
+        if want not in lines:
+            return "with local_time failing on import, no line is %r" % want[:90]
+    if time_lines(text):
+        return "with local_time failing on import, the brief still holds a time line: %r" % time_lines(text)[0][:90]
+    err = result.stderr.strip().split("\n") if result.stderr.strip() else []
+    if len(err) > 1:
+        return "want at most one stderr line, got %d" % len(err)
+    if err and not err[0].startswith("agent_brief:"):
+        return "stderr line is %r, want it to start 'agent_brief:'" % err[0][:120]
+    return None
+
+
+add("local time error: a local_time that fails on import leaves the brief, its standing lines and exit 0, with no time line",
+    "custom", fn=local_time_fails_check)
+
+
 def main():
     try:
-        return run_cases()
+        return run_cases(sys.argv[1] if len(sys.argv) > 1 else "")  # a name prefix runs its cases; none runs all
     finally:
         if RUN_FOLDER is not None:
             shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
 
-def run_cases():
-    if case_runner_test.no_cases_exit(CASES, "test_agent_brief"):
+def run_cases(prefix=""):
+    cases = [case for case in CASES if case["name"].startswith(prefix)]
+    if case_runner_test.no_cases_exit(cases, "test_agent_brief"):
         return 1
     failed = 0
-    for case in CASES:
+    for case in cases:
         note = dispatch(case)
         failed += 0 if note is None else 1
         print("%s  %s  %s" % ("PASS" if note is None else "FAIL", case["name"],
                               "" if note is None else "(%s)" % note))
     print()
     if failed:
-        print("test_agent_brief FAIL: %d of %d cases wrong" % (failed, len(CASES)))
+        print("test_agent_brief FAIL: %d of %d cases wrong" % (failed, len(cases)))
         return 1
-    print("test_agent_brief PASS: %d of %d cases right" % (len(CASES), len(CASES)))
+    print("test_agent_brief PASS: %d of %d cases right" % (len(cases), len(cases)))
     return 0
 
 

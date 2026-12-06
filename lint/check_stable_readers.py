@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 
 CODE_DIRS = ("hooks", "lint", "merge", "actions")
-CONFIG = os.path.join(".github", "stamp.json")  # glossary-ok: the file the readers read, by its real name
+CONFIG = ".github/stamp.json"  # glossary-ok: the file the readers read, by its real name; a git path, so forward slashes on every OS (merge/merge.py DEFAULT_CONFIG; a child loads the tree's own merge.py, so this parent does not import it)
 KEYS = {  # the data each reader reads, named in a finding
     "parse_config": CONFIG + " merge block", "ready_job_groups": "merge.readyChecks", "base_job_caps": ".github/workflows",
     "base_stamp": "kinds", "page_is_generated": "the records page", "pinned_required": "merge.requiredChecks", "cite_form": "cite.form",  # glossary-ok: the reader's name in merge/merge.py

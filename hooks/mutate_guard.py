@@ -53,9 +53,11 @@ with a family row also prints its `hooks/test_guard.py::<family>` lines beside t
 """
 
 import contextlib
+import fnmatch
 import functools
 import hashlib
 import os
+import posixpath
 import shutil
 import signal
 import subprocess
@@ -68,7 +70,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "testing"))
 import tracked_tree  # noqa: E402  git's tracked files under a folder, suites left out (testing/tracked_tree.py)
 GUARD = os.path.join(HERE, "guard.py")
 SUITE = os.path.join(HERE, "test_guard.py")
@@ -161,11 +163,11 @@ MUTATIONS = [
      '    pointer_hit = pointer_edit_hit(write_targets(tool_input), cwd) if tool in WRITE_TOOLS else ""',
      '    pointer_hit = pointer_edit_hit(write_targets(tool_input), cwd)', "guard", 'with a pointer file as file_path is not a write and is allowed'),
     ("pointer-head: lose the exemption for a move to main",
-     '    if target == PROTECTED_BASE:\n        return ""',
-     '    if target == "no-such-branch":\n        return ""', "guard", 'pointer: a move back to main restores the invariant and passes'),
+     '    if not target or target == PROTECTED_BASE:\n        return ""',
+     '    if not target or target == "no-such-branch":\n        return ""', "guard", 'pointer: a move back to main restores the invariant and passes'),
     ("pointer-head: read a double dash as a branch",
-     '    if "--" in args:\n        return ""\n    switching = subcommand == "switch"',
-     '    if False:\n        return ""\n    switching = subcommand == "switch"', "guard", 'pointer: a double dash names a path, and no HEAD moves'),
+     '    if "--" in args:\n        return None\n    switching = subcommand == "switch"',
+     '    if False:\n        return None\n    switching = subcommand == "switch"', "guard", 'pointer: a double dash names a path, and no HEAD moves'),
     ("pointer-head: forget the path-operation flags",
      'CHECKOUT_PATH_FLAGS = {"--ours", "--theirs", "--patch", "-p", "--overlay", "--no-overlay"}',
      'CHECKOUT_PATH_FLAGS = set()', "guard", 'pointer: --theirs with an extensionless path is no branch switch'),
@@ -2243,6 +2245,51 @@ MUTATIONS = [
      ' and expand_shell_braces(dest) == [dest] and not SCRATCHPAD_GLOB_MAGIC.search(dest)):',
      '):',
      "guard", "folder move 7,"),
+    # RULE agent-tree-scratch (hooks/guard_agent_tree_scratch.py). Each mutant breaks one arm of the rule.
+    ("agent-tree-scratch: a call with no agent_id is judged",
+     "    if not isinstance(agent, str) or not AGENT_ID.match(agent) or not isinstance(cwd, str) or not cwd:",
+     "    if not isinstance(cwd, str) or not cwd:",
+     "guard", "agent-tree-scratch: a top-level session's Write of pr-body.md in a worktree passes"),
+    ("agent-tree-scratch: a target outside every git folder is judged",
+     "        root = _checkout_root_by_stat(os.path.dirname(full))",
+     "        root = os.path.dirname(full)",
+     "guard", "agent-tree-scratch: an agent's Write of pr-body.md in a folder with no git passes"),
+    ("agent-tree-scratch: a pr-body file is judged at the root only",
+     '    return ((name.startswith("pr-body") and name.endswith(".md"))',
+     '    return ((len(parts) == 1 and name.startswith("pr-body") and name.endswith(".md"))',
+     "guard", "agent-tree-scratch: an agent's Write of a pr-body file at a nested depth is refused"),
+    ("agent-tree-scratch: a pr-body file of any extension is judged",
+     '(name.startswith("pr-body") and name.endswith(".md"))',
+     '(name.startswith("pr-body"))',
+     "guard", "agent-tree-scratch: an agent's Write of a pr-body file that is not .md passes"),
+    ("agent-tree-scratch: a file under .tmp/ is not judged",
+     '            or (parts[0] == ".tmp" and len(parts) > 1)',
+     "            or False",
+     "guard", "agent-tree-scratch: an agent's Write of any file under .tmp/ is refused"),
+    ("agent-tree-scratch: a shell script under tmp/ is not judged",
+     '            or (parts[0] == "tmp" and len(parts) > 1 and name.endswith(".sh"))',
+     "            or False",
+     "guard", "agent-tree-scratch: an agent's Write of a shell script under tmp/ at the root is refused"),
+    ("agent-tree-scratch: a file under .claude/tmp/ is not judged",
+     '            or (parts[:2] == [".claude", "tmp"] and len(parts) > 2))',
+     "            or False)",
+     "guard", "agent-tree-scratch: an agent's Write under .claude/tmp/ is refused"),
+    ("agent-tree-scratch: the text gate lets a .tmp path of a shell call skip the judge",
+     'SCRATCH_MARKS = ("pr-body", "tmp")',
+     'SCRATCH_MARKS = ("pr-body",)',
+     "guard", "agent-tree-scratch: an agent's cat > redirect to .tmp/x in its worktree is refused"),
+    ("agent-tree-scratch: a shell write is not judged",
+     '            scratch = agent_tree_scratch_hit(payload, tool, tool_input, cwd)\n            if scratch:\n                refuse(',
+     '            scratch = agent_tree_scratch_hit(payload, tool, tool_input, cwd)\n            if False:\n                refuse(',
+     "guard", "agent-tree-scratch: an agent's > redirect to pr-body.md in its worktree is refused"),
+    ("agent-tree-scratch: a Write or Edit is not judged",
+     '    scratch = agent_tree_scratch_hit(payload, tool, tool_input, cwd)\n    if scratch:\n        refuse(',
+     '    scratch = agent_tree_scratch_hit(payload, tool, tool_input, cwd)\n    if False:\n        refuse(',
+     "guard", "agent-tree-scratch: an agent's Write of pr-body.md at the worktree root is refused"),
+    ("agent-tree-scratch: the refusal does not point to the scratchpad",
+     "Remedy: write the file in the session scratchpad instead, by its absolute path",
+     "Remedy: write the file somewhere else instead, by its absolute path",
+     "guard", "agent-tree-scratch: an agent's Write of pr-body.md at the worktree root is refused"),
     ("write-target deny loop judges only the first path field, so a later field's deny is skipped",
      '    for target in targets:\n        # 0b.',
      '    for target in targets[:1]:\n        # 0b.',
@@ -3111,6 +3158,15 @@ MUTATIONS = [
      'if (not hold.get("judged") or not hold_covers_role(hold, role)',
      'if (not hold_covers_role(hold, role)',
      "guard", "owner-model-word: a model-less Opus file (a keyword-era file) refuses a test-author on sonnet under agent-role-model, as on main"),
+    # THE IN SERVICE LIFT (decision in-service; hooks/override.py take()). take() reads the in service grant before the
+    # one-act override, and returns SERVICE for a lift. The anchor is that return, the line the in service build writes
+    # in take(). A mutant that never returns it leaves every granted refusal standing, so the lift cases must go red.
+    ("in service take: a granted lift is never returned, so a granted refusal stands",
+     'return SERVICE', 'pass', "override", "in service: a grant lifts its rule's refusal"),
+    # THE VETO AT TAKE (hooks/override.py in_service). A rule in SERVICE_NEVER is covered by no grant, so a guard.py grant
+    # never lifts the handoff and pre-compact family. A mutant that never reads the veto lets the grant lift those refusals.
+    ("in service take: the SERVICE_NEVER veto is never read, so a guard.py grant lifts a handoff-family refusal",
+     'rule.lower() in SERVICE_NEVER', 'False', "override", "in service: a guard.py grant lifts no handoff"),
     # THE VETO AND THE TAKE (decision owner-override). never_lifted names the acts an override may not lift, and
     # override.take reads the one-act override. A mutant that lifts a never-lifted act, or reads no override, must go red.
     ("never-lifted: a shell kill of pid 1 is liftable, so an override reaches it",
@@ -3125,8 +3181,10 @@ MUTATIONS = [
      'or role_model_check(tool, tool_input)[1].startswith(ROLE_NO_MODEL_MATCH)',
      'or False',
      "guard", 'role-model: the no-model refusal stays under an owner override, and spends none'),
+    # The take anchor follows take's call form, which passes the rule and the lifted set. Re-pointing a mutation
+    # anchor to a changed call form is a test-only change (decision owner-override).
     ("take: a one-act override is never read, so no refusal is lifted",
-     'return _take_override(session_id, agent_id, at) or opus or step',
+     'return _take_override(session_id, agent_id, at, rule, lifted) or opus or step',
      'return opus or step',
      "override", 'override: a one-act override lets through'),
     ("veto: refuse() takes an override even when the veto holds, so a never-lifted act is lifted",
@@ -3139,10 +3197,6 @@ MUTATIONS = [
      'line = override.NO_OVERRIDE if vetoed else override.offer(rule, spawn_role, _override_who[1])',
      'line = override.offer(rule, spawn_role, _override_who[1])',
      "guard", 'override: a kill of pid 1 ends with the no-override line'),
-    ("override line: an agent's refusal offers the one-act word that does not reach an agent",
-     'else override.offer(rule, spawn_role, _override_who[1])',
-     'else override.offer(rule, spawn_role)',
-     "guard", 'override: a refusal an override lifts ends with the agent override line'),
     ("override line: the line leads the reason, so the fix is not first",
      'reason = reason.rstrip() + " " + line',
      'reason = line + " " + reason',
@@ -3157,10 +3211,6 @@ MUTATIONS = [
      '    if rule == OPUS_RULE and spawn_role is not None:\n        return ("The owner lifts this by naming',
      '    if False:\n        return ("The owner lifts this by naming',
      "override", 'override: a refusal an override lifts ends with the opus override line'),
-    ("override line: an agent's refusal offers the main session's line",
-     '    if agent_id:\n        return ("To allow this act',
-     '    if False:\n        return ("To allow this act',
-     "override", 'override: a refusal an override lifts ends with the agent override line'),
     # THE CALL JUDGE (step c85, hooks/call_judge.py). Its refusal goes through refuse(); an Explore spawn
     # on a model that is neither Sonnet nor Opus is a model guard that no override lifts.
     ("call judge: the veto is dropped, so an override lifts the Explore model guard",
@@ -3172,12 +3222,12 @@ MUTATIONS = [
      'return "sonnet" not in model',
      "calljudge", 'explore: an Explore spawn on opus is not vetoed'),
     ("call judge: the agent id is not passed, so a one-act override lifts an agent's call",
-     'guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"))',
-     'guard_core.set_override_context(payload.get("session_id"), None)',
-     "calljudge", "agent: one-act override, an agent's call leaves the deny"),
+     'guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"), hook="call_judge.py")',
+     'guard_core.set_override_context(payload.get("session_id"), None, hook="call_judge.py")',
+     "calljudge", "agent: one blanket one-act override, an agent's call leaves the deny"),
     ("call judge: the question judge runs on Sonnet",
-     'QUESTION_MODEL, QUESTION_TIMEOUT = "claude-opus-5-5", 60',
-     'QUESTION_MODEL, QUESTION_TIMEOUT = "claude-sonnet-5-5", 60',
+     'QUESTION_MODEL = "claude-opus-5-5"  # at the model\'s default effort',
+     'QUESTION_MODEL = "claude-sonnet-5-5"  # at the model\'s default effort',
      "calljudge", 'question: one model call, claude-opus-5-5'),
 
     # ---- lane-repo-tag. Each mutant breaks one clause of the lane repo tag check, or of git_reads.github_repo and
@@ -3345,19 +3395,19 @@ MUTATIONS = [
      "guard", "lane-title-slug: a lane start with a free title is denied"),
     # ---- lane_start_hits, the one collection. This drops lane-effort-pin from it. No other mutant touches its line, and a
     # dropped rule must show in the one-rule case, the count of seven, or both.
-    ("lane-effort-pin: the rule is left out of the lane-start collection, so a lane start with effort high alone is allowed",
+    ("lane-effort-pin: the rule is left out of the lane-start collection, so a lane start with effort medium alone is allowed",
      '    if lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
      '    if False and lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
      "guard", "lane-start-pass: a lane start that breaks all seven lane-start rules"),
     # RULE roadmap-one-writer. A push to the record branch needs the triage tag in the own record, with no
     # set_session_tags call after it (_own_proved_tags, read by record_writer_hit).
     ("roadmap-one-writer: the triage tag is not checked, so any own record is a proof",
-     '            return tags is not None and not tagged_after and ROLE_TAG_PREFIX + role in tags',
-     '            return tags is not None and not tagged_after', "guard",
+     '            if tags is not None and ROLE_TAG_PREFIX + role in tags:',
+     '            if tags is not None:', "guard",
      "a lane's push that names roadmap is refused"),
     ("roadmap-one-writer: a set_session_tags call after the record is ignored",
-     '            return tags is not None and not tagged_after and ROLE_TAG_PREFIX + role in tags',
-     '            return tags is not None and ROLE_TAG_PREFIX + role in tags', "guard",
+     '                return False  # tags set after the record are no proof, and no lease makes them one',
+     '                pass', "guard",
      "a triage record with a set_session_tags call after it is refused a push to roadmap"),
     ("roadmap-one-writer: a push never counts as reaching the record branch",
      '            if not {record, DEFAULT_RECORD_BRANCH} & set(destinations):',
@@ -3764,6 +3814,35 @@ MUTATIONS = [
      '            return ids[1]',
      '        return ids[1]',
      "guard", "an unrelated unmerged branch, whose merge bases are both on origin/main"),
+    # records-page, the .gitignore a commit holds (`_commit_lists_page`, guard_merge.py): HEAD's for a path commit, the
+    # working copy's for `-a` of a tracked .gitignore, the index's for any other commit. Each row flips one of those
+    # choices, or the failed-read refusal (F6), and names the case that goes red.
+    ("records-page: a path commit reads the index's .gitignore, not HEAD's, so a line only the index lists is allowed",
+     '.gitignore") else "HEAD"',
+     '.gitignore") else "index"',
+     "guard", "a path commit that deletes the page while HEAD's .gitignore does not list it"),
+    ("records-page: a commit -a reads the index's .gitignore, not the working copy's, so an unlisted working copy is allowed",
+     'source = "working" if tracked.stdout.strip() else "index"',
+     'source = "index" if tracked.stdout.strip() else "index"',
+     "guard", "a commit -a that deletes the page while the working .gitignore no longer lists it"),
+    ("records-page: a commit -a reads HEAD's .gitignore, not the working copy's, so a line only the working copy lists is refused",
+     'source = "working" if tracked.stdout.strip() else "index"',
+     'source = "HEAD" if tracked.stdout.strip() else "index"',
+     "guard", "a commit -a that deletes the page and lists it in its own .gitignore"),
+    ("records-page: a plain commit reads the working .gitignore, not the index's, so a line only the index lists is refused",
+     '        else:\n            source = "index"',
+     '        else:\n            source = "working"',
+     "guard", "a plain commit of a deleted page, the index's .gitignore lists it and the working copy does not"),
+    # F6: a failed read of the working .gitignore under `-a` refuses. Falling through to the index's copy allows the delete.
+    ("records-page: a failed -a .gitignore read falls back to the index's copy, so a delete is allowed",
+     'if tracked is None or tracked.returncode != 0:',
+     'if tracked is None:',
+     "guard", "a commit -a whose .gitignore read fails, of a page deleted from disk"),
+    # F6, the other read: a failed read of the index's .gitignore refuses. Allowing it lets a delete through.
+    ("records-page: a failed read of the index's .gitignore is allowed, not refused",
+     '        return done is not None and done.returncode == 0 and hook_catalog.gitignore_lists(done.stdout, RECORDS_PAGE)',
+     '        return done is None or done.returncode != 0 or hook_catalog.gitignore_lists(done.stdout, RECORDS_PAGE)',
+     "guard", "a commit that deletes the page, with no merge in progress"),
     # Rule brief-destructive-git: the check reads no brief, so an ordered discard passes.
     ("brief-destructive-git: the check finds no ordered discard, so a brief that orders a reset passes",
      "                if match and match[1] not in BRIEF_DESTRUCTIVE_SKIP",
@@ -4132,7 +4211,7 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_stream.py": ["stream"],
     "hooks/guard_push_delete.py": ["push-delete"],
     "hooks/guard_branch_worktree.py": ["branch-worktree"],
-    "hooks/guard_merge.py": ["merge"],
+    "hooks/guard_merge.py": ["merge", "dispatch-pr-head"],
     "hooks/guard_mask_script.py": ["mask-script"],
     "hooks/guard_argv.py": ["argv"],
     "hooks/guard_review_log.py": ["review-log"],
@@ -4143,8 +4222,8 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_impeccable.py": ["impeccable"],
     # hooks/guard_simulator.py holds the simulator family moved out of guard.py. Its mutants meet the simulator section.
     "hooks/guard_simulator.py": ["simulator"],
-    # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet three family sections.
-    "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner"],
+    # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet four family sections.
+    "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc"],
     # hooks/guard_readonly.py holds the readonly family moved out of guard.py. Its mutants meet the readonly-shell-write section.
     "hooks/guard_readonly.py": ["readonly-shell-write"],
     # hooks/guard_checkout.py holds the checkout family moved out of guard.py. Its mutants meet the worktree-home, session-home
@@ -4166,6 +4245,14 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_load_brake.py": ["load-brake"],
     # hooks/guard_scratchpad_owner.py holds the scratchpad-owner family moved out of guard.py. Its mutants meet that family's sections.
     "hooks/guard_scratchpad_owner.py": ["scratchpad-owner"],
+    # hooks/guard_agent_tree_scratch.py holds the agent-tree-scratch rule. Its mutants meet that family's section.
+    "hooks/guard_agent_tree_scratch.py": ["agent-tree-scratch"],
+    # hooks/guard_search_claim.py holds the send-time Sheet check rule and the gripe check rule. Its mutants meet the
+    # search-claim-matches-search and check-before-add sections.
+    "hooks/guard_search_claim.py": ["search-claim-matches-search", "check-before-add"],
+    # hooks/guard_run_cancel.py holds the run-cancel rule: a cancel of a CI run is refused while its jobs show it moving,
+    # finished, or on the default branch. Its mutants meet that family's section.
+    "hooks/guard_run_cancel.py": ["run-cancel"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
 }
@@ -4649,6 +4736,44 @@ _FILE_CALLS = frozenset(("open", "copy", "copy2", "copyfile", "copytree", "move"
 _LOADERS = frozenset(("spec_from_file_location", "SourceFileLoader", "run_path"))
 
 
+class _Profile(tuple):
+    """`(stems, loads, reads)` of `_load_profile`, a tuple, plus what a name or an import leads to. `name_reads(name)` is the
+    set of read basenames and glob reads the name `name` is bound to, followed as a read expression is. `imported_reads` is
+    the set of `(module stem, name)` the file's read expressions take from another module: `from m import CHECKS` then
+    `open(CHECKS)`, or `import m as p` then `open(p.CHECKS)`. The profile of the file stays pure. The caller that holds the
+    tracked files resolves each pair with the other module's `name_reads` (one hop). `glob_reads` are the file's glob reads,
+    each `(folder, basename)` as `_glob_target` reads it. `calls` are the `(module stem, function)` pairs the file calls through
+    an import (`test_ci_scope.run(...)`, `from m import f` then `f(...)`); `def_reads` maps each def's name to the reads inside
+    it, so a call reaches what the called def reads."""
+
+    def __new__(cls, stems, loads, reads, name_reads=lambda name: set(), imported_reads=frozenset(), glob_reads=frozenset(),
+                def_reads=None, calls=frozenset()):
+        self = super().__new__(cls, (stems, loads, reads))
+        self.name_reads = name_reads
+        self.imported_reads = imported_reads
+        self.glob_reads = glob_reads
+        self.def_reads = def_reads or {}
+        self.calls = calls
+        return self
+
+
+def _module_walk(tree):
+    """(nodes, parents) of the module tree `tree`: its nodes in the order `ast.walk` yields them, and each node's parent. The
+    one breadth-first traversal enumerates each node's children once, so the parents cost no second pass over the tree."""
+    import ast
+    from collections import deque
+    order = []
+    parents = {}
+    todo = deque([tree])
+    while todo:
+        node = todo.popleft()
+        order.append(node)
+        for child in ast.iter_child_nodes(node):
+            parents[child] = node
+            todo.append(child)
+    return order, parents
+
+
 def _load_profile(source: str):
     """(stems, loads, reads) of one Python text, read from its `ast` tree (never its text, so a comment, a string or a
     docstring that names a file is not a load). `stems` are the modules it imports or loads by name: `import`, `from ...
@@ -4663,8 +4788,14 @@ def _load_profile(source: str):
     arrives as a function parameter is also followed to the calls of that function in the same file: a call by a bare name,
     with the argument by position or by keyword for that parameter, counts as a binding of the parameter, read only inside
     the def that owns the parameter. Two functions with different names that share a parameter name keep their calls apart.
-    A name in a `reads` expression is followed only through the parts of its bound value that can be the path (a string,
-    a name, a `/` or `+` of those, and the arguments of a path call), and never through a parameter.
+    A name in a `reads` expression is followed through the parts of its bound value that can be the path (a string, a name,
+    a `/` or `+` of those, either side of an `or`, `and` or if-else, and the arguments of a path call). A name that is a
+    parameter of the def around the expression is followed to the arguments the calls of that def in the same file pass for
+    it (`def read_repo(rel): open(os.path.join(ROOT, rel))` called as `read_repo(WORKFLOW)`). A name imported from another
+    module is not read here: `imported_reads` of the returned profile lists the `(module stem, name)` pair for the caller to
+    resolve with `name_reads`. An import alone is no read. A listing (`os.listdir`, `os.scandir`, `os.walk`) reads each `.py`
+    of its folder: the def that makes it reads `*.py` of the reader's own folder, and a call into that def reaches it
+    (`def_reads`); the file's own reads do not. A def that calls such a def by name, in the same file, lists it too.
     Only the forms above are followed. Any other form reads as no load, and this list is not complete. Examples: a loader
     imported from another file, a wrapper that is called through another wrapper's parameter, an attribute call such as
     `obj.load(..., "widget.py")` or `self.load(...)`, a path parameter whose default holds the file when no call passes
@@ -4678,7 +4809,8 @@ def _load_profile(source: str):
     and a split literal (`"widget" + ".py"`).
     Known false selections: a bare call `load(path=X)` also feeds a method `Loader.load` of the same name in the file, as
     every def of that name takes the call, and a loader that reassigns its path before the load reads the argument its
-    calls pass, not the new value.
+    calls pass, not the new value. A listing also reads the `test_`, `mutate_` and `prove_` modules of its folder, which a copy
+    by `module_files` leaves out, so a change to one of them picks the callers of the listing def.
 
     It assumes module stems are unique across the repository, so a name match is a load of this file (only
     `test_action.py` repeats a stem today)."""
@@ -4686,9 +4818,18 @@ def _load_profile(source: str):
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError, RecursionError):
-        return set(), set(), set()
+        return _Profile(set(), set(), set())
+    nodes, parent = _module_walk(tree)  # the one traversal of the tree: its nodes in walk order, and each node's parent
+    binding_nodes, import_nodes, def_nodes, chain_nodes = [], [], [], []
+    group_of = {ast.Assign: binding_nodes, ast.AnnAssign: binding_nodes, ast.Import: import_nodes,
+                ast.ImportFrom: import_nodes, ast.FunctionDef: def_nodes, ast.AsyncFunctionDef: def_nodes,
+                ast.BinOp: chain_nodes, ast.Call: chain_nodes}
+    for node in nodes:  # one pass sorts each node into the group its pass reads; a node of another type is in none
+        group = group_of.get(type(node))
+        if group is not None:
+            group.append(node)
     bound = {}  # a name -> the expressions it is bound to, in any scope
-    for node in ast.walk(tree):
+    for node in binding_nodes:
         if isinstance(node, ast.Assign):
             for target in node.targets:
                 if isinstance(target, ast.Name):
@@ -4696,17 +4837,25 @@ def _load_profile(source: str):
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
             bound.setdefault(node.target.id, []).append(node.value)
 
-    parent = {}  # a node -> its parent, built on the first loader, so a file with none pays nothing
+    imported = {}  # a name bound by `from m import name [as alias]` -> (m's stem, name)
+    modules = {}  # a name bound by `import m [as alias]`, or by `from p import m [as alias]` -> that module's stem
+    pending = set()  # (module stem, name) taken from another module inside a read expression
+    glob_ctx = {}  # id of a constant part of a path expression -> the glob record of that expression
+    def_reads = {}  # a def's name -> the reads inside it
+    listing_defs = set()  # the defs that list their own folder, directly or through a same-file def they call
+    calls = set()  # (module stem, function) of each call through an import
     fed = {}  # (a def, a parameter name) -> the argument expressions its calls pass for it
+    fed_built = []  # one entry once `fed` is built, on the first scope a read asks for
 
     def read_params() -> None:
+        """Build `fed` once: the arguments each def's calls pass for each of its parameters."""
+        if fed_built:
+            return
+        fed_built.append(True)
         defs = {}  # a function name -> its defs, in any scope
-        for node in ast.walk(tree):
-            for child in ast.iter_child_nodes(node):
-                parent[child] = node
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                defs.setdefault(node.name, []).append(node)
-        for node in ast.walk(tree):
+        for node in def_nodes:
+            defs.setdefault(node.name, []).append(node)
+        for node in chain_nodes:
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in defs:
                 for function in defs[node.func.id]:
                     params = [arg.arg for arg in function.args.posonlyargs + function.args.args]
@@ -4721,8 +4870,7 @@ def _load_profile(source: str):
 
     def scope_of(node) -> list:
         """The defs around `node`, innermost first: the parameters it can read."""
-        if not parent:
-            read_params()
+        read_params()
         scope = []
         up = parent.get(node)
         while up is not None:
@@ -4730,6 +4878,32 @@ def _load_profile(source: str):
                 scope.append(up)
             up = parent.get(up)
         return scope
+
+    def name_is(name_node, test, scope, seen) -> bool:
+        """True when the name is bound to, or is a parameter that the calls of its def pass, an expression that `test` takes."""
+        if name_node.id in seen:
+            return False
+        seen = seen | {name_node.id}
+        if any(test(value, scope, seen) for value in bound.get(name_node.id, [])):
+            return True
+        return any(test(value, (), seen) for function in scope for value in fed.get((function, name_node.id), []))
+
+    def own_file(expr, scope, seen) -> bool:
+        """True when `expr` is this module's own path: `__file__` through `abspath` or `realpath`, or a name bound to one."""
+        if isinstance(expr, ast.Name):
+            return expr.id == "__file__" or name_is(expr, own_file, scope, seen)
+        return isinstance(expr, ast.Call) and last_call_name(expr) in ("abspath", "realpath") and len(expr.args) == 1 \
+            and own_file(expr.args[0], scope, seen)
+
+    def own_dir(expr, scope, seen) -> bool:
+        """True when `expr` is the folder this module sits in: `dirname` of its own path, or a name bound to one."""
+        if isinstance(expr, ast.Name):
+            return name_is(expr, own_dir, scope, seen)
+        return isinstance(expr, ast.Call) and last_call_name(expr) == "dirname" and len(expr.args) == 1 \
+            and own_file(expr.args[0], scope, seen)
+
+    def last_call_name(call) -> str:
+        return call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", "")
 
     stems, loads, reads = set(), set(), set()
 
@@ -4751,33 +4925,76 @@ def _load_profile(source: str):
                         for value in fed[key]:
                             collect(value, seen, (), into)
 
-    def read_collect(expr, seen: set, into: set) -> None:
-        """Add the basename of each string constant in a read's path expression, and follow each name in it (`read_follow`)."""
+    def read_collect(expr, seen: set, into: set, scope=()) -> None:
+        """Add the basename of each string constant in a read's path expression, and follow each name in it (`read_follow`).
+        `scope` is the defs around the expression: the parameters it can read."""
         for part in ast.walk(expr):
             if isinstance(part, ast.Constant) and isinstance(part.value, str):
                 into.add(part.value.replace("\\", "/").rsplit("/", 1)[-1])
             elif isinstance(part, ast.Name):
-                read_follow(part.id, seen, into)
+                read_follow(part.id, seen, into, scope)
+            else:
+                read_attribute(part)
+            if isinstance(part, ast.Constant) and isinstance(part.value, str):
+                add_glob(part, into)
 
-    def read_follow(name: str, seen: set, into: set) -> None:
-        """Follow a name of a read to the values an assignment binds it to. Only the parts of such a value that can be the
-        path are followed (`read_part`): a call that takes the name as one argument does not pass on its other arguments."""
+    def read_attribute(expr) -> None:
+        """A module attribute in a read, `paths.CHECKS` after `import m as paths`, is a pair for the caller to resolve."""
+        if isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name) and expr.value.id in modules:
+            pending.add((modules[expr.value.id], expr.attr))
+
+    def read_follow(name: str, seen: set, into: set, scope=()) -> None:
+        """Follow a name of a read to the values an assignment binds it to, and, when it is a parameter of a def in `scope`,
+        to the arguments that def's calls pass. Only the parts of such a value that can be the path are followed
+        (`read_part`): a call that takes the name as one argument does not pass on its other arguments. A name imported
+        from another module is left to the caller (`pending`)."""
         if name in bound and name not in seen:
             seen.add(name)
             for value in bound[name]:
-                read_part(value, seen, into)
+                read_part(value, seen, into, scope)
+        for function in scope:
+            key = (function, name)
+            if key in fed and key not in seen:
+                seen.add(key)
+                for value in fed[key]:
+                    read_part(value, seen, into, ())
+        if name in imported:
+            pending.add(imported[name])
 
-    def read_part(expr, seen: set, into: set) -> None:
+    def read_part(expr, seen: set, into: set, scope=()) -> None:
         if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
             into.add(expr.value.replace("\\", "/").rsplit("/", 1)[-1])
+            add_glob(expr, into)
         elif isinstance(expr, ast.Name):
-            read_follow(expr.id, seen, into)
+            read_follow(expr.id, seen, into, scope)
+        elif isinstance(expr, ast.Attribute):
+            read_attribute(expr)
         elif isinstance(expr, ast.BinOp) and isinstance(expr.op, (ast.Div, ast.Add)):
-            read_part(expr.left, seen, into)
-            read_part(expr.right, seen, into)
+            read_part(expr.left, seen, into, scope)
+            read_part(expr.right, seen, into, scope)
+        elif isinstance(expr, ast.BoolOp):
+            for value in expr.values:
+                read_part(value, seen, into, scope)
+        elif isinstance(expr, ast.IfExp):
+            read_part(expr.body, seen, into, scope)
+            read_part(expr.orelse, seen, into, scope)
         elif isinstance(expr, ast.Call) and is_path_call(expr.func):
             for arg in list(expr.args) + [kw.value for kw in expr.keywords]:
-                read_part(arg, seen, into)
+                read_part(arg, seen, into, scope)
+
+    def name_reads(name: str) -> set:
+        """The read basenames `name` is bound to in this file, for a caller that resolved an import of it."""
+        into = set()
+        read_follow(name, set(), into)
+        return into
+
+    def read_into(expr, scope) -> None:
+        """Read `expr` into the file's reads, and into the reads of the def that owns it (the innermost def of `scope`)."""
+        local = set()
+        read_collect(expr, set(), local, scope)
+        reads.update(local)
+        if scope:
+            def_reads.setdefault(scope[0].name, set()).update(local)
 
     def last(dotted: str) -> str:
         return dotted.rsplit(".", 1)[-1]
@@ -4793,7 +5010,94 @@ def _load_profile(source: str):
                    (isinstance(owner, ast.Name) and owner.id in ("path", "posixpath", "ntpath"))
         return func.attr in _PATH_METHODS
 
-    for node in ast.walk(tree):
+    def path_pieces(expr) -> list:
+        """The parts of a path expression: a `/` chain flattened left to right, any other expression as itself."""
+        if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Div):
+            return path_pieces(expr.left) + path_pieces(expr.right)
+        return [expr]
+
+    def bound_path_pieces(part, depth: int) -> list:
+        """A name bound to a path expression stands for that expression's parts: `HOOKS_DIR = os.path.join(REPO_ROOT, "hooks")`
+        makes `os.path.join(HOOKS_DIR, "guard*.py")` name the folder `hooks`. Any other part is itself."""
+        if not isinstance(part, ast.Name) or depth > 4:
+            return [part]
+        pieces = []
+        for value in bound.get(part.id, []):
+            if isinstance(value, ast.Call) and is_path_call(value.func):
+                pieces.extend(piece for arg in value.args for piece in path_pieces(arg))
+            elif isinstance(value, ast.BinOp) and isinstance(value.op, ast.Div):
+                pieces.extend(path_pieces(value))
+        if not pieces:
+            return [part]
+        return [piece for item in pieces for piece in bound_path_pieces(item, depth + 1)]
+
+    def path_record(parts):
+        """(folder, basename) of the path expression with `parts`, or None when neither its basename nor its folder is a glob.
+        The first part is the root when more follow (`os.path.join(root, "hooks", "guard*.py")`), so it is no folder part. The
+        folder is a tuple of its parts, or None when no folder part is known (`os.path.join(root, "*.py")`): a glob with no
+        known folder names the reading module's own folder. A computed part between the root and the basename
+        (`os.path.join(HERE, "..", folder, "*.py")`) names one folder level of any name, so it is "?*", which matches one
+        non-empty level and never the repository root. A computed part with a literal basename is not a glob read."""
+        parts = [piece for part in parts for piece in bound_path_pieces(part, 0)]
+        vals = [part.value if isinstance(part, ast.Constant) and isinstance(part.value, str) else None for part in parts]
+        if len(vals) > 1 and vals[0] is None:
+            vals = vals[1:]
+        if not vals or vals[-1] is None:
+            return None
+        if None in vals[:-1]:
+            if not _is_glob(vals[-1].replace("\\", "/").rsplit("/", 1)[-1]):
+                return None
+            folder = []
+            for val in vals[:-1]:
+                if val is None:
+                    folder.append("?*")
+                else:
+                    folder.extend(seg for seg in val.replace("\\", "/").split("/") if seg not in ("", "."))
+            base = vals[-1].replace("\\", "/").rsplit("/", 1)[-1]
+            return tuple(folder), base
+        segments = [seg for val in vals for seg in val.replace("\\", "/").split("/") if seg not in ("", ".")]
+        if not segments:
+            return None
+        base = segments[-1]
+        folder = tuple(segments[:-1]) or None
+        if not (_is_glob(base) or (folder and any(_is_glob(seg) for seg in folder))):
+            return None
+        return folder, base
+
+    def add_glob(node, into: set) -> None:
+        """A constant of a read adds the glob record of its path expression, or of the constant alone."""
+        record = glob_ctx.get(id(node)) or path_record([node])
+        if record is not None:
+            into.add(record)
+
+    for node in import_nodes:  # the names of other modules a read can reach, known before any read is followed
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.asname:
+                    modules[alias.asname] = last(alias.name)
+                elif "." not in alias.name:
+                    modules[alias.name] = alias.name
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if node.module and alias.name != "*":
+                    imported[alias.asname or alias.name] = (last(node.module), alias.name)
+                modules[alias.asname or alias.name] = alias.name
+    inner = set()  # a `/` chain that is an operand of another `/` chain is a part of that chain, not a path of its own
+    for node in chain_nodes:
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            inner.update(id(side) for side in (node.left, node.right)
+                         if isinstance(side, ast.BinOp) and isinstance(side.op, ast.Div))
+    for node in chain_nodes:  # each path expression gives its constant parts its glob record
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and id(node) not in inner:
+            parts = path_pieces(node)
+        elif isinstance(node, ast.Call) and is_path_call(node.func):
+            parts = [part for arg in node.args for part in path_pieces(arg)]
+        else:
+            continue
+        record = path_record(parts)
+        if record is not None:
+            glob_ctx.update((id(part), record) for part in parts if isinstance(part, ast.Constant) and isinstance(part.value, str))
+    for node in import_nodes + chain_nodes:  # each pass fills sets only, so the two groups need no walk order between them
         if isinstance(node, ast.Import):
             stems.update(last(alias.name) for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
@@ -4801,9 +5105,17 @@ def _load_profile(source: str):
                 stems.add(last(node.module))
             stems.update(alias.name for alias in node.names)
         elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-            read_collect(node, set(), reads)
+            read_into(node, scope_of(node))
         elif isinstance(node, ast.Call):
             func = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+            if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and node.func.value.id in modules:
+                calls.add((modules[node.func.value.id], node.func.attr))
+            elif isinstance(node.func, ast.Name) and node.func.id in imported:
+                calls.add(imported[node.func.id])
+            if isinstance(node.func, ast.Attribute) and func in ("listdir", "scandir", "walk") \
+                    and isinstance(node.func.value, ast.Name) and node.func.value.id == "os" and node.args \
+                    and scope_of(node) and own_dir(node.args[0], scope_of(node), frozenset()):
+                listing_defs.add(scope_of(node)[0].name)
             if func in ("import_module", "__import__"):
                 first = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "name"), None)
                 if isinstance(first, ast.Constant) and isinstance(first.value, str):
@@ -4815,11 +5127,36 @@ def _load_profile(source: str):
                 for part in parts:
                     collect(part, set(), scope, loads)
             elif func in _FILE_CALLS:
+                scope = scope_of(node)
                 for part in list(node.args) + [kw.value for kw in node.keywords]:
-                    read_collect(part, set(), reads)
+                    read_into(part, scope)
             if is_path_call(node.func):
-                read_collect(node, set(), reads)
-    return stems, loads, reads
+                read_into(node, scope_of(node))
+    def own_body(node):
+        """The nodes of a def's body, not of the defs nested in it."""
+        for child in ast.iter_child_nodes(node):
+            if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                yield child
+                yield from own_body(child)
+
+    if listing_defs:  # a def joins them only by calling one, so a file that lists no folder walks no def body here
+        own_calls = {}  # a def's name -> the bare names it calls in its own body
+        for node in def_nodes:
+            for part in own_body(node):
+                if isinstance(part, ast.Call) and isinstance(part.func, ast.Name):
+                    own_calls.setdefault(node.name, set()).add(part.func.id)
+        grown = True
+        while grown:  # a def lists its folder when a same-file def it calls by name does: guard_tree lists through module_files
+            grown = False
+            for name, callees in own_calls.items():
+                if name not in listing_defs and callees & listing_defs:
+                    listing_defs.add(name)
+                    grown = True
+    for name in listing_defs:
+        def_reads.setdefault(name, set()).add((None, "*.py"))  # a listing reads each module of its folder
+    return _Profile(stems, loads, {read for read in reads if isinstance(read, str)}, name_reads, frozenset(pending),
+                    frozenset(read for read in reads if not isinstance(read, str)),
+                    {name: frozenset(found) for name, found in def_reads.items()}, frozenset(calls))
 
 
 def _profile_loads(profile, stem: str, extension: str = ".py") -> bool:
@@ -4827,12 +5164,6 @@ def _profile_loads(profile, stem: str, extension: str = ".py") -> bool:
     basename `stem + extension` in a loader's path argument."""
     stems, loads = profile[0], profile[1]
     return (extension == ".py" and stem in stems) or stem + extension in loads
-
-
-def _profile_reads(profile, stem: str, extension: str = ".py") -> bool:
-    """True when a profile (`_load_profile`) loads the module `stem + extension`, or names it in a path expression that
-    copies, opens or runs a file."""
-    return _profile_loads(profile, stem, extension) or stem + extension in profile[2]
 
 
 def _loads_module(source: str, stem: str, extension: str = ".py") -> bool:
@@ -4850,45 +5181,123 @@ def _tracked_files():
     return [item for item in done.stdout.split("\0") if item], None
 
 
-def suites_for_paths(paths, tracked, union: bool, chain: bool = False) -> set:
-    """The suites that test any of `paths`. Per path: each tracked `test_<stem>.py` and `test_<stem>_*.py` beside it, whether
-    or not it parses, plus each tracked `test_*.py` whose profile (`_load_profile`) reads it: it imports or loads the path's
-    module when the path is a `.py` file, or it names the path's basename in a path expression that copies, opens or runs
-    a file. A listed file (REPORT_TARGETS) adds its listed suites; with `union` False it gets those only and no scan. With
-    `chain` True a suite also tests a `.py` path that a module it loads imports, however deep: from each tracked `.py` the
-    suite names (by stem or by basename), it follows the stems that file imports (`import`, `from`, a literal
-    `import_module`) to tracked `.py` files, each file once, so a cycle ends. A deleted `.py` path is no longer tracked, so
-    its stem is matched against the stems those files import. A stem or basename with no tracked `.py` is outside the
-    repository and ends the chain there. Each file is read and parsed once, whatever the number of paths or suites. A file
+def _is_glob(entry: str) -> bool:
+    """True when a read basename is a glob pattern (`guard*.py`, `?.yml`), not a literal file name."""
+    return "*" in entry or "?" in entry
+
+
+def _profile_of(item: str, root: str, cache: dict):
+    """The profile (`_load_profile`) of the tracked file `item`, read from `root` once: `cache` keeps each path's profile. A file
     that cannot be read has an empty profile."""
+    if item not in cache:
+        try:
+            with open(os.path.join(root, item), encoding="utf-8") as handle:
+                cache[item] = _load_profile(handle.read())
+        except (OSError, ValueError):
+            cache[item] = _Profile(set(), set(), set())
+    return cache[item]
+
+
+SCOPE_SCRIPT = ".github/scripts/ci-scope.sh"  # the scope lists that name every file; the suites that read it see each added file
+
+
+def scope_readers(tracked, root: str, cache: dict) -> set:
+    """The tracked suites that read the scope script (`reading_suites` on its path, with the call hop). A file a diff adds changes
+    the lists the script holds, so `--lint-suites` picks these for any added file."""
+    return reading_suites([SCOPE_SCRIPT], tracked, False, root, cache)
+
+
+def _glob_target(record, reader: str):
+    """(folder pattern, basename pattern) of a glob read, `record` = (folder, basename) as `_load_profile` takes it, for a
+    read in the folder `reader` (of the file that holds it), or None when its folder leaves the repository. A read with no
+    known folder names `reader`. A folder that starts with `..` is read from `reader`, as in `os.path.join(HERE, "..", "lint")`."""
+    folder, base = record
+    if folder is None:
+        return reader, base
+    if folder[0] == "..":
+        pattern = posixpath.join(reader or ".", *folder)
+    else:
+        pattern = "/".join(folder)
+    pattern = posixpath.normpath(pattern)
+    if pattern == ".":
+        return "", base
+    if pattern == ".." or pattern.startswith("../") or pattern.startswith("/"):
+        return None
+    return pattern, base
+
+
+def _glob_hit(path: str, reader: str, record) -> bool:
+    """True when the repository path `path` is one that the glob read `record` names, read from the folder `reader`. A glob
+    matches one folder level, as glob.glob does: the folder pattern matches the path's folder with the same number of levels."""
+    target = _glob_target(record, reader)
+    if target is None:
+        return False
+    folder, base = target
+    head, name = posixpath.split(path)
+    return head.count("/") == folder.count("/") and fnmatch.fnmatchcase(head, folder) and fnmatch.fnmatchcase(name, base)
+
+
+def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
+    """The tracked `test_*.py` suites that test any of `paths`. Per path: each one beside it (`test_<stem>.py`,
+    `test_<stem>_*.py`), whether or not it parses, and each one whose profile (`_load_profile`) reads it. A suite loads a
+    `.py` path when it imports or loads the path's module. It reads a path when a read basename is the path's basename, or
+    a glob read matches it. A glob read names a folder and a basename (`os.path.join(root, "hooks", "guard*.py")` names
+    `hooks/guard*.py`); a read with no known folder names the reading module's own folder (`_glob_hit`). The reads of a suite
+    include what each name it imports from a tracked
+    module leads to in that module (one hop: `from m import CHECKS`, then `open(CHECKS)`), and what the defs it calls through
+    an import read (`mutate_shared.guard_tree`, which copies every module). An import alone reads no file. With `chain`
+    True a suite also
+    tests a `.py` path that a module it loads imports, however deep: from each tracked `.py` the suite names (by stem or by
+    basename), it follows the stems that file imports (`import`, `from`, a literal `import_module`) to tracked `.py` files,
+    each file once, so a cycle ends. A deleted `.py` path is no longer tracked, so its stem is matched against the stems
+    those files import. A stem or basename with no tracked `.py` is outside the repository and ends the chain there. `root`
+    is the folder the tracked paths open from, and `cache` maps each tracked path to its profile, so each file is read and
+    parsed once. A file that cannot be read has an empty profile."""
     import re
-    listed = dict(REPORT_TARGETS)
-    names = set()
-    scan = [path for path in paths if union or path not in listed]
-    for path in paths:
-        if path in listed:
-            names.update(listed[path])
-    if not scan:
-        return names
-    profiles = {}  # a tracked path -> its profile; each file read once
+    by_stem = {}  # a module stem -> the tracked .py files with that stem
+    for item in tracked:
+        if item.endswith(".py"):
+            by_stem.setdefault(os.path.splitext(os.path.basename(item))[0], []).append(item)
 
     def profile_of(item):
-        if item not in profiles:
-            try:
-                with open(item, encoding="utf-8") as handle:
-                    profiles[item] = _load_profile(handle.read())
-            except (OSError, ValueError):
-                profiles[item] = (set(), set(), set())
-        return profiles[item]
+        return _profile_of(item, root, cache)
+
+    def reads_of(item):
+        """(literal basenames, glob reads) a suite reads, each glob read with the folder it is read from: its own reads, the
+        reads of the names it imports from tracked modules, and the reads inside each def of a tracked module it calls through
+        an import (`test_ci_scope.run(...)`: the reads of run). A module imported alone reads nothing here."""
+        profile = profile_of(item)
+        literal = {entry for entry in profile[2] if not _is_glob(entry)}
+        globs = {(posixpath.dirname(item), record) for record in profile.glob_reads}
+        pulled = []  # (a tracked module file, the entries of it that the suite reads)
+        for stem, name in profile.imported_reads:
+            for file in by_stem.get(stem, []):
+                pulled.append((file, profile_of(file).name_reads(name)))
+        for stem, function in profile.calls:
+            for file in by_stem.get(stem, []):
+                pulled.append((file, profile_of(file).def_reads.get(function, ())))
+        for file, entries in pulled:
+            for entry in entries:
+                if isinstance(entry, str):
+                    if not _is_glob(entry):
+                        literal.add(entry)
+                else:
+                    globs.add((posixpath.dirname(file), entry))
+        return literal, globs
+
+    read_sets = {}  # a suite -> (literal basenames, glob reads with their folders) it reads, worked out once
+
+    def reads_match(item, path: str) -> bool:
+        if item not in read_sets:
+            literal, globs = reads_of(item)
+            read_sets[item] = (literal, globs)
+        literal, globs = read_sets[item]
+        return posixpath.basename(path) in literal or any(_glob_hit(path, reader, record) for reader, record in globs)
 
     suites = [item for item in tracked if os.path.basename(item).startswith("test_") and item.endswith(".py")]
     reached = {}  # a suite -> the tracked .py files its loads lead to
     reached_stems = {}  # a suite -> the stems those files import, so a deleted module (no longer tracked) still matches
     if chain:
-        by_stem = {}
-        for item in tracked:
-            if item.endswith(".py"):
-                by_stem.setdefault(os.path.splitext(os.path.basename(item))[0], []).append(item)
         for suite in suites:
             stems, loads, reads = profile_of(suite)
             todo = [file for stem in stems for file in by_stem.get(stem, [])]
@@ -4906,16 +5315,99 @@ def suites_for_paths(paths, tracked, union: bool, chain: bool = False) -> set:
                 todo.extend(next_file for stem in file_stems for next_file in by_stem.get(stem, []))
             reached[suite] = seen
             reached_stems[suite] = followed
-    for path in scan:
+    names = set()
+    for path in paths:
         folder, name = os.path.split(path)
         stem, extension = os.path.splitext(name)
         wanted = re.compile(r"test_%s(_[^/]*)?\.py" % re.escape(stem))
         for item in suites:
             if (os.path.dirname(item) == folder and wanted.fullmatch(os.path.basename(item))) \
-                    or _profile_reads(profile_of(item), stem, extension) \
+                    or _profile_loads(profile_of(item), stem, extension) \
+                    or reads_match(item, path) \
                     or path in reached.get(item, ()) \
                     or (extension == ".py" and stem in reached_stems.get(item, ())):
                 names.add(item)
+    return names
+
+
+def reached_test_classes(src: str, changed_lines: set) -> set:
+    """The names of the top-level test classes of the test file text `src` that a diff reaches. `changed_lines` is the set of
+    1-based lines of `src` that the diff adds or edits. A module-level name (a def, a class or an assignment) is changed when a
+    changed line lies inside it, or when it names a changed name; the closure runs to a fixed point, so a chain of helpers and a
+    chain of base classes both reach. A test class is listed when it derives from unittest.TestCase, directly or through a
+    module-level base, and has a test* method of its own or inherited. A helper class, or a TestCase with no test method, is never
+    listed. Names come from `ast`, so a name in a string or a docstring is no use. Raises SyntaxError when `src` does not parse:
+    the caller decides what an unread file means."""
+    import ast
+    tree = ast.parse(src)
+
+    def span(node):
+        first = min([node.lineno] + [d.lineno for d in getattr(node, "decorator_list", [])])
+        return range(first, (node.end_lineno or node.lineno) + 1)
+
+    def holds_change(node):
+        return any(line in changed_lines for line in span(node))
+
+    def names_in(node):
+        return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+
+    bound = []  # (name, the module-level node that binds it)
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound.append((node.name, node))
+        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                bound.extend((n.id, node) for n in ast.walk(target) if isinstance(n, ast.Name))
+    classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
+
+    changed = {name for name, node in bound if holds_change(node)}
+    grew = True
+    while grew:
+        grew = False
+        for name, node in bound:
+            if name not in changed and names_in(node) & changed:
+                changed.add(name)
+                grew = True
+
+    def base_names(cls):
+        out = []
+        for base in cls.bases:
+            if isinstance(base, ast.Name):
+                out.append(base.id)
+            elif isinstance(base, ast.Attribute):
+                out.append(base.attr)
+        return out
+
+    def derives_testcase(name, seen=frozenset()):
+        if name not in classes or name in seen:
+            return False
+        bases = base_names(classes[name])
+        return "TestCase" in bases or any(derives_testcase(b, seen | {name}) for b in bases)
+
+    def has_test_method(name, seen=frozenset()):
+        if name not in classes or name in seen:
+            return False
+        cls = classes[name]
+        own = any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("test") for n in cls.body)
+        return own or any(has_test_method(b, seen | {name}) for b in base_names(cls))
+
+    return {name for name in changed
+            if name in classes and derives_testcase(name) and has_test_method(name)}
+
+
+def suites_for_paths(paths, tracked, union: bool, chain: bool = False, cache=None) -> set:
+    """The suites that test any of `paths`. A listed file (REPORT_TARGETS) adds its listed suites; with `union` False it gets
+    those only and no scan. Each other path gets the scan of `reading_suites`, with `chain` as that function takes it. `cache`
+    (optional) is the profile cache a caller shares with `scope_readers`."""
+    listed = dict(REPORT_TARGETS)
+    names = set()
+    scan = [path for path in paths if union or path not in listed]
+    for path in paths:
+        if path in listed:
+            names.update(listed[path])
+    if scan:
+        names |= reading_suites(scan, tracked, chain, os.curdir, {} if cache is None else cache)
     return names
 
 
@@ -4972,8 +5464,10 @@ def tests_for_main(argv) -> int:
             return 2
         names = suites_for_paths([path], tracked, union=False)
         stem, extension = os.path.splitext(os.path.basename(path))
-        # The runner reads each guard section file, so it stands for a section file that loads the module.
-        if extension == ".py" and any(_loads_module(source, stem) for source in _guard_section_sources(tracked)):
+        # The runner reads each guard section file, so it stands for a section file that loads the module. A path with a
+        # family row drops that name below, so its section scan is not run.
+        if extension == ".py" and path not in GUARD_MODULE_FAMILIES \
+                and any(_loads_module(source, stem) for source in _guard_section_sources(tracked)):
             names.add("hooks/test_guard.py")
         if path in GUARD_MODULE_FAMILIES:
             # The whole `hooks/test_guard.py` loads every guard module and takes minutes per mutant, so only its families run.
@@ -4988,26 +5482,34 @@ def tests_for_main(argv) -> int:
 def lint_suites_main(argv) -> int:
     """`--lint-suites BASE`: print the suites that test any file of `git diff BASE...HEAD`, a line each, sorted. It is the
     one selector `bin/ci-job --lint` asks for the CI steps with a suite it runs. Unlike `--tests-for`, a listed file also gets
-    the suites its scan finds, and a suite also gets a `.py` file that a module it loads imports (`chain`). Exit 2 with one
+    the suites its scan finds, and a suite also gets a `.py` file that a module it loads imports (`chain`). A file the diff
+    adds (status A) also picks each suite that reads the scope script (`scope_readers`). Exit 2 with one
     `ERROR` line when the diff or the file list cannot be read. Cost: one `git diff`, then, when the diff holds a file, one
     `git ls-files` and one parse of each tracked `test_*.py` and of each module they reach, once for the whole diff."""
     import argparse
     parser = argparse.ArgumentParser(prog="mutate_guard.py --lint-suites")
     parser.add_argument("--lint-suites", required=True, metavar="BASE", help="a ref the diff BASE...HEAD starts from")
     args = parser.parse_args(argv)
-    done = _nowindow.run(["git", "diff", "--name-only", "--no-renames", "-z", args.lint_suites + "...HEAD"],
+    done = _nowindow.run(["git", "diff", "--name-status", "--no-renames", "-z", args.lint_suites + "...HEAD"],
                          capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL)
     if done.returncode != 0:
         print("ERROR git diff %s...HEAD failed: %s" % (args.lint_suites, done.stderr.strip()))
         return 2
-    changed = sorted({item.replace(os.sep, "/") for item in done.stdout.split("\0") if item})
+    fields = done.stdout.split("\0")  # status, path, status, path, ... (-z, no renames)
+    status = {fields[index + 1].replace(os.sep, "/"): fields[index] for index in range(0, len(fields) - 1, 2) if fields[index + 1]}
+    changed = sorted(status)
+    added = [path for path in changed if status[path] == "A"]
     tracked = []
     if changed:
         tracked, reason = _tracked_files()
         if tracked is None:
             print("ERROR %s" % reason)
             return 2
-    names = suites_for_paths(changed, tracked, union=True, chain=True)
+    cache = {}  # one profile of each tracked file for both selectors
+    names = suites_for_paths(changed, tracked, union=True, chain=True, cache=cache)
+    if added:
+        # An added file changes the scope lists the script holds, so each suite that reads the script is picked (scope_readers).
+        names |= scope_readers(tracked, os.curdir, cache)
     # A changed suite is picked itself: an edit that breaks its own suite is caught by that suite.
     on_disk = set(tracked)
     names.update(item for item in changed if item in on_disk
@@ -5053,8 +5555,7 @@ def run_suite(suite: str, variable: str, copy_path: str, config_dir: str, only=N
         error_text = errors.read().decode("utf-8", "replace")
     lines = result.stdout.splitlines()
     red = [line for line in lines if line.startswith("FAIL")]
-    # "PASS" and "FAIL" start each case line in every suite here; "ok " is test_call_judge.py's pass.
-    ran = [line for line in lines if line.startswith(("PASS", "FAIL", "ok "))]
+    ran = mutate_shared.case_lines(lines)
     return result.returncode, red, ran, mutate_shared.diagnostic_lines(result.stdout + "\n" + error_text)
 
 
