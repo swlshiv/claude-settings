@@ -2684,7 +2684,7 @@ MUTATIONS = [
      'NARRATING_SCRIPT_TAILS = ("merge/merge.py", "merge/launch.py")',
      'NARRATING_SCRIPT_TAILS = ("nothing/at-all",)',
      "guard", 'narrate: the launcher script run through python'),
-    # The check rule (check-tail) reads any filter after a lane-lint or review-record run, through the
+    # The check rule (check-tail) reads any filter after a lane-lint or release-check run, through the
     # one pipeline walk the narrated rule uses.
     ('check-tail: the reach is tail and head only, as the narrated rule has it',
      '(word.removesuffix(".exe") not in FILE_WRITER_STAGES) if any_filter',
@@ -2742,7 +2742,7 @@ MUTATIONS = [
      '    return _roster_word(tokens, index, interpreter_only=True, launcher_script=launcher_script)',
      '    return _roster_word(tokens, index, launcher_script=launcher_script)',
      "guard", 'grep naming the script, piped to tail, backgrounded, is allowed'),
-    ('check-tail: a roster command with no lane-lint or review-record flag is a check',
+    ('check-tail: a roster command with no lane-lint or release-check flag is a check',
      '    if "--confirm" in tokens or not any(_merge_flag(tokens, flag) for flag in CHECK_FLAGS):',
      '    if "--confirm" in tokens:',
      "guard", 'narrate: a merge preview is not a wait'),
