@@ -11,8 +11,9 @@ The contract these cases assume (the builder matches it):
 - `--in <path>` (repeatable) searches a file or a folder after the stores and names it in the stores line. A path that does
   not exist prints `absent: <path>` and stays out of the stores line. A folder is searched for each text file under it, of
   any suffix (tests/guard holds .py cases), and not below a .git or node_modules folder. A file with a NUL byte in its first
-  8192 bytes is binary and is not searched. A file over 2,000,000 bytes is not read, whether a folder walk or an --in path
-  finds it: it prints `skipped: <path>`. A store with any file skipped, or with no file read, stays out of the stores line.
+  8192 bytes is binary and is not searched. A file over 2,000,000 bytes that a folder walk finds is not read: it prints
+  `skipped: <path>`. An --in path to a file over that size is read whole. A store with any file skipped, or with no file
+  read, stays out of the stores line.
 - Exit 0 on hits and on none. The guard reads the last line; a non-zero exit would read as a failed call.
 
 Each case runs the tool in a fixture repo built in a folder of this run's run folder (lint/_test_temp.py). The user's
@@ -81,7 +82,9 @@ SKIPPED_DIR_FILES = {
 HUGE_LIMIT = 2000000  # the size a searched file may be; a file over it is skipped and printed as a `skipped:` line
 HUGE_FOLDER = "huge-only"  # an --in folder whose one file is over the limit, so no file of it is read
 HUGE_FILE = HUGE_FOLDER + "/widget_huge.txt"
-HUGE_DATA = BINARY_TEXT.encode("ascii") + b"x" * (HUGE_LIMIT + 1 - len(BINARY_TEXT))  # one byte over the limit, prune on line 1
+HUGE_WORD = "gigantic"  # in the huge file's first line only: no default store holds it, so a count of it is the file's hit
+HUGE_TEXT = BINARY_TEXT + " " + HUGE_WORD  # prune and gigantic both hit line 1 of the huge file
+HUGE_DATA = HUGE_TEXT.encode("ascii") + b"x" * (HUGE_LIMIT + 1 - len(HUGE_TEXT))  # one byte over the limit
 MIXED_FOLDER = "mixed-store"  # an --in folder with one file read and one file over the limit: a store with a skipped file
 MIXED_NOTE = MIXED_FOLDER + "/widget_note.txt"
 MIXED_HUGE = MIXED_FOLDER + "/widget_huge.txt"
@@ -286,8 +289,9 @@ class ItemSearchTests(unittest.TestCase):
         # suffixes, so the .py, .sh and .json files in it never count; a folder walk that reads a binary file, so the NUL
         # file counts; a folder walk that descends into a .git or node_modules folder; a folder walk that reads a file over
         # the size limit (it must print a `skipped:` line, and a folder whose only file was skipped stays out of the stores
-        # line); an explicit --in file with a NUL byte that is read; an explicit --in file over the limit that is read; a store
-        # with a file skipped over the limit that stays in the stores line; or a stores line that drops the folder.
+        # line); an explicit --in file with a NUL byte that is read; an explicit --in file over the limit that is not read (the
+        # limit wrongly applied to a path named on the command line); a store with a file skipped over the limit that stays in
+        # the stores line; or a stores line that drops the folder.
         self.assert_tool()
         repo = self.in_repo(IN_FOLDER_FILES)
         write_raw(repo, SKIPPED_DIR_FILES)
@@ -332,16 +336,23 @@ class ItemSearchTests(unittest.TestCase):
         with self.subTest(row="explicit NUL file: not read"):
             self.assertFalse(any(line.startswith(IN_BINARY_FILE + ":") for line in lines),
                              "an explicit --in file with a NUL byte in its first 8192 bytes was read: %s" % lines)
-        # An explicit --in path to a file over the limit: the limit holds for it as for a file a folder walk finds.
-        code, lines, _ = run_tool(repo, "--in", HUGE_FILE, "prune")
+        # An explicit --in path to a file over the limit is read whole: the limit is for files a folder walk finds. Its hit
+        # counts, and no `skipped:` line names it.
+        code, lines, _ = run_tool(repo, "--in", HUGE_FILE, HUGE_WORD)
         last = LAST.match(lines[-1]) if lines else None
         self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
-        with self.subTest(row="explicit over-limit file: skipped line"):
-            self.assertTrue(any(line.startswith("skipped: ") and HUGE_FILE in line for line in lines),
-                            "an explicit --in file of %d bytes printed no `skipped: <path>` line naming it: %s" % (HUGE_LIMIT + 1, lines))
-        with self.subTest(row="explicit over-limit file: not read"):
-            self.assertFalse(any(line.startswith(HUGE_FILE + ":") for line in lines),
-                             "an explicit --in file over the %d-byte limit was read and hit: %s" % (HUGE_LIMIT, lines))
+        with self.subTest(row="explicit over-limit file: read"):
+            self.assertTrue(any(line.startswith(HUGE_FILE + ":1: ") for line in lines),
+                            "an explicit --in file of %d bytes was not read for %s: %s" % (HUGE_LIMIT + 1, HUGE_WORD, lines))
+        with self.subTest(row="explicit over-limit file: no skipped line"):
+            self.assertFalse(any(line.startswith("skipped: ") and HUGE_FILE in line for line in lines),
+                             "an explicit --in file over the %d-byte limit printed a `skipped:` line: %s" % (HUGE_LIMIT, lines))
+        with self.subTest(row="explicit over-limit file: hit counted"):
+            self.assertEqual(int(last.group("count")), 1,
+                             "the count line does not count the one hit of the explicit file: %r" % lines[-1])
+        with self.subTest(row="explicit over-limit file: named in stores line"):
+            self.assertIn(HUGE_FILE, last.group("stores").split(", "),
+                          "the stores line does not name the explicit file that was read: %r" % last.group("stores"))
         # A store with one file skipped over the limit: the store stays out of the stores line, even though the note was read.
         write_raw(repo, {MIXED_NOTE: MIXED_NOTE_TEXT, MIXED_HUGE: HUGE_DATA})
         code, lines, _ = run_tool(repo, "--in", MIXED_FOLDER, "prune")
