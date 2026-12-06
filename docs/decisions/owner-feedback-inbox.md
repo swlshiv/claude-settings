@@ -52,8 +52,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   `system`, a turnOrigin other than absent or `human`, an origin kind other than `human`, a command record,
   or a fired task.
   A queued owner message (a `queued_command` attachment) is never skipped: condition (1) needs a `user` or
-  `assistant` record, and an attachment is neither. Condition (2) alone would skip one whose origin kind is
-  `system`. Unmeasured whether the harness ever sends a check-in that way.
+  `assistant` record, and an attachment is neither. `_owner_text` reads only the record-level `origin`, so it does not
+  see an attachment's own `origin`. Unmeasured whether the harness ever sends a check-in that way.
   Unknown saves the prompt: no path, an unreadable or cut-short transcript, no matching record, or any error.
   An older identical record does not skip a prompt by itself. A conversation record after it, such as its
   reply, makes it an old record. So a typed prompt whose words equal an older check-in is saved when a
@@ -87,8 +87,10 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   grant reader, which reads only after a word gate. No new file, process or timer.
   Pre-existing, not new: on main, `override._typed` already loads guard_core, through `_transcript_module`,
   on every prompt, because `grant()` calls it in the same hook process. So the comment on the MACHINE_TAGS
-  import in `capture` (`hooks/local_time.py`), which says the hook loads no guard module, is stale; no test pins that comment. The new
-  check adds a second caller of that load, not a new load.
+  import in `capture` (`hooks/local_time.py`), which says the hook loads no guard module, is stale; no test pins that comment.
+  `case_local_time_loads_no_guard_module` (`hooks/test_shared_names.py`) is named for that claim, but its `python -c`
+  probe cannot import `override` from the repo root, so the grant path, which loads guard_core, never runs.
+  The new check adds a second caller of that load, not a new load.
   Measured 2026-12-06 in one session transcript, over 69 scheduled-prompt records: in 68 of 69, the records
   right after the user record are attachment (output_style) then attachment (hook_success) records, before any
   later user or assistant record. That count shows the order of records in the file, not when each was written.
