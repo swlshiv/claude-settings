@@ -73,6 +73,13 @@ def to_bash_path(path):
 # second copy of this file, so the cases cannot drift from the cases that pass.
 WATCH = os.environ.get("WATCH_UNDER_TEST") or os.path.join(HERE, "config_watch.py")
 
+# The guard child, run as `python3 -c`: guard.py itself, run as __main__ so its fail-closed handler answers an import
+# failure, with the host's load pinned to a neutral reading. The load brake (rule load-brake) reads the host's live load on
+# every start call, so an unpinned run flakes at a busy host. The pin sits on guard_load_brake, the one reader the brake
+# calls, and is set before guard.py's own import of it, so the pin covers every start path.
+GUARD_LAUNCH = ("import runpy, sys; sys.path.insert(0, %r); import guard_load_brake; "
+                "guard_load_brake.read_load = lambda: {}; runpy.run_path(%r, run_name='__main__')" % (HERE, GUARD))
+
 # Assembled from parts, so this file never holds the cap variable whole and cannot trip the guard
 # that reads it.
 KEY = "CLAUDE_CODE_" + "SUBAGENT_MODEL"
@@ -204,13 +211,24 @@ class Project(object):
 
     def pre(self, tool, tool_input) -> str:
         """Run the PreToolUse guard and return its decision: allow, ask or deny."""
-        out = run(GUARD, self.payload(tool, tool_input), self.env())
+        return self.judge(tool, tool_input)[0]
+
+    def judge(self, tool, tool_input):
+        """Run the PreToolUse guard. Return (decision, rule): the decision is allow, ask or deny, and the rule is the
+        guard rule that named the call, which opens its permissionDecisionReason, or "" when it allowed."""
+        done = run([sys.executable, "-c", GUARD_LAUNCH], self.payload(tool, tool_input), self.env())
+        if done.returncode != 0:
+            return "crash", ""  # a guard that exits with a traceback judged nothing: it is never an allow
+        out = done.stdout
         if not out.strip():
-            return "allow"
+            return "allow", ""
         try:
-            return json.loads(out)["hookSpecificOutput"]["permissionDecision"]
+            hook = json.loads(out)["hookSpecificOutput"]
+            decision = hook["permissionDecision"]
         except Exception:
-            return "allow"
+            return "allow", ""
+        rule = str(hook.get("permissionDecisionReason", "")).partition(": ")[0]
+        return ("crash", rule) if rule == "guard-crash" else (decision, rule)  # the fail-closed refusal judged nothing
 
     def post(self, tool, tool_input, clock=None, args=()) -> str:
         """Run the PostToolUse watch and return its systemMessage, or ''.
@@ -222,7 +240,7 @@ class Project(object):
         env = self.env()
         if clock is not None:
             env[TEST_CLOCK_ENV] = clock
-        out = run(WATCH, self.payload(tool, tool_input), env, args)
+        out = run([sys.executable, WATCH] + list(args), self.payload(tool, tool_input), env).stdout
         if not out.strip():
             return ""
         try:
@@ -247,10 +265,9 @@ def write(path, text):
         handle.write(text)
 
 
-def run(script, payload, env, args=()) -> str:
-    done = subprocess.run([sys.executable, script] + list(args), input=json.dumps(payload),
-                          capture_output=True, text=True, env=env)
-    return done.stdout
+def run(argv, payload, env):
+    """The finished child: its exit code, its stdout and its stderr."""
+    return subprocess.run(argv, input=json.dumps(payload), capture_output=True, text=True, env=env)
 
 
 def shell(project, command):
@@ -562,8 +579,8 @@ SPAWN_CALL = {"description": "probe", "prompt": "probe", "subagent_type": "gener
 @case("an Agent spawn under a lift past its deadline is refused", "spawn", kind="lift_past")
 def spawn_under_passed_lift(project):
     write(project.settings, cap_json(model="opus", force="1", until=SPAWN_PASSED_UNTIL))
-    decision = project.pre("Agent", SPAWN_CALL)
-    return {"pre": decision, "lifted": project.lifted(), "message": "", "settings": project.content()}
+    decision, rule = project.judge("Agent", SPAWN_CALL)
+    return {"pre": decision, "rule": rule, "lifted": project.lifted(), "message": "", "settings": project.content()}
 
 
 @case("an Agent spawn under a sonnet cap past its deadline is allowed", "spawn", kind="sonnet_passed")
@@ -579,8 +596,8 @@ WORKFLOW_CALL = {"script": 'agent("probe", { model: "sonnet" })'}
 @case("a Workflow spawn under a lift past its deadline is refused", "spawn", kind="workflow_passed")
 def workflow_under_passed_lift(project):
     write(project.settings, cap_json(model="opus", until=SPAWN_PASSED_UNTIL, key=WORKFLOW_KEY))
-    decision = project.pre("Workflow", WORKFLOW_CALL)
-    return {"pre": decision, "lifted": project.lifted(), "message": "", "settings": project.content()}
+    decision, rule = project.judge("Workflow", WORKFLOW_CALL)
+    return {"pre": decision, "rule": rule, "lifted": project.lifted(), "message": "", "settings": project.content()}
 
 
 @case("a Workflow spawn under a sonnet cap past its deadline is allowed", "spawn", kind="sonnet_passed")
@@ -594,8 +611,8 @@ def workflow_under_passed_sonnet(project):
       "spawn", kind="env_passed")
 def spawn_under_env_passed(project):
     write(project.settings, cap_json_until_in_env("opus", "1", SPAWN_PASSED_UNTIL))
-    decision = project.pre("Agent", SPAWN_CALL)
-    return {"pre": decision, "lifted": project.lifted(), "message": "", "settings": project.content()}
+    decision, rule = project.judge("Agent", SPAWN_CALL)
+    return {"pre": decision, "rule": rule, "lifted": project.lifted(), "message": "", "settings": project.content()}
 
 
 # A relative deadline, one hour ahead of this import. The guard reads the real clock and takes no
@@ -680,8 +697,21 @@ def bare_run_speaks(project):
     return {"pre": "-", "message": message}
 
 
+MODEL_CAP_RULE = "agent-model-cap"  # the rule that refuses a spawn under a lift past its deadline (guard.py, LIFT_PASSED_REASON)
+
+
+def named_by_model_cap(result, what):
+    """(ok, note) for a refusal of a spawn under an expired lift. Only the model-cap rule's refusal counts: a refusal by
+    any other rule, such as the load brake at a busy host, is not the lift's refusal and passes nothing."""
+    if result.get("rule") == MODEL_CAP_RULE:
+        return (True, "%s, by rule %s" % (what, MODEL_CAP_RULE))
+    return (False, "%s, but under rule %s, not %s" % (what, result.get("rule") or "none", MODEL_CAP_RULE))
+
+
 def expectation(entry, result):
     """Return (ok, note) for one finished case."""
+    if result.get("pre") == "crash":
+        return (False, "the guard child failed (an exit with an error, or the fail-closed refusal), so it judged nothing")
     group = entry["group"]
     lifted = result.get("lifted")
     message = result.get("message")
@@ -730,15 +760,17 @@ def expectation(entry, result):
     if group == "spawn":
         refused = result["pre"] != "allow"
         if entry["kind"] == "lift_past":
-            return (refused, "refused the spawn under a lift past its deadline" if refused else
-                    "allowed a spawn under a lift past its deadline: nothing reads _agentCapUntil before a spawn")
+            if not refused:
+                return (False, "allowed a spawn under a lift past its deadline: nothing reads _agentCapUntil before a spawn")
+            return named_by_model_cap(result, "refused the spawn under a lift past its deadline")
         missed = {
             "workflow_passed": "allowed a Workflow spawn under an expired lift: a Workflow call is not read",
             "env_passed": "allowed an Agent spawn under a lift whose expired deadline sits in env: an env deadline is not read",
         }
         if entry["kind"] in missed:
-            denied = result["pre"] == "deny"
-            return (denied, "refused the spawn under an expired lift" if denied else missed[entry["kind"]])
+            if result["pre"] != "deny":
+                return (False, missed[entry["kind"]])
+            return named_by_model_cap(result, "refused the spawn under an expired lift")
         if entry["kind"] == "lift_live":
             return ((not refused), "allowed a spawn under a live lift" if not refused else
                     "refused a spawn under a live lift: the guard reads a deadline that has not passed")

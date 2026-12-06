@@ -9,7 +9,8 @@ a real git repo under this run's folder (lint/_test_temp.py) with the store help
 this file imports as `fixture`. BRIEF_FROM_STEP_UNDER_TEST overrides the module path, as a stub or mutant run needs.
 
 The module loads inside each case, after the case asserts that the file exists. A checkout without the module fails
-each case on that assert, never on an import error. The template cases read templates/brief.md and need no module.
+each case on that assert, never on an import error. The template cases read templates/brief.md and BRIEF_FIELDS
+(hooks/shared_names.py, the one home of a brief's header fields), and need no brief module.
 """
 import importlib.util
 import json
@@ -23,9 +24,11 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
 sys.path.insert(1, os.path.join(SKILL, "..", "..", "lint"))
+sys.path.append(os.path.join(SKILL, "..", "..", "hooks"))  # appended: a hook module never shadows a lint module
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import test_ruled_store as fixture  # noqa: E402  the store helpers, the one home (lint/test_ruled_store.py)
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+import shared_names  # noqa: E402  the one home of a brief's header fields, BRIEF_FIELDS (hooks/shared_names.py)
 from test_scaffold import NEGATION, has_sentence, sentences  # noqa: E402  the one home of sentence splitting
 
 MODULE = os.path.abspath(os.environ.get("BRIEF_FROM_STEP_UNDER_TEST")
@@ -49,7 +52,6 @@ FULL = 30  # the full-size store: one step with this many rulings
 BASELINE_WORDS = 821
 PASTED_LINES = 40  # a pasted file body in a step note: the brief never carries it
 PATH_IN_NOTE = "skills/project-ops/scripts/brief_from_step.py"  # a path in a note: Files keeps it
-SECTIONS = ["Task", "Files", "Rulings", "Failure classes", "Done-check", "Report cap"]  # after Grant and Lane brief
 # What a spawn already gets from hooks/agent_brief.py. The brief never restates these.
 # Co-Authored-By comes only to the types that commit.
 RESTATED = ["Standing rules for this agent", "Co-Authored-By", "git stash", "Never run git"]
@@ -137,6 +139,15 @@ def step_doc(**over):
 def read_template():
     with open(TEMPLATE, encoding="utf-8") as f:
         return f.read()
+
+
+def brief_fields(case):
+    """The brief's header fields, BRIEF_FIELDS from hooks/shared_names.py: the one home, read and never copied here.
+    A missing or non-tuple name fails the case with its cause."""
+    fields = getattr(shared_names, "BRIEF_FIELDS", None)
+    if not isinstance(fields, tuple):
+        case.fail("hooks/shared_names.py has no BRIEF_FIELDS tuple, so the brief's header fields have no one home")
+    return list(fields)
 
 
 def section(text, heading):
@@ -464,6 +475,7 @@ class Cli(BriefCase):
 class FixedLayout(BriefCase):
 
     def test_section_headings_are_the_fixed_list_in_order_for_any_step(self):
+        fields = brief_fields(self)
         cases = [
             ("bare", step_doc(), None),
             ("pasted-note", step_doc(note=note_with_block()), None),
@@ -471,8 +483,8 @@ class FixedLayout(BriefCase):
         ]
         for label, step, rulings in cases:
             out = self.build(self.make_repo(step=step, rulings=rulings))
-            self.assertEqual(headings(out), SECTIONS,
-                             "the brief's headings are not the fixed list in order, for step %s" % label)
+            self.assertEqual(headings(out), fields,
+                             "the brief's headings are not BRIEF_FIELDS in order, for step %s" % label)
 
     def test_files_holds_the_path_and_no_pasted_block_reaches_the_output(self):
         out = self.build(self.make_repo(step=step_doc(note=note_with_block())))
@@ -498,11 +510,11 @@ class FixedLayout(BriefCase):
 
 
 class TemplateTail(unittest.TestCase):
-    """The template's tail, read as text. These cases need no module: the template is the old code's."""
+    """The template's tail, read as text. These cases need no brief module: the template is the old code's."""
 
     def test_template_keeps_the_section_headings_in_order(self):
-        self.assertEqual(headings(read_template()), SECTIONS,
-                         "the template's section headings are not the fixed list in order")
+        self.assertEqual(headings(read_template()), brief_fields(self),
+                         "the template's section headings are not BRIEF_FIELDS in order")
         lines = read_template().splitlines()
         self.assertTrue(lines and lines[0].startswith("Grant:"), "the template does not open with the Grant line")
         self.assertTrue(any(line.startswith("Lane brief:") for line in lines), "the template has no Lane brief line")
