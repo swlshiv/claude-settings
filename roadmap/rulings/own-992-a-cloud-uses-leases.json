@@ -1,0 +1,10 @@
+{
+ "id": "own-992-a-cloud-uses-leases",
+ "at": "2026-12-05T22:16:00-06:00",
+ "title": "Cloud uses leases exactly like local: each cloud start takes its hat lease, and tags stop being a merge proof",
+ "ruling": "Owner, 22:16 CST Dec 5, typed in the Mac lane's chat and relayed word for word by the Mac lane (RELAYED, not typed to triage; waiting-page item 992, Windows' question 111, Q-A of the hats plan). The Mac lane quoted him as picking 992a, replying to the option it worded as \"cloud uses leases exactly like local. Each cloud start takes its hat lease, and tags stop being a merge proof\" (that wording is the Mac lane's, not the text of option a on the page, which keeps tagging for allow rules and grants): \"ya exactly -- and i mean we can test that in a cloud session and/or add the permission for it, nbd\". At 22:14 CST, on moving the allow entries and grants off tags: \"which is completely fine??\". Triage's reading, NOT his words: the proof for a cloud batch-runner and standing session becomes the lease, the start steps gain `lease take <hat>`, and allow rules and grants that name tags move to leases or get a permission added. Windows measures in a cloud session first, then plans PR 3b with a refuter and brings the plan back to him.",
+ "quote": "ya exactly -- and i mean we can test that in a cloud session and/or add the permission for it, nbd",
+ "source": "Owner, Mac lane's chat 22:16 CST Dec 5 (answer on item 992) and 22:14 CST Dec 5; relayed by the Mac lane to triage at 22:25 CST.",
+ "status": "open",
+ "supersedes_none": "Triage read decision lease and the older ruling 96b (09:26 CST Dec 4, any role lease proves a standing session): this ruling carries it to the cloud start and ends the tag as a merge proof. It replaces no ruling in the store; the page item's option a (keep tagging for allow rules) is narrower than his words, so Windows should bring the allow-rule plan back to him."
+}
