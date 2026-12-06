@@ -10,9 +10,9 @@ Filed ruling: an owner-granted in service state turns a stale or reworked hook o
 Owner, 2026-12-03 21:57 CST, Mac mail b2154031fb33 (inbox entry fb-2157-2), question Q83:
 "why can't it be scoped to either?"
 
-The Sim Manager's reading: it allows both forms, one guard rule or a whole hook file, chosen by the name the owner types. Filed ruling from it: the in service state's scope may be one rule or a whole hook file. Q83 is about what the grant covers, not which sessions it reaches.
+The Sim Manager's reading of Q83 is that the state's scope may be one guard rule or a whole hook file. Filed as that reading.
 
-Owner, 2026-12-03 21:57 CST, Mac mail b2154031fb33 (inbox entry fb-2157-4), pick 84b. The Sim Manager relays it as "his end word only, every session", and his words end "... there so i always see it yanno?". The relay also says an in service guard is always in his view: a mod band or line, plus the waiting page and roadmap branch of each repo that keeps one.
+Owner, 2026-12-03 21:57 CST, Mac mail b2154031fb33 (inbox entry fb-2157-4), pick 84b. The Sim Manager relays it as "his end word only, every session", and his words end "... there so i always see it yanno?". The relay also says an in service guard is always in the owner's view.
 
 Owner, 2026-12-05 18:06 CST, Mac mail e2be407ca476, on who the in service state reaches, to both options:
 "but why couldnt it intuitively be either or / situational?"
