@@ -1,0 +1,63 @@
+{
+  "added": "2026-12-06T14:41:07-06:00",
+  "choice": "b",
+  "closed": "2026-12-06T16:02:57-06:00",
+  "context": "Goal: mockups under docs/ in mailaudit are not served from a public site, without taking the live mailaudit app down.\nProblem (cannot undo): mailaudit's GitHub Pages is a legacy build from branch main, path \"/\", public, and it serves the app itself (index.html returns 200 at https://swlshiv.github.io/mailaudit/). A legacy Pages source can only be \"/\" or \"/docs\", so it cannot drop docs/ and keep the app. Stopping docs/ means switching Pages to an Actions deploy with a new workflow that uploads only the app files; a mistake in that takes the live app down, and it is a settings act that is yours to allow. I wrote on your item 1001 that this was the first act of your option D; that was my reading, not your words.\nBased on (ruling): your 14:28 CST pick D on item 1001 (ruling own-1001-d-combined-route): a one-time clean up, a designer prose rule, cheap lints, and a path ignore for mockups once shipped code is proven scanned. It does not name Pages.\nBased on (read): the Mailaudit coordinator's read at 14:3x CST Dec 6, relayed (not re-read by me); my earlier read that 115 of mailaudit's 118 code scanning alerts sit under docs/design-churn (agent, 13:36 CST, not re-read). No harm from the public mockups is measured.\nDeparts from: main \u2014 mailaudit's Pages serves the whole repo tree from main; option a changes it to serve only the app files, option c moves the mockups off main, option b changes nothing.\nWaiting on: nothing stopped; the Mailaudit coordinator changes nothing until your yes on the exact act.",
+  "home": "step code-scanning-non-shipped-record",
+  "kind": "decision",
+  "n": 1027,
+  "options": [
+    {
+      "gain": "docs/ and the mockups stop being public.",
+      "how": "A new workflow in mailaudit's .github/workflows deploys only the app files; the Pages source setting changes from the legacy main branch to GitHub Actions. To undo, set the source back to main, path \"/\".",
+      "id": "pages-actions-deploy-app-only",
+      "key": "a",
+      "label": "Switch mailaudit's Pages to an Actions deploy that uploads only the app files",
+      "lose": "A Pages settings change plus a new workflow; a mistake takes the live app down until it is undone (cost of an outage unmeasured); mailaudit's test/ci-wiring.test.mjs rules may need a look."
+    },
+    {
+      "gain": "No risk to the live app; nothing to build.",
+      "how": "No Pages change. The mockups stay public, with fewer scanning alerts once the clean up and the path ignore land.",
+      "id": "leave-pages-as-is",
+      "key": "b",
+      "label": "Leave Pages as it is; the clean up, prose rule and lints of option D go ahead",
+      "lose": "The designer mockups under docs/ stay public (no harm measured)."
+    },
+    {
+      "gain": "The mockups stop being public with no Pages change and no workflow.",
+      "how": "The mockups move to their own branch; main keeps the app and the docs that should be public. No Pages setting changes.",
+      "id": "move-mockups-off-main",
+      "key": "c",
+      "label": "Move the mockups under docs/ to a branch that Pages does not build",
+      "lose": "The design history leaves main; every reader of the mockups now needs the branch; a one-time move to review."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 2,
+  "recommended": "b",
+  "ref": "step code-scanning-non-shipped-record; item 1001; mailaudit Pages",
+  "replied": "2026-12-06T16:02:57-06:00",
+  "reply": "Closed at your pick, option B, saved 15:52 CST Dec 6: leave Pages as it is; the clean up, prose rule and lints of option D go ahead. Nothing changes on mailaudit's Pages; the Mailaudit coordinator is told. Filed as ruling own-1027-b-leave-pages-as-is.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Mailaudit Pages and docs/",
+  "shown": [
+    {
+      "id": "pages-actions-deploy-app-only",
+      "key": "a",
+      "label": "Switch mailaudit's Pages to an Actions deploy that uploads only the app files"
+    },
+    {
+      "id": "leave-pages-as-is",
+      "key": "b",
+      "label": "Leave Pages as it is; the clean up, prose rule and lints of option D go ahead"
+    },
+    {
+      "id": "move-mockups-off-main",
+      "key": "c",
+      "label": "Move the mockups under docs/ to a branch that Pages does not build"
+    }
+  ],
+  "status": "closed",
+  "title": "Should mailaudit's public Pages site stop serving the docs/ mockups, which means switching it to an Actions deploy?",
+  "why": "No harm from the public mockups is measured, option D already cleans them up, and a mistake in option a takes the live app down."
+}

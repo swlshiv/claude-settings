@@ -1,6 +1,6 @@
 {
   "added": "2026-12-06T14:11:25-06:00",
-  "context": "Goal: a red lane lint cannot merge in a private child repo.\nProblem (rule): joyous PR 101 merged at 13:03 CST Dec 6 under stamp requiredChecks \"none\" with its lane lint red (zizmor); joyous has no Actions runs (checks.yml is dispatch-only), so the merge tool read nothing. Whether anyone ran the lane lint before the merge is unread. The stamp value is a rule that governs five repos, so it is yours to set.\nBased on (ruling): decision private-repos-no-ci (Nov 24): \"none\" names no required check and reads no run, so a head with no check reads green. It was the consultant's undoable pick, not your ruling, so I treat it as an argument. The outcome it protected: private repos with no CI are not blocked from merging. What protects a red lint now: nothing on a local merge.\nBased on (read): an audit of origin/main (Explore, sonnet, 14:09 CST; not re-read by me): \"first-proof\" fits a repo with no Actions runs and fails closed. A repo with no runs reads pending, so the merge refuses until an owner-authored lane-lint PASS comment names the live head (merge/merge.py:6985-7067, :7276-7292; FIRST_PROOF :362-371); `\"none\"` sets green before any read (:7040). A cloud merge already needs the PASS regardless of the stamp (:7936); a local session such as the Coordinator does not. Stamp read from each child's own .github/stamp.json (:3386-3395). All five private stamps read \"none\" on the local clones.\nDeparts from: main \u2014 private children stamp \"none\" and a merge reads no check \u2014 option a moves them to \"first-proof\", so a merge needs a lane-lint PASS on the live head.\nWaiting on: nothing stopped; on b nothing changes in the five repos until the ideated choice comes back; step pushdown-runs-child-lane-lint waits on this (it may be replaced), and the Coordinator acts on your pick.\nYour saved answer, Dec 06 14:28 CST: none of these. Your note: \"i think B needs more ideating before showing it as the alternative option and letting me decide on here\". Option b now means: hold, ideate the alternatives, and bring you the choice; the old b (keep none and push the lint down) is one idea for that list, not shown as the alternative.",
+  "context": "Goal: a red lane lint cannot merge in a private child repo.\nProblem (rule): joyous PR 101 merged at 13:03 CST Dec 6 under stamp requiredChecks \"none\" with its lane lint red (zizmor); joyous has no Actions runs (checks.yml is dispatch-only), so the merge tool read nothing. Whether anyone ran the lane lint before the merge is unread. The stamp value is a rule that governs five repos, so it is yours to set.\nBased on (ruling): decision private-repos-no-ci (Nov 24): \"none\" names no required check and reads no run, so a head with no check reads green. It was the consultant's undoable pick, not your ruling, so I treat it as an argument. The outcome it protected: private repos with no CI are not blocked from merging. What protects a red lint now: nothing on a local merge.\nBased on (read): an audit of origin/main (Explore, sonnet, 14:09 CST; not re-read by me): \"first-proof\" fits a repo with no Actions runs and fails closed. A repo with no runs reads pending, so the merge refuses until an owner-authored lane-lint PASS comment names the live head (merge/merge.py:6985-7067, :7276-7292; FIRST_PROOF :362-371); `\"none\"` sets green before any read (:7040). A cloud merge already needs the PASS regardless of the stamp (:7936); a local session such as the Coordinator does not. Stamp read from each child's own .github/stamp.json (:3386-3395). All five private stamps read \"none\" on the local clones.\nDeparts from: main \u2014 private children stamp \"none\" and a merge reads no check \u2014 option a moves them to \"first-proof\", so a merge needs a lane-lint PASS on the live head.\nWaiting on: nothing stopped;  step pushdown-runs-child-lane-lint waits on this (it may be replaced), and the Coordinator acts on your pick.\nYour saved answer, Dec 06 14:28 CST: none of these. Your note: \"i think B needs more ideating before showing it as the alternative option and letting me decide on here\". Option b now means: hold, ideate the alternatives, and bring you the choice; the old b (keep none and push the lint down) is one idea for that list, not shown as the alternative.\nIdeation came back (Coordinator, 14:37 CST Dec 6: a Plan agent on opus, then a refuter on opus; relayed, not re-read by me). Facts: banchi and mailaudit already pin all-jobs-passed; degen, home, ios-adblock, joyous and q_max are on \"none\". No rule is missing: decision lanes-run-no-full-ci-job and rule git-integration-branch-merge already require a lane-lint PASS before a merge; joyous PR 101 broke that rule because nothing guards it. The refuter's best route is option b below: call the merge tool's existing `lint_check` (merge/merge.py) under a \"none\" stamp too; today only the cloud path calls it. It refuses a merge that has no lane-lint PASS on the live head, with one condition plus tests, no stamp change and no change to needs_head_proof. Plainly: option b gives the same result as option a, a merge gate for a red lane lint, now in code and for the five repos on \"none\". If your \"none of these\" meant do not gate at all, option b brings back what you turned down. Every route through the merge tool can be bypassed by a merge on the GitHub web page. Files: merge/merge.py, docs/decisions/private-repos-no-ci.md, docs/decisions/lanes-run-no-full-ci-job.md.",
   "home": "step pushdown-runs-child-lane-lint",
   "kind": "decision",
   "n": 1025,
@@ -14,18 +14,50 @@
       "lose": "Every merge in the five repos needs one lane-lint run and its PASS comment (the cost per merge is unmeasured); five stamp PRs; it reverses the Nov 24 pick of decision private-repos-no-ci."
     },
     {
-      "gain": "You choose among options that were thought through, not a thin alternative.",
-      "how": "Nothing changes in the five repos meanwhile. An ideation lane lists the alternatives (for example keep none and push the lint down, a lighter check, or one shared lint job) with each one's gain and lose, and triage brings you the choice. Step pushdown-runs-child-lane-lint stays not build-ready.",
+      "gain": "The same gate as option a with no stamp PR in any repo; the refuter's best route.",
+      "how": "In merge/merge.py the `lint_check` that only the cloud path calls is also called when a repo's stamp reads \"none\". It refuses a merge with no lane-lint PASS on the live head. One condition plus tests; the stamp and needs_head_proof stay as they are.",
       "id": "keep-none-and-push-lint-down",
       "key": "b",
-      "label": "Hold: ideate the alternatives to first-proof first, then bring you the choice",
-      "lose": "The gap stays open meanwhile: a red lane lint can merge in a private repo, as joyous PR 101 did.",
-      "note": "Now means: hold and ideate. It was 'keep none and push the lint down'; you asked for more ideating first."
+      "label": "Call the merge tool's existing lane-lint check under a \"none\" stamp too (no stamp change)",
+      "lose": "It is a merge gate, which brings back what you turned down if you meant do not gate; a merge on the GitHub web page bypasses it; a guard change needs up to three review rounds.",
+      "note": "Now means: the refuter's best route from the ideation (14:37 CST). It was 'hold and ideate'."
+    },
+    {
+      "gain": "No change to the merge tool or any stamp.",
+      "how": "The step pushdown-runs-child-lane-lint as filed: the push-down lane runs the lint on the child head and merges only on a PASS.",
+      "id": "pushdown-runs-lane-lint-in-children",
+      "key": "c",
+      "label": "The push-down lane runs `merge --lane-lint` in each child before it merges",
+      "lose": "It restates the rule that joyous PR 101 already broke, so it is a bandaid; a merge outside that lane reads nothing."
+    },
+    {
+      "gain": "The only option that covers changes reaching a child with no child PR.",
+      "how": "The check runs in claude-settings' own merge, against each child. It covers changes that reach children with no child PR (the installed copy or a stable move).",
+      "id": "shared-action-change-runs-lint-in-children",
+      "key": "d",
+      "label": "A claude-settings PR that touches a shared action runs `bin/ci-job --lint` in each child checkout before it merges",
+      "lose": "A heavier merge for shared-action changes (cost unmeasured); it does not cover a child's own merges."
+    },
+    {
+      "gain": "A real CI run in the private repos.",
+      "how": "A runner process on the Mac picks up the private repos' checks.",
+      "id": "self-hosted-runner-on-the-mac",
+      "key": "e",
+      "label": "A self-hosted runner on the Mac runs the lane lint for the private repos",
+      "lose": "A long-lived process and a security risk; it reverses the Nov 24 pick of decision private-repos-no-ci."
+    },
+    {
+      "gain": "Both holes closed: a red lane lint cannot merge in a child, and a shared-action change cannot reach a child unlinted.",
+      "how": "Option b gates each child's own merges; option d covers changes that reach children with no child PR.",
+      "id": "lint-check-and-shared-action-lint",
+      "key": "f",
+      "label": "Take b and d together: the merge tool refuses a merge with no lane-lint PASS, and a shared-action PR lints each child",
+      "lose": "Both costs: a guard change with up to three review rounds, and a heavier shared-action merge; a web-page merge still bypasses b."
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "rank": 6,
-  "recommended": "a",
+  "rank": 12,
+  "recommended": "f",
   "ref": "step pushdown-runs-child-lane-lint; step ci-job-runs-remote-cites; decision private-repos-no-ci; joyous PR 101",
   "repo": "swlshiv/claude-settings",
   "short": "Private repos: first-proof",
@@ -39,9 +71,29 @@
       "id": "keep-none-and-push-lint-down",
       "key": "b",
       "label": "Keep \"none\" and build step pushdown-runs-child-lane-lint instead"
+    },
+    {
+      "id": "pushdown-runs-lane-lint-in-children",
+      "key": "c",
+      "label": "The push-down lane runs `merge --lane-lint` in each child before it merges"
+    },
+    {
+      "id": "shared-action-change-runs-lint-in-children",
+      "key": "d",
+      "label": "A claude-settings PR that touches a shared action runs `bin/ci-job --lint` in each child checkout before it merges"
+    },
+    {
+      "id": "self-hosted-runner-on-the-mac",
+      "key": "e",
+      "label": "A self-hosted runner on the Mac runs the lane lint for the private repos"
+    },
+    {
+      "id": "lint-check-and-shared-action-lint",
+      "key": "f",
+      "label": "Take b and d together: the merge tool refuses a merge with no lane-lint PASS, and a shared-action PR lints each child"
     }
   ],
   "status": "open",
   "title": "Should private child repos move from stamp requiredChecks \"none\" to \"first-proof\" so a red lane lint cannot merge?",
-  "why": "It puts the check in the merge tool's own gate for every private repo and closes the joyous PR 101 gap, at the cost of one lane-lint PASS per merge."
+  "why": "The ideation's best route (b) closes the joyous hole in the merge tool, and d closes the other way in, a shared-action change with no child PR; the Coordinator recommends both together."
 }

@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-06T16:02:57-06:00",
+  "context": "Goal: tagging closed pull requests lands once, for every repo, so a reader can find lost work.\nProblem (rule): you asked at 15:52 CST Dec 6 to be asked the remaining tagging questions one at a time; this is question 3 of the seven still open (question 6 was answered by your 1019 A). Mailaudit's `live` word tags an open PR; the built rule says open and merged PRs carry none.\nBased on (ruling): your 14:28 CST Dec 6 pick own-1019-a-pointer-on-superseded answered question 6 only; decision pr-ledger (questions 36 to 38: no label from idle time; PRs closed before Nov 14 stay unknown; a draft with no hold label shows no label); your 13:28 CST rulings own-1018-a-one-home-pr-tagging and own-1019-research-tagging-first.\nBased on (read): my lean, from the 13:36 CST Sonnet audit of origin/main, origin/roadmap and PRs by number; not re-read since. Child-repo prose for degen, joyous, banchi, q_max, home and ios-adblock was not read.\nDeparts from: main's rule (pr-ledger.md:129-134) gives open and merged PRs no status and mailaudit's `live` conflicts with it \u2014 option a keeps the rule; option b changes it.\nWaiting on: item 1005 (the Windows haiku tagging run) and the one decision wait for these seven answers; Mailaudit Triage keeps to tag files only; nothing else is stopped; a record-writer files the decision after the seven picks.\nGrouped with items 1005 and 1018: one rule for tagging pull requests in every repo.",
+  "group": "pr-tagging-one-rule",
+  "home": "step ledger-tag-prs-haiku-sets-of-100",
+  "kind": "decision",
+  "n": 1030,
+  "options": [
+    {
+      "gain": "One list holds only the PRs where lost work can hide, and it never goes stale when a PR merges.",
+      "how": "Only closed PRs are tagged. Mailaudit drops `live` from its words.",
+      "id": "no-status-on-open-merged",
+      "key": "a",
+      "label": "Open and merged PRs get no status; mailaudit's `live` is not a status",
+      "lose": "No single word for every PR in one list."
+    },
+    {
+      "gain": "One word for every PR in one list.",
+      "how": "The decision adds a word for open and one for merged; the tag changes whenever a PR's state does.",
+      "id": "status-on-every-pr",
+      "key": "b",
+      "label": "Every PR gets a status, open and merged ones too",
+      "lose": "Reverses the built rule (pr-ledger.md:129-134); a tag goes stale at every merge or close (this option is mine, drawn for the choice)."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 4,
+  "recommended": "a",
+  "ref": "step ledger-tag-prs-haiku-sets-of-100; decision pr-ledger; items 1005, 1018, 1019, 1026",
+  "repo": "swlshiv/claude-settings",
+  "short": "Tagging 3: open, merged",
+  "shown": [
+    {
+      "id": "no-status-on-open-merged",
+      "key": "a",
+      "label": "Open and merged PRs get no status; mailaudit's `live` is not a status"
+    },
+    {
+      "id": "status-on-every-pr",
+      "key": "b",
+      "label": "Every PR gets a status, open and merged ones too"
+    }
+  ],
+  "status": "open",
+  "title": "Do open and merged pull requests get a status tag?",
+  "why": "This is the lean of the 13:36 CST audit, and a decision filed on it can be revised; say 'b' to change it."
+}

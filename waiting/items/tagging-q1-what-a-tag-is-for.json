@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-06T16:02:57-06:00",
+  "context": "Goal: tagging closed pull requests lands once, for every repo, so a reader can find lost work.\nProblem (rule): you asked at 15:52 CST Dec 6 to be asked the remaining tagging questions one at a time; this is question 1 of the seven still open (question 6 was answered by your 1019 A). The purpose sets every other answer, and it is your rule for every repo.\nBased on (ruling): your 14:28 CST Dec 6 pick own-1019-a-pointer-on-superseded answered question 6 only; decision pr-ledger (questions 36 to 38: no label from idle time; PRs closed before Nov 14 stay unknown; a draft with no hold label shows no label); your 13:28 CST rulings own-1018-a-one-home-pr-tagging and own-1019-research-tagging-first.\nBased on (read): my lean, from the 13:36 CST Sonnet audit of origin/main, origin/roadmap and PRs by number; not re-read since. Child-repo prose for degen, joyous, banchi, q_max, home and ios-adblock was not read.\nDeparts from: main's decision pr-ledger lists statuses but gives a tag no single purpose \u2014 option a gives it one question to answer.\nWaiting on: item 1005 (the Windows haiku tagging run) and the one decision wait for these seven answers; Mailaudit Triage keeps to tag files only; nothing else is stopped; a record-writer files the decision after the seven picks.\nGrouped with items 1005 and 1018: one rule for tagging pull requests in every repo.",
+  "group": "pr-tagging-one-rule",
+  "home": "step ledger-tag-prs-haiku-sets-of-100",
+  "kind": "decision",
+  "n": 1028,
+  "options": [
+    {
+      "gain": "A reader on a closed PR learns at once whether anything is lost, and tags stay few.",
+      "how": "The decision says so in one sentence; every word and field is judged by whether it helps answer that question.",
+      "id": "tag-answers-lost-work",
+      "key": "a",
+      "label": "A tag answers one question: does this closed PR hold work no other PR carries?",
+      "lose": "Other history (why a PR closed, who closed it) is not tagged."
+    },
+    {
+      "gain": "A full record of reasons for every closed PR.",
+      "how": "The decision lists reasons for closing; each closed PR gets the one that fits.",
+      "id": "tag-records-why-closed",
+      "key": "b",
+      "label": "A tag records why a PR closed (merged, replaced, abandoned, unknown), whatever happened to its work",
+      "lose": "More words to keep true, and lost work no longer has its own mark (this option is mine, drawn for the choice)."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 2,
+  "recommended": "a",
+  "ref": "step ledger-tag-prs-haiku-sets-of-100; decision pr-ledger; items 1005, 1018, 1019, 1026",
+  "repo": "swlshiv/claude-settings",
+  "short": "Tagging 1: purpose",
+  "shown": [
+    {
+      "id": "tag-answers-lost-work",
+      "key": "a",
+      "label": "A tag answers one question: does this closed PR hold work no other PR carries?"
+    },
+    {
+      "id": "tag-records-why-closed",
+      "key": "b",
+      "label": "A tag records why a PR closed (merged, replaced, abandoned, unknown), whatever happened to its work"
+    }
+  ],
+  "status": "open",
+  "title": "What is a tag on a closed pull request for?",
+  "why": "This is the lean of the 13:36 CST audit, and a decision filed on it can be revised; say 'b' to change it."
+}

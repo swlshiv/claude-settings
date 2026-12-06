@@ -1,0 +1,47 @@
+{
+  "added": "2026-12-06T16:02:57-06:00",
+  "context": "Goal: tagging closed pull requests lands once, for every repo, so a reader can find lost work.\nProblem (rule): you asked at 15:52 CST Dec 6 to be asked the remaining tagging questions one at a time; this is question 4 of the seven still open (question 6 was answered by your 1019 A). The built words are wrapped, superseded, dead-end and unknown; mailaudit adds `live`, Windows used `lost`, and replaced, duplicate and wontfix also appear.\nBased on (ruling): your 14:28 CST Dec 6 pick own-1019-a-pointer-on-superseded answered question 6 only; decision pr-ledger (questions 36 to 38: no label from idle time; PRs closed before Nov 14 stay unknown; a draft with no hold label shows no label); your 13:28 CST rulings own-1018-a-one-home-pr-tagging and own-1019-research-tagging-first.\nBased on (read): my lean, from the 13:36 CST Sonnet audit of origin/main, origin/roadmap and PRs by number; not re-read since. Child-repo prose for degen, joyous, banchi, q_max, home and ios-adblock was not read.\nDeparts from: main builds four words (merge.py:6570) \u2014 option a adds `lost` and drops the rest; option b keeps the four.\nWaiting on: item 1005 (the Windows haiku tagging run) and the one decision wait for these seven answers; Mailaudit Triage keeps to tag files only; nothing else is stopped; a record-writer files the decision after the seven picks.\nGrouped with items 1005 and 1018: one rule for tagging pull requests in every repo.",
+  "group": "pr-tagging-one-rule",
+  "home": "step ledger-tag-prs-haiku-sets-of-100",
+  "kind": "decision",
+  "n": 1031,
+  "options": [
+    {
+      "gain": "Lost work has its own word, so one filter finds it.",
+      "how": "The decision defines the five words in one line each and every repo maps its own words to them.",
+      "id": "four-words-plus-lost",
+      "key": "a",
+      "label": "Use wrapped, superseded, dead-end, unknown and `lost` (closed unmerged, its work in no other PR); drop `live`; stop using replaced, duplicate and wontfix as statuses",
+      "lose": "One new word to build into the ledger tool."
+    },
+    {
+      "gain": "Nothing new in the ledger tool.",
+      "how": "No new word; the row carries a yes or no for lost work.",
+      "id": "keep-four-built-words",
+      "key": "b",
+      "label": "Keep the four built words only; a PR whose work is lost is marked by a field in its row, not by a word",
+      "lose": "A reader cannot find lost work by word alone (this option is mine, drawn for the choice)."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 5,
+  "recommended": "a",
+  "ref": "step ledger-tag-prs-haiku-sets-of-100; decision pr-ledger; items 1005, 1018, 1019, 1026",
+  "repo": "swlshiv/claude-settings",
+  "short": "Tagging 4: the words",
+  "shown": [
+    {
+      "id": "four-words-plus-lost",
+      "key": "a",
+      "label": "Use wrapped, superseded, dead-end, unknown and `lost` (closed unmerged, its work in no other PR); drop `live`; stop using replaced, duplicate and wontfix as statuses"
+    },
+    {
+      "id": "keep-four-built-words",
+      "key": "b",
+      "label": "Keep the four built words only; a PR whose work is lost is marked by a field in its row, not by a word"
+    }
+  ],
+  "status": "open",
+  "title": "Which words may a tag use?",
+  "why": "This is the lean of the 13:36 CST audit, and a decision filed on it can be revised; say 'b' to change it."
+}

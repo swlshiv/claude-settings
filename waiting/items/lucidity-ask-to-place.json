@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-06T16:02:57-06:00",
+  "context": "Goal: an item that is not placed gets placed with one click, not a message you type.\nProblem (rule): the designer's mockup (docs/design/page-item-placed.html, state askplace) puts a new button on the page; the notes call for your grant (\"Owner grant: yes\") before it is built.\nBased on (read): the lucidity lane's plan and mockup, Gain and lose are from the lucidity lane's plans, not verified by triage. The lane (local_0a80cf52-6db9-4c4b-a7e3-870470edd3e5) sent this at 15:54 CST Dec 6; your chat answer to it closes the item.\nDeparts from: main \u2014 the page has no such button; option a adds one to the Not placed box.\nWaiting on: nothing stopped; the lucidity lane builds the button only on your yes.",
+  "home": "decision lucidity-design",
+  "kind": "decision",
+  "n": 1037,
+  "options": [
+    {
+      "gain": "One click asks the writer to place an item.",
+      "how": "A button in the Not placed box drafts a request to the page writer and puts it in your message box.",
+      "id": "build-ask-to-place",
+      "key": "a",
+      "label": "Build the button",
+      "lose": "A new button to keep and to test."
+    },
+    {
+      "gain": "A smaller screen and nothing new to keep.",
+      "how": "The Not placed box lists items and nothing more.",
+      "id": "no-ask-to-place",
+      "key": "b",
+      "label": "Do not build it",
+      "lose": "You ask the writer by hand."
+    }
+  ],
+  "owner": "local_0a80cf52-6db9-4c4b-a7e3-870470edd3e5",
+  "rank": 18,
+  "recommended": "a",
+  "ref": "Lucidity lane draft #4439; mockup docs/design/page-item-placed.html",
+  "repo": "swlshiv/claude-settings",
+  "short": "Ask to place button",
+  "shown": [
+    {
+      "id": "build-ask-to-place",
+      "key": "a",
+      "label": "Build the button"
+    },
+    {
+      "id": "no-ask-to-place",
+      "key": "b",
+      "label": "Do not build it"
+    }
+  ],
+  "status": "open",
+  "title": "May the lucidity lane build an \"Ask to place\" button in the Not placed box that drafts a request to the page writer?",
+  "why": "One click saves a message each time an item is unplaced; say b to keep the screen smaller."
+}

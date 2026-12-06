@@ -1,6 +1,6 @@
 {
   "added": "2026-12-06T13:55:42-06:00",
-  "context": "Goal: a session re-reads its plan file before it acts on it, with the rule living in one place that outlasts the ledger.\nProblem (rule): the re-read rule is in gripe-loop line 74 (your 18:21 Dec 3 ruling) and today rides on the ledger checks, which retire. After that nothing holds it. You are deliberating this with the Lucidity lane in chat; the lane asked me to put it on the page. An answer you give in that chat closes this item.\nBased on (ruling): your 18:21 Dec 3 re-read ruling (gripe-loop line 74), as relayed by the Lucidity lane; not re-read by me.\nBased on (read): the Lucidity lane's opus plan agent, 13:49 CST Dec 6, relayed; not verified by me. The lane also asked you whether a plain `git show` of a record-branch plan counts as a re-read; that sub-point is still open in your chat.\nDeparts from: main's re-read rule rides on the ledger checks that are retiring \u2014 option a moves it into hooks/reread_check.py with a plan pointer line; b ends it; c adds a clause to rewrite_check; d refuses at the act when a plan was not read; e stamps each plan's digest at the read and refuses when it changed.\nWaiting on: nothing stopped; the Lucidity lane (draft PR 4439, decision lucidity-design) waits for your chat answer, and I close this item on it.\nYour saved answer, Dec 06 14:29 CST: none of these. Your note: \"B and C are for sure not the correct options as they don't mechanize anyhting, A makes them look really good but i'm unsure if A itself is the only correc toption or there's other mechanized options to consider?\" Answer: there are two more. Option d refuses at the act (a commit, push or spawn that relies on a plan) instead of at Stop; option e stamps the plan's digest at each read and refuses when the plan changed since. Both are triage's own ideas, read against the header of hooks/reread_check.py only (it already records a sha256 digest and the line ranges of each handoff read), not against the code in full; the Lucidity lane's plan agent has not seen them. Options b and c stay on the list but you have ruled them out as not mechanized.",
+  "context": "Goal: a session re-reads its plan file before it acts on it, with the rule living in one place that outlasts the ledger.\nProblem (rule): the re-read rule is in gripe-loop line 74 (your 18:21 Dec 3 ruling) and today rides on the ledger checks, which retire. After that nothing holds it. You are deliberating this with the Lucidity lane in chat; the lane asked me to put it on the page. An answer you give in that chat closes this item.\nBased on (ruling): your 18:21 Dec 3 re-read ruling (gripe-loop line 74), as relayed by the Lucidity lane; not re-read by me.\nBased on (read): the Lucidity lane's opus plan agent, 13:49 CST Dec 6, relayed; not verified by me. The lane also asked you whether a plain `git show` of a record-branch plan counts as a re-read; that sub-point is still open in your chat.\nDeparts from: main's re-read rule rides on the ledger checks that are retiring \u2014 option a moves it into hooks/reread_check.py with a plan pointer line; b ends it; c adds a clause to rewrite_check; d refuses a spawn that names an unread plan; e stamps a plan's blob id at the read; f does g, d and e together; g prints the pointed plans after a compaction.\nWaiting on: nothing stopped; the Lucidity lane (draft PR 4439, decision lucidity-design) waits for your chat answer, and I close this item on it.\nYour saved answer, Dec 06 14:29 CST: none of these. Your note: \"B and C are for sure not the correct options as they don't mechanize anyhting, A makes them look really good but i'm unsure if A itself is the only correc toption or there's other mechanized options to consider?\" Answer: there are two more. Option d refuses at the act (a commit, push or spawn that relies on a plan) instead of at Stop; option e stamps the plan's digest at each read and refuses when the plan changed since. Both are triage's own ideas, read against the header of hooks/reread_check.py only (it already records a sha256 digest and the line ranges of each handoff read), not against the code in full; the Lucidity lane's plan agent has not seen them. Options b and c stay on the list but you have ruled them out as not mechanized.\nThe Lucidity lane's plan agent (opus, 14:37 CST Dec 6) judged options d and e, read against hooks/reread_check.py, guard.py, guard_handoff.py and precompact_handoff.py (relayed by the lane; not re-read by me). d needs correcting: refuse only an agent spawn whose brief names an unread plan; drop commit and push, since a push names no plan and refusing a commit that names a plan would block writing that plan. It reaches the main session only; cost unmeasured, one file check per spawn inside the guard that already runs. e needs correcting: a bare `git show <ref>:<path>` counts as a read, stamped with the plan's blob id, reusing the handoff's sha256 read ranges. Flaw: a failed git show still stamps (the guard runs before the command), and e never says when to read, so it needs d or a. New option g: after a compaction the SessionStart reorient hook prints each pointed plan's heading and first 40 lines into context, stamps it seen, and prints 'not found: <pointer>' for a missing plan; it refuses nothing. Its best pick is f, g plus d plus e; runner-up a plus d (a alone forces reads the next act may not need, up to nine pointers). Unknown: whether PostCompact and SessionStart fire in cloud sessions.",
   "home": "decision lucidity-design (draft PR 4439)",
   "kind": "decision",
   "n": 1021,
@@ -19,7 +19,8 @@
       "id": "end-rule-with-ledger",
       "key": "b",
       "label": "End the rule when the ledger ends",
-      "lose": "It reverses your 18:21 Dec 3 ruling; a session may act on a plan it did not re-read, with nothing to catch it."
+      "lose": "It reverses your 18:21 Dec 3 ruling; a session may act on a plan it did not re-read, with nothing to catch it.",
+      "note": "Mechanizes nothing; you ruled it out at 14:29 CST."
     },
     {
       "gain": "No new hook or pointer format.",
@@ -27,28 +28,45 @@
       "id": "clause-in-rewrite-check",
       "key": "c",
       "label": "Add a clause to rewrite_check instead",
-      "lose": "The rule would ride on a check about rewriting, so a read of a plan that is never rewritten is not seen (the lane's plan says so; not verified by me)."
+      "lose": "The rule would ride on a check about rewriting, so a read of a plan that is never rewritten is not seen (the lane's plan says so; not verified by me).",
+      "note": "Mechanizes nothing; you ruled it out at 14:29 CST."
     },
     {
-      "gain": "It stops the act itself, not the end of the turn; no new pointer-line format to learn.",
-      "how": "A before-the-tool hook, using the same read-range and digest record as hooks/reread_check.py, knows which plan files the session read. A commit, push or agent spawn whose text names a plan path (under plans/, or the plan a brief points to) is refused until that plan was read this session. No pointer line.",
+      "gain": "It stops the costly act, handing a plan to an agent unread, with no check on writes; no new pointer-line format beyond a `plan:` pointer.",
+      "how": "A before-the-tool hook, using the read-range record of hooks/reread_check.py, refuses an Agent or Task spawn whose brief names a plan pointer the session has not read. Commit and push are not checked (a push names no plan; refusing a commit that names a plan would block writing it). Main session only; an agent's own calls pass.",
       "id": "refuse-at-the-act-unread-plan",
       "key": "d",
-      "label": "Refuse at the act: a commit, push or spawn that relies on a plan is refused until the session read that plan",
-      "lose": "The hook must tell which plan an act relies on (a path named in the act or brief is the cheap test; a plan used without being named is missed); refusals at acts, false-alarm rate unmeasured; a hook change needs tests and review."
+      "label": "Refuse a spawn: an agent spawn whose brief names an unread plan is refused until the session read that plan",
+      "lose": "Only spawns are caught, not other acts that rely on a plan; one file check per spawn (cost unmeasured); a hook change needs tests and review."
     },
     {
       "gain": "It catches the real harm, acting on an old copy; a plan that did not change needs no second read; a plain `git show` of the record-branch plan can count, which answers the lane's open sub-point.",
-      "how": "When the session reads a plan (a Read, or a git show of its text), the hook records the plan's sha256, as it does for the handoff. At Stop, one read of origin's copy compares: if it differs from the stamped digest, the check refuses once and names the plan.",
+      "how": "A bare `git show <ref>:<path>` or a Read counts as a read and stamps the plan's blob id, reusing the handoff's sha256 read ranges. At Stop one read of origin's copy compares; a changed plan is refused once and named.",
       "id": "stamp-plan-digest-refuse-if-changed",
       "key": "e",
-      "label": "Stamp the plan's digest at each read; refuse when the plan changed since",
-      "lose": "One read of origin per plan per Stop (cost unmeasured); new per-plan state; a plan read and then changed by this same session needs a rule (the session's own edit counts as a read)."
+      "label": "Stamp the plan's blob id when a bare git show or Read reads it; refuse when it changed since",
+      "lose": "A failed git show still stamps (the guard runs before the command); it never says when to read, so it needs d or a with it; one read of origin per plan per Stop (cost unmeasured)."
+    },
+    {
+      "gain": "It covers when to read (g), the costly act (d) and staleness (e); the lane's plan agent's best pick.",
+      "how": "g puts each pointed plan's head in context after a compaction; d refuses a spawn that names an unread plan; e stamps the blob id of each read and refuses when the plan changed. A `plan:` pointer joins `step:` and `lane:` in guard_handoff.py's HANDOFF_ITEM_ID so a handoff rewrite keeps it; a missing plan clears its pointer.",
+      "id": "print-refuse-spawn-stamp",
+      "key": "f",
+      "label": "Do g, d and e together: print the pointed plans after a compaction, refuse a spawn naming an unread plan, stamp each read",
+      "lose": "The most to build and review (three parts); unknown whether the hooks fire in cloud sessions; costs unmeasured."
+    },
+    {
+      "gain": "The plan is in front of the session after a compaction without a refusal.",
+      "how": "The SessionStart reorient hook prints each pointed plan's heading and first ~40 lines, stamps it seen, and prints 'not found: <pointer>' for a missing plan. No new process.",
+      "id": "print-pointed-plans-after-compaction",
+      "key": "g",
+      "label": "Print each pointed plan's heading and first 40 lines into context after a compaction; refuse nothing",
+      "lose": "Refuses nothing, so an unread plan can still be used; 40 lines per plan in context at each compaction; unknown whether SessionStart fires in cloud sessions."
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "rank": 10,
-  "recommended": "a",
+  "rank": 15,
+  "recommended": "f",
   "ref": "decision lucidity-design; PR 4439; gripe-loop line 74",
   "repo": "swlshiv/claude-settings",
   "short": "Handoff re-read rule's home",
@@ -77,9 +95,19 @@
       "id": "stamp-plan-digest-refuse-if-changed",
       "key": "e",
       "label": "Stamp the plan's digest at each read; refuse when the plan changed since"
+    },
+    {
+      "id": "print-refuse-spawn-stamp",
+      "key": "f",
+      "label": "Do g, d and e together: print the pointed plans after a compaction, refuse a spawn naming an unread plan, stamp each read"
+    },
+    {
+      "id": "print-pointed-plans-after-compaction",
+      "key": "g",
+      "label": "Print each pointed plan's heading and first 40 lines into context after a compaction; refuse nothing"
     }
   ],
   "status": "open",
   "title": "Where does the handoff re-read rule live once the ledger checks retire?",
-  "why": "Option a keeps your ruling alive in the hook that already checks re-reads (the lane's plan agent recommends it); d and e are mechanized alternatives you asked for, not yet checked against the code."
+  "why": "The lane's plan agent checked the code and judged f, g plus d plus e, the best; a alone forces reads the next act may not need. d and e are corrected as it asked."
 }

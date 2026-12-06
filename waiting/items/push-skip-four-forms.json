@@ -1,0 +1,73 @@
+{
+  "added": "2026-12-06T16:02:57-06:00",
+  "context": "Goal: a main push skips test jobs that already passed on the pull request, in every repo the same way, from one form made in claude-settings that every repo points to and none keeps its own.\nProblem (rule): you said at 15:52 CST Dec 6 to drop options A and B on item 1006 and to confirm that the rest are the best four, or to write four well-written options. A fresh opus refuter read the code and said they are not: option C (the fan-in form) cannot work as written and option E missed one act. These four replace the old six.\nBased on (owner): your 15:52 CST note on item 1006; your 13:33 CST note that the form is made in claude-settings and passed down, none keeps its own.\nBased on (ruling): item 734 (decision uniform-over-variants), as you scoped it at 19:31 CST Nov 24: a change to the shared tool that every repo gets alike, with no repo named as its reason, is not a widening. My step note of Nov 13 says 'no change to the action (ruling: a repo changes to fit the tool)'; that is my note, and I read your Nov 24 scoping as covering options a and b. Not confirmed.\nBased on (read): the refuter's read of actions/push-skip/push-skip.py (whole file), lint/all_jobs_passed_rules.py:128-192, skills/ci-hygiene/snippets.md:86-88, claude-settings checks.yml and q_max checks.yml:496-536 at origin/main. It did not read degen's or mailaudit's workflow, and did not measure how GitHub names a reusable workflow's rows. Not re-read by me.\nDeparts from: main \u2014 the shared tool matches a check to one exact job key and q_max alone carries a name line to fit it; options a and b change the shared tool for every repo, option c documents q_max's line as the form, option d changes every repo's workflow.\nWaiting on: nothing stopped (mailaudit's suite lane stays parked, about 236 s per push, unrechecked); a builder starts the option you pick.\nReplaces item 1006.",
+  "group": "main-run-proof",
+  "home": "step push-skip-main-run",
+  "kind": "decision",
+  "n": 1035,
+  "options": [
+    {
+      "gain": "A repo writes a plain matrix and carries no workaround; the form lives only in claude-settings.",
+      "how": "The push-skip tool strips a trailing ` (...)` from each check name once, in one helper, and judges all twelve rows of a job, not the newest. A test covers twelve rows. Every repo gets it through its @stable pin. q_max's name line and degen's two are deleted after it lands; mailaudit adopts the standard with no name line.",
+      "id": "tool-reads-matrix-rows",
+      "key": "a",
+      "label": "Make the shared tool read matrix rows for every repo: a row named like suite (1) counts as the job suite, and every row of a job is judged",
+      "lose": "A change to a check's verdict (up to three review rounds); it rests on GitHub's matrix row naming, which GitHub does not document (if it changes the skip stops, never skips wrongly)."
+    },
+    {
+      "gain": "No reliance on GitHub's undocumented row names, and it matches advice the CI skill already gives.",
+      "how": "The CI skill's fan-in advice becomes true: the tool and the lint count a matrix job that a fan-in job needs as proven by that fan-in job. Mailaudit adopts it; q_max moves to it when it next touches CI.",
+      "id": "fan-in-read-by-tool",
+      "key": "b",
+      "label": "Teach the tool and the lint to read the fan-in form: shards behind one job named suite that the rollup needs",
+      "lose": "Each repo carries one more job, and both the tool's verdict and the lint's verdict change (up to three review rounds each)."
+    },
+    {
+      "gain": "Works today in q_max, which changes nothing.",
+      "how": "The CI skill gives the line (q_max checks.yml:512) as the one form; the tool also changes to judge all rows of one name, not the newest, for every repo; mailaudit copies the line.",
+      "id": "q-max-form-documented",
+      "key": "c",
+      "label": "Document q_max's name line as the standard form for a matrix suite",
+      "lose": "Every repo keeps its own copy of the line, which is what you said none should; it rests on a GitHub name rule measured once."
+    },
+    {
+      "gain": "No change to the shared tool and no reliance on a GitHub name rule.",
+      "how": "Each repo replaces its matrix with one job per shard, as claude-settings does (checks-windows-merge-2 to -10). No tool change.",
+      "id": "one-key-per-shard",
+      "key": "d",
+      "label": "Use claude-settings' own form everywhere: one job key per shard, no matrix",
+      "lose": "The most rework: q_max goes to 12 jobs and mailaudit to 3, with their decisions and tests rewritten, for a skip that works today."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 9,
+  "recommended": "a",
+  "ref": "Replaces item 1006; steps push-skip-main-run and push-skip-needs-constant-job-names",
+  "repo": "swlshiv/claude-settings",
+  "short": "Matrix push-skip form",
+  "shown": [
+    {
+      "id": "tool-reads-matrix-rows",
+      "key": "a",
+      "label": "Make the shared tool read matrix rows for every repo: a row named like suite (1) counts as the job suite, and every row of a job is judged"
+    },
+    {
+      "id": "fan-in-read-by-tool",
+      "key": "b",
+      "label": "Teach the tool and the lint to read the fan-in form: shards behind one job named suite that the rollup needs"
+    },
+    {
+      "id": "q-max-form-documented",
+      "key": "c",
+      "label": "Document q_max's name line as the standard form for a matrix suite"
+    },
+    {
+      "id": "one-key-per-shard",
+      "key": "d",
+      "label": "Use claude-settings' own form everywhere: one job key per shard, no matrix"
+    }
+  ],
+  "status": "open",
+  "title": "Which push-skip form is the standard for a matrix test suite, and does mailaudit get it?",
+  "why": "It is the only option where no repo keeps its own form, and if GitHub's naming changes it fails safe; pick b instead if the shared tool should not change."
+}

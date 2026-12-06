@@ -45,7 +45,7 @@
   "recommended": "d",
   "ref": "Mailaudit page item 164 (22:25 CST Dec 5), relayed by the Sim Manager; mailaudit PR 453; decision mockup-home (the design folder constant)",
   "replied": "2026-12-06T14:31:26-06:00",
-  "reply": "Closed at your pick, option D (your combined route), saved 14:28 CST Dec 6. Filed as ruling own-1001-d-combined-route. Next: step code-scanning-non-shipped-record is unblocked and a record-writer writes decision code-scanning-non-shipped; the first act is that mailaudit stops serving docs/ on its public Pages site (mailaudit's coordinator, told); the path ignore for mockups comes only once shipped code is proven scanned.",
+  "reply": "Closed at your pick, option D (your combined route), saved 14:28 CST Dec 6. Filed as ruling own-1001-d-combined-route. Next: step code-scanning-non-shipped-record is unblocked and a record-writer writes decision code-scanning-non-shipped; the path ignore for mockups comes only once shipped code is proven scanned. Correction at 14:42 CST: I first wrote that the first act is stopping mailaudit's public Pages site from serving docs/. That was my reading, not your words, and the act is a settings change that can take the live app down; it is now item 1027 for your yes or no.",
   "repo": "swlshiv/claude-settings",
   "short": "Code scanning on mockups",
   "shown": [
