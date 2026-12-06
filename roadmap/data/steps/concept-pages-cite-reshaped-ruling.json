@@ -2,11 +2,11 @@
   "repo": "swlshiv/claude-settings",
   "phase": "next",
   "blockedBy": [],
-  "status": "todo",
-  "updatedAt": "2026-12-05T23:16:00-06:00",
+  "status": "done",
+  "updatedAt": "2026-12-06T06:26:00-06:00",
   "id": "concept-pages-cite-reshaped-ruling",
   "title": "Three generated concept pages still cite ruling own-921-search-makers-only as the newest, after the exempt-list ruling reshaped it",
-  "why": "Round 1 reviewer on PR 4410 (23:14 CST Dec 5, pre-existing, not part of that PR): docs/concepts/agents.md:67, building.md:41 and roles.md:84 on origin/main cite own-921-search-makers-only as the newer ruling; ruling own-spawn-check-exempt-list (22:29 CST Dec 5) reshapes it. Not rechecked by triage.",
+  "why": "Round 1 reviewer on PR 4410 (23:14 CST Dec 5, pre-existing, not part of that PR): docs/concepts/agents.md:67, building.md:41 and roles.md:84 on origin/main cited own-921-search-makers-only as the newer ruling; ruling own-spawn-check-exempt-list (22:29 CST Dec 5) reshapes it.",
   "source": "Reviewer report on PR 4410 head 30760d2ebb, read by triage.",
-  "note": "The pages are generated (Rulings block, lint/hook_catalog.py --concepts), so the fix is to list the new ruling in the source it reads (the ruled store entry supersedes or the decision's lands_in), then regenerate, never a hand edit of the pages. Wait for PR 4410 to merge. Not started."
+  "note": "Cause (Explore agent, 04:25 CST Dec 6): the generator (lint/hook_catalog.py --concepts) follows `supersedes` one hop by the exact first token of a ref. Fix 1: ruled-store entry own-spawn-check-exempt-list gained a supersedes ref to own-search-before-spawn (record branch 7238898306). Fix 2: PR 4409 (fd42fc684d, merged 06:19 CST Dec 6) regenerated the three pages. Draft PR 4421 (record-writer's regenerate) became redundant: at head 3eeb3b6f7d the net diff against main is zero (REST changed_files 0; `hook_catalog.py --concepts --check` passes; record-writer a4351cf2ccd78afe8). PR 4421 closed unmerged as superseded by main. DONE."
 }
