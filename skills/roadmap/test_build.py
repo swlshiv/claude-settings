@@ -7013,7 +7013,9 @@ class IdleLanes(UpkeepFixture):
         self.assertEqual(count, 0, "a lane whose merge is 60 s old is counted to archive: %r" % (entries,))
         line = self.line_for(entries, "session_a")
         self.assert_held(line, "session_a")
-        self.assertRegex(line, r"\bwindow\b", "the hold does not say the merge is inside the watch window: %r" % (line,))
+        # The release is the merge's committer time (FIXED_NOW less 60 s, 16:59:00Z) plus the 3300 s budget: 17:54:00Z.
+        self.assertEqual(line, "hold (merge still inside the CI wake watch window until 17:54:00Z; lane session_a)",
+                         "the hold line does not name the release time the budget gives: %r" % (line,))
 
     def test_a_lane_whose_merge_is_past_the_budget_plus_a_margin_is_listed(self):
         # The control beside the hold: the same lane, merged an hour ago, is listed as it is today.
