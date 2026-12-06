@@ -2,7 +2,7 @@
 
 ## Status
 
-Design, filed before any build. Owner picks Q1, Q3, Q4 and Q6 are open. Q2 (age threshold, withdrawn: age is not the test) and Q5 (no debt: already ruled safe) are taken as undoable picks, named in the report. Nothing here is built.
+Design, filed before any build. Owner picks Q1, Q3, Q4 and Q6 are open. Q2 (age threshold, withdrawn: age is not the test) and Q5 is filed with the page writer as step `held-picture-reaches-live-page`. Nothing here is built.
 
 ## The ruling
 
@@ -42,7 +42,7 @@ Deleting `check_ledger.py` also drops the only enforcement that a session re-rea
 - The guard proves a placement exists at write time, not that it is current or good. The page's "arrived since placed" line shows the gap.
 - The guard cannot read the stored `groups/<slug>.why`; a blank one shows on the page only.
 - Old unplaced items are shown, not refused, until they close.
-- Owner, 13:47 CST: the pushed-copy hole is "a large gap", handed to the page writer. A pushed copy clearing the Stop check for a held picture is already ruled safe (decision `page-check-at-export`: the copy is current, and a republish needs `--check`). No debt is filed (refuter, 13:40 CST, picks Q2 and Q5 undoable).
+- Owner, 13:47 CST: the pushed-copy hole is "a large gap". Triage confirmed it at 13:52 CST: a held picture can reach the live page, and decision `page-check-at-export` does not make it safe (`--check` is prose, no hook reads its verdict). It is filed as roadmap step `held-picture-reaches-live-page`, outside this lane. The refuter's 13:40 reading that it was already ruled safe was wrong.
 - Unknown: whether an `update` to a missing doc creates an item.
 - Slice 3 tests include a rebuild after the guard lands.
 
