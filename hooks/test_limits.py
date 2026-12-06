@@ -302,7 +302,6 @@ MAIN_KINDS = {
     "hook-stop-reason-table-chars": "outside-code",
     "hook-system-message-table-chars": "outside-code",
     "hook-text-chars": "outside-doc",
-    "item-search-file-bytes": "outside-measured",
     "judge-margin-past-ruling": "owner-ruling",
     "judge-margin-prose": "owner-ruling",
     "judge-margin-question": "owner-ruling",
