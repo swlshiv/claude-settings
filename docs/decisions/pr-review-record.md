@@ -34,7 +34,7 @@ PR: #<n>
 Head: <40-hex sha>
 Kind: normal|delete-only|docs-only
 Guard or check: yes|no
-Grant: #<n>, item <n> <letter>, owner, <YYYY-MM-DD HH:MM CST|CDT>  (or: Grant: #<n>, own-<n>-<letters>)
+Grant: #<n>, item <n> <letter>, owner, <YYYY-MM-DD HH:MM CST|CDT>
 Round <n>: <reviewer|design-reviewer>, <model>, <PASS|FAIL|PARTIAL>
 Fix check: <40-hex reviewed head>, reviewer, <model>, <PASS|FAIL>
 Owner accepted: <ruling id>, <YYYY-MM-DD HH:MM CST|CDT>
