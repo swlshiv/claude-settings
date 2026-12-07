@@ -270,7 +270,7 @@
       "source": "owner, 22:05 CST Dec 6 2026: \"Ok Let's do 5 and 10 as the numbers for now?\" (10 is the Full limit, 5 the Busy limit); scope, 18:03 CST Dec 3: \"(for this mac specifically btw obviously, ...)\". The scope is darwin only",
       "date": "2026-12-06",
       "source_kind": "owner-ruling",
-      "note": "The 5-minute load average per CPU at which a running agent's or a lane session's shell and file-write calls stop (hooks/guard_load_brake.py running_agent_hit, lane_session_hit). At or above the limit. Windows and Linux have no row, so they judge no CPU."
+      "note": "The 5-minute load average per CPU at which a running agent's or a lane's shell and file-write calls stop (hooks/guard_load_brake.py running_agent_hit, lane_session_hit). At or above the limit. Windows and Linux have no row, so they judge no CPU."
     },
     {
       "id": "prompt-cache-ttl",
