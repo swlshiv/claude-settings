@@ -3851,8 +3851,8 @@ PRIOR_WORK_NONE_TEST_REASON = (
 )
 PRIOR_WORK_BLIND_REASON = (
     "this spawn is not on the exempt list, and the guard cannot read whether its brief is tagged blind, because the part that "
-    "reads the tag is missing or broken. It refuses the spawn rather than skip the prior-work check. Remedy: in your own "
-    "terminal, not a Claude session, run install.sh from the claude-settings checkout (Windows: install.ps1), then retry. "
+    "reads the tag is missing or broken. It refuses the spawn rather than skip the prior-work check. Remedy: run "
+    "install.sh from the claude-settings checkout in your own terminal, outside any Claude session (Windows: install.ps1), then retry. "
     "(decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
 )
 TEST_AUTHOR_ROLE = "test-author"  # the role whose none means no covering case, so an item-search of the suite backs it
