@@ -24,6 +24,14 @@ CNS_TESTS_OUT = ("tests/guard/s43410-red-run-commit.py:12: a new case in the red
                  "2 hits in docs/decisions, docs/debts, docs/notes, docs/todo.md, tests/guard for new case")
 CNS_DOCS_OUT = "2 hits in docs/decisions, docs/debts, docs/notes, docs/todo.md for search the suite before a new case"
 CNS_NOROOT_OUT = "0 hits in tests/guard for zzqxw"
+CNS_LINT_CMD = 'bin/item-search --in lint "new case"'  # the lint folder is a store whose files are tests only in part
+CNS_LINT_TEST = os.path.join(CNS_DIR, "lint-test-hits.jsonl")  # that search, whose printed hit lines name a test file
+CNS_LINT_NO_TEST = os.path.join(CNS_DIR, "lint-no-test-hits.jsonl")  # that search, whose printed hit lines name no test file
+CNS_LINT_TEST_OUT = ("lint/test_check_red_run.py:1061: # a new case is pinned by CaseNewCaptureCase\n"
+                     "2 hits in docs/decisions, docs/debts, docs/notes, docs/todo.md, lint for new case")
+CNS_LINT_NO_TEST_OUT = ("docs/decisions/case-new-searched.md:18: a new case is pinned by the guard\n"
+                        "lint/check_red_run.py:77: a new case line of the commit message\n"
+                        "2 hits in docs/decisions, docs/debts, docs/notes, docs/todo.md, lint for new case")
 
 
 def cns_searched(tool_id, command, text):
@@ -38,12 +46,15 @@ def write_cns_transcripts():
                         (CNS_DOCS, cns_searched("d1", CNS_DOCS_CMD, CNS_DOCS_OUT)),
                         (CNS_NOROOT, cns_searched("z1", CNS_NOROOT_CMD, CNS_NOROOT_OUT)),
                         (CNS_HITS, cns_searched("h1", CNS_TESTS_CMD, CNS_TESTS_OUT)),
-                        (CNS_AGENT_FILE, cns_searched("a1", CNS_TESTS_CMD, CNS_TESTS_OUT))):
+                        (CNS_AGENT_FILE, cns_searched("a1", CNS_TESTS_CMD, CNS_TESTS_OUT)),
+                        (CNS_LINT_TEST, cns_searched("l1", CNS_LINT_CMD, CNS_LINT_TEST_OUT)),
+                        (CNS_LINT_NO_TEST, cns_searched("l2", CNS_LINT_CMD, CNS_LINT_NO_TEST_OUT))):
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
 
 
-lazy_fixture([CNS_UNSEARCHED, CNS_AGENT, CNS_DOCS, CNS_NOROOT, CNS_HITS, CNS_AGENT_FILE], write_cns_transcripts)
+lazy_fixture([CNS_UNSEARCHED, CNS_AGENT, CNS_DOCS, CNS_NOROOT, CNS_HITS, CNS_AGENT_FILE, CNS_LINT_TEST, CNS_LINT_NO_TEST],
+             write_cns_transcripts)
 
 
 def cns_commit(line):
@@ -83,6 +94,7 @@ cns_refuse("a Case: new line in a heredoc inside -m $(cat) is refused with no it
            CNS_NEW_LINE, command=CNS_HEREDOC_SUB)
 cns_refuse("a -m with a #, a ; and an apostrophe in the behaviour is refused with no item-search this session", CNS_UNSEARCHED,
            CNS_PUNCT_LINE)
+cns_refuse("an item-search over lint whose hit lines name no test file is refused", CNS_LINT_NO_TEST, CNS_NEW_LINE)
 
 cns_allow("an item-search over tests/guard with the behaviour's words and hits is allowed", CNS_HITS, CNS_NEW_LINE)
 cns_allow("an item-search that ran in an agent the session spawned is allowed", CNS_AGENT, CNS_NEW_LINE)
@@ -93,6 +105,8 @@ cns_allow("a Case: new line in a heredoc inside -m $(cat) is allowed with a back
           command=CNS_HEREDOC_SUB)
 cns_allow("a -m with a #, a ; and an apostrophe in the behaviour is allowed with a backed item-search", CNS_HITS,
           CNS_PUNCT_LINE)
+cns_allow("an item-search over lint whose hit lines name a test file, with the behaviour's words, is allowed", CNS_LINT_TEST,
+          CNS_NEW_LINE)
 
 
 def cns_opens(line, transcript):
