@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T18:31:45-06:00",
+  "id": "prior-work-none-paren-f15",
+  "title": "The Prior work check and decision spawn-searches-existing-builds agree where a none claim's words end",
+  "why": "Decision spawn-searches-existing-builds line 10 says the none's words end at a parenthesis or em dash; lint/search_claims.py none_claim ends them only at an em dash. Note prior-work-none-paren-words on main.",
+  "source": "Windows roles lane, forwarded by the Windows Sim Manager (mail ab775c07483f, 18:30 CST Dec 6) and by the Mac diplomat; its own report, not read by me.",
+  "note": "Not started; no builder. Waits on page item 1048 (rewrite the decision, or change none_claim). Builder named by Windows: the roles lane. First act: read decision line 10 and none_claim; not read by triage."
+}
