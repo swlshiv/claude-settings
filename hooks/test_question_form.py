@@ -4330,7 +4330,8 @@ def case_item_placed_passes_a_closed_item_and_an_arbiter_ruling():
 def case_item_placed_update_judged_by_the_fields_it_carries():
     """An update is judged by the fields it carries, as stops_hit judges one. A rank with no reason is refused. So is an update
     that deletes rank or rankWhy: only those two place an item (Q10). A delete of group or alone passes, and so does a rank with
-    its reason, or a status alone."""
+    its reason. A reopen, an update that sets status open with added, is judged whole: it needs rank and a non-blank rankWhy.
+    An update that sets status open with no added is unchanged, and passes."""
     placed("item-placed: an update that sets rank with no rankWhy", "update", {"rank": 2}, (PLACED_RULE, "rankWhy"))
     placed("item-placed: an update that sets rank with a blank rankWhy", "update", {"rank": 2, "rankWhy": "  "}, (PLACED_RULE, "rankWhy"))
     placed("item-placed: an update that deletes rank", "update", {"rank": {"__delete__": True}}, (PLACED_RULE, ""))
@@ -4338,7 +4339,42 @@ def case_item_placed_update_judged_by_the_fields_it_carries():
     placed("item-placed: an update that sets rank and its reason passes", "update", {"rank": 2, "rankWhy": "Blocks the release."}, None)
     placed("item-placed: an update that deletes group passes", "update", {"group": {"__delete__": True}}, None)
     placed("item-placed: an update that deletes alone passes", "update", {"alone": {"__delete__": True}}, None)
-    placed("item-placed: an update that carries status only passes", "update", {"status": "open"}, None)
+    placed("item-placed: an update that sets status open with no added is unchanged", "update", {"status": "open"}, None)
+    placed("item-placed: a reopen with added and no rank or rankWhy is refused", "update",
+           {"status": "open", "added": PLACED_NEW}, (PLACED_RULE, "rank"))
+    placed("item-placed: a reopen with added and rank but no rankWhy is refused", "update",
+           {"status": "open", "added": PLACED_NEW, "rank": 2}, (PLACED_RULE, "rankWhy"))
+    placed("item-placed: a reopen with added and a blank rankWhy is refused", "update",
+           {"status": "open", "added": PLACED_NEW, "rank": 2, "rankWhy": "  "}, (PLACED_RULE, "rankWhy"))
+    placed("item-placed: a reopen with added, rank and its reason passes", "update",
+           {"status": "open", "added": PLACED_NEW, "rank": 2, "rankWhy": "Blocks the release."}, None)
+
+
+def placed_edit(name, fields, want):
+    """One str_replace of an item's text, judged by item_hit and by the guard on the synthetic clock. `fields` are the
+    str_replace's own: field, old_str and new_str."""
+    with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": PLACED_NOW}):
+        page(name, "str_replace", entry_of(None, **fields), want)
+
+
+def case_item_placed_str_replace_on_rankwhy():
+    """A str_replace that leaves rankWhy blank is refused, and one that rewords it passes. The stored reason is unseen, so the
+    edit is judged by the text it puts in."""
+    placed_edit("item-placed: a str_replace that blanks rankWhy is refused",
+                {"field": "rankWhy", "old_str": "Blocks the release.", "new_str": ""}, (PLACED_RULE, "rankWhy"))
+    placed_edit("item-placed: a str_replace that rewords rankWhy passes",
+                {"field": "rankWhy", "old_str": "Blocks the release.", "new_str": "Shares the release group's priority."}, None)
+
+
+def case_item_placed_set_without_added_is_judged():
+    """A set with no added at all is judged: an open item with no rank and reason is refused, and a placed one passes. Old items
+    from a rebuild carry added and are judged by the cutoff instead (case_item_placed_passes_an_old_unplaced_set)."""
+    unadded = placed_item(status="open")
+    unadded.pop("added")
+    placed("item-placed: a set with no added and no placement is refused", "set", unadded, (PLACED_RULE, "rank"))
+    placed_unadded = placed_item(status="open", rank=1, rankWhy="Blocks the release.")
+    placed_unadded.pop("added")
+    placed("item-placed: a set with no added that is placed passes", "set", placed_unadded, None)
 
 
 def case_item_placed_batch_judged_per_write():
@@ -5203,6 +5239,7 @@ def main():
                  case_item_placed_passes_an_old_unplaced_set, case_item_placed_passes_a_closed_item_and_an_arbiter_ruling,
                  case_item_placed_update_judged_by_the_fields_it_carries, case_item_placed_batch_judged_per_write,
                  case_item_placed_refusal_text, case_item_placed_agrees_with_the_shared_case_file,
+                 case_item_placed_str_replace_on_rankwhy, case_item_placed_set_without_added_is_judged,
                  case_git_read_makes_one_git_call_with_a_timeout, case_git_read_ends_the_whole_tree_on_timeout,
                  case_fetch_remote_makes_one_fetch_with_a_timeout, case_fetch_remote_ends_the_whole_tree_on_timeout,
                  case_git_read_on_the_fallback_passes_no_tree_key):
