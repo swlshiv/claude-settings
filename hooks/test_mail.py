@@ -135,6 +135,9 @@ REAL_GIT = shutil.which("git")  # resolved before any case edits PATH: the stand
 ORIGIN = "https://github.com/acme/widgets.git"  # the pc slug is acme-widgets
 PC_HOST = "box-one"
 PC_BASE = "pc/box-one/acme-widgets"
+REPO_PAGE = "repo/acme-widgets"  # the repo's page address repo/<owner>-<repo>, for the repo whose origin is ORIGIN
+WAIT_POLL_CAP = 20  # a waiter that never wakes ends after this many fake sleeps, not in a spin (P5)
+FAR = 10 ** 9  # a lock deadline that no case's synthetic clock reaches
 # The one skip reason of every case that needs the stand-in git. Windows CreateProcess runs no extensionless file.
 NT_NO_STUB = ("the stand-in git is an extensionless script, which Windows CreateProcess never runs, "
               "so git is not intercepted on Windows")
@@ -637,11 +640,31 @@ class RoundTrip(MailCase):
         self.assertEqual(sent.returncode, 0, "mail send exited %d: %s" % (sent.returncode, combined(sent)))
         landed = store.files("mail/cloud/sess-b/")
         self.assertEqual(len(landed), 1, "one send should land one message file: %r" % landed)
+        header = store.read(landed[0]).split("\n")[1]
+        self.assertEqual(header, "Reply-to: cloud/sess-a",
+                         "line 2 of the message file is not `Reply-to: <sender address>` (the header the reader's "
+                         "contract names): %r" % header)
         mid = message_id(landed[0])
         listed = listed_with(turn(receiver), mid)
         self.assertEqual(len(listed), 1, "the receiver's turn start does not list %s once: %r" % (mid, listed))
         self.assertIn("request", listed[0], "the turn-start line does not give the kind: %r" % listed[0])
         self.assertIn("sess-a", listed[0], "the turn-start line does not give the sender: %r" % listed[0])
+        first = store.read(landed[0]).split("\n")[0]
+        match = MAIL_MODULE.HEADER.match(first)
+        self.assertIsNotNone(match, "line 1 of the message file is not a `Msg <id> from ...` header: %r" % first)
+        self.assertEqual(match.groups()[:3], (mid, "cloud/sess-a", "cloud/sess-b"),
+                         "the header line does not name the id, the sender and the address: %r" % first)
+        opened = MAIL_MODULE.open_messages(receiver.env, store.tip(), ["cloud/sess-b"],
+                                           grep_bound=MAIL_MODULE.TRANSFER_BOUND, log_bound=MAIL_MODULE.TRANSFER_BOUND)
+        self.assertEqual([row["id"] for row in opened], [mid],
+                         "open_messages does not list the landed message at cloud/sess-b: %r" % opened)
+        builder = getattr(MAIL_MODULE, "build_message", None)
+        if builder is None:
+            self.fail("mail.build_message is missing: the message text has no one home, so bin/mail send writes "
+                      "it inline")
+        text = builder(mid, "cloud/sess-a", "cloud/sess-b", "request", "-", 1, "Body marker: round-trip-1\n")
+        self.assertEqual(store.read(landed[0]), text,
+                         "the landed message file is not the text mail.build_message gives: %r" % store.read(landed[0]))
         read = run_cli(receiver, "read", mid)
         self.assertEqual(read.returncode, 0, "mail read exited %d: %s" % (read.returncode, combined(read)))
         self.assertIn("round-trip-1", read.stdout, "mail read did not show the body: %r" % read.stdout)
@@ -946,6 +969,141 @@ class PcCommands(MailCase):
         self.assertEqual(len(store.files("done/" + addr + "/")), 1,
                          "mail take --addr left no done file for session S1: %r" % store.files("done/"))
         self.assertEqual(store.files("mail/" + addr + "/"), [], "mail take --addr left the message open")
+
+
+class Ended(Exception):
+    """Ends a waiter that never wakes, from inside its fake sleep."""
+
+
+class WaitAlso(MailCase):
+    """`bin/mail wait --also <addr>`, repeatable: each extra address joins the session's own addresses, after them. The
+    wait lock stays keyed on the session's first own address, so a second wait from the session starts no waiter."""
+
+    def wait_as(self, machine, args, sleep=None):
+        """bin/mail's wait as this machine, in process, on a synthetic clock: time.time reads 0 and each sleep runs
+        `sleep`. Returns (exit code, printed text). argparse's own exit is read as its code, and so is Ended."""
+        out, err = io.StringIO(), io.StringIO()
+        code = None
+        with mock.patch.dict(os.environ, machine.env, clear=True), mock.patch("time.time", return_value=0.0), \
+                mock.patch("time.sleep", side_effect=sleep), in_folder(machine.checkout), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = cli_module().main(["wait"] + list(args))
+            except SystemExit as exit_:
+                code = exit_.code
+            except Ended:
+                code = "test-ended"
+        return code, out.getvalue() + err.getvalue()
+
+    def send_on_first_poll(self, sender, to, marker):
+        """The fake sleep. Its first call sends one request to `to`, so the waiter's next poll sees it. A waiter that
+        never wakes ends after WAIT_POLL_CAP polls."""
+        polls = []
+
+        def sleep(seconds):
+            polls.append(seconds)
+            if len(polls) == 1:
+                self.send(sender, to, "request", marker)
+            if len(polls) > WAIT_POLL_CAP:
+                raise Ended()
+        return sleep
+
+    def hold_own_lock(self, machine):
+        """A live waiter of this session: a wait lock on its own address, held by this process."""
+        os.makedirs(machine.cache, exist_ok=True)
+        pid = os.getpid()
+        held = {"pid": pid, "ppid": os.getppid(), "session": "cse_b", "started": MAIL_MODULE._start_time(pid),
+                "deadline": FAR}
+        with open(os.path.join(machine.cache, "wait-cloud_session_b.lock"), "w", encoding="utf-8") as handle:
+            json.dump(held, handle)
+
+    def test_control_plain_wait_wakes_on_mail_to_its_own_address(self):
+        store = self.store()
+        sender = self.machine("a", store, session="cse_a")
+        receiver = self.machine("b", store, session="cse_b")
+        code, text = self.wait_as(receiver, [], sleep=self.send_on_first_poll(sender, "cloud/session_b", "own-wake"))
+        self.assertEqual(code, 0, "control: a plain mail wait exited %r, expected 0 (new mail to its own address): %r"
+                         % (code, text))
+        landed = store.files("mail/cloud/session_b/")
+        self.assertEqual(len(landed), 1, "control: the first poll did not land one message at cloud/session_b: %r"
+                         % landed)
+        self.assertIn(message_id(landed[0]), text, "control: the wake line does not name the message: %r" % text)
+
+    def test_control_plain_wait_with_a_live_own_lock_exits_2_and_names_the_holder(self):
+        store = self.store()
+        receiver = self.machine("b", store, session="cse_b")
+        self.hold_own_lock(receiver)
+        code, text = self.wait_as(receiver, [])
+        self.assertEqual(code, 2, "control: a plain mail wait under a live own lock exited %r, expected 2" % (code,))
+        self.assertIn("another waiter holds the lock", text, "control: no holder line: %r" % text)
+
+    def test_message_to_the_also_address_wakes_the_waiter_and_exits_0(self):
+        store = self.store()
+        sender = self.machine("a", store, session="cse_a")
+        receiver = self.machine("b", store, session="cse_b")
+        code, text = self.wait_as(receiver, ["--also", REPO_PAGE],
+                                  sleep=self.send_on_first_poll(sender, REPO_PAGE, "page-wake"))
+        self.assertEqual(code, 0, "mail wait --also %s exited %r, expected 0 (new mail): %r" % (REPO_PAGE, code, text))
+        landed = store.files("mail/" + REPO_PAGE + "/")
+        self.assertEqual(len(landed), 1, "control: the first poll did not land one message at %s: %r"
+                         % (REPO_PAGE, landed))
+        mid = message_id(landed[0])
+        self.assertIn(mid, text, "the wake line does not name %s, the message to the extra address: %r" % (mid, text))
+
+    def test_each_also_address_follows_the_session_own_addresses_in_the_order_given(self):
+        store = self.store()
+        receiver = self.machine("b", store, session="cse_b")
+        seen = []
+
+        def record(env, addrs, **kwargs):
+            seen.append(list(addrs))
+            return 0
+
+        with mock.patch.object(cli_module().mail, "wait", side_effect=record):
+            code, text = self.wait_as(receiver, ["--also", REPO_PAGE, "--also", "cloud/session_c"])
+        self.assertEqual(seen, [["cloud/session_b", REPO_PAGE, "cloud/session_c"]],
+                         "mail wait --also did not pass the session's own address, then each extra one in the order "
+                         "given: %r (exit %r: %r)" % (seen, code, text))
+
+    def test_second_wait_also_from_the_same_session_exits_2_and_takes_no_lock_for_the_extra_address(self):
+        store = self.store()
+        receiver = self.machine("b", store, session="cse_b")
+        self.hold_own_lock(receiver)
+        code, text = self.wait_as(receiver, ["--also", REPO_PAGE])
+        self.assertEqual(code, 2, "a second mail wait --also from the session exited %r, expected 2 (not started)"
+                         % (code,))
+        self.assertIn("another waiter holds the lock", text,
+                      "a second mail wait --also from the session did not say another waiter holds the lock: %r"
+                      % text)
+        self.assertFalse(os.path.exists(os.path.join(receiver.cache, "wait-repo_acme-widgets.lock")),
+                         "mail wait --also took its lock on the extra address, not on the session's own address")
+
+
+class PageMailNotOwn(MailCase):
+    """own_addrs is unchanged: a session with no --also never lists repo/<owner>-<repo> mail."""
+
+    def test_plain_local_session_does_not_list_repo_page_mail(self):
+        store = self.store()
+        box = self.machine("pc", store, origin=ORIGIN)
+        store.seed(PC_BASE + "/S1", "0a1b2c3d4e61", "request", PC_BASE + "/S2", "Body marker: own\n")
+        store.seed(REPO_PAGE, "0a1b2c3d4e62", "inform", PC_BASE + "/S2", "Body marker: page\n")
+        with mock.patch("socket.gethostname", return_value=PC_HOST):
+            lines = turn(box, "S1")
+        self.assertEqual(len(listed_with(lines, "0a1b2c3d4e61")), 1,
+                         "control: session S1 does not list its own mail: %r" % lines)
+        self.assertEqual(listed_with(lines, "0a1b2c3d4e62"), [],
+                         "a plain local session with no --also lists repo page mail: %r" % lines)
+
+    def test_cloud_session_does_not_list_repo_page_mail(self):
+        store = self.store()
+        box = self.machine("c", store, session="cse_C", origin=ORIGIN)
+        store.seed("cloud/session_C", "0a1b2c3d4e63", "request", "cloud/session_A", "Body marker: own\n")
+        store.seed(REPO_PAGE, "0a1b2c3d4e64", "inform", "cloud/session_A", "Body marker: page\n")
+        lines = turn(box)
+        self.assertEqual(len(listed_with(lines, "0a1b2c3d4e63")), 1,
+                         "control: the cloud session does not list its own mail: %r" % lines)
+        self.assertEqual(listed_with(lines, "0a1b2c3d4e64"), [],
+                         "a cloud session with no --also lists repo page mail: %r" % lines)
 
 
 class TurnBound(MailCase):
