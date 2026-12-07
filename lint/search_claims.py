@@ -620,12 +620,54 @@ def agent_searches(path):
 PRIOR_USE_MARK, PRIOR_RESULT_MARK = (PRIOR_FLAG + "").encode(), b"sources searched:"  # the bytes a line holds before it is parsed
 
 
-def prior_run_searches(path):
-    """Yield the Search of each --prior-work run in the transcript at `path`, newest first. The file is read from its end in
+def _session_head(path):
+    """(session id, start epoch) of the transcript at `path`: the sessionId and the timestamp of its first records that
+    carry them, read from the file's head. Either is None when no record there has it."""
+    from _transcript import parse_utc_timestamp
+    session, start = None, None
+    try:
+        with open(path, "rb") as handle:
+            for _ in range(50):
+                line = handle.readline()
+                if not line:
+                    break
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(rec, dict):
+                    continue
+                if not session and isinstance(rec.get("sessionId"), str):
+                    session = rec["sessionId"]
+                if start is None and isinstance(rec.get("timestamp"), str):
+                    start = parse_utc_timestamp(rec["timestamp"])
+                if session and start is not None:
+                    break
+    except OSError:
+        pass
+    return session, start
+
+
+def _in_session(rec, session, start):
+    """True when the transcript record `rec` is of the session `session` and not older than `start` (epoch). A record with no
+    sessionId or no timestamp is not judged on it."""
+    from _transcript import parse_utc_timestamp
+    if session and isinstance(rec.get("sessionId"), str) and rec["sessionId"] != session:
+        return False
+    when = parse_utc_timestamp(rec["timestamp"]) if isinstance(rec.get("timestamp"), str) else None
+    return not (start is not None and when is not None and when < start)
+
+
+def prior_run_searches(path, session=""):
+    """Yield the Search of each --prior-work run in the transcript at `path`, newest first. A run counts only when its record is
+    of the session (`session`, else the id the file's head holds) and no older than the file's first timestamp: a run older than the
+    session, or run by another session, backs nothing. The file is read from its end in
     chunks, and a line is parsed only when it holds the flag (a call) or the sources line (a result), so a large transcript costs
     its bytes and no more; a caller that finds a backing run stops reading by ending the loop. A call pairs with its result by
     the tool_use id; a call with no result in the file backs nothing."""
     from _transcript import _lines_backwards  # the one reader of a transcript's lines, last first
+    head_session, start = _session_head(path)
+    session = session or head_session
     uses, results = {}, {}
     for line in _lines_backwards(path):
         if PRIOR_USE_MARK not in line and PRIOR_RESULT_MARK not in line:
@@ -634,7 +676,7 @@ def prior_run_searches(path):
             rec = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(rec, dict):
+        if not isinstance(rec, dict) or not _in_session(rec, session, start):
             continue
         fresh = []
         for use in tool_uses(rec):
@@ -652,12 +694,12 @@ def prior_run_searches(path):
                 yield from [s for s in searches([uses.pop(tool_id), results.pop(tool_id)]) if s.sources]
 
 
-def prior_run_in(path, backs):
+def prior_run_in(path, backs, session=""):
     """True when a --prior-work run in the transcript at `path` backs: `backs(runs)` is true for the runs read so far, newest
     first, so the read ends at the first run that backs. An unreadable file adds nothing."""
     found = []
     try:
-        for run in prior_run_searches(path):
+        for run in prior_run_searches(path, session):
             found.append(run)
             if backs(found):
                 return True
@@ -666,10 +708,10 @@ def prior_run_in(path, backs):
     return False
 
 
-def prior_run_in_session(path, backs):
+def prior_run_in_session(path, backs, session=""):
     """True when `backs` holds for the --prior-work runs of the session transcript at `path`, else for the runs of the agent
     transcripts beside it (own_session.agent_transcript_dir), which are read only then. The caller read nothing before."""
-    if prior_run_in(path, backs):
+    if prior_run_in(path, backs, session):
         return True
     import own_session  # hooks/own_session.py: the one home of the agent transcript folder
     folder = own_session.agent_transcript_dir(path)
@@ -677,7 +719,7 @@ def prior_run_in_session(path, backs):
         names = sorted(n for n in os.listdir(folder) if n.endswith(".jsonl"))
     except OSError:
         return False
-    return any(prior_run_in(os.path.join(folder, name), backs) for name in names)
+    return any(prior_run_in(os.path.join(folder, name), backs, session) for name in names)
 
 
 def _holds(term, search, none=False):
@@ -843,16 +885,16 @@ def _text_roots(text):
     return _work_roots(roots_of(w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in PRIOR_STOP_WORDS))
 
 
-def prior_run_backs(found, words, named=None):
+def prior_run_backs(found, words, named=None, min_shared=PRIOR_SHARED_MIN):
     """True when `found` holds a --prior-work run (item-search --prior-work) whose words share at least PRIOR_SHARED_MIN
-    distinct roots with `words` (every root of `words` when it holds fewer; none at all backs nothing) and whose sources all ran:
+    distinct roots (`min_shared`) with `words` (every root of `words` when it holds fewer; none at all backs nothing) and whose sources all ran:
     `sources searched: N/N`. `words` is the text the run must back, an iterable of words. A run that left a source unknown
     backs a line only when `named`, the line's text, names every source the run printed as unknown (decision
     shared-savings-every-surface, Read A). A run whose lines were cut off or did not pair backs nothing."""
     have = _text_roots(" ".join(words))
     if not have:
         return False
-    need = min(PRIOR_SHARED_MIN, len(have))
+    need = min(min_shared, len(have))
     for s in found:
         if not (s.sources and s.roots and len(_work_roots(s.roots) & have) >= need):
             continue
@@ -867,9 +909,14 @@ def prior_run_backs(found, words, named=None):
 
 
 def prior_none_backed(claim, found):
-    """True when, for each term of the none `claim`, a --prior-work run in `found` shares roots with that term
-    (prior_run_backs) and printed every source."""
-    return all(prior_run_backs(found, term) for term in claim.terms)
+    """True when one --prior-work run in `found` printed every source, shares at least two distinct work roots with the
+    words of the none `claim`, and shares a root with each term of it. A none of fewer than two roots is never backed: one word
+    cannot show that nothing was built."""
+    words = {w for term in claim.terms for w in term}
+    if len(_text_roots(" ".join(words))) < PRIOR_SHARED_MIN:
+        return False
+    return any(prior_run_backs([run], words) and all(prior_run_backs([run], term, min_shared=1) for term in claim.terms)
+               for run in found)
 
 
 def suite_none_backed(claim, found):

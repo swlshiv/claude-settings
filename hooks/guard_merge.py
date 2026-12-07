@@ -3820,12 +3820,13 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
 # The line is `Prior work: #N (state) | <branch>` or `Prior work: none found for <words>`, on a line of its own, with some
 # text after the colon. A line that is only `n/a`, a dash, `tbd` or a placeholder names nothing and is refused. A line that
 # names something, and a none (`none found for <words>`), pass only when the session's transcript (or its agents') shows a
-# `bin/item-search --prior-work` run (lint/search_claims.py, prior_run_backs) whose words share a root with the brief (a
-# none: with its own words) and whose `sources searched: N/N` read in full. A run with a source unknown backs a named line
-# that names that source. A test-author's none is the exception: it needs an item-search of a test suite with 0 hits. An
-# unreadable or missing transcript lets the spawn through, as a hook timeout does (decision guard-hooks-fail-closed). A line
-# inside a ``` fence is a quoted example and does not count. The marker matches without case, after optional markdown lead
-# characters.
+# `bin/item-search --prior-work` run (lint/search_claims.py, prior_run_backs) whose words share two roots with the brief (a
+# none: with its own words, and a root with each term) and whose `sources searched: N/N` read in full. A run with a source
+# unknown backs a named line that names that source. A run counts only when its record is of the call's session (the
+# payload's session_id, else the id the transcript's head holds) and no older than the transcript's first timestamp. A
+# test-author's none is the exception: it needs an item-search of a test suite with 0 hits. An unreadable or missing
+# transcript lets the spawn through, as a hook timeout does (decision guard-hooks-fail-closed). A line inside a ``` fence is a
+# quoted example and does not count. The marker matches without case, after optional markdown lead characters.
 PRIOR_WORK_LINE = "Prior work:"
 PRIOR_WORK_REASON = (
     "this is a spawn not on the exempt list, and it has no `Prior work:` line that names anything. Run "
@@ -3926,16 +3927,16 @@ def _unbacked(transcript, backs) -> bool:
     return _guarded(read)
 
 
-def _run_unbacked(transcript, backs) -> bool:
+def _run_unbacked(transcript, backs, session="") -> bool:
     """True when no --prior-work run in the session transcript backs: `backs(search_claims, runs)` is read over the runs found
     so far, newest first, so the read ends at the first run that backs. The agents' transcripts are read only when the
     session's own leave it unbacked (search_claims.prior_run_in_session)."""
     if not isinstance(transcript, str) or not os.path.isfile(transcript):
         return False
-    return _guarded(lambda sc: not sc.prior_run_in_session(transcript, lambda runs: backs(sc, runs)))
+    return _guarded(lambda sc: not sc.prior_run_in_session(transcript, lambda runs: backs(sc, runs), session))
 
 
-def _none_unbacked(held, transcript, test_author) -> bool:
+def _none_unbacked(held, transcript, test_author, session="") -> bool:
     """True when a none's line text `held` is unbacked: it names no words, or the session transcript shows no search that
     backs it (see the header above): for a test-author an item-search of a test suite with 0 hits, for any other role a
     --prior-work run that shares roots with each term of the none. An unreadable or missing transcript is False."""
@@ -3953,36 +3954,36 @@ def _none_unbacked(held, transcript, test_author) -> bool:
         return True
     if test_author:
         return _unbacked(transcript, lambda sc, found: sc.suite_none_backed(claim, found))
-    return _run_unbacked(transcript, lambda sc, runs: sc.prior_none_backed(claim, runs))
+    return _run_unbacked(transcript, lambda sc, runs: sc.prior_none_backed(claim, runs), session)
 
 
-def _named_unbacked(held, brief, transcript) -> bool:
+def _named_unbacked(held, brief, transcript, session="") -> bool:
     """True when the session transcript shows no --prior-work run that backs a line that names something: `held` is the
     line's text, `brief` the spawn's brief. The run's words must share roots with the brief less its Prior work lines."""
     words = "\n".join(line for line in (brief or "").split("\n") if not _PRIOR_WORK_LINE.match(line.rstrip()))
-    return _run_unbacked(transcript, lambda sc, runs: sc.prior_run_backs(runs, [words], held))
+    return _run_unbacked(transcript, lambda sc, runs: sc.prior_run_backs(runs, [words], held), session)
 
 
-def _prior_work_verdict(text, what, transcript, test_author):
+def _prior_work_verdict(text, what, transcript, test_author, session=""):
     """(matched, reason) when the Prior work line(s) of `text` do not stand, else None. `what` names the call in the
     matched text. A line that names something, and a none, stand on a --prior-work run in the transcript (_named_unbacked,
     _none_unbacked)."""
     lines = prior_work_lines(text)
     named = [held for kind, held in lines if kind == "named"]
-    if any(not _named_unbacked(held, text, transcript) for held in named):
+    if any(not _named_unbacked(held, text, transcript, session) for held in named):
         return None
     nones = [held for kind, held in lines if kind == "none"]
     if named and not nones:
         return what + " whose Prior work line rests on no --prior-work run", PRIOR_WORK_RUN_REASON
     if not nones:
         return what + " with no Prior work line that names anything", PRIOR_WORK_REASON
-    if any(not _none_unbacked(held, transcript, test_author) for held in nones):
+    if any(not _none_unbacked(held, transcript, test_author, session) for held in nones):
         return None
     return (what + " whose none found rests on no search",
             PRIOR_WORK_NONE_TEST_REASON if test_author else PRIOR_WORK_NONE_REASON)
 
 
-def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript=""):
+def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript="", session=""):
     """Return (matched, reason) when an Agent or Task spawn (or one Workflow agent() call, shaped as one) to any role but an exempt one names no prior work or rests a
     none on no search (rule spawn-searches-existing-builds), else None. `exempt_roles` is guard_core.PRIOR_WORK_EXEMPT_ROLES,
     the one home of the readers, passed in by guard.py. An empty role is the default role and is judged. The lane forms
@@ -3994,10 +3995,10 @@ def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript=""):
     if role in exempt_roles:
         return None
     return _prior_work_verdict(tool_input.get("prompt"), "spawn not on the exempt list", transcript,
-                               role == TEST_AUTHOR_ROLE)
+                               role == TEST_AUTHOR_ROLE, session)
 
 
-def prior_work_lane_hit(tool: str, tool_input, transcript=""):
+def prior_work_lane_hit(tool: str, tool_input, transcript="", session=""):
     """Return (matched, reason) when a lane start or a lane brief names no prior work or rests a none on no search, else
     None. A lane start is a create_session that tags a lane (its prompt). A lane brief is a send_message whose first
     non-blank line after any Grant line starts the Lane brief marker (its message), read as _step_call reads it. The
@@ -4016,7 +4017,7 @@ def prior_work_lane_hit(tool: str, tool_input, transcript=""):
         text, what = tool_input.get("prompt"), "lane start"
     else:
         return None
-    return _prior_work_verdict(text, what, transcript, False)
+    return _prior_work_verdict(text, what, transcript, False, session)
 
 
 # ---- A lane brief names a slug or a role, never a session id (rule brief-ids-in-roster)

@@ -2027,16 +2027,16 @@ def brief_claim_check(tool: str, tool_input):
     return BRIEF_CLAIM_REASON % named, named
 
 
-def spawn_search_check(tool: str, tool_input, transcript):
+def spawn_search_check(tool: str, tool_input, transcript, session=""):
     """(reason, matched) when a spawn not on PRIOR_WORK_EXEMPT_ROLES names no prior work it searched (rule
     spawn-searches-existing-builds; the lane-brief check is the fallback), else None."""
     unsearched = None
     for spawn in _brief_spawns(tool, tool_input):  # an Agent or Task call is one spawn; a Workflow agent() call is read as one
-        unsearched = prior_work_agent_hit(SPAWN_TOOLS[0], spawn, PRIOR_WORK_EXEMPT_ROLES, transcript)
+        unsearched = prior_work_agent_hit(SPAWN_TOOLS[0], spawn, PRIOR_WORK_EXEMPT_ROLES, transcript, session)
         if unsearched:
             break
     if not unsearched:  # two plain bindings, so the refusal audit reads both reasons (an `or` it cannot read)
-        unsearched = prior_work_lane_hit(tool, tool_input, transcript)
+        unsearched = prior_work_lane_hit(tool, tool_input, transcript, session)
     if not unsearched:
         return None
     return unsearched[1], unsearched[0]
@@ -4011,7 +4011,7 @@ def judge(payload) -> None:
 
     # 9e1. A spawn names the prior work it searched (rule spawn-searches-existing-builds): any Agent, Task or Workflow agent() spawn but a
     # reader's (PRIOR_WORK_EXEMPT_ROLES), a lane start, a lane brief. An override lifts it: the owner may mean the spawn as it stands.
-    unsearched = spawn_search_check(tool, tool_input, trust_transcript)
+    unsearched = spawn_search_check(tool, tool_input, trust_transcript, str(payload.get("session_id") or ""))
     if unsearched:
         refuse(tool, "deny", "spawn-searches-existing-builds", unsearched[0], unsearched[1])
 
