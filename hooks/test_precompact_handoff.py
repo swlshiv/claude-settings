@@ -1179,7 +1179,7 @@ HANDOFF_WITH_PREMISES = (
     "- P5 [assumed] Agent hooks accept a full model id. Source: none. Checked never.\n\n"
     "## Next steps\n- Go on.\n")
 # HANDOFF_WITH_PREMISES with each premise line's `Checked` stamp cut, as a handoff copy holds it
-# (strip_premise_stamps, decision precompact-handoff, item 19). Literal, so the expectation does not
+# (strip_premise_checks, decision precompact-handoff, item 19). Literal, so the expectation does not
 # rest on the function under test.
 HANDOFF_PREMISES_CUT = (
     "# Handoff\n\n## Goal\nFix the handoff. Source: owner 2026-10-21.\n\n"
@@ -1461,7 +1461,7 @@ def case_reorient_survives_undecodable_handoff():
 
 INHERIT_BIN = os.path.join(REPO_ROOT, "bin", "handoff-inherit")
 INHERIT_NOW = "2026-12-06T10:00:00-06:00"  # a synthetic hook clock (LOCAL_TIME_NOW)
-INHERIT_STAMP = b"2026-12-06 10:00 CST"  # the stamp that clock gives, in Central time
+INHERIT_CHECKED_AT = b"2026-12-06 10:00 CST"  # the time that clock gives, in Central time
 OLD_BYTES = "Goal\n- ship the € report\nLast step: wrote the plan.\n".encode("utf-8")
 OLD_MTIME_NS = 1700000000 * 1000000000  # a fixed past mtime for the old handoff, in ns: never the real clock
 
@@ -1494,7 +1494,7 @@ def is_old_plus_line(copy, old_bytes, old_id, new_id):
     if copy is None or not copy.startswith(old_bytes):
         return False
     line = copy[len(old_bytes):].lstrip(b"\n")
-    return (line.startswith(b"Inherited " + INHERIT_STAMP + b": ") and line.endswith(b"\n")
+    return (line.startswith(b"Inherited " + INHERIT_CHECKED_AT + b": ") and line.endswith(b"\n")
             and line.count(b"\n") == 1
             and ("session %s." % old_id).encode("utf-8") in line
             and ("Session %s owns" % new_id).encode("utf-8") in line)
@@ -1700,7 +1700,7 @@ def case_handoff_inherit_refuses_equal_ids():
         c.cleanup()
 
 
-def case_handoff_inherit_copy_drops_checked_stamps():
+def case_handoff_inherit_copy_drops_checked_dates():
     """The copy carries no old `Checked` stamp (decision precompact-handoff, item 19; review F1). The
     guard judges a Write against the file on disk as its `before` (hooks/guard_handoff.py). A copy that
     keeps the old stamps lets a rewrite that keeps the same dates pass with no read, where an empty
@@ -1709,7 +1709,7 @@ def case_handoff_inherit_copy_drops_checked_stamps():
     mod = under_test()
     names = mod._marker_names(os.path.join(REPO_ROOT, "hooks", "precompact_handoff_prompt.md"))
     name = mod.premises_section(names)
-    baseline = [pid for pid, _tokens in mod.stamp_changes("", HANDOFF_WITH_PREMISES, name)]
+    baseline = [pid for pid, _tokens in mod.stamp_changes("", HANDOFF_WITH_PREMISES, name)]  # glossary-ok: calls the existing stamp_changes
     check("copy stamps: the scope is the stamped premises: the prompt's premises name is read, and an "
           "empty before-file needs exactly P2 and P3",
           bool(name) and baseline == ["P2", "P3"], "name=%r baseline=%r" % (name, baseline))
@@ -1725,7 +1725,7 @@ def case_handoff_inherit_copy_drops_checked_stamps():
               proc.returncode == 0, why)
         copy = read_bytes(handoff_file(c, new_id)) or b""
         # The guard's `before` is the copy as it stands on disk. The rewrite keeps the old dates.
-        got = [pid for pid, _tokens in mod.stamp_changes(copy.decode("utf-8", "replace"),
+        got = [pid for pid, _tokens in mod.stamp_changes(copy.decode("utf-8", "replace"),  # glossary-ok: calls the existing stamp_changes
                                                          HANDOFF_WITH_PREMISES, name)]
         check("copy stamps: a rewrite of the copy that keeps its Checked dates needs the reads an "
               "empty before-file needs (P2, P3): the copy holds no old stamp",
@@ -4219,7 +4219,7 @@ def main() -> int:
     case_handoff_inherit_refuses_a_missing_old_handoff()
     case_handoff_inherit_refuses_a_bad_id()
     case_handoff_inherit_refuses_equal_ids()
-    case_handoff_inherit_copy_drops_checked_stamps()
+    case_handoff_inherit_copy_drops_checked_dates()
     case_nudge_points_at_step4()
     case_premise_kinds_one_home()
     case_premise_strength_comes_from_kinds()
