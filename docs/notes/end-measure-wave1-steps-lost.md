@@ -1,0 +1,1 @@
+- end-measure-wave1-steps-lost: the Windows lane lint end measures of 2026-12-05 and 2026-12-06 kept no per-step progress lines, so wave 1's per-step times (about 78 min in the second run, 5429.9 s in all, UNKNOWN) are lost and no slow step is named; a rerun should keep the verdict log of every step. Seen: 2026-12-06 x1

@@ -310,7 +310,6 @@ MAIN_KINDS = {
     "judge-margin-send-wording": "owner-ruling",
     "judge-margin-spawn-check": "owner-ruling",
     "load-per-cpu-darwin": "owner-ruling",
-    "merge-lint-seconds": "owner-ruling",
     "prompt-cache-ttl": "outside-doc",
     "prompt-hook-timeout": "outside-doc",
     "read-tool-tokens": "outside-doc",
