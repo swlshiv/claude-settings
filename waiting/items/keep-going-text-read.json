@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-06T18:31:45-06:00",
+  "context": "Goal: the same keep-going check; decide what text it reads.\nProblem (rule): it can read only the Unstarted line, or also lines in Next that promise future work. The second closes the gap where a report writes `Unstarted: none` and promises work in Next, but it raises false alarms.\nBased on (read): plan 10:17 CST Dec 5: the Unstarted parser exists and is tested (lint/report_guard.py `_unstarted_units`); a reader for Next prose would be new. Windows roles lane, forwarded by the Windows Sim Manager (mail ab775c07483f, 18:30 CST Dec 6) and by the Mac diplomat; its own report, not read by me.\nDeparts from: main \u2014 the report guard reads the Unstarted line only when a builder ran; this keeps that (a) or also reads Next lines (b).\nWaiting on: nothing stopped; the Windows roles lane builds nothing for this until you answer and meanwhile starts step no-time-caps-one-home; it then builds step keep-going-stop-check.",
+  "home": "step keep-going-stop-check",
+  "kind": "decision",
+  "n": 1046,
+  "options": [
+    {
+      "gain": "One tested parser; catches incident 1.",
+      "how": "One tested parser, as today.",
+      "id": "unstarted-line-only",
+      "key": "a",
+      "label": "Read only the Unstarted line",
+      "lose": "A report that writes `Unstarted: none` and promises work in Next passes."
+    },
+    {
+      "gain": "Closes the gap above.",
+      "how": "A new reader for Next prose beside the Unstarted parser.",
+      "id": "also-next-lines",
+      "key": "b",
+      "label": "Also read Next lines that use future verbs",
+      "lose": "False alarms on almost every report."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 18,
+  "recommended": "a",
+  "ref": "Rule parallelism-keep-going; Windows roles lane question 9 (keep-going Q2)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Keep-going: what text it reads",
+  "shown": [
+    {
+      "id": "unstarted-line-only",
+      "key": "a",
+      "label": "Read only the Unstarted line"
+    },
+    {
+      "id": "also-next-lines",
+      "key": "b",
+      "label": "Also read Next lines that use future verbs"
+    }
+  ],
+  "status": "open",
+  "title": "Should the keep-going check read only the Unstarted line, or also future-tense lines in Next?",
+  "why": "One tested parser that already catches incident 1; say b only if the Next-prose gap matters more than the false alarms."
+}

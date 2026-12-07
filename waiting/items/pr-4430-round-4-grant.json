@@ -1,0 +1,49 @@
+{
+  "added": "2026-12-06T17:57:36-06:00",
+  "choice": "a",
+  "closed": "2026-12-06T17:57:36-06:00",
+  "context": "Goal: the drops-lines guard change (PR 4430) is finished.\nProblem (rule): rule roles-review-cap-three allows three review rounds; a round 4 needs your grant. Windows asked at 14:06 CST Dec 6; the ask reached this page only at 17:38 CST.\nBased on (owner): you typed at 17:35 CST Dec 6 in the Mac diplomat's chat: \"it has permission to run 3 more rounds if needed\" (relayed by the diplomat; ruling own-4430-round-4-three-more-rounds).\nDeparts from: main \u2014 rule roles-review-cap-three stops at round 3; this grants up to three more on PR 4430 only.\nWaiting on: nothing stopped; Windows' guard-split lane posts the round 4 record citing this item.",
+  "home": "ruling own-4430-round-4-three-more-rounds; step drops-lines-trailer-at-push",
+  "kind": "decision",
+  "n": 1042,
+  "options": [
+    {
+      "gain": "The guard-split lane can finish the guard change.",
+      "how": "Review rounds past round 3 are allowed on PR 4430, up to three more.",
+      "id": "grant-three-more-rounds",
+      "key": "a",
+      "label": "Yes: up to 3 more review rounds on PR 4430 if needed",
+      "lose": "More review time on one change."
+    },
+    {
+      "gain": "No more review time.",
+      "how": "PR 4430 is held as unsafe after round 3, as decision hold-unsafe-after-round-3 says.",
+      "id": "no-more-rounds",
+      "key": "b",
+      "label": "No: stop at round 3 and hold the change",
+      "lose": "The drops-lines guard stays unbuilt."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "PR 4430; rule roles-review-cap-three",
+  "replied": "2026-12-06T17:57:36-06:00",
+  "reply": "Filed 17:57 CST so the review record can cite it: a, from your typed words of 17:35 CST Dec 6 (relayed). Nothing for you to do.",
+  "repo": "swlshiv/claude-settings",
+  "short": "PR 4430 round 4",
+  "shown": [
+    {
+      "id": "grant-three-more-rounds",
+      "key": "a",
+      "label": "Yes: up to 3 more review rounds on PR 4430 if needed"
+    },
+    {
+      "id": "no-more-rounds",
+      "key": "b",
+      "label": "No: stop at round 3 and hold the change"
+    }
+  ],
+  "status": "closed",
+  "title": "PR 4430: may the review go past round 3?",
+  "why": "You already said it has permission for three more rounds; this item only gives the merge tool's review record an item number to cite."
+}

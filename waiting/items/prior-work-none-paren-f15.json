@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-06T18:31:45-06:00",
+  "context": "Goal: the Prior work check reads a spawn's `none found for <words>` the way its decision says.\nProblem (rule): decision spawn-searches-existing-builds (line 10) says the none's words end at a parenthesis or em dash. The code (`none_claim`, lint/search_claims.py) ends them only at an em dash and keeps words after a parenthesised group, so `none found for widgetzeta (checked open PRs) and gadgetq` claims both terms. One of the two must change.\nBased on (read): note prior-work-none-paren-words on main and a probe result as above, per Windows. Windows roles lane, forwarded by the Windows Sim Manager (mail ab775c07483f, 18:30 CST Dec 6) and by the Mac diplomat; its own report, not read by me.\nDeparts from: main \u2014 the code keeps words after the group while the decision says they end; option a changes the decision, option b changes the code.\nWaiting on: nothing stopped; the Windows roles lane builds the F15 fix after your answer.",
+  "home": "step prior-work-none-paren-f15",
+  "kind": "decision",
+  "n": 1048,
+  "options": [
+    {
+      "gain": "No code change; the check stays strict.",
+      "how": "Decision line 10 is reworded to say the words end only at an em dash; each later word must still be searched.",
+      "id": "rewrite-decision-line-10",
+      "key": "a",
+      "label": "Keep the code's cut and rewrite decision line 10",
+      "lose": "The decision reads longer."
+    },
+    {
+      "gain": "Code and decision agree as written.",
+      "how": "The code ends the words at a parenthesis, as the decision says.",
+      "id": "change-none-claim",
+      "key": "b",
+      "label": "End the words at a parenthesis and change `none_claim`",
+      "lose": "A code change, and words after a parenthesis go unsearched (a looser check)."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 20,
+  "recommended": "a",
+  "ref": "Decision spawn-searches-existing-builds; Windows roles lane question 11 (F15)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Prior work: where none ends",
+  "shown": [
+    {
+      "id": "rewrite-decision-line-10",
+      "key": "a",
+      "label": "Keep the code's cut and rewrite decision line 10"
+    },
+    {
+      "id": "change-none-claim",
+      "key": "b",
+      "label": "End the words at a parenthesis and change `none_claim`"
+    }
+  ],
+  "status": "open",
+  "title": "Which should change so the Prior work check and its decision agree: the decision's wording or the code?",
+  "why": "It keeps the check strict with no code change; say b if code and decision should agree as the decision is written."
+}

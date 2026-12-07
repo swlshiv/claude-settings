@@ -1,0 +1,49 @@
+{
+  "added": "2026-12-06T18:11:06-06:00",
+  "choice": "a",
+  "closed": "2026-12-06T18:34:51-06:00",
+  "context": "Goal: PR 4430's drops-lines guard change moves, on the review rules you set.\nProblem (rule): you said haiku is fine for round 4 and it can have 3 fresh new rounds (18:08 CST Dec 6). The record tool refuses a round 4 that ran haiku, and no typed override lifts that (Windows, mail 933e20b842b4, its own report). The tool can reset the round count only on a new pull request, so Windows reads fresh as a fresh PR.\nBased on (owner): your 18:08 CST words above, relayed by the Mac diplomat (ruling own-1043-haiku-fine-round-4-three-fresh-rounds); your 17:35 CST grant (item 1042 a). Whether fresh means a new PR is Windows' read, not your words.\nBased on (read): Windows' report that the record tool resets the count only on a new PR and allows one granted round past 3; I have not read the tool.\nDeparts from: main \u2014 rule roles-review-cap-three keeps one PR's count; a new draft PR starts at round 1, and PR 4430 is closed with a link.\nWaiting on: the guard-split lane holds PR #4430 until your answer; Windows acts next.",
+  "home": "step agent-model-cap-granted-round-4-row",
+  "kind": "decision",
+  "n": 1044,
+  "options": [
+    {
+      "gain": "Matches your words (haiku is fine, 3 fresh rounds) with no code change; PR 4430's work moves now.",
+      "how": "The guard-split lane pushes its fix (4a9b7d82ab) to a new branch off the 4430 branch, opens a draft PR, closes 4430 with a link to it, and runs round 1 on the role's default model (haiku), then rounds 2 and 3 on sonnet if needed. Nobody types an override and no tool or decision changes. PR 4430 can be reopened.",
+      "id": "close-and-reopen-fresh",
+      "key": "a",
+      "label": "Yes: close PR 4430 and reopen its work as a new draft PR starting at round 1",
+      "lose": "A new PR number to re-cite (notes PR 4443 cites it); PR 4430's review history stays on the closed PR."
+    },
+    {
+      "gain": "PR 4430 keeps its number and its review history.",
+      "how": "A merge-tool PR (its own review) makes a granted round 4 accept a haiku reviewer; PR 4430 waits for it, then records round 4 on haiku.",
+      "id": "merge-tool-accepts-haiku-round-4",
+      "key": "b",
+      "label": "No: change the merge tool so a granted round accepts haiku, and keep PR 4430",
+      "lose": "PR 4430 waits for that PR's review and merge; the guard-split lane holds meanwhile."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "PR 4430; items 1042 and 1043; Windows mail 933e20b842b4",
+  "replied": "2026-12-06T18:34:51-06:00",
+  "reply": "Your words of 18:32 CST Dec 6 (relayed by the diplomat): use 7a for now, and the stuck round 4 is a gap. Filed as ruling own-1044-a-reopen-fresh-for-now. Windows closes PR 4430 and reopens its work fresh at round 1. The gap is step agent-model-cap-granted-round-4-row, which no longer waits on this.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Close and reopen PR 4430",
+  "shown": [
+    {
+      "id": "close-and-reopen-fresh",
+      "key": "a",
+      "label": "Yes: close PR 4430 and reopen its work as a new draft PR starting at round 1"
+    },
+    {
+      "id": "merge-tool-accepts-haiku-round-4",
+      "key": "b",
+      "label": "No: change the merge tool so a granted round accepts haiku, and keep PR 4430"
+    }
+  ],
+  "status": "closed",
+  "title": "Close PR 4430 and reopen its work as a fresh PR starting at round 1?",
+  "why": "It follows your words with no code change and is undoable; say b if PR 4430 must keep its number."
+}

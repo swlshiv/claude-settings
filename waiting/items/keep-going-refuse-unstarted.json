@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-06T18:31:45-06:00",
+  "context": "Goal: the rule parallelism-keep-going (a session never ends its turn with queued work it could start) is enforced by a check at Stop, not only by CLAUDE.md.\nProblem (rule): the check can refuse an Unstarted item with no allowed reason (a) only when nothing of the session runs, or (b) also while builds run. The refuter found (a) never fires for a coordinator, which nearly always has an unarchived lane, so it misses the idle-coordinator incident.\nBased on (ruling): your 12:23 CST Dec 3 words, \"the rule exists but its bad that its not mechanized\"; may be stale, the two incidents since are what the plan replays.\nBased on (read): the refuter of the plan, 10:21 CST Dec 5: option b drops the job and lane reads, costs one pattern pass over the reply the report guard already holds, and catches incident 2 at its first Stop. Windows roles lane, forwarded by the Windows Sim Manager (mail ab775c07483f, 18:30 CST Dec 6) and by the Mac diplomat; its own report, not read by me.\nDeparts from: main \u2014 rule parallelism-keep-going is listed unmechanized (lint/rule_mechanisms.json); this adds a refusal in the report guard's Unstarted check.\nWaiting on: nothing stopped; the Windows roles lane builds nothing for this until you answer and meanwhile starts step no-time-caps-one-home; it then builds step keep-going-stop-check.",
+  "home": "step keep-going-stop-check",
+  "kind": "decision",
+  "n": 1045,
+  "options": [
+    {
+      "gain": "Fewer refusals while a batch runs.",
+      "how": "The check fires on an Unstarted item with no allowed reason only when no job, agent or lane of the session runs.",
+      "id": "refuse-only-when-idle",
+      "key": "a",
+      "label": "Refuse only when nothing of the session runs",
+      "lose": "The idle-coordinator incident may pass at every Stop while builds run."
+    },
+    {
+      "gain": "Catches the idle coordinator at its first Stop; simpler and cheaper.",
+      "how": "The check fires on an Unstarted item with no allowed reason whether or not builds run; the rule already says your own builds are no reason to wait.",
+      "id": "refuse-while-builds-run",
+      "key": "b",
+      "label": "Refuse any Unstarted item with no allowed reason, running work or not",
+      "lose": "More refusals in the middle of a batch."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 17,
+  "recommended": "b",
+  "ref": "Rule parallelism-keep-going; Windows roles lane question 8 (keep-going Q1)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Keep-going: when to refuse",
+  "shown": [
+    {
+      "id": "refuse-only-when-idle",
+      "key": "a",
+      "label": "Refuse only when nothing of the session runs"
+    },
+    {
+      "id": "refuse-while-builds-run",
+      "key": "b",
+      "label": "Refuse any Unstarted item with no allowed reason, running work or not"
+    }
+  ],
+  "status": "open",
+  "title": "Should the Stop check refuse a queued item with no allowed reason even while the session's own builds run?",
+  "why": "It catches the idle-coordinator incident at its first Stop, and the rule already says own builds are no reason to wait; say a for fewer mid-batch refusals."
+}

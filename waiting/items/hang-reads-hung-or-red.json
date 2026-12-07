@@ -1,0 +1,59 @@
+{
+  "added": "2026-12-06T18:48:17-06:00",
+  "context": "Goal: one rule for what a hung run reads as, so step time-limits-end-hangs-only can write its decision.\nProblem (rule): three records disagree. R3 part 2 (your ruling, 14:09 CST Nov 10, form confirmed 14:10 CST) says a hang stop reads hung and is never red. Ruling 557a says a second hang turns all-jobs-passed red. hang-stop.md line 22 says touched-tests stays red on a hang. Only you can say which stands.\nBased on (read): Windows' roles lane read of those three records (mail bbbb06458c03, 18:46 CST Dec 6); I have not read them. Until you answer, job caps stay as nets until a hang stop covers the job.\nDeparts from: main \u2014 the three records above disagree; each option makes one of them the rule.\nWaiting on: nothing stopped; the roles lane writes the decision after your answer.",
+  "home": "step time-limits-end-hangs-only",
+  "kind": "decision",
+  "n": 1049,
+  "options": [
+    {
+      "gain": "One rule that matches your form-confirmed 14:10 CST Nov 10 ruling.",
+      "how": "R3 part 2 stands: a hang stop reads 'hung' and is never red. Decision hang-stop.md line 22 and ruling 557a are rewritten to agree.",
+      "id": "hung-never-red",
+      "key": "a",
+      "label": "A hang reads hung and is never red, never a merge refusal (your R3 ruling stands)",
+      "lose": "A repeated hang no longer turns the merge check red, so it could be missed."
+    },
+    {
+      "gain": "A job that hangs twice cannot merge unseen.",
+      "how": "A first hang reads hung and is retried once; a second turns all-jobs-passed red. R3 part 2 is narrowed to the first hang.",
+      "id": "second-hang-red",
+      "key": "b",
+      "label": "A second hang turns all-jobs-passed red (ruling 557a stands)",
+      "lose": "It narrows your R3 ruling and a hang can block a merge."
+    },
+    {
+      "gain": "The most-used check is never silently skipped.",
+      "how": "Only touched-tests stays red on a hang; other jobs read hung. R3 part 2 is narrowed to the other jobs.",
+      "id": "touched-tests-stays-red",
+      "key": "c",
+      "label": "Touched-tests stays red on a hang (hang-stop.md line 22 stands)",
+      "lose": "Two different rules for hangs."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 21,
+  "recommended": "a",
+  "ref": "Records R3, ruling 557a, hang-stop.md line 22; Windows mail bbbb06458c03",
+  "repo": "swlshiv/claude-settings",
+  "short": "Hang: hung or red?",
+  "shown": [
+    {
+      "id": "hung-never-red",
+      "key": "a",
+      "label": "A hang reads hung and is never red, never a merge refusal (your R3 ruling stands)"
+    },
+    {
+      "id": "second-hang-red",
+      "key": "b",
+      "label": "A second hang turns all-jobs-passed red (ruling 557a stands)"
+    },
+    {
+      "id": "touched-tests-stays-red",
+      "key": "c",
+      "label": "Touched-tests stays red on a hang (hang-stop.md line 22 stands)"
+    }
+  ],
+  "status": "open",
+  "title": "When a run hangs, does it read hung and never red, or does a second hang turn the merge check red?",
+  "why": "It is the ruling you confirmed in your own words and the others can be rewritten to match it; say b or c if a repeated hang must be able to block a merge."
+}

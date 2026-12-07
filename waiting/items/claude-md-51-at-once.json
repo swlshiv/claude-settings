@@ -1,5 +1,7 @@
 {
   "added": "2026-12-06T17:48:52-06:00",
+  "choice": "a",
+  "closed": "2026-12-06T17:57:36-06:00",
   "context": "Goal: a red main is fixed fast, but not on a red that a rerun would clear.\nProblem (rule): Windows' roles lane flagged at 17:00 CST that CLAUDE.md line 51 says a red main \"becomes the top lane at once\", while your ruling 1015 a (rerun first) says a red gets a rerun before anything acts. CLAUDE.md is your rule file, so only you can change a line of it. The question never reached this page (Windows' mail fcf78ab54631, 17:38 CST).\nBased on (ruling): your ruling 1015 a, own-1015-a-rerun-first (rerun first); Windows' read of CLAUDE.md line 51, not re-read by me.\nDeparts from: main \u2014 CLAUDE.md line 51 says the red becomes the top lane at once; option a rewords it to say after a rerun confirms it.\nWaiting on: nothing stopped; step nothing-acts-on-a-red-main (Windows' roles lane) acts on your pick.",
   "home": "step nothing-acts-on-a-red-main",
   "kind": "decision",
@@ -26,6 +28,8 @@
   "rank": 10,
   "recommended": "a",
   "ref": "CLAUDE.md line 51; ruling own-1015-a-rerun-first",
+  "replied": "2026-12-06T17:57:36-06:00",
+  "reply": "You picked a (typed 17:51 CST Dec 6 in the Mac diplomat's chat, relayed by it): approved. CLAUDE.md line 51 is reworded to say the red becomes the top lane once a rerun confirms it. Windows' roles lane is told. I make no edit to CLAUDE.md myself.",
   "repo": "swlshiv/claude-settings",
   "short": "Red main: rerun first",
   "shown": [
@@ -40,7 +44,7 @@
       "label": "Keep line 51 as it is"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should line 51 of your CLAUDE.md say a red main becomes the top lane after a rerun confirms it, not at once?",
   "why": "It makes the rule file match your 1015 a ruling; say b if a real red should still jump the queue."
 }

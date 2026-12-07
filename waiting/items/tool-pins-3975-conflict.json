@@ -31,7 +31,7 @@
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "rank": 12,
+  "rank": 11,
   "recommended": "a",
   "ref": "step windows-arms-derive-reach-table; decision tool-pins; PRs 3968, 3975, 3982",
   "repo": "swlshiv/claude-settings",

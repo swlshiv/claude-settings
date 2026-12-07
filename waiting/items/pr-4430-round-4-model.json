@@ -1,0 +1,49 @@
+{
+  "added": "2026-12-06T18:06:30-06:00",
+  "choice": "none",
+  "closed": "2026-12-06T18:11:06-06:00",
+  "context": "Goal: PR 4430's round 4 is recorded honestly and the PR moves.\nProblem (rule): you granted round 4 (item 1042 a). Two tools disagree: the spawn hook only lifts a reviewer to sonnet for rounds 1 to 3 and fix checks, so round 4 ran on haiku; the record tool refuses a round 4 that ran haiku. The lane will not write sonnet on a haiku run. Accepting haiku cannot be recorded as things stand.\nBased on (refusal): the guard-split lane's 18:03 CST report, relayed by Windows (mail a98db1d6a199, 18:05 CST); decision agent-model-cap's round rows list rounds 1, 2, 3 and the fix check only. I have not read them myself.\nDeparts from: main \u2014 agent-model-cap's round rows (rounds 1 to 3); a round 4 under your grant would run sonnet.\nWaiting on: PR #4430's round 4 record and then its next fix push wait on your answer; Windows' guard-split lane acts next.",
+  "home": "step agent-model-cap-granted-round-4-row",
+  "kind": "decision",
+  "n": 1043,
+  "options": [
+    {
+      "gain": "PR 4430 moves within the hour and the record is true.",
+      "how": "You type the override once in the chat of 'Lane lb-test-reach: guard-split'; the lane reruns round 4 on sonnet and records it truthfully; Windows then asks me for a step to add a granted-round-4 row (filed: step agent-model-cap-granted-round-4-row).",
+      "id": "type-override-agent-role-model",
+      "key": "a",
+      "label": "Type `override agent-role-model` in the guard-split lane's chat now, so round 4 reruns on sonnet",
+      "lose": "You type one override and the lane reruns one round."
+    },
+    {
+      "gain": "No override ever needed for a granted round 4.",
+      "how": "A record-writer PR adds `reviewer | 4 | sonnet | high` to agent-model-cap's round rows; after it merges the lane reruns round 4 with no override.",
+      "id": "edit-decision-first",
+      "key": "b",
+      "label": "Edit decision agent-model-cap first to add the round 4 row, then rerun",
+      "lose": "PR 4430 waits for that PR's review and merge."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "recommended": "a",
+  "ref": "PR 4430; decision agent-model-cap; item 1042",
+  "replied": "2026-12-06T18:11:06-06:00",
+  "reply": "Your words of 18:08 CST Dec 6 (relayed by the diplomat): haiku is fine for round 4, and it can have 3 fresh new rounds. Neither option a nor b; filed as ruling own-1043-haiku-fine-round-4-three-fresh-rounds. The record tool still refuses a haiku round 4, so Windows asks one yes or no in item 1044.",
+  "repo": "swlshiv/claude-settings",
+  "short": "PR 4430 round 4 on sonnet",
+  "shown": [
+    {
+      "id": "type-override-agent-role-model",
+      "key": "a",
+      "label": "Type `override agent-role-model` in the guard-split lane's chat now, so round 4 reruns on sonnet"
+    },
+    {
+      "id": "edit-decision-first",
+      "key": "b",
+      "label": "Edit decision agent-model-cap first to add the round 4 row, then rerun"
+    }
+  ],
+  "status": "closed",
+  "title": "To get PR 4430's round 4 run on sonnet, do you type an override now, or edit the model rule first?",
+  "why": "It is the only option that moves PR 4430 now; the model-rule edit follows as step agent-model-cap-granted-round-4-row either way."
+}

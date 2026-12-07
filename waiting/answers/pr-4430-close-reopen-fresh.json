@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-07T00:34:51.000Z",
+  "choice": "a",
+  "item": "pr-4430-close-reopen-fresh",
+  "label": "A: Yes: close PR 4430 and reopen its work as a new draft PR starting at round 1",
+  "n": 1044,
+  "note": "Relayed: typed 18:32 CST Dec 6 in the Mac diplomat's chat: ure telling me it's just perpetually stuck? isn't this a gap if i weren't here? i'd say use 7a as a chceatcode for now, but this is a gap isn't it?",
+  "optionId": "close-and-reopen-fresh"
+}

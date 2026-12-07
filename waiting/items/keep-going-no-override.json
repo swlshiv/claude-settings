@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-06T18:31:45-06:00",
+  "context": "Goal: the same keep-going check; decide whether you can lift it.\nProblem (rule): a typed owner override lifts the triage hold today (report_guard.py:4008). It could lift this refusal too, or the session must state an allowed reason instead.\nBased on (read): the plan recommends no override; a false alarm is cured by stating an allowed reason. Windows roles lane, forwarded by the Windows Sim Manager (mail ab775c07483f, 18:30 CST Dec 6) and by the Mac diplomat; its own report, not read by me.\nDeparts from: main \u2014 the triage hold takes a typed override; this new refusal takes none (a) or one (b).\nWaiting on: nothing stopped; the Windows roles lane builds nothing for this until you answer and meanwhile starts step no-time-caps-one-home; it then builds step keep-going-stop-check.",
+  "home": "step keep-going-stop-check",
+  "kind": "decision",
+  "n": 1047,
+  "options": [
+    {
+      "gain": "One path to idle fewer.",
+      "how": "A false alarm is cured only by stating an allowed reason in the Unstarted line.",
+      "id": "no-override",
+      "key": "a",
+      "label": "No override lifts it",
+      "lose": "A false alarm has no owner exit, only a rewritten Unstarted line."
+    },
+    {
+      "gain": "An exit for a false alarm.",
+      "how": "You can type an override to pass a refusal that is a false alarm.",
+      "id": "override-lifts-it",
+      "key": "b",
+      "label": "A typed override lifts it",
+      "lose": "One more path to idle."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 19,
+  "recommended": "a",
+  "ref": "Rule parallelism-keep-going; Windows roles lane question 10 (keep-going Q5)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Keep-going: can you lift it?",
+  "shown": [
+    {
+      "id": "no-override",
+      "key": "a",
+      "label": "No override lifts it"
+    },
+    {
+      "id": "override-lifts-it",
+      "key": "b",
+      "label": "A typed override lifts it"
+    }
+  ],
+  "status": "open",
+  "title": "Should a typed owner override lift the new keep-going refusal?",
+  "why": "A false alarm is cured by stating an allowed reason, and no override means one path to idle fewer; say b for an owner exit."
+}
