@@ -383,10 +383,11 @@ export function goneTaskId(failure) {
 
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`
 
-// A tool call that starts another session: the desktop start (hooks/guard.py SESSION_TOOL) or the
-// cloud start. The guard is Python, so its name is copied here. Exact MCP names only: a lookalike
-// such as create_session_tags or another server's start_session is not a start.
-export const SESSION_START_TOOLS = ['mcp__ccd_session__start_session', 'mcp__claude-code-remote__create_session']
+// A tool call that starts another session: the desktop start (hooks/guard.py SESSION_TOOL), the start-lane
+// mod's start (hooks/shared_names.py START_LANE_TOOL) or the cloud start. The guard is Python, so its names are
+// copied here. Exact MCP names only: a lookalike such as create_session_tags or another server's start_session
+// is not a start.
+export const SESSION_START_TOOLS = ['mcp__ccd_session__start_session', 'mcp__start-lane__start_lane', 'mcp__claude-code-remote__create_session']
 export const startsSession = tool => SESSION_START_TOOLS.includes(tool)
 
 // A tool.call result that answered without error (isError or is_error): a deny or an error result is no start.

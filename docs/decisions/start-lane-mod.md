@@ -29,9 +29,13 @@ The probe's control came from another session at another time. The result is one
 
 The route uses a gap in the app: the app lets a start made by installed code through the gate that stops the model's own start. A later app version may close it. Then `start_lane` returns the refusal text and the Coordinator starts nothing until the owner types a turn. Nothing in this repo detects that change.
 
+Covered by name: the post-call start audit (`start-checks-after-call`), the started session's model check (`hooks/start_check.py`), and the session-board usage brake at 90% and started-session count (`session-board-mod-limits`) read a `start_lane` call as they read a `start_session` call. Each holds the name as a copy of `START_LANE_TOOL` (`hooks/shared_names.py`), which copies the name `mods/start-lane` registers.
+
 Not covered:
 
-- The guards that match the exact tool name `mcp__ccd_session__start_session` do not see a `start_lane` call: the machine load brake (`machine-load-brake`), the post-call start audit (`start-checks-after-call`), the session-board usage brake at 90% and the session-board started-session count that holds the question box (`session-board-mod-limits`). A lane started through `start_lane` is not counted by those checks. This record does not change them.
+- The machine load brake (`machine-load-brake`) and the model floor read a start only at PreToolUse. No PreToolUse matcher lists `start_session` (decision `start-session-not-pretooluse`), and none lists `start_lane`: a hook on it may raise a card or prompt, unmeasured. A full machine is flagged in the started session, as for `start_session`.
+- A refusal comes back as plain text with no error flag, so the audit and the started-session count read a refused start as a start.
+- `agents/general-purpose.md`, `agents/claude.md`, `agents/designer.md` and `agents/design-reviewer.md` withhold `mcp__ccd_session__*` but not `mcp__start-lane__*`.
 - The app's lineage reason (a session started by another session cannot start one) may or may not apply to a start made by installed code. Unmeasured.
 - The shape of the answer to the model (a string in `result`) is unmeasured end to end until the Coordinator runs it.
 

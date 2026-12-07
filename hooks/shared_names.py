@@ -149,6 +149,9 @@ LANE_TITLE_EXAMPLE_OPENING = _FORM_HEAD + "my-step" + _FORM_TAIL
 # lane-effort-pin and lane-one-topic).
 LANE_GRANT_MARKER = "Grant:"
 CREATE_SESSION_TOOL = REMOTE_SERVER + "__create_session"
+# The start-lane mod's tool (mods/start-lane/hooks/register.mjs: server start-lane, tool start_lane). It starts a session
+# through the desktop start tool, so each check that reads a start call after it runs reads this name too.
+START_LANE_TOOL = "mcp__start-lane__start_lane"
 # The one lane start: bin/lane-start prints these values and the guard's lane-start rules judge the same ones, so a
 # start the helper prints is never refused for a value it chose. lint/check_agent_models.py reads LANE_EFFORT through
 # hooks/guard.py and checks the lane row of the model table against it.

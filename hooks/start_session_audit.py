@@ -130,7 +130,8 @@ def context_text(session, found):
 def main():
     try:
         payload = json.loads(sys.stdin.read() or "{}")
-        if not isinstance(payload, dict) or payload.get("tool_name") != "mcp__ccd_session__start_session":
+        from shared_names import START_LANE_TOOL
+        if not isinstance(payload, dict) or payload.get("tool_name") not in ("mcp__ccd_session__start_session", START_LANE_TOOL):
             return 0
         if not started(payload.get("tool_response")):
             return 0

@@ -166,13 +166,16 @@ def find_start_call(caller_transcript, started_id, prompt):
     transcript, at most START_CALLS_READ calls. Of calls with the same prompt, one whose result names the started id wins;
     with none such (the result is not written yet) the latest is taken."""
     import override
-    only = re.compile(re.escape(started_id.encode("utf-8")) + b"|" + START_TOOL_SUFFIX.encode("ascii"))
+    from shared_names import START_LANE_TOOL
+    # A start through the start-lane mod is a start call too: its tool_use holds the same `prompt` and `model`.
+    suffixes = (START_TOOL_SUFFIX, START_LANE_TOOL.rsplit("__", 1)[1])
+    only = re.compile(re.escape(started_id.encode("utf-8")) + b"|" + b"|".join(x.encode("ascii") for x in suffixes))
     results, first, seen = set(), None, 0
     for record in override._records_backward(caller_transcript, only=only):
         for item in content_items(record):
             if item.get("type") == "tool_result" and started_id in json.dumps(item):
                 results.add(item.get("tool_use_id"))
-            elif item.get("type") == "tool_use" and str(item.get("name", "")).endswith(START_TOOL_SUFFIX):
+            elif item.get("type") == "tool_use" and str(item.get("name", "")).endswith(suffixes):
                 seen += 1
                 call = item.get("input") if isinstance(item.get("input"), dict) else {}
                 said = call.get("prompt")

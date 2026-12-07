@@ -455,7 +455,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "mcp__ccd_session__start_session",
+        "matcher": "mcp__ccd_session__start_session|mcp__start-lane__start_lane",
         "hooks": [
           {
             "type": "command",
