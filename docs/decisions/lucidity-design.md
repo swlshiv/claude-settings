@@ -64,7 +64,7 @@ Screens (designer, opus, 14:39 CST; mockups in `docs/design/page-item-placed.htm
 
 Same-day sibling: the lane on one shared-savings model for every check surface. The two lanes agree which concept page holds what before either page lands.
 
-Cost (rule `outcomes-mechanize-rules`): the guard rule runs inside the guard process already running; the export note adds one Chromium start per export within `CHECK_BUDGET`; `parked_mode` adds one `git log` per wake while lines are parked. No timer, no new log, no new process kind.
+Cost (rule `outcomes-mechanize-rules`): the guard rule runs inside the guard process already running; the export note adds one Chromium start per export within `CHECK_BUDGET`; `parked_mode` reads the step files once per wake while lines are parked and starts no process. No timer, no new log, no new process kind.
 
 Kind: process
 Home: rule:outcomes-mechanize-rules
