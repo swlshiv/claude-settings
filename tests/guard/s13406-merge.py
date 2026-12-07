@@ -452,7 +452,7 @@ sh("merge-checks: --auto is guarded like any merge", "gh pr merge 12 --auto --sq
 sh("merge-checks: help merges nothing", "gh pr merge --help", "allow", silent=True,
    cwd=NOGIT, env_path=GHPEND + os.pathsep + PY_PATH, config=MERGECFG)
 sh("merge-checks: the merge tool is judged by its own wait, not here",
-   "python3 merge/merge.py 12 --confirm", "allow", silent=True, cwd=NOGIT,
+   "python3 merge/launch.py 12 --confirm", "allow", silent=True, cwd=NOGIT,
    env_path=GHPEND + os.pathsep + PY_PATH, config=MERGECFG)
 sh("merge-checks: reading a pending pull request is untouched", "gh pr view 12 --json state",
    "allow", silent=True, cwd=NOGIT, env_path=GHPEND + os.pathsep + PY_PATH, config=MERGECFG)
@@ -657,6 +657,57 @@ sh("bare-merge: a heredoc body that names a merge is data",
    "cat > notes.txt <<'EOF'\ngh pr merge 12 --squash\nEOF", "allow", silent=True, cwd=STAMPREPO)
 sh("bare-merge: a comment that names a merge is text", "echo done # gh pr merge 3", "allow",
    silent=True, cwd=STAMPREPO)
+
+
+# =========================================================================== 5c-2. a bare merge/merge.py script call
+#
+# Rule merge-bare-call. `python3 merge/merge.py` runs the checkout's own copy of the merge tool, so a lane worktree cut
+# from an old base runs old code: the held-model lane ran a 14:28 copy 13 times and printed a removed 5400 s cap. The guard
+# refuses that bare script call in each spelling. The shims (`merge`, `~/.claude/bin/merge`, `bin/merge`), `merge --dev`
+# (this checkout's own copy, on purpose) and the launcher `merge/launch.py` (fresh code from stable) pass, and so do the
+# files beside the script. The remedy names the shim form and `merge --dev`, never the bare path (rule git-remedy-never-names-target).
+BARE_RULE = "merge-bare-call"
+BARE_REMEDY = ("merge <pr>", "merge --dev")
+BARE_LACKS = ("merge/merge.py", "merge.py")
+BARE_ENV = {"env_path": GHMAIN + os.pathsep + PY_PATH, "config": MERGECFG}
+
+for _command in (
+    "python3 merge/merge.py 4485 --ready",
+    "python3 ./merge/merge.py --lane-lint 4485",
+    "python3 /abs/path/merge/merge.py 4485 --confirm",
+    "cd x && python3 merge/merge.py 4485 --ready",
+    "uv run merge/merge.py 4485",
+    # The script run without python, from a relative, absolute or cd-ed path
+    "./merge/merge.py 4485 --ready",
+    "merge/merge.py 4485 --ready",
+    "/abs/path/merge/merge.py 4485 --ready",
+    "cd merge && python3 merge.py 4485 --ready",
+    # An interpreter flag before the script: the flag's value is no script
+    "python3 -X dev merge/merge.py 4485 --ready",
+    "python3 -W ignore merge/merge.py 4485 --ready",
+    # A wrapper in front of python: env, a variable assignment, nohup, timeout, command, bash -c
+    "env FOO=1 python3 merge/merge.py 4485",
+    "FOO=1 python3 merge/merge.py 4485",
+    "nohup python3 merge/merge.py 4485",
+    "timeout 600 python3 merge/merge.py 4485",
+    "command python3 merge/merge.py 4485",
+    'bash -c "python3 merge/merge.py 4485 --ready"',
+):
+    sh("merge-bare-call: %s is refused" % _command, _command, "deny", BARE_RULE, cwd=NOGIT,
+       carries=BARE_REMEDY, lacks=BARE_LACKS, **BARE_ENV)
+
+for _command in (
+    "merge 4485 --ready",
+    "~/.claude/bin/merge 4485 --confirm",
+    "bin/merge 4485 --ready",
+    "merge --dev 4485 --ready",
+    "python3 merge/launch.py 4485 --ready",
+    "python3 merge/test_merge.py",
+    "python3 merge/test_launch.py",
+    "grep -n x merge/merge.py",
+    "cat merge/merge.py",
+):
+    sh("merge-bare-call: %s is allowed" % _command, _command, "allow", cwd=NOGIT, **BARE_ENV)
 
 
 # =========================================================================== 5e. the merge role record
@@ -1277,7 +1328,9 @@ role_allow("a quoted lane --role lane --step form is text", "echo '" + LANE_ROLE
 for _lane_prefix in ("", "cd somewhere && "):
     for _lane_form in (MERGE_SHIM, "bin/merge", "python3 merge/merge.py", "python3 merge/launch.py"):
         _lane_cmd = _lane_prefix + _lane_form + " --role lane --step " + ARCHIVE_SLUG
-        role_allow(_lane_cmd + " allows its own step", _lane_cmd, role_path("lane-step"))
+        # The bare script is no lane allow: merge-bare-call refuses it (section 5c-2), so only the shims and the launcher allow.
+        if _lane_form != "python3 merge/merge.py":
+            role_allow(_lane_cmd + " allows its own step", _lane_cmd, role_path("lane-step"))
         role_refuse(_lane_cmd + " is refused on a record with no cs-step tag", _lane_cmd, role_path("lane"))
         # The lane role is proven only by a record that also names claude-settings. A lane of another repo, or with no repo tag, is refused.
         _own_cmd = _lane_prefix + _lane_form + " --role lane --step own"

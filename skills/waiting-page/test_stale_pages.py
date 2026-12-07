@@ -539,8 +539,9 @@ class Stale(unittest.TestCase):
         self.assertFalse(os.path.exists(out))
         self.assert_only_new(before, set())
 
-    def make_clone(self, name, files):
-        """A git clone of `files` whose origin/main is its HEAD, as a fetched remote leaves it."""
+    def make_clone(self, name, files, origin=None):
+        """A git clone of `files` whose origin/main is its HEAD, as a fetched remote leaves it. `origin` (a URL) names the remote
+        `origin` as a name only: no fetch, no push."""
         clone = os.path.join(self.tmp.name, name)
         for rel, text in files.items():
             write_text(os.path.join(clone, rel), text)
@@ -548,7 +549,15 @@ class Stale(unittest.TestCase):
         git(clone, "add", "-A")
         git(clone, "commit", "-q", "-m", "fixture")
         git(clone, "update-ref", "refs/remotes/origin/main", "HEAD")
+        if origin is not None:
+            git(clone, "remote", "add", "origin", origin)
         return clone
+
+    def steps_checkout(self, origin, steps):
+        """The step folder roadmap/data/steps, holding `steps` ({step id: data}), inside a checkout whose origin is `origin`. The folder
+        sits in that checkout, so the page's repo is the checkout's origin. Call it once per test: the checkout is named, not unique."""
+        files = {"roadmap/data/steps/%s.json" % step_id: json.dumps(data) for step_id, data in steps.items()}
+        return os.path.join(self.make_clone("page-checkout", files, origin=origin), "roadmap", "data", "steps")
 
     def test_stale_page_is_behind_and_write_puts_the_template_with_the_live_mockups(self):
         self.assertNotEqual(ALTERED, PAGE)
@@ -1917,13 +1926,18 @@ class Stale(unittest.TestCase):
             items.append(found_item(n, "item-%d" % n, home, status=status))
             if status == "open" and n % 7 and kind in FOUND_DONE:
                 want.append(n)
-        _, lines = self.found_false_run(items, steps)
+        run, lines = self.found_false_run(items, steps)
         got = [int(m.group(1)) for m in (re.match(r"found-false: item (\d+) ", line) for line in lines) if m]
         self.assertEqual([n for n in want if n not in got], [], "open done-home items not flagged:\n" + "\n".join(lines))
         self.assertEqual([n for n in got if n not in want], [], "items flagged that are not open done-home items:\n" + "\n".join(lines))
         self.assertEqual(got, want, "the flagged items are not in item order:\n" + "\n".join(lines))
-        _, lines = self.found_false_run([], steps)
+        # Every open item whose home is `session-messages` (no step carries it) is home-not-step; the closed ones are never printed.
+        want_home = {"item-%d" % n for n in range(1, 201) if n % 7 == 0 and n % 6 != 0}
+        got_home = {m.group(1) for m in (re.search(r"\((item-\d+)\)", line) for line in home_lines(run.stdout)) if m}
+        self.assertEqual(got_home, want_home, "the open items whose home names no step are not the home-not-step set:\n" + run.stdout)
+        empty, lines = self.found_false_run([], steps)
         self.assertEqual(lines, [], "an empty store flags an item:\n" + "\n".join(lines))
+        self.assertEqual(home_lines(empty.stdout), [], "an empty store prints a home-not-step line:\n" + empty.stdout)
 
     def test_found_false_an_unreadable_step_folder_prints_one_unknown_line_and_exits_0(self):
         """ROADMAP_STEPS_FOLDER names a folder that cannot be read: a path that does not exist, and a path that is a file. The run prints
@@ -1937,6 +1951,129 @@ class Stale(unittest.TestCase):
                 _, lines = self.found_false_run(items, steps_dir=steps_dir)  # the scope: the page verdict ran with exit 0
                 self.assertEqual(len(lines), 1, "want exactly one found-false line for an unreadable folder, got %r" % lines)
                 self.assertTrue(lines[0].startswith("found-false: unknown ("), "the line is not the unknown line: " + lines[0])
+
+    def test_found_false_an_item_on_another_repo_is_not_flagged_by_a_step_of_its_id_here(self):
+        """A home names a step of the item's own repo's roadmap. On an item of another repo, a step of this folder with the same id is a
+        different step, so the item is not flagged found-false. The scope: the same home on this page's repo is flagged in the same run."""
+        steps_dir = self.steps_checkout(ON_PAGE_ORIGIN, {"home-done": found_step("done", "home-done")})
+        items = [found_item(31, "other-done", "step home-done", repo=OTHER_REPO, checked_with=CHECKED_SESSION, added=HOME_ADDED),
+                 found_item(32, "own-done", "step home-done", repo=ON_PAGE_REPO, added=HOME_ADDED)]
+        _, lines = self.found_false_run(items, steps_dir=steps_dir)
+        self.assert_found_line(lines, 32, "own-done")  # the scope: this page's own item is flagged in this run
+        self.assertEqual(named_lines(lines, "other-done"), [], "an item on another repo is flagged found-false:\n" + "\n".join(lines))
+
+    # The home-not-step cases: with ROADMAP_STEPS_FOLDER set, an open decision or task whose `home` names no step of the folder is printed
+    # as `home-not-step`. Each run asserts the page verdict first (found_false_run does). A case that asserts an item is NOT flagged also
+    # flags a scope item in the same run, so a check that never runs cannot pass it.
+
+    def home_run(self, items, origin=None):
+        """Runs the --items path with the step folder HOME_STEPS. `origin` (a URL) puts that folder in a checkout whose origin is it, so
+        the page's repo is `origin`'s; None leaves the folder in a plain folder, with no page repo. Returns (the run, its home-not-step lines)."""
+        steps_dir = None if origin is None else self.steps_checkout(origin, HOME_STEPS)
+        run, _ = self.found_false_run(items, HOME_STEPS if origin is None else None, steps_dir=steps_dir)
+        return run, home_lines(run.stdout)
+
+    def assert_home_line(self, lines, item_id):
+        """Exactly one home-not-step line names item `item_id`. Returns it."""
+        hits = named_lines(lines, item_id)
+        self.assertEqual(len(hits), 1, "item %s is not flagged home-not-step; the home-not-step lines are:\n%s" % (item_id, "\n".join(lines)))
+        return hits[0]
+
+    def test_home_not_step_each_home_that_names_no_step_is_flagged(self):
+        """An open decision whose home names no step is flagged: an empty home, no home key, a missing step as `step <id>` or a bare id,
+        a step id that is only the start of a real one, prose, a decision, debt or todo id (a roadmap repo has steps only), and a mixed
+        home with no step in it. An open task with an empty home is flagged too. The missing-step item is the scope of the run."""
+        homes = [("an empty home", ""), ("no home key", None), ("a missing step", "step no-such"), ("a bare id that is no step", "no-such"),
+                 ("a step id that starts a real one", "step live"), ("prose", "see the waiting page"),
+                 ("a decision id", "decision quartz-slug"), ("a debt id", "debt quartz-debt"), ("a todo id", "todo quartz-todo"),
+                 ("a mixed home with no step", "decision quartz-slug; step no-such")]
+        items = [home_item(1, "scope", "step no-such")]
+        items += [home_item(2 + i, "subject-%d" % i, home) for i, (_, home) in enumerate(homes)]
+        items.append(home_item(40, "task-subject", "", kind="task"))
+        _, lines = self.home_run(items)
+        with self.subTest("the scope"):  # the check runs in this run and flags a missing step
+            self.assert_home_line(lines, "scope")
+        for i, (label, _) in enumerate(homes):
+            with self.subTest(label):
+                self.assert_home_line(lines, "subject-%d" % i)
+        self.assert_home_line(lines, "task-subject")
+
+    def test_home_not_step_a_home_that_names_a_step_is_never_flagged(self):
+        """A home that names a step in the folder is not flagged, in any form: `step <id>` in any case, a bare id, a folded or done
+        step, a mixed home with a real step in it, and a closed item or an arbiter ruling whose home names no step. The missing-step
+        item is the scope of the run."""
+        items = [home_item(1, "scope", "step no-such"),
+                 home_item(2, "step-form", "step live-step"),
+                 home_item(3, "capital-keyword", "Step live-step"),
+                 home_item(4, "bare-id", "live-step"),
+                 home_item(5, "folded-bare", "folded-step"),
+                 home_item(6, "done-step", "step done-step"),
+                 home_item(7, "mixed-with-decision", "decision quartz-slug; step live-step"),
+                 home_item(8, "mixed-real-second", "step no-such; live-step"),
+                 home_item(9, "closed-missing", "step no-such", status="closed"),
+                 home_item(10, "arbiter-missing", "step no-such", arbiter=True)]
+        _, lines = self.home_run(items)
+        with self.subTest("the scope"):  # the check runs in this run and flags a missing step; a failure here does not hide the controls
+            self.assert_home_line(lines, "scope")
+        for item_id in ("step-form", "capital-keyword", "bare-id", "folded-bare", "done-step", "mixed-with-decision", "mixed-real-second",
+                         "closed-missing", "arbiter-missing"):
+            with self.subTest(item_id):
+                self.assertEqual(named_lines(lines, item_id), [], "item %s is flagged home-not-step:\n%s" % (item_id, "\n".join(lines)))
+
+    def test_home_not_step_a_run_with_no_step_folder_flags_no_decision_debt_or_todo_home(self):
+        """With ROADMAP_STEPS_FOLDER unset (a repo with no roadmap), a decision, debt or todo home is not flagged. The page verdict is
+        the scope: the --items path ran with exit 0."""
+        current, _ = self.current_and_behind()
+        items = [home_item(1, "decision-home", "decision quartz-slug"), home_item(2, "debt-home", "debt quartz-debt"),
+                 home_item(3, "todo-home", "todo quartz-todo")]
+        r = self.items_run(current, self.items_folder(items), {})
+        self.assert_page_word(r, "current", 0)  # the scope: the --items path ran, and the page verdict is the exit code
+        for item_id in ("decision-home", "debt-home", "todo-home"):
+            with self.subTest(item_id):
+                self.assertEqual(named_lines(home_lines(r.stdout), item_id), [], "item %s is flagged with no step folder:\n%s" % (item_id, r.stdout))
+
+    def test_home_not_step_a_legacy_item_added_before_the_cutoff_is_not_flagged(self):
+        """An open item added before the cutoff (2026-12-06T23:58:00Z, hooks/question_form.py HOME_CUTOFF) is legacy: the guard never judged
+        its home, so a prose home is not flagged, in the Z form or with a -06:00 offset (2026-12-06T17:00:00-06:00 is 23:00Z, before it).
+        The scope: the same prose on an item added after the cutoff is flagged in the same run, in the Z form and with an offset."""
+        items = [home_item(1, "scope-z", "see the waiting page", added="2099-01-01T00:00:00Z"),
+                 home_item(2, "legacy-z", "see the waiting page", added="2000-01-01T00:00:00Z"),
+                 home_item(3, "legacy-offset", "see the waiting page", added="2026-12-06T17:00:00-06:00"),
+                 home_item(4, "scope-offset", "see the waiting page", added="2026-12-06T19:00:28-06:00")]
+        _, lines = self.home_run(items)
+        with self.subTest("the scope"):  # the check runs in this run and flags a new prose home
+            self.assert_home_line(lines, "scope-z")
+        for item_id in ("legacy-z", "legacy-offset"):
+            with self.subTest(item_id):
+                self.assertEqual(named_lines(lines, item_id), [], "item %s is added before the cutoff and is flagged home-not-step:\n%s"
+                                 % (item_id, "\n".join(lines)))
+        with self.subTest("the scope, offset form"):
+            self.assert_home_line(lines, "scope-offset")
+
+    def test_home_not_step_an_item_on_another_repo_is_not_judged_for_its_home(self):
+        """An open decision or task whose `repo` is another repo names a step of that repo's roadmap, which this step folder does not hold,
+        so it is never flagged home-not-step: a home naming a step this folder lacks, a bare id, prose, an empty home, a task. The same homes
+        on this page's repo are flagged in the same run, written as the page's repo in capitals too. The page's repo is the origin of the
+        checkout that holds the step folder (home_run's origin)."""
+        other = {"repo": OTHER_REPO, "checked_with": CHECKED_SESSION}
+        items = [home_item(1, "scope", "step no-such", repo=ON_PAGE_REPO, added=HOME_ADDED),
+                 home_item(2, "other-missing-step", "step adopt-shared-cite-checks", added=HOME_ADDED, **other),
+                 home_item(3, "other-bare-id", "adopt-shared-cite-checks", added=HOME_ADDED, **other),
+                 home_item(4, "other-prose", "see the banchi roadmap", added=HOME_ADDED, **other),
+                 home_item(5, "other-empty", "", added=HOME_ADDED, **other),
+                 home_item(6, "other-task", "step adopt-shared-cite-checks", kind="task", added=HOME_ADDED, **other),
+                 home_item(7, "own-missing", "step adopt-shared-cite-checks", repo=ON_PAGE_REPO, added=HOME_ADDED),
+                 home_item(8, "own-capitals", "step adopt-shared-cite-checks", repo="Swlshiv/Claude-Settings", added=HOME_ADDED)]
+        _, lines = self.home_run(items, origin=ON_PAGE_ORIGIN)
+        with self.subTest("the scope"):  # the check runs in this run and flags a missing step on this page's repo
+            self.assert_home_line(lines, "scope")
+        for item_id in ("own-missing", "own-capitals"):
+            with self.subTest("the control: %s" % item_id):
+                self.assert_home_line(lines, item_id)
+        for item_id in ("other-missing-step", "other-bare-id", "other-prose", "other-empty", "other-task"):
+            with self.subTest(item_id):
+                self.assertEqual(named_lines(lines, item_id), [], "item %s is on another repo and is flagged home-not-step:\n%s"
+                                 % (item_id, "\n".join(lines)))
 
 
 # Fixtures for the found-false cases. A home that names a done step is flagged, bare or as `step <id>`; a bare id may also be a decision
@@ -1965,6 +2102,33 @@ def found_step(status, step_id=None):
 def found_lines(out):
     """The found-false lines of a run's output."""
     return [line for line in out.splitlines() if line.startswith("found-false:")]
+
+
+def home_lines(out):
+    """The home-not-step lines of a run's output."""
+    return [line for line in out.splitlines() if line.startswith("home-not-step")]
+
+
+def named_lines(lines, item_id):
+    """The lines that name item `item_id` as a whole token, so `subject-1` is not in `subject-10`."""
+    return [line for line in lines if re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(item_id), line)]
+
+
+def home_item(n, item_id, home=None, kind="decision", **extra):
+    """An open item as the page holds it. `home` is set when given and left out when None."""
+    item = {"id": item_id, "n": n, "kind": kind, "status": "open", "title": "A question its record answers"}
+    if home is not None:
+        item["home"] = home
+    item.update(extra)
+    return item
+
+
+# The step folder of the home-not-step cases: one open, one done and one folded step. The file name is the step's id.
+HOME_STEPS = {"live-step": found_step("open"), "done-step": found_step("done"), "folded-step": found_step("folded")}
+# The page's repo, and another repo whose roadmap an item may name. An item of another repo carries a session-shaped checked_with.
+ON_PAGE_REPO, ON_PAGE_ORIGIN = "swlshiv/claude-settings", "https://github.com/swlshiv/claude-settings.git"
+OTHER_REPO, CHECKED_SESSION = "swlshiv/banchi", "session_013ABCdefGHI"
+HOME_ADDED = "2099-01-01T00:00:00Z"  # after the cutoff in hooks/question_form.py, so the home rule judges the item
 
 
 # Fixtures for the --items cases: a repo, a run that ended completed/failure, and the PR that run checked.
