@@ -70,6 +70,9 @@ names a step whose status is done, dropped or done-obsolete prints `found-false:
 A bare id may also be a decision or debt id, so its line adds "if <id> is a decision or debt id, leave it open". The line names the home, its
 status and the close (status closed, closed, replied, reply); the item is moot, so the owner is never asked. Unset, the check does nothing; an unreadable folder prints
 one `found-false: unknown (...)` line. The exit code stays the verdict's.
+The same env gates `home-not-step item <n> (<id>): ...`, one line per open decision or task (an arbiter ruling and a closed item never) whose `home` names no step of the
+folder: an empty or missing home, prose, a missing step, or a decision, debt or todo id; an item added before HOME_CUTOFF (hooks/question_form.py) is legacy and never flagged. A home names a step as `step <id>` (the keyword in any case) or a bare <id>, alone or as one
+part of a home split on `;` or `,` (home_names_step). The line says to file the step first. An item whose `repo` is not the repo of the checkout that holds the folder (its origin, question_form._page_repo) names a step of that repo's roadmap and is judged by neither the found-false nor the home-not-step line; a checkout with no origin judges every item. Unset, no home is flagged: a repo with no roadmap homes an item on a record.
 Session-start mode, run by hooks/session_start.sh in a repo whose extras name a waiting page:
 
     python3 ~/.claude/skills/waiting-page/stale_pages.py --session-line <repo toplevel> [--main-checkout <dir>]
@@ -120,18 +123,31 @@ The mode reads no clock and has no time bound: what it lists depends on the save
 own optional field in meta/page. The incident: an answer that sat unread 10.5 h (owner's report).
 A listed answer on an item with a non-empty `lane` ends its parentheses with `, lane <slug>`, so the wake can message that lane.
 An answer already routed is not listed: its item has a non-empty `lane` and a `lastAnswer.at` equal to the answer's `at` (the busy-lane path), and a receipt with a `read` at or after the answer's `at` exists (the routing session writes it at routing time). A routed answer with no such receipt is listed as usual.
-Two more lines, after the answer lines and before any unknown line:
+Two more lines, after the answer lines and before the delivery lines:
 `answer-needs-reply <id> (item <n>, owner <owner>, answered <at>)` for an item answer of `choice` `none` whose `note` is not blank, when
 the item has no `reply` with text and a `replied` later than the answer's `at` (read or unread, whatever the wake). A `replied` that is
 not an ISO time, with a `reply` text, is unknown. On an item with `waits`, `replied` is not trusted, since a wait moves it too: the line clears once a receipt for the answer has a `read` at or after the answer's `at`.
 `lane-missing <id> (item <n>, owner <owner>)` for an open item with `holdsLane` true and no `lane` text, whatever its `waits` and with or without `holds` text.
 An item with `holds` alone (a merge or PR wait) never gets it, and neither does a closed item.
 Write `read` and `filed` as ISO UTC with a trailing Z: a time with no zone is read in the host's zone.
-Cost: one python process, reads 4 files, writes none, starts no git, no timer.
+Delivery by step, only with the env ROADMAP_STEPS_FOLDER naming the record's roadmap/data/steps folder (no CLI flag). The receiver of
+an answer is each step its item's `home` names (home_step_names), and the address is that step file's `lane`, never the item's `lane`.
+An item whose `repo` is not the repo of the checkout that holds the folder gets neither line, and so does a step with no file or no `lane`.
+`notify-step-lane <addr> (item <n>, <id>, step <step>)`: an item answer with no receipt `read` at or after its `at` and no recorded send
+to <addr>, whatever the wake.
+`answer-undelivered <id> (item <n>, step <step>, lane <addr>)`: a closed item whose `lastAnswer` (not a park) is after DELIVERY_CUTOFF,
+compared as instants (an unreadable `at` is judged), is not routed (routed_answer) and has no recorded send to <addr>.
+A recorded send is a receipt `delivered` entry {addr, msg, at} with that `addr` and an `at` at or after the answer's.
+Neither line prints answer text. Both come after the other lines and before any unknown line, and each makes the exit 1. A step file that
+cannot be read, or a folder that cannot be listed, prints an `unknown:` line and exits 2.
+With the folder unset, an answer either line would judge, whose home has a step form (`step <id>`, or a bare id), adds one last line
+`note: ROADMAP_STEPS_FOLDER is unset, so no step lane was checked`, once per run. It leaves the exit code as it is.
+Cost: one python process, reads 4 files, and with the folder set lists it once, reads the named step files and the checkout's git config;
+writes none, starts no git, no timer.
 
 Close-batch mode, run by the item's owner at step 1 and 2 of "Route and close" (SKILL.md):
 
-    python3 ~/.claude/skills/waiting-page/stale_pages.py --close-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--now <iso>] [--done] [--item-version <n>] [--answer-version <n>] [--receipt-version <n>]
+    python3 ~/.claude/skills/waiting-page/stale_pages.py --close-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--now <iso>] [--done] [--delivered-to <addr> --msg <id>] [--item-version <n>] [--answer-version <n>] [--receipt-version <n>]
 
 Each file is a doc `ArtifactData get` saved ({id, data, version}) or bare data. It prints one `ArtifactData batch` payload, {"writes": [...]}:
 a `set` of receipts/<id> with `read` and `filed` at --now (default: the clock, ISO UTC with a Z), an `update` of items/<id> that closes it
@@ -140,7 +156,10 @@ answers/<id>, with `"pinned"` true or false beside `writes`. A write carries `if
 the fetched wrapper's `version`, else none (--receipt names the receipt already stored). With the item or answer (or a named receipt) unpinned, the first line
 on stderr is `unpinned: <docs>` and `pinned` is false; the payload still prints. Exit 0.
 Exit 2 with one `unknown:` line and no payload when the item is open and routed, awaiting a done report, and --done is not passed (`item waits for a done report`): it has `waits`, or a non-empty `lane` and a `lastAnswer.at` equal to the answer's `at`. An open item with `lane` and a plain pick (no matching `lastAnswer`) closes without --done, and the helper then prints `notify-lane <slug>` on stderr and `"notify": "<slug>"` in the payload: the closer messages that lane. Also when a file cannot be read, the ids differ, the answer has no readable `at`, or the answer is a
-`none` that asks a question and --reply has no text. Cost: one python process, reads up to 3 files, writes none, starts no git, no timer.
+`none` that asks a question and --reply has no text.
+--delivered-to names the lane address a message went to, and --msg that message's id: the receipt gets a `delivered` entry
+{addr, msg, at: --now} after the entries of the --receipt file, which are always kept (the write is a set, so without --receipt they are lost).
+Exit 2 too when one of the two flags has no partner or no text, or the receipt's `delivered` is not a list. Cost: one python process, reads up to 3 files, writes none, starts no git, no timer.
 
 Awaiting mode, run by the writer at a comment wake (SKILL.md, "Read the answers"), after it saves its report.
 
@@ -206,7 +225,8 @@ DESIGN_BODY = re.compile(r'(<script type="application/json" id="designData">)(.*
 TEMPLATE_IN_GIT = "skills/waiting-page/page.html"
 GIT_TIMEOUT = 30
 WAIT_CAP = 50  # most gh calls one --items run makes
-FOUND_ENV = "ROADMAP_STEPS_FOLDER"  # the folder of step files the --items run reads for found-false items; unset, the check does nothing
+FOUND_ENV = "ROADMAP_STEPS_FOLDER"  # the folder of step files: --items reads it for found-false and home-not-step, --unread for notify-step-lane and answer-undelivered; unset, none of these runs
+DELIVERY_CUTOFF = "2026-12-07T09:43:00Z"  # 03:43 CST Dec 7: an answer given at or before it had no way to record a send, so it never reads answer-undelivered
 FOUND_BULLET = "- An item found false"  # the start of the SKILL.md bullet that holds the found-false rule; the printed cite names the section holding it
 FOUND_DONE = ("done", "dropped", "done-obsolete")  # the step statuses that make an item's premise moot; a folded step waits on purpose, so it is not one
 REPO_NAME = re.compile(r"[\w.-]+/[\w.-]+")
@@ -766,16 +786,88 @@ def found_false_cite():
     return "SKILL.md"
 
 
-def found_false_lines(items, steps):
-    """One line per open item, in `n` order, whose `home` names a step that is done, dropped or done-obsolete: its premise is moot, so the
+def home_names_step(home, step_ids):
+    """True when `home` names a step in `step_ids`. A home is one or more parts split on `;` or `,`; a part names a step as `step <id>` (the keyword in any
+    case) or as a bare <id>, and the whole id must match (`step live` names no step `live-step`). One part that names a step is enough, so a mixed home
+    (`decision X; step Y`) passes. The one reader of a home's step form: hooks/question_form.py rule item-home-step calls it too."""
+    return any(name in step_ids for name in home_step_names(home))
+
+
+def home_step_names(home):
+    """The name each part of `home` gives, in order: the text after `step`, else the whole part. A home that is no string gives none."""
+    names = []
+    for part in re.split(r"[;,]", home) if isinstance(home, str) else []:
+        part = part.strip()
+        keyword = re.match(r"step\s+(\S.*)$", part, re.IGNORECASE)
+        names.append(keyword.group(1).strip() if keyword else part)
+    return names
+
+
+def home_lanes(home, folder, files, unknown):
+    """[(step id, lane address)] for each step of `home` whose file in `folder` has a `lane`. `files` is the folder's listing, so a name
+    with no step file there is silent and a home's text is never joined to a path unchecked. A step file that cannot be read adds one
+    `unknown:` line to `unknown`: its lane is not known to be absent."""
+    found = []
+    for step in dict.fromkeys(home_step_names(home)):
+        if step + ".json" not in files:
+            continue
+        try:
+            with open(os.path.join(folder, step + ".json"), encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                raise ValueError("not a JSON object")
+        except (OSError, ValueError) as err:
+            line = "unknown: the step file of %s cannot be read (%s)" % (step, err)
+            if line not in unknown:
+                unknown.append(line)
+            continue
+        if has_text(data.get("lane")):
+            found.append((step, data["lane"].strip()))
+    return found
+
+
+def delivered_to(receipts, lane, answered):
+    """True when a `delivered` entry of `receipts` records a send to `lane` at or after the answer (`answered`, epoch seconds). A receipt
+    keeps its earlier entries, so an older send to the same lane is no send of a newer answer. With `answered` None (unreadable), any
+    send to the lane counts."""
+    for receipt in receipts:
+        sends = receipt.get("delivered")
+        for send in sends if isinstance(sends, list) else []:
+            if isinstance(send, dict) and send.get("addr") == lane:
+                sent = parse_utc(send.get("at"))
+                if answered is None or (sent is not None and sent >= answered):
+                    return True
+    return False
+
+
+def home_not_step_line(item, cite):
+    """The `home-not-step` line of one open decision or task whose home names no step."""
+    return ("home-not-step item %s (%s): its home %r names no roadmap step; file the step first, then set home to `step <id>` and the item stays open "
+            "(%s)" % (item.get("n", item.get("id", "?")), item.get("id", "?"), item.get("home") if isinstance(item.get("home"), str) else "", cite))
+
+
+def found_false_lines(items, steps, page_repo=None):
+    """The lines the --items run prints for the roadmap step folder, one per open item, in `n` order. `steps` is {step id: status} from read_steps.
+    `found-false:` for an item whose `home` names a step that is done, dropped or done-obsolete: its premise is moot, so the
     writer closes it the same turn (SKILL.md, "Chat first", an item found false). `home` reads as `step <id>` (the keyword in any case) or as a bare <id>, the form
     SKILL.md "The database" tells writers to use. A bare id may also be a decision or debt id, so its line says to leave the item open then. Any other home (a record path,
-    a pointer to a live or folded step) is never flagged. `steps` is {step id: status} from read_steps."""
+    a pointer to a live or folded step) is never flagged as found false.
+    `home-not-step` for an open decision or task (a missing kind is a decision, an arbiter ruling is not judged) whose home names no step in `steps` (home_names_step):
+    an empty or missing home, prose, or a decision, debt or todo id. An item `added` before question_form.HOME_CUTOFF is legacy and not flagged; one with no readable `added` is
+    (question_form.home_judged). The caller runs this only with the step folder set, so a repo with no roadmap is never flagged.
+    An item whose `repo` is not `page_repo` (the origin of the checkout that holds the steps) names a step of that repo's roadmap, so neither line judges it;
+    with `page_repo` None (no origin) every item is judged."""
     lines = []
     cite = found_false_cite()
     # The folder lists docs by file name ("10" before "2"), so order by `n`, which is the order the page shows; an item with no whole `n` goes last.
     ordered = sorted((i for i in items if isinstance(i, dict)), key=lambda i: (not isinstance(i.get("n"), int), i.get("n") if isinstance(i.get("n"), int) else 0))
+    from question_form import home_judged, off_page_repo  # the one home of the cutoff test and of the repo compare; hooks/ is on sys.path above
     for item in ordered:
+        if off_page_repo(item.get("repo"), page_repo):
+            continue
+        if item.get("status") != "closed" and item.get("arbiter") is not True and item.get("kind", "decision") in ("decision", "task") \
+                and home_judged(item.get("added")) and not home_names_step(item.get("home"), steps):
+            lines.append(home_not_step_line(item, cite))
         if item.get("status") == "closed" or not isinstance(item.get("home"), str):
             continue
         home = item["home"].strip()
@@ -796,7 +888,7 @@ def single_page(argv):
     With --items, prints after the verdict line one wait line per open item with a `waits` field, and one lane line per open
     item with a `lane` and a `lastAnswer` and no `waits`. With --answers too, one kept-answer line per closed item whose answer is kept, and per open item whose answer is older than its `added`.
     With --items and the env ROADMAP_STEPS_FOLDER (the record's roadmap/data/steps), one found-false line per open item whose home (`step <id>` or a bare id) is done, dropped
-    or done-obsolete; unset, none.
+    or done-obsolete, and one home-not-step line per open decision or task whose home names no step of that folder; unset, none of either.
     The exit code stays the verdict's."""
     ap = argparse.ArgumentParser(prog="stale_pages.py", allow_abbrev=False)
     ap.add_argument("--page", required=True)
@@ -823,7 +915,8 @@ def single_page(argv):
                 lines.append("kept-answer: unknown (%s)" % err)
         if os.environ.get(FOUND_ENV):
             try:
-                lines += found_false_lines(named, read_steps(os.environ[FOUND_ENV]))
+                from question_form import _page_repo  # the one reader of a checkout's origin: the page's repo is the checkout that holds the steps
+                lines += found_false_lines(named, read_steps(os.environ[FOUND_ENV]), _page_repo(os.environ[FOUND_ENV]))
             except ValueError as err:
                 lines.append("found-false: unknown (%s)" % err)
         for line in lines:
@@ -953,7 +1046,8 @@ def parked_mode(argv):
 
 
 def unread_mode(argv):
-    """`--unread <dir>`: name each item answer the writer has not read back, from four saved files and no clock."""
+    """`--unread <dir>`: name each item answer the writer has not read back, and with the step folder set, each lane to tell of an answer
+    and each answered item whose step's lane has no recorded send. Four saved files, the step files and no clock."""
     ap = argparse.ArgumentParser(prog="stale_pages.py", allow_abbrev=False)
     ap.add_argument("--unread", required=True)
     args = ap.parse_args(argv)
@@ -981,10 +1075,33 @@ def unread_mode(argv):
     item_data = {}
     for r in entries(items):
         item_data.setdefault(r.get("id"), data(r))
-    reads = {}
+    reads, receipt_docs = {}, {}
     for r in entries(receipts):
         reads.setdefault(r.get("id"), []).append(data(r).get("read"))
-    lines, unknown = [], []
+        receipt_docs.setdefault(r.get("id"), []).append(data(r))
+    lines, notify, undelivered, unknown = [], [], [], []
+    folder, files, page_repo = os.environ.get(FOUND_ENV), set(), None
+    if folder:
+        from question_form import _page_repo, off_page_repo  # the one reader of a checkout's origin and the one repo compare, as --items uses them
+        try:
+            files = set(os.listdir(folder))
+        except OSError as err:
+            unknown.append("unknown: %s cannot be read (%s)" % (FOUND_ENV, err.strerror or err))
+        page_repo = _page_repo(folder)
+
+    unchecked = []  # the homes a run with no step folder could not check, so its silence is not read as delivered
+
+    def lanes_of(item):
+        """The (step, lane) pairs of the item's home. None with the folder unset, or for another repo's item, whose step is on that roadmap."""
+        if not folder:
+            # With no folder a step cannot be looked up, so any one-word name counts as one; `decision <slug>` and prose do not.
+            if any(name and not any(c.isspace() for c in name) for name in home_step_names(item.get("home"))):
+                unchecked.append(item.get("home"))
+            return []
+        if off_page_repo(item.get("repo"), page_repo):
+            return []
+        return home_lanes(item.get("home"), folder, files, unknown)
+
     for r in entries(answers):
         key = r.get("id")
         # A park answer is read by the --parked mode, never here: keyed park.<id>, parked: true, or act park.
@@ -997,7 +1114,12 @@ def unread_mode(argv):
             unknown.append("unknown: the answer %s has no readable at" % key)
             continue
         item = item_data[key]
-        if routed_answer(item, at) and any(t is not None and t >= at for t in map(parse_utc, reads.get(key, []))):
+        read_back = any(t is not None and t >= at for t in map(parse_utc, reads.get(key, [])))
+        # Whatever the wake: the answer that caused this wake is newer than `woke`, and its lane is told now.
+        if not read_back:
+            notify += ["notify-step-lane %s (item %s, %s, step %s)" % (lane, item.get("n", "?"), key, step)
+                       for step, lane in lanes_of(item) if not delivered_to(receipt_docs.get(key, []), lane, at)]
+        if routed_answer(item, at) and read_back:
             pass  # sent to the lane already, and the routing receipt says so: listing it again would re-message the lane
         elif woke is None or at < woke:
             times = [parse_utc(read) for read in reads.get(key, []) if read is not None]
@@ -1026,8 +1148,23 @@ def unread_mode(argv):
         item = data(r)
         if item.get("status") != "closed" and item.get("holdsLane") is True and not has_text(item.get("lane")):
             lines.append("lane-missing %s (item %s, owner %s)" % (r.get("id"), item.get("n", "?"), item.get("owner", "?")))
+    # A closed item's answer has left answers/, so it is read from `lastAnswer`. An unreadable `at` is judged as new, as home_judged does.
+    cutoff = parse_utc(DELIVERY_CUTOFF)
+    for r in entries(items):
+        item = data(r)
+        last = item.get("lastAnswer")
+        if item.get("status") != "closed" or not isinstance(last, dict) or last.get("act") == "park":
+            continue
+        at = parse_utc(last.get("at"))
+        if (at is not None and at <= cutoff) or routed_answer(item, at):
+            continue
+        undelivered += ["answer-undelivered %s (item %s, step %s, lane %s)" % (r.get("id"), item.get("n", "?"), step, lane)
+                        for step, lane in lanes_of(item) if not delivered_to(receipt_docs.get(r.get("id"), []), lane, at)]
+    lines += notify + undelivered
     out = lines + unknown
     print("\n".join(out) if out else "unread: clean")
+    if unchecked:
+        print("note: %s is unset, so no step lane was checked" % FOUND_ENV)
     return 2 if unknown else 1 if lines else 0
 
 
@@ -1090,8 +1227,8 @@ def read_doc(path):
 
 
 def close_batch_mode(argv):
-    """`--close-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--now <iso>] [--done] [--item-version <n>]
-    [--answer-version <n>] [--receipt-version <n>]`: print the one ArtifactData batch payload, {"writes": [...], "pinned": bool}, that closes the item: the receipt set (read and filed), the item update (closed, lastAnswer, and reply with
+    """`--close-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--now <iso>] [--done] [--delivered-to <addr> --msg <id>]
+    [--item-version <n>] [--answer-version <n>] [--receipt-version <n>]`: print the one ArtifactData batch payload, {"writes": [...], "pinned": bool}, that closes the item: the receipt set (read and filed), the item update (closed, lastAnswer, and reply with
     replied) and the answer delete. A version flag, else the fetched wrapper's version, pins its write. With a doc unpinned, stderr
     starts with `unpinned: <docs>` and `pinned` is false. An open item with `waits`, or with `lane` and a `lastAnswer.at` equal to the answer's `at`, is refused unless --done."""
     ap = argparse.ArgumentParser(prog="stale_pages.py", allow_abbrev=False)
@@ -1102,6 +1239,8 @@ def close_batch_mode(argv):
     ap.add_argument("--reply")
     ap.add_argument("--now")
     ap.add_argument("--done", action="store_true")
+    ap.add_argument("--delivered-to")
+    ap.add_argument("--msg")
     for name in ("item", "answer", "receipt"):
         ap.add_argument("--%s-version" % name, type=int)
     args = ap.parse_args(argv)
@@ -1151,11 +1290,23 @@ def close_batch_mode(argv):
     if asks_question(answer) and not has_text(reply):
         print("unknown: the answer of %s is a none that asks a question: it needs a written reply (--reply <text>)" % doc_id)
         return 2
+    sending = args.delivered_to is not None or args.msg is not None
+    if sending and not (has_text(args.delivered_to) and has_text(args.msg)):
+        print("unknown: close of %s refused: --delivered-to and --msg go together, each with text" % doc_id)
+        return 2
+    sends = docs["receipt"][0].get("delivered", []) if "receipt" in docs else []
+    if not isinstance(sends, list):  # the receipt write is a set, so a record it cannot carry would be lost
+        print("unknown: close of %s refused: the receipt's delivered is not a list" % doc_id)
+        return 2
+    if sending:
+        sends = sends + [{"addr": args.delivered_to.strip(), "msg": args.msg.strip(), "at": now}]
     last = {k: answer[k] for k in ("choice", "done", "note", "at") if k in answer}
     closed = {"status": "closed", "closed": now, "lastAnswer": last}
     if has_text(reply):
         closed.update(reply=reply, replied=now)
     receipt = {"op": "set", "collection": "receipts", "doc_id": doc_id, "data": {"read": now, "filed": now}}
+    if sends:
+        receipt["data"]["delivered"] = sends
     update = {"op": "update", "collection": "items", "doc_id": doc_id, "data": closed}
     delete = {"op": "delete", "collection": "answers", "doc_id": doc_id}
     unpinned = [name for name in ("item", "answer", "receipt") if versions[name] is None and (name != "receipt" or "receipt" in docs)]
@@ -1322,7 +1473,7 @@ def main(argv):
                  "       stale_pages.py --parked <dir> [--now <iso>]\n"
                  "       stale_pages.py --unread <dir>\n"
                  "       stale_pages.py --close-batch --item <file> --answer <file> [--receipt <file>] [--reply <text>] [--now <iso>] [--done]\n"
-                 "                      [--item-version <n>] [--answer-version <n>] [--receipt-version <n>]\n"
+                 "                      [--delivered-to <addr> --msg <id>] [--item-version <n>] [--answer-version <n>] [--receipt-version <n>]\n"
                  "       stale_pages.py --awaiting <dir>")
     import layout  # batch mode only
     fetched, roots = argv[0], argv[1:] or default_roots()

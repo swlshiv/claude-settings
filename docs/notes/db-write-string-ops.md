@@ -1,0 +1,1 @@
+- db-write-string-ops: a db_write whose ops is a string and not a list reads as no writes (lint/_transcript.py as_artifact_data), so the db_write checks skip it. Seen: 2026-12-07 x1

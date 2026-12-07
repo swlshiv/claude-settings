@@ -2680,6 +2680,15 @@ def layout_module():
     return layout
 
 
+def transcript_module():
+    """lint/_transcript.py, imported from lint_dir(). The one home of the import."""
+    lint = lint_dir()
+    if lint not in sys.path:
+        sys.path.append(lint)
+    import _transcript
+    return _transcript
+
+
 # A directory change that is the WHOLE call, as a recovery step: an agent whose shell cwd has left
 # its home must still be able to `cd` back, or it is stuck (the PowerShell tool keeps its cwd
 # between calls). Rule verification-recovery-independent-of-state. Any other word, any chained
