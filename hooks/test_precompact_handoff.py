@@ -1476,48 +1476,66 @@ def is_old_plus_line(copy, old_bytes, old_id, new_id):
             and ("Session %s owns" % new_id).encode("utf-8") in line)
 
 
-def case_clear_reorient_copies_the_pointed_handoff():
-    """/clear: the SessionEnd pointer names the old session; the reorient copies that handoff to
-    this session's own path, bytes whole, then one Inherited line."""
-    c = Case("clearcopy", extra_env={"LOCAL_TIME_NOW": INHERIT_NOW})
-    try:
-        old_id = "sess-clear-old"
-        put_bytes(handoff_file(c, old_id), OLD_BYTES)
-        put(os.path.join(c.cfg, "state", "handoff", "pointers", old_id + ".json"),
-            json.dumps({"session_id": old_id, "cwd": c.repo}))
-        proc = c.run(["--reorient"], {"session_id": c.session_id, "source": "clear",
-                                      "hook_event_name": "SessionStart", "cwd": c.repo})
-        why = "rc=%r stdout=%r stderr=%r" % (proc.returncode, (proc.stdout or "")[-200:],
-                                             (proc.stderr or "")[-200:])
-        check("clear: the reorient exits 0", proc.returncode == 0, why)
-        check("clear: the session's own handoff is a copy of the pointed one, bytes whole, then "
-              "one Inherited line naming both ids",
-              is_old_plus_line(read_bytes(handoff_file(c, c.session_id)), OLD_BYTES, old_id,
-                               c.session_id), why)
-    finally:
-        c.cleanup()
+def case_reorient_copies_the_named_handoff():
+    """After /clear or a fork the reorient copies the named handoff to this session's own path, bytes
+    whole, then one Inherited line. clear: the SessionEnd pointer names the old session. fork: no
+    pointer; the newest handoff for the dir (the parent's, from its .dir record) is named. The fork
+    row is a pin: its red is a mutant of the named-handoff lookup (review F5, a fork copy is made)."""
+    for mode in ("clear", "fork"):
+        c = Case("copy" + mode, extra_env={"LOCAL_TIME_NOW": INHERIT_NOW})
+        try:
+            old_id = "sess-%s-old" % mode
+            put_bytes(handoff_file(c, old_id), OLD_BYTES)
+            if mode == "clear":
+                put(os.path.join(c.cfg, "state", "handoff", "pointers", old_id + ".json"),
+                    json.dumps({"session_id": old_id, "cwd": c.repo}))
+            else:
+                put(os.path.join(c.cfg, "state", "handoff", old_id + ".dir"), c.repo)
+            proc = c.run(["--reorient"], {"session_id": c.session_id, "source": mode,
+                                          "hook_event_name": "SessionStart", "cwd": c.repo})
+            why = "rc=%r stdout=%r stderr=%r" % (proc.returncode, (proc.stdout or "")[-200:],
+                                                 (proc.stderr or "")[-200:])
+            check("%s: the reorient exits 0" % mode, proc.returncode == 0, why)
+            check("%s: the session's own handoff is a copy of the named one, bytes whole, then one "
+                  "Inherited line naming both ids" % mode,
+                  is_old_plus_line(read_bytes(handoff_file(c, c.session_id)), OLD_BYTES, old_id,
+                                   c.session_id), why)
+        finally:
+            c.cleanup()
 
 
-def case_reorient_without_session_id_prints_the_copy_command():
-    """With no session id the reorient cannot copy: it prints the command that does, naming the
-    old id, and writes nothing at the empty id's path."""
-    c = Case("noidcmd")
-    try:
-        old_id = "sess-noid-old"
-        put_bytes(handoff_file(c, old_id), OLD_BYTES)
-        put(os.path.join(c.cfg, "state", "handoff", old_id + ".dir"), c.repo)
-        proc = c.run(["--reorient"], {"session_id": "", "source": "fork",
-                                      "hook_event_name": "SessionStart", "cwd": c.repo})
-        out = proc.stdout or ""
-        why = "rc=%r stdout=%r stderr=%r" % (proc.returncode, out[-200:], (proc.stderr or "")[-200:])
-        command = "%s %s" % (os.path.join(c.cfg, "bin", "handoff-inherit"), old_id)
-        check("no session id: the reorient exits 0", proc.returncode == 0, why)
-        check("no session id: the reorient prints the copy command for the old id",
-              command in out, why)
-        check("no session id: no handoff is written at the empty id's path",
-              not os.path.lexists(handoff_file(c, "")), why)
-    finally:
-        c.cleanup()
+def case_reorient_prints_the_copy_command_when_it_cannot_copy():
+    """When the reorient cannot copy the named handoff it still exits 0, and prints the command that
+    copies it by hand, naming the old id (review F5). Two rows: with no session id, the command reads
+    the id from the env, and writes nothing at the empty id's path; with this session's own handoff
+    already at its path, the copy is refused and that file keeps its bytes."""
+    for label, session_id, own in (("no session id", "", None),
+                                   ("own handoff already exists", None, b"the session's own handoff\n")):
+        c = Case("cannot" + ("noid" if session_id == "" else "own"))
+        try:
+            sid = c.session_id if session_id is None else session_id
+            old_id = "sess-cannot-old"
+            put_bytes(handoff_file(c, old_id), OLD_BYTES)
+            put(os.path.join(c.cfg, "state", "handoff", old_id + ".dir"), c.repo)
+            if own is not None:
+                put_bytes(handoff_file(c, sid), own)
+            proc = c.run(["--reorient"], {"session_id": sid, "source": "fork",
+                                          "hook_event_name": "SessionStart", "cwd": c.repo})
+            out = proc.stdout or ""
+            why = "rc=%r stdout=%r stderr=%r" % (proc.returncode, out[-200:],
+                                                 (proc.stderr or "")[-200:])
+            command = "%s %s" % (os.path.join(c.cfg, "bin", "handoff-inherit"), old_id)
+            check("%s: the reorient exits 0" % label, proc.returncode == 0, why)
+            check("%s: the reorient prints the copy command for the old id" % label,
+                  command in out, why)
+            if own is None:
+                check("%s: no handoff is written at the empty id's path" % label,
+                      not os.path.lexists(handoff_file(c, "")), why)
+            else:
+                check("%s: the own handoff keeps its bytes" % label,
+                      read_bytes(handoff_file(c, sid)) == own, why)
+        finally:
+            c.cleanup()
 
 
 def case_handoff_inherit_copies_bytes_and_adds_the_line():
@@ -4169,8 +4187,8 @@ def main() -> int:
     case_reorient_premise_lines_survive_odd_text()
     case_reorient_flags_missing_premises()
     case_reorient_survives_undecodable_handoff()
-    case_clear_reorient_copies_the_pointed_handoff()
-    case_reorient_without_session_id_prints_the_copy_command()
+    case_reorient_copies_the_named_handoff()
+    case_reorient_prints_the_copy_command_when_it_cannot_copy()
     case_handoff_inherit_copies_bytes_and_adds_the_line()
     case_handoff_inherit_refuses_an_existing_file()
     case_handoff_inherit_refuses_a_dangling_link()
