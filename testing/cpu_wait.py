@@ -49,11 +49,28 @@ def patched(recorder):
         yield recorder
 
 
+QUIET_LOAD_PER_CPU = "0.5"  # well under the darwin row's 4.0, so a stood-in wait returns at once
+
+
+def _restore_env(name, previous):
+    if previous is None:
+        os.environ.pop(name, None)
+    else:
+        os.environ[name] = previous
+
+
 def start_quiet():
-    """For a module's setUpModule: the wait is a quiet Recorder until the module's cleanup. -> that Recorder."""
+    """For a module's setUpModule: the wait is a quiet Recorder until the module's cleanup, and the brake's env stand-in for the
+    wait's reading (hooks/guard_load_brake.py CPU_WAIT_STAND_IN) is QUIET_LOAD_PER_CPU, so a subprocess a case starts inherits it.
+    Both are undone at the module's cleanup. -> the Recorder."""
+    import guard_load_brake
     recorder = Recorder()
     for home in _homes():
         patch = unittest.mock.patch.object(home, WAIT_NAME, recorder, create=True)
         patch.start()
         unittest.addModuleCleanup(patch.stop)
+    name = guard_load_brake.CPU_WAIT_STAND_IN
+    previous = os.environ.get(name)
+    os.environ[name] = QUIET_LOAD_PER_CPU
+    unittest.addModuleCleanup(_restore_env, name, previous)
     return recorder
