@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T11:13:51-06:00",
+  "id": "review-round-model",
+  "title": "A reviewer spawned for round 2 or 3 must run Sonnet; a spawn with no model field ran Haiku",
+  "why": "A later review round ran on a weaker model than the rule asks, and nothing refused it.",
+  "source": "Coordinator message, 11:05 CST Dec 7, relaying lane lint-load (not read by triage)",
+  "note": "Not started; no builder. Lane lint-load spawned its round 2 and round 3 reviewers with no model field, so they ran Haiku, although rule roles-third-round-steps-up says reviewers run Sonnet from round 2; nothing refused the spawn. Unverified by triage. Guard to build: a reviewer spawn whose brief names round 2 or 3 must run Sonnet. Harm: a weaker review than the record says was done. Near: step:spawn-no-model-runs-haiku (same likely cause: an unnamed model takes a Haiku default)."
+}
