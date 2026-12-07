@@ -5179,6 +5179,30 @@ def case_plan_removed_after_the_compaction_clears_the_debt():
         c.cleanup()
 
 
+def case_plan_read_before_a_compaction_does_not_count_after_it():
+    """A plan read after one compaction is cleared by the next PreCompact, so after the second compaction the spawn that
+    names the plan is refused again, though the plan's text has not changed. A GREEN control: before the second compaction
+    the same spawn is allowed."""
+    c = Case("plan-read-before")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "first compaction"):
+            return
+        check_out_plan(c.proj)
+        rp = c.read(SID, plan_path(c))
+        if not step("the Read of the plan after the first compaction exits 0 and denies nothing",
+                    "" if read_allowed(rp) else "rc=%r out=%r" % (rp.returncode, tail(rp.stdout))):
+            return
+        step("before the second compaction, the spawn that names the plan is allowed",
+             allowed_why(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+        if not start_plan_case(c, "second compaction", precompact=True):
+            return
+        step("after the second compaction, the spawn that names the plan is refused again",
+             plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+    finally:
+        c.cleanup()
+
+
 def case_plan_reorient_print_is_not_a_read():
     """The reorient print shows the plan's description and title only, so it is not a read: after the print the spawn that
     names the plan is still refused. A real read, the bare git show of the plan, clears it."""
@@ -5546,6 +5570,7 @@ def main() -> int:
     run_case(case_plan_changed_after_its_read_is_refused_again)
     run_case(case_plan_spawn_from_an_agent_passes_and_clears_nothing)
     run_case(case_plan_removed_after_the_compaction_clears_the_debt)
+    run_case(case_plan_read_before_a_compaction_does_not_count_after_it)
     run_case(case_plan_reorient_print_is_not_a_read)
     run_case(case_plan_bare_git_show_stamps_the_plan_as_read)
     run_case(case_plan_git_dash_c_show_counts_as_a_read)
