@@ -1790,6 +1790,8 @@ def blind_template_brief():
 
 add("prior-work: a designer spawn whose brief follows the blind-brief template is allowed with no Prior work line", "allow",
     config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("designer", "opus", blind_template_brief()))
+add("prior-work: a builder spawn whose first line is a Blind tag is allowed with no Prior work line", "allow",
+    config=ROLE_REAL_CFG, tool="Agent", raw=pw_raw_spawn("builder", "sonnet", "Blind: owner asked a blind build\n" + PW_BUILD))
 # A Workflow agent() call that builds is judged as an Agent spawn is. The prompt's Prior work line sits on its own line inside a
 # template literal, so the line is read at a line start. A reviewer call is a reader's and passes with no line.
 PW_WF_BUILDER = 'await agent({agentType: "builder", model: "sonnet", prompt: "Build the widget."})'
