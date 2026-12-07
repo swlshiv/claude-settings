@@ -26,6 +26,7 @@ search, which reads each file of the stores once (see decision search-claim-matc
 import fnmatch
 import json
 import os
+import posixpath
 import re
 import sys
 from collections import namedtuple
@@ -42,8 +43,10 @@ from _transcript import result_text, tool_results, tool_uses
 # with `zero` backs a none. `branch` says the search reads branches or main (git log -S/-G/--grep, git grep, a branch
 # listing, a grep of a git show): for a listing of every branch, `words` is None and it holds every word. `pr_state` is
 # "open" or "closed" for a pull-request listing of that one state; an open one and a closed one together list every state.
-Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores branch pr_state",
-                    defaults=(None, False, None, False, None))
+# `hits` is the tuple of paths of the hit lines an item-search printed. `capped` says it printed `(N more hits not shown)`:
+# the tool shows at most SHOWN_MAX lines across all its stores in order, so `hits` may leave out a store's hits.
+Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores branch pr_state hits capped",
+                    defaults=(None, False, None, False, None, (), False))
 # A claim: the line, each term as a set of word stems, and whether the line's result says none.
 Claim = namedtuple("Claim", "line terms none")
 
@@ -467,6 +470,8 @@ IN_FLAG = "--in"  # item-search --in <path> <words>: search that file or folder 
 # The last line item-search prints, always: `N hits in <stores> for <words>`. Read from a line start, so a hit line
 # (`path:line: text`) never reads as one.
 ITEM_LAST_RE = re.compile(r"^(?P<count>\d+) hits? in (?P<stores>.+?) for (?P<words>.+)$", re.M)
+MORE_HITS_RE = re.compile(r"^\(\d+ more hits not shown\)$", re.M)
+HIT_LINE_RE = re.compile(r"^(?P<path>.+?):\d+: ", re.M)  # `path:line: text`; the path may hold a drive colon (`C:/x.py:3: t`)
 PYTHON_NAME_RE = re.compile(r"(?:python[\d.]*|py)(?:\.exe)?$")
 PATH_SPLIT_RE = re.compile(r"[\\/]")
 # A redirect token: `2>&1`, `>f`, `2>>f`, `>&2`. With no target glued on (`>`, `2>`), the next token is the target.
@@ -535,16 +540,20 @@ def _item_searches(command, text):
         words = _item_words(_tokens(segment.replace("\\", "/"), guard_core))
         if words is not None:
             calls.append(words if _keeps_last_line(segments, ends, index) else None)
-    printed = ITEM_LAST_RE.findall(text)
+    printed, start = [], 0
+    for last in ITEM_LAST_RE.finditer(text):  # the hit lines of a call sit between the last line before it and its own
+        hits = tuple(m.group("path").replace("\\", "/") for m in HIT_LINE_RE.finditer(text[start:last.start()]))
+        printed.append((last.group("count"), last.group("stores"), hits, bool(MORE_HITS_RE.search(text[start:last.start()]))))
+        start = last.end()
     if not calls or len(calls) != len(printed):
         return []
     found = []
-    for words, (count, stores, _) in zip(calls, printed):
+    for words, (count, stores, hits, capped) in zip(calls, printed):
         if not words:
             continue
         labels = tuple(w.strip() for w in stores.split(", "))
         found.append(Search(words_of(" ".join(words)), _names_sheet(labels), False, False,
-                            roots_of(words_of(" ".join(words), True)), int(count) == 0, labels))
+                            roots_of(words_of(" ".join(words), True)), int(count) == 0, labels, hits=hits, capped=capped))
     return found
 
 
@@ -618,16 +627,44 @@ def covers_sentence(claim, sentence):
     return claim.none and any(roots_of(term) <= have for term in claim.terms)
 
 
-def covers_store(found, wanted, text=""):
+def _holds_path(label, path):
+    """True when the hit `path` (as a hit line prints it, repo-relative) lies in the store `label`: the label is `.`, or
+    names the path or a folder above it."""
+    folder = posixpath.normpath(label)
+    return folder == "." or path == folder or path.startswith(folder.rstrip("/") + "/")
+
+
+def _tree_holds(folder, wanted, root):
+    """True when a file under `folder` (read against `root`, PRUNED_DIRS not entered) has a repo-relative path `wanted` accepts."""
+    top = os.path.join(root, folder)
+    for here, dirs, names in os.walk(top):
+        dirs[:] = [d for d in dirs if d not in PRUNED_DIRS]
+        for name in names:
+            if wanted(os.path.relpath(os.path.join(here, name), root).replace("\\", "/")):
+                return True
+    return False
+
+
+def covers_store(found, wanted, text="", by_hits=False, root=None):
     """True when a Search in `found` is an item-search whose printed stores line holds a store label that `wanted(label)`
     accepts and, when `text` is given, whose words share a root with it (a Check mark is left out of the text). A grep or a Read
-    is no item-search and covers nothing here: the check wants the tool's search."""
+    is no item-search and covers nothing here: the check wants the tool's search. With `by_hits`, a label also counts when
+    `wanted` accepts the path of a hit line printed from inside it: a folder such as `lint` or `.` that holds tests among
+    other files is a test folder when the search's own hits name a test file. A search that printed `(N more hits not shown)`
+    may have left such a hit out, so with a `root` (the repo folder) its label is read from the tree instead: a folder that
+    holds a file `wanted` accepts."""
     have = roots_of(words_of(CHECK_MARK_RE.sub(" ", text), True))
     for search in found:
         if text and not (search.roots and search.roots & have):
             continue
-        if any(wanted(label.replace("\\", "/")) for label in search.stores or ()):
-            return True
+        for label in search.stores or ():
+            label = label.replace("\\", "/")
+            if wanted(label):
+                return True
+            if by_hits and any(_holds_path(label, path) and wanted(path) for path in search.hits):
+                return True
+            if by_hits and search.capped and root and not search.zero and _tree_holds(label, wanted, root):
+                return True
     return False
 
 

@@ -269,7 +269,8 @@ def case_new_hit(call):
         return
     import guard_paths  # a later family, read at call time: the one home of what a test path is
     search_claims = _search_claims()
-    searched = _searched(call, lambda found: all(search_claims.covers_store(found, guard_paths.is_test_rel, b)
+    root = search_claims._repo_of(call.cwd) if call.cwd and os.path.isabs(call.cwd) else None
+    searched = _searched(call, lambda found: all(search_claims.covers_store(found, guard_paths.is_test_rel, b, True, root)
                                                  for b in behaviours), "case-new-searched")
     if searched is False:
         refuse(call.tool, "deny", "case-new-searched", CASE_REASON + "".join("\n- " + b for b in behaviours[:LISTED_MAX])
