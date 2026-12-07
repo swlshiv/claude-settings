@@ -61,6 +61,7 @@ REAL_SWEEP_REPO = sweep.sweep_repo  # read before any case patches it: the real-
 import guard  # noqa: E402  the full-disk floor's constants: hooks/guard_load_brake.py LOAD_FULL_DISK_SHARE and LOAD_FULL_DISK_GB, re-exported by guard
 import guard_load_brake  # noqa: E402  the load brake's memory reader: hooks/guard_load_brake.py _read_memory
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
+import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wait.py)
 from pin_note import MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's marker (hooks/pin_note.py)
 import _nowindow  # noqa: E402  the one home of the hang stop's default (HANG_SECONDS_DEFAULT, hooks/_nowindow.py)
 from workflow_steps import CHECKS_SUITE_JOBS, job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
@@ -73,6 +74,7 @@ atexit.register(shutil.rmtree, RUN_FOLDER, True)
 
 def setUpModule():
     tm.install_model_guard()  # the test base of test_merge: a join here runs the prose judge, and no case starts `claude -p`
+    cpu_wait.start_quiet()  # the lint's CPU wait returns at once here: a live wait reads this host's load and has no time cap
 
 PASSING = [("PASS", "record slugs"), ("PASS", "ste lint")]
 FAILING = [("PASS", "record slugs"), ("FAIL", "comment narration")]
@@ -857,6 +859,29 @@ class LaneLint(LaneFixture):
         self.assertFalse(getattr(self.host, "merged", False))
         self.assertEqual(self.host.readies, [])
         self.assertEqual(self.host.waits, [])
+
+    def test_the_lane_lint_waits_for_the_cpu_as_lint_after_the_disk_floor_and_before_its_tree(self):
+        """A lane lint waits while the CPU is over the brake's limit, as the caller `lint` (decision machine-load-brake). The wait
+        comes after the full-disk floor and before the lint tree is made, so a full disk refuses first and a waiting lint makes no tree."""
+        events = []
+        real_floor, real_tree = merge.refuse_full_disk, merge.add_lane_lint_worktree
+
+        def floor(root):
+            events.append("disk")
+            return real_floor(root)
+
+        def tree(*args, **kwargs):
+            events.append("tree")
+            return real_tree(*args, **kwargs)
+
+        self.use_ci_job(PASSING, 0)
+        with cpu_wait.patched(cpu_wait.Recorder(events)), \
+                unittest.mock.patch.object(merge, "refuse_full_disk", floor), \
+                unittest.mock.patch.object(merge, "add_lane_lint_worktree", tree):
+            rc, out = self.lint_run("--lane-lint", "7")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(events, ["disk", ("wait", "lint"), "tree"],
+                         "the lane lint did not wait as caller lint between the disk floor and its tree: %s" % (events,))
 
     def test_a_failed_step_refuses_names_each_failing_step_and_gives_the_remedy(self):
         self.use_ci_job(FAILING, 1)
