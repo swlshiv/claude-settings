@@ -24,9 +24,9 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 44585b7bd241d9ade818a6c2b08532ab305f7ea8
+Built from store commit 5ff6d5f6cb1598671dc9815abcfbc7392d8803a6
 
-Built from records commit 8d5b59c90887135aab3463c3dd1d3312a17a2413
+Built from records commit 1d478dd460274b8c6560c306963b55d50cbb9ec1
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -56,7 +56,7 @@ Built from records commit 8d5b59c90887135aab3463c3dd1d3312a17a2413
 - record, 2026-11-17: "Lane lint at the full point, cloud too." — machine-load-brake, no step
 - record, no date: "How it reads." — machine-load-brake, no step
 - record, no date: "An owner override lifts a refusal." — machine-load-brake, no step
-- record, 2026-11-26: Usage at 90% is cautious, 93% starts wind-down, 97% is a hard stop, ruling text: `Owner, 2026-11-26 13:57 CST, the newest words on the thresholds.` — usage-brake, no step
+- record, 2026-12-06: Usage brake: 88% no big work, 90% no new sessions, 92% wind-down, 95% hard stop, ruling text: `Owner, 2026-12-06 14:51 CST, typed in the usage-brake lane: "thresholds lik 85%, 88%, 90%, 92%, and 95%".` — usage-brake, no step
 - record, no date: "One lease family" — lease, no step
 - record, no date: "Triage is a lease" — lease, no step
 - record, no date: "The page writer holds the triage lease" — lease, no step
