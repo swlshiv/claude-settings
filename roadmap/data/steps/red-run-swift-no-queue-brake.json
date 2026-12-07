@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T22:07:08-06:00",
+  "id": "red-run-swift-no-queue-brake",
+  "title": "The red-run route for Swift tests has no compile queue, no load brake and no reused build output",
+  "why": "Degen's mutant runs took about 920 s cold each against about 105 s incremental, and two xcodebuilds ran at machine load about 75, so repeated red runs are slow and pile load on the machine.",
+  "source": "Degen Coordinator gripe via the Resource Manager (local_cfb9b242), 22:05 CST Dec 6, backed by an owner question at 22:03 CST (relay; the figures and the file reads are theirs, not read by triage)",
+  "note": "Not started; no builder. Evidence from Degen (relay, not read by triage): each mutant run of Degen PR 1141 filtered to one test class (ViewerPlayerWaitingTests/testScrub) took about 920 s cold, against 105 s for an incremental build in a worktree (PR 675 edited head, Dec 6). On Dec 6 Degen ran about 12 such copies (4 mutants on PR 1141, 3 or more on the delete sheet, 1 each on several lanes). Two xcodebuilds ran in red-run copies at 20:46 CST with machine load about 75. The Resource Manager read origin/main (nothing run): bin/red-run does not mention brake, lease, compile queue or DerivedData; decision red-run-copies-in-temp (owner, 2026-11-20 13:26 CST) chose temp-root copies to stop 69 old-commit copies filling the disk (8.6 GB) and does not weigh build speed or load; each copy gets its own fresh ios/DerivedData. Past ruling check: that decision is an argument about disk, not about speed (outcomes-decision-is-argument); a build keeps its disk limit. Prior work (triage grep of steps, 22:06 CST): no step covers this route. Near: step:cpu-queue-all-heavy-work (a queue for every heavy run), step:lane-lint-load-brake (lane lint waits under the load brake), step:cpu-load-brake-for-windows-and; the lint-load lane (local session 95f47a) was told at 19:07 CST that Swift runs were left out of the brake (relay, not read). Done looks like: a red run of a Swift test waits under the load brake, takes a compile-queue slot and reuses build output across copies of one repo, shown on the 12-copy day."
+}
