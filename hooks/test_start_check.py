@@ -45,6 +45,7 @@ import override  # noqa: E402  the one reader of a model name in an owner turn (
 
 START_TOOL = "mcp__ccd_session__start_session"  # the tool a caller starts a session with
 START_LANE_TOOL = "mcp__start-lane__start_lane"  # the tool the start-lane mod starts a session with (mods/start-lane)
+RESTART_LANE_TOOL = "mcp__x__restart_lane"  # a tool whose name only ends in start_lane: no start call
 CALLER = "start-check-caller"  # the session that called start_session to start SESSION
 FABLE = "claude-fable-5-1"
 HOOK_WAIT = 120  # a hang guard for the subprocess; no assert reads it
@@ -809,6 +810,19 @@ class StartedSessionFirstPrompt(unittest.TestCase):
         wrapped = prompt_run(case, transcript, HOST_WRAP % "Start the work.")
         assert_matched_quietly(self, case, wrapped, before,
                                "an Opus session, its first prompt wrapped by the host, whose start call named opus")
+
+    def test_a_restart_lane_call_is_no_start_call_while_the_two_start_tools_are(self):
+        # Both start tools are counted by exact name: a start call that names no model blocks the first prompt. A tool
+        # whose name only ends in start_lane is not counted, so the first prompt matches no start and fails open.
+        for tool in (START_TOOL, START_LANE_TOOL):
+            scope = judged_prompts(new_case(), OPUS, tool=tool)[0]
+            assert_blocked(self, scope, "scope: an Opus session whose start call on %s names no model" % tool)
+        case = new_case()
+        transcript = start_record(case, OPUS, [("start", "Start the work.", ABSENT, RESTART_LANE_TOOL)])
+        before = log_text(case)
+        subject = prompt_run(case, transcript)
+        assert_open_and_unknown_logged(self, case, subject, before,
+                                       "a restart_lane call that names no model was counted as a start call")
 
     def test_an_opus_model_the_owner_named_in_the_callers_turn_passes(self):
         turn = owner_transcript(new_case(), "Start it on opus.")

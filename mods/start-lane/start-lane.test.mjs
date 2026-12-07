@@ -47,6 +47,9 @@ async function resultOf(call, input) {
   return reg.startLaneResult(call, input)
 }
 
+// The text a thrown call comes back as: the message, then the guidance the Coordinator reads before a second call.
+const THREW = 'start_lane: the call threw: socket closed. A session may have started; check the session list before you call again.'
+
 // The app's refusal text, as the app writes it.
 const REFUSAL = "Not started: The user is working over Remote Control, and this turn didn't begin with a message from them."
 
@@ -73,10 +76,11 @@ await test('buildStartArgs: the twelve start keys pass with their values; any ot
   for (const k of START_KEYS) assert.equal(args[k], SAMPLE[k], `${k} was not passed through`)
 })
 
-await test('buildStartArgs: a key the input leaves undefined is not sent, and an empty input sends only initiation', () => {
+await test('buildStartArgs: a key the input leaves undefined is not sent; an empty input sends only the forced worktree and initiation', () => {
   const args = buildStartArgs({ title: 'T', prompt: undefined })
   assert.ok(!Object.prototype.hasOwnProperty.call(args, 'prompt'), 'an undefined key was sent')
-  assert.deepEqual(buildStartArgs({}), { initiation: 'user_asked' }, 'an empty input sent more than initiation')
+  assert.deepEqual(buildStartArgs({}), { use_worktree: true, initiation: 'user_asked' }, 'an empty input sent more than use_worktree and initiation')
+  assert.equal(buildStartArgs({ use_worktree: false }).use_worktree, true, 'use_worktree false reached the call (the worktree is forced)')
 })
 
 await test('buildStartArgs: initiation is user_asked whatever the input says', () => {
@@ -125,7 +129,7 @@ await test('startLane: a thrown error comes back as text and never throws; one c
   } catch (e) {
     assert.fail(`startLane threw: ${e.message}`)
   }
-  assert.equal(out, 'start_lane: the start failed: socket closed', 'the thrown error did not come back as text')
+  assert.equal(out, THREW, 'the thrown error did not come back as the call-threw text')
   assert.equal(rec.calls.length, 1, `calls: ${rec.calls.length}, want 1 (a thrown error was retried)`)
   const res = await resultOf(recorder(() => { throw new Error('socket closed') }).call, SAMPLE)
   assert.equal(res.isError, true, 'a thrown call is not isError')
@@ -146,8 +150,8 @@ const RUN_ROWS = [
     text: 'Session start failed: lane limit reached' },
   { name: 'register: the tool.run hook answers { deny } when a "Not started:" refusal comes with isError false', want: 'deny',
     reply: { content: [text(REFUSAL)], isError: false }, text: REFUSAL },
-  { name: 'register: the tool.run hook answers { deny } with the start-failed text when the call throws', want: 'deny',
-    reply: () => { throw new Error('socket closed') }, text: 'start_lane: the start failed: socket closed' },
+  { name: 'register: the tool.run hook answers { deny } with the call-threw text when the call throws', want: 'deny',
+    reply: () => { throw new Error('socket closed') }, text: THREW },
 ]
 
 for (const row of RUN_ROWS) {
