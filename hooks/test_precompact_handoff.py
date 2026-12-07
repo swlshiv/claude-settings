@@ -31,7 +31,8 @@ REPO_ROOT = os.path.dirname(HERE)
 MODULE = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
     HERE, "precompact_handoff.py")
 sys.path.insert(0, os.path.join(REPO_ROOT, "lint"))
-import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
+import _test_git  # noqa: E402  test-run signing opt-out (lint/_test_git.py)
+import layout  # noqa: E402  the one home of the record branch's name (lint/layout.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 RUN_FOLDER = _test_temp.run_folder()
 
@@ -1349,6 +1350,178 @@ def case_reorient_flags_missing_premises():
                       NOTES_SENTENCE in low, "stdout: %r" % low[-300:])
             finally:
                 c.cleanup()
+
+
+# --------------------------------------------------------------------------- reorient: plan pointers
+# A `plan:<slug>` pointer names plans/<slug>.md on the repo's record branch (lint/layout.py record_branch: the extras
+# key, else roadmap), read from the clone's own ref origin/<record branch>, with no checkout. The pointer's description
+# is the handoff line's words beside it; the plan's title is its first heading line. The wave-2 plan cases import these
+# names and helpers, so the pointer's form has one home.
+PLAN_FOLDER = "plans"
+PLAN_SLUG = "restart-reread"
+PLAN_PATH = "%s/%s.md" % (PLAN_FOLDER, PLAN_SLUG)
+PLAN_POINTER = "plan:" + PLAN_SLUG
+PLAN_DESC = "Restart the reread slice after a compaction"
+PLAN_TITLE = "Restart reread plan"
+PLAN_LINE = "- `%s` %s." % (PLAN_POINTER, PLAN_DESC)
+THREE_PLANS = (("alpha-plan", "Alpha plan description words", "Alpha plan title"),
+               ("beta-plan", "Beta plan description words", "Beta plan title"),
+               ("gamma-plan", "Gamma plan description words", "Gamma plan title"))
+
+
+def plan_text(title=PLAN_TITLE):
+    """The text of a plan whose first line is the heading `title`."""
+    return "# %s\n\nSteps the plan holds.\n" % title
+
+
+def record_name(root):
+    """The record branch's name for the repo at `root`: lint/layout.py record_branch, the one home that reads it."""
+    return layout.record_branch(root)
+
+
+def record_ref(root):
+    """The clone's own ref for its record branch. A fixture writes it; no remote is named or fetched."""
+    return "refs/remotes/origin/" + record_name(root)
+
+
+def commit_record(root, changes, ref):
+    """A commit on `ref` made from the ref's tree with `changes` applied: {path: text} sets a file, {path: None} removes
+    it. Built in a temporary index under the run folder, so no checkout moves. Returns the new commit."""
+    index = os.path.join(tempfile.mkdtemp(dir=RUN_FOLDER), "index")
+    env = _test_git.apply(dict(os.environ, GIT_INDEX_FILE=index, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com",
+                               GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com"))
+
+    def git(*args, text_in=None):
+        return subprocess.run(["git", "-C", root] + list(args), input=text_in, capture_output=True, text=True,
+                              env=env, check=True).stdout.strip()
+
+    parent = subprocess.run(["git", "-C", root, "rev-parse", "--verify", "-q", ref], capture_output=True, text=True,
+                            env=env).stdout.strip()
+    if parent:
+        git("read-tree", ref)
+    for path, text in changes.items():
+        if text is None:
+            git("update-index", "--force-remove", "--", path)
+        else:
+            blob = git("hash-object", "-w", "--stdin", text_in=text)
+            git("update-index", "--add", "--cacheinfo", "100644,%s,%s" % (blob, path))
+    tree = git("write-tree")
+    commit = git("commit-tree", tree, *(["-p", parent] if parent else []), "-m", "record")
+    git("update-ref", ref, commit)
+    return commit
+
+
+def put_record_plan(root, slug=PLAN_SLUG, title=PLAN_TITLE, folder=PLAN_FOLDER):
+    """The plan on the record branch of the repo at `root`, at <folder>/<slug>.md. A root with no .git gets one.
+    Returns the plan's text."""
+    if not os.path.isdir(os.path.join(root, ".git")):
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True, env=_test_git.apply(dict(os.environ)))
+    text = plan_text(title)
+    commit_record(root, {"%s/%s.md" % (folder, slug): text}, record_ref(root))
+    return text
+
+
+def check_out_plan(root):
+    """A checked-out copy of PLAN_PATH under `root`, with the record's text. A Read of the copy stamps the plan as read."""
+    put(os.path.join(root, PLAN_PATH), plan_text())
+
+
+def plan_handoff(*lines):
+    """HANDOFF_WITH_PREMISES, with each of `lines` under a Work in flight section."""
+    return HANDOFF_WITH_PREMISES + "\n## Work in flight\n" + "".join(line + "\n" for line in lines)
+
+
+def run_plan_reorient(c, handoff_text):
+    """A PreCompact run, the handoff text on disk, then --reorient. Returns the reorient process."""
+    write_compaction(c)
+    put(c.handoff_path(), handoff_text)
+    return c.run_reorient()
+
+
+def case_reorient_prints_plan_description_and_title():
+    """A plan pointer whose plan is on disk: reorient prints the pointer's description and the plan's title line, exits 0,
+    and refuses nothing."""
+    c = Case("plan_print")
+    try:
+        put_record_plan(c.repo)
+        proc = run_plan_reorient(c, plan_handoff(PLAN_LINE))
+        out = proc.stdout or ""
+        check("plan print: exits 0", proc.returncode == 0,
+              "rc=%r err=%r" % (proc.returncode, (proc.stderr or "")[-200:]))
+        check("plan print: prints the pointer's description", PLAN_DESC in out, "stdout: %r" % out[-300:])
+        check("plan print: prints the plan's title line", PLAN_TITLE in out, "stdout: %r" % out[-300:])
+        check("plan print: prints no not-found line", "not found" not in out, "stdout: %r" % out[-300:])
+        check("plan print: refuses nothing", '"decision"' not in out, "stdout: %r" % out[-300:])
+    finally:
+        c.cleanup()
+
+
+def case_reorient_missing_plan_prints_not_found():
+    """A plan pointer whose plan is not on disk: reorient prints `not found: <pointer>` and exits 0."""
+    c = Case("plan_missing")
+    try:
+        proc = run_plan_reorient(c, plan_handoff(PLAN_LINE))
+        out = proc.stdout or ""
+        check("missing plan: exits 0", proc.returncode == 0,
+              "rc=%r err=%r" % (proc.returncode, (proc.stderr or "")[-200:]))
+        check("missing plan: prints not found: <pointer>", ("not found: " + PLAN_POINTER) in out,
+              "stdout: %r" % out[-300:])
+        check("missing plan: refuses nothing", '"decision"' not in out, "stdout: %r" % out[-300:])
+    finally:
+        c.cleanup()
+
+
+def case_reorient_moved_plan_prints_not_found():
+    """The plan moved out of plans/ into plans/restart/ on the record branch: the pointer names a plan that is not there, so reorient
+    prints not found and not the moved plan's title."""
+    c = Case("plan_moved")
+    try:
+        put_record_plan(c.repo, folder=PLAN_FOLDER + "/restart")
+        proc = run_plan_reorient(c, plan_handoff(PLAN_LINE))
+        out = proc.stdout or ""
+        check("moved plan: exits 0", proc.returncode == 0,
+              "rc=%r err=%r" % (proc.returncode, (proc.stderr or "")[-200:]))
+        check("moved plan: prints not found: <pointer>", ("not found: " + PLAN_POINTER) in out,
+              "stdout: %r" % out[-300:])
+        check("moved plan: prints no title line", PLAN_TITLE not in out, "stdout: %r" % out[-300:])
+    finally:
+        c.cleanup()
+
+
+def case_reorient_prints_each_plan_pointer():
+    """Three pointers, two plans on disk and one not: each plan on disk prints its own description and title, and the
+    missing one prints not found once. Each pointer's words are distinct, so a printed line matches its pointer."""
+    c = Case("plan_three")
+    try:
+        for slug, _desc, title in THREE_PLANS[:2]:
+            put_record_plan(c.repo, slug=slug, title=title)
+        lines = ["- `plan:%s` %s." % (slug, desc) for slug, desc, _title in THREE_PLANS]
+        proc = run_plan_reorient(c, plan_handoff(*lines))
+        out = proc.stdout or ""
+        check("three plan pointers: exits 0", proc.returncode == 0,
+              "rc=%r err=%r" % (proc.returncode, (proc.stderr or "")[-200:]))
+        for slug, desc, title in THREE_PLANS[:2]:
+            check("three plan pointers: %s prints its description and its title" % slug,
+                  desc in out and title in out, "stdout: %r" % out[-400:])
+        check("three plan pointers: gamma-plan is named not found", "not found: plan:gamma-plan" in out,
+              "stdout: %r" % out[-400:])
+        check("three plan pointers: one not-found line only", out.count("not found:") == 1,
+              "count=%d" % out.count("not found:"))
+    finally:
+        c.cleanup()
+
+
+def case_reorient_without_plan_pointer_prints_no_plan_line():
+    """GREEN control: a handoff with no plan pointer prints no not-found line, and exits 0."""
+    c = Case("plan_none")
+    try:
+        proc = run_plan_reorient(c, plan_handoff())
+        out = proc.stdout or ""
+        check("no plan pointer: exits 0", proc.returncode == 0,
+              "rc=%r err=%r" % (proc.returncode, (proc.stderr or "")[-200:]))
+        check("no plan pointer: prints no not-found line", "not found" not in out, "stdout: %r" % out[-300:])
+    finally:
+        c.cleanup()
 
 
 def _not_utf8(data):
@@ -3897,6 +4070,11 @@ def main() -> int:
     case_reorient_lists_weak_premises()
     case_reorient_premise_lines_survive_odd_text()
     case_reorient_flags_missing_premises()
+    case_reorient_prints_plan_description_and_title()
+    case_reorient_missing_plan_prints_not_found()
+    case_reorient_moved_plan_prints_not_found()
+    case_reorient_prints_each_plan_pointer()
+    case_reorient_without_plan_pointer_prints_no_plan_line()
     case_reorient_survives_undecodable_handoff()
     case_nudge_points_at_step4()
     case_premise_kinds_one_home()
