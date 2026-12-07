@@ -4278,14 +4278,16 @@ PLACED_NOW = "2030-01-01T12:00:00+00:00"  # the synthetic clock, LOCAL_TIME_NOW
 PLACED_OLD = "2026-11-01T09:00:00-06:00"  # added before the design, so before any cutoff set at merge
 PLACED_NEW = "2029-12-31T09:00:00-06:00"  # added after any cutoff set at merge, and still before PLACED_NOW
 PLACED_KEYS = ("status", "arbiter", "rank", "rankWhy", "group", "alone")
+PLACED_HOME = "decision lucidity-design"  # a record home: the page's checkout has no roadmap, so item-home-step passes it
 PLACEMENT_CASES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                "skills", "waiting-page", "tests", "placement_cases.json")
 
 
 def placed_item(added=PLACED_NEW, **placement):
-    """Item 92 in the form, with `added` set. The page item's own placement fields are left out, and the placement
-    given here is set in their place, so each case sets exactly the fields it means."""
-    item = page_item(added=added)
+    """Item 92 in the form, with `added` set and a record `home`. The page item's own placement fields are left out, and the placement
+    given here is set in their place, so each case sets exactly the fields it means. The home is there so that item-home-step passes
+    the item, and only item-placed judges it."""
+    item = page_item(added=added, home=PLACED_HOME)
     for key in PLACED_KEYS:
         item.pop(key, None)
     item.update(placement)
@@ -4453,6 +4455,7 @@ def case_item_placed_agrees_with_the_shared_case_file():
 HOME_RULE = "item-home-step"
 HOME_NEW = "2099-01-01T00:00:00Z"  # after any cutoff the rule uses, so the item is judged
 HOME_OLD = "2000-01-01T00:00:00Z"  # before any cutoff, so the item is not judged
+HOME_PLACEMENT = {"rank": 1, "rankWhy": "Blocks the release."}  # the placement item-placed needs, so only item-home-step judges a home case
 HOME_REMEDY = ("file the step first", "name the record", "no roadmap")  # what the refusal's remedy says
 HOME_STEPS = {"live-step": "A step that is open.", "done-step": "A step that is done."}  # step id -> note, as make_repo writes it
 HOME_NOW = "2026-12-07T01:00:00+00:00"  # LOCAL_TIME_NOW, the clock the guard reads: after HOME_CUTOFF, so no case reads the real date
@@ -4474,7 +4477,7 @@ def home_repo(steps=None):
 def home_item(home=None, added=HOME_NEW, repo=PAGE_REPO_NAME, **over):
     """An open decision as the page holds it. `home` is set when given and left out when None. Its `repo` is the page's repo unless
     a case names another (`repo` is a parameter, so `over` never repeats it)."""
-    item = page_item(repo=repo, added=added, **over)
+    item = page_item(repo=repo, added=added, **{**HOME_PLACEMENT, **over})
     if home is None:
         item.pop("home", None)
     else:
@@ -4501,7 +4504,8 @@ def case_home_step_refused_when_the_home_names_no_step():
     for label, home in homes:
         page("open decision, %s, is refused" % label, "set", entry_of(home_item(home)), (HOME_RULE, None), cwd=repo)
     page("open task with a missing step is refused", "set",
-         entry_of(task_item(["Merge the batch"], repo=PAGE_REPO_NAME, added=HOME_NEW, home="step no-such")), (HOME_RULE, None), cwd=repo)
+         entry_of(task_item(["Merge the batch"], repo=PAGE_REPO_NAME, added=HOME_NEW, home="step no-such", **HOME_PLACEMENT)),
+         (HOME_RULE, None), cwd=repo)
     page("update that sets a missing step on a new item is refused", "update",
          entry_of({"home": "step no-such", "added": HOME_NEW}), (HOME_RULE, None), cwd=repo)
     # A set with an `added` that is present but unreadable is judged as new (the no-`added` set is a known gap, pinned as a pass in
@@ -4527,7 +4531,8 @@ def case_home_step_passes_when_the_home_names_a_step():
                         ("a mixed home with the step second", "step no-such; live-step")):
         page("open decision, %s, passes" % label, "set", entry_of(home_item(home)), None, cwd=repo)
     page("open task whose home names a step passes", "set",
-         entry_of(task_item(["Merge the batch"], repo=PAGE_REPO_NAME, added=HOME_NEW, home="step live-step")), None, cwd=repo)
+         entry_of(task_item(["Merge the batch"], repo=PAGE_REPO_NAME, added=HOME_NEW, home="step live-step", **HOME_PLACEMENT)),
+         None, cwd=repo)
     page("closed item whose home names no step passes", "set",
          entry_of(home_item("step no-such", status="closed", closed=HOME_NEW)), None, cwd=repo)
     page("update that carries no home passes", "update", entry_of({"title": "Reworded"}), None, cwd=repo)
@@ -4539,7 +4544,8 @@ def case_home_step_passes_when_the_home_names_a_step():
         page("open decision on another repo, %s, passes" % label, "set",
              entry_of(home_item(home, repo=OTHER_HOME_REPO, checked_with=CHECKED)), None, cwd=repo)
     page("open task on another repo whose home names no step here passes", "set",
-         entry_of(task_item(["Merge the batch"], repo=OTHER_HOME_REPO, checked_with=CHECKED, added=HOME_NEW, home=OTHER_HOME)), None, cwd=repo)
+         entry_of(task_item(["Merge the batch"], repo=OTHER_HOME_REPO, checked_with=CHECKED, added=HOME_NEW, home=OTHER_HOME,
+                            **HOME_PLACEMENT)), None, cwd=repo)
     page("update that carries another repo, checked_with and a home naming no step here passes", "update",
          entry_of({"repo": OTHER_HOME_REPO, "checked_with": CHECKED, "home": OTHER_HOME, "added": HOME_NEW}), None, cwd=repo)
     # KNOWN GAP, pinned so it is on record: a set with no `added` key passes even with a prose home. The writer's skill step names
