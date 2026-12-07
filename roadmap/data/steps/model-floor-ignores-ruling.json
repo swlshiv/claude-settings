@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T20:36:37-06:00",
+  "id": "model-floor-ignores-ruling",
+  "title": "The model-floor guard ignores a ruling he typed in another session, so Windows' Haiku notes-sweep run is refused",
+  "why": "He answered at 20:32 CST that the sweep may run on Haiku, but the guard in the spawning session reads only that session's last typed turn, so the run waits until he types the same line there.",
+  "source": "Mac-Windows diplomat message to triage, 20:37 CST Dec 6, relaying Windows mail 59b0f8916141 (not read by triage)",
+  "note": "Not started; no builder. From the Mac-Windows diplomat's relay (local_9723b333-434c-40c2-b9c2-3a8dcbf30db4) of Windows mail 59b0f8916141, 20:37 CST Dec 6; not read by triage. The guard agent-model-floor refused Haiku agents for Windows' notes-sweep sort (about 116 read-only agents) even after his 20:32 CST words \"if it needs that many tell it to go on haiku\" (ruling own-notes-sweep-sort-on-haiku, relayed by the diplomat). Cause, per Windows: docs/decisions/agent-model-cap.md:120 lifts the floor only when the owner's last typed turn in the spawning session names Haiku. An answer he types in another session's chat, or on the page, does not reach it. Same shape as step agent-model-cap-granted-round-4-row (round 4 on PR 4430): a ruling filed on main does not lift the guard in the spawning session. That step's note is at the 250-word limit, so this one carries the floor case. Suggested fix (Windows' pick, not ruled): a filed ruling that names the model and the run lifts the floor for that run. This changes a guard, so it needs a plan and a refuter; check rule building-guard-needs-incident (the incident is this refused run; his own typed ask). Meanwhile the run waits until he types a line naming haiku in the Windows Sim Manager's chat; the diplomat told him. Related: step spawn-no-model-runs-haiku (the table may cap test-author below Sonnet). Done looks like: the notes-sweep run starts on Haiku from the filed ruling alone, shown red first on the refused form."
+}
