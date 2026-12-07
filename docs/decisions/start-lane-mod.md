@@ -6,7 +6,7 @@ The start-lane mod (`mods/start-lane`, tool `start_lane`) gives the Coordinator 
 
 - Inputs: The same as `start_session`: title, prompt, background, context, use_worktree, branch_name, source_branch, model, effort, name, permission_mode, wake_when_done. Any other key is dropped.
 - Initiation: Always `user_asked`. It is not an input, and no input can change it.
-- Result: A started session returns the app's text, as it came, as `{ result: <string> }`. An error returns `{ deny: <text> }`, which the model reads as an error result, so the audit and the session board count it as a failed call. An error is a result the app marks `isError`, a result text that begins "Not started:", or a thrown error (text "start_lane: the start failed: <message>").
+- Result: A started session returns the app's text, as it came, as `{ result: <string> }`. An error returns `{ deny: <text> }`, which the model reads as an error result, so the audit and the session board count it as a failed call. An error is a result the app marks `isError`, a result text that begins "Not started:", or a thrown error (text "start_lane: the call threw: <message>. A session may have started; check the session list before you call again.").
 - One call: The tool never retries on a refusal, and never retries after an error, because an error can follow a start. It never throws.
 
 ## Owner pick
@@ -29,15 +29,15 @@ The probe's control came from another session at another time. The result is one
 
 The route uses a gap in the app: the app lets a start made by installed code through the gate that stops the model's own start. A later app version may close it. Then `start_lane` returns the refusal text and the Coordinator starts nothing until the owner types a turn. Nothing in this repo detects that change.
 
-Covered by name: the post-call start audit (`start-checks-after-call`), the started session's model check (`hooks/start_check.py`), and the session-board usage brake at 90% and started-session count (`session-board-mod-limits`) read a `start_lane` call as they read a `start_session` call. Each holds the name as a copy of `START_LANE_TOOL` (`hooks/shared_names.py`), which copies the name `mods/start-lane` registers.
+Covered by name: the post-call start audit (`start-checks-after-call`), the started session's model check (`hooks/start_check.py`), and the session-board usage brake at 90% and started-session count (`session-board-mod-limits`) read a `start_lane` call as they read a `start_session` call. Each holds the name as a copy of `START_LANE_TOOL` (`hooks/shared_names.py`), which copies the name `mods/start-lane` registers. `agents/general-purpose.md`, `agents/claude.md`, `agents/designer.md` and `agents/design-reviewer.md` withhold `mcp__start-lane__*` as they withhold `mcp__ccd_session__*`.
 
 Not covered:
 
 - The machine load brake (`machine-load-brake`) and the model floor read a start only at PreToolUse. No PreToolUse matcher lists `start_session` (decision `start-session-not-pretooluse`), and none lists `start_lane`: a hook on it may raise a card or prompt, unmeasured. A full machine is flagged in the started session, as for `start_session`.
-- A refusal comes back as plain text with no error flag, so the audit and the started-session count read a refused start as a start.
-- `agents/general-purpose.md`, `agents/claude.md`, `agents/designer.md` and `agents/design-reviewer.md` withhold `mcp__ccd_session__*` but not `mcp__start-lane__*`.
+- Role scope: the tool registers in every session that loads the shared settings, not in the Coordinator's alone. A mod cannot read the session's role: `$.session.info()` carries no tags or title, and the `cs-build:coordinator` tag is read only through `get_session` on the `claude-code-remote` server, which is unmeasured for a mod's `$.mcp.call`. The four agents above are withheld; any other session that loads the mod can call the tool.
 - The app's lineage reason (a session started by another session cannot start one) may or may not apply to a start made by installed code. Unmeasured.
-- The shape of the answer to the model (`{ result }` string, `{ deny }` on error) is unmeasured end to end until the Coordinator runs it. Whether the audit and the session board read a `{ deny }` call as an error is unmeasured.
+- The host's handling of `{ deny }` returned from `tool.run` is unmeasured: the shape the audit (`hooks/start_session_audit.py`) and the session board (`mods/session-board/hooks/lib.mjs`, `answered`) receive for a refused or failed start. Both read a `deny` key, an `isError` or an `is_error` as no start.
+- `permission_mode` passes through unchanged. Whether the app caps it for a start made by installed code is unmeasured. `use_worktree` is always true, whatever the input says.
 
 ## Why
 

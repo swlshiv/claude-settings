@@ -55,7 +55,7 @@ LANE_AND_OWNER = (
 STATE_FOLDER = "start-check"  # under <config dir>/state: one file per started session, named for its id
 STATE_MAX_AGE = 2 * 24 * 3600  # time-pinned-ok: our own prune age for a file whose session never prompted, no outside system sets it
 LINE_ONE_MAX = 65536  # time-pinned-ok: our own read bound on a transcript's line 1, no outside system sets it
-START_TOOL_SUFFIX = "start_session"  # the tool a caller starts a session with (mcp__ccd_session__start_session)
+START_TOOL = "mcp__ccd_session__start_session"  # the tool a caller starts a session with
 START_CALLS_READ = 20  # the most start_session calls read back in a caller's transcript
 BLOCK_REASON = (
     "This session runs on %s, above Sonnet. Its caller's start_session call did not name that model, and the owner's "
@@ -168,14 +168,14 @@ def find_start_call(caller_transcript, started_id, prompt):
     import override
     from shared_names import START_LANE_TOOL
     # A start through the start-lane mod is a start call too: its tool_use holds the same `prompt` and `model`.
-    suffixes = (START_TOOL_SUFFIX, START_LANE_TOOL.rsplit("__", 1)[1])
-    only = re.compile(re.escape(started_id.encode("utf-8")) + b"|" + b"|".join(x.encode("ascii") for x in suffixes))
+    names = (START_TOOL, START_LANE_TOOL)
+    only = re.compile(re.escape(started_id.encode("utf-8")) + b"|" + b"|".join(re.escape(x.encode("ascii")) for x in names))
     results, first, seen = set(), None, 0
     for record in override._records_backward(caller_transcript, only=only):
         for item in content_items(record):
             if item.get("type") == "tool_result" and started_id in json.dumps(item):
                 results.add(item.get("tool_use_id"))
-            elif item.get("type") == "tool_use" and str(item.get("name", "")).endswith(suffixes):
+            elif item.get("type") == "tool_use" and item.get("name") in names:
                 seen += 1
                 call = item.get("input") if isinstance(item.get("input"), dict) else {}
                 said = call.get("prompt")

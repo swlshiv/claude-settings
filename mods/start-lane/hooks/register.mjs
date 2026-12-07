@@ -31,14 +31,15 @@ export const START_KEYS = [
 const BOOLEAN_KEYS = ["use_worktree", "wake_when_done"];
 const STRING_KEYS = START_KEYS.filter((k) => !BOOLEAN_KEYS.includes(k));
 
-// The arguments of one start_session call: only the named keys, none that are undefined, and initiation
-// last, so no input can change it.
+// The arguments of one start_session call: only the named keys, none that are undefined, a worktree always
+// (the own-worktree rule: a lane never shares the caller's checkout), and initiation last, so no input can change it.
 export function buildStartArgs(input) {
   const src = input && typeof input === "object" ? input : {};
   const args = {};
   for (const k of START_KEYS) {
     if (src[k] !== undefined) args[k] = src[k];
   }
+  args.use_worktree = true;
   args.initiation = "user_asked";
   return args;
 }
@@ -64,7 +65,7 @@ export async function startLaneResult(call, input) {
     const text = resultText(r) || "start_lane: the app answered with no text";
     return { text, isError: Boolean(r && r.isError) || text.trimStart().startsWith(REFUSAL_PREFIX) };
   } catch (err) {
-    return { text: `start_lane: the start failed: ${msg(err)}`, isError: true };
+    return { text: `start_lane: the call threw: ${msg(err)}. A session may have started; check the session list before you call again.`, isError: true };
   }
 }
 

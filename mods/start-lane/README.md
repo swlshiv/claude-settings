@@ -10,11 +10,14 @@ Why: the app refuses `mcp__ccd_session__start_session` on a turn the owner's own
 - Inputs: the same as `start_session`: `title`, `prompt`, `background`, `context`, `use_worktree`, `branch_name`, `source_branch`, `model`, `effort`, `name`, `permission_mode`, `wake_when_done`. Any other key is dropped.
 - `initiation` is always `user_asked`. It is not an input.
 - It makes one `$.mcp.call("ccd_session", "start_session", args)` and returns the app's text as it came as `{ result }`. A refusal (`isError`, or text that begins "Not started:") or a thrown error comes back as `{ deny: text }`, an error result.
-- It never retries. It never throws: a failed call returns `start_lane: the start failed: <error text>`.
+- It never retries. It never throws: a thrown error returns `{ deny }` with text that says a session may have started and to check the session list before a second call.
+- `use_worktree` is always `true`. `permission_mode` passes through unchanged; whether the app caps it is unmeasured.
 
 ## Not covered
 
-- The guards that match the exact name `mcp__ccd_session__start_session` do not see a `start_lane` call: the machine load brake, the post-call start audit, and the session-board usage brake and started-session count. See the record.
+- The machine load brake and the model floor read a start only at PreToolUse, where no matcher lists `start_session` or `start_lane`. The post-call start audit, the started session's model check, and the session board's usage brake and started-session count do read `start_lane`.
+- The tool registers in every session that loads the mod, and a mod cannot read the session's role. The four agents `general-purpose`, `claude`, `designer` and `design-reviewer` withhold it. Any other session can call it.
+- How the host passes a `{ deny }` result to the audit and the session board is unmeasured. See the record.
 - An app version may close the gap this tool uses. Then the start is refused again and the tool returns the refusal text as an error.
 
 ## Files
