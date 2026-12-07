@@ -16,7 +16,7 @@ Hash keys, any order:
 
 Sizes: Mac desktop at 1440 x 900, and phone at 390 x 844, each in light and dark. The device list read `unknown` (`layout.py devices`), so both sizes come from the brief. The phone is a real 390 px viewport, not a frame inside a desktop page.
 
-Density, measured on the default render (`#kit=off&lab=off`, 1440 wide): the sheet of 8 questions is about 5,000 px tall, so about 600 px per question. That is about 1.5 questions per 900 px viewport. The heaviest item (No. 912: thread, four paragraphs, three options) takes about 880 px with its background folded.
+Density, measured on the default render (`#kit=off&lab=off`, 1440 wide): the whole page is 5,983 px tall, down from 6,681 px before the critique fixes. The 8 questions take about 5,000 px, so about 600 px per question, or about 1.5 questions per 900 px viewport. These figures come from 1 sample.
 
 ## Choices
 
@@ -87,7 +87,7 @@ Each item: what it is, the gain, the loss, my pick. Each choice has a Hide contr
 
 ## Checks
 
-- `label_once.py` on shoot's HTML: "Waiting on" and "Departs from" each count once visible and the rest as screen-reader words (`.sr`). The check reads clipped `.sr` text as shown, so these are possible false hits. The page's `placeFirst` text would hit the same way.
+- `label_once.py` on shoot's HTML: "Waiting on" and "Departs from" each count once visible and the rest as screen-reader words (`.sr`). The check reads clipped `.sr` text as shown, so these are possible false hits. The page's `placeFirst` text likely hits the same way; that was not run.
 - impeccable detect: one hit, `cramped-padding` on `.hdr`. It is a false hit: the header's `.in` child insets its text by 16 px.
 - impeccable critique ran in one context, because this agent has no sub-agent tool. It ran without the overlay, because the built-in browser does not open `file:` pages.
 - Full-page phone shots draw the fixed map strip at the first viewport's foot. That is a full-page capture effect: on the phone it stays at the bottom edge.

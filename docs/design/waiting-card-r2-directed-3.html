@@ -235,7 +235,7 @@ body.map-names .map .nm { display: block; }
 .side { display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
 .side .waitline, .side .dep { font-size: 14px; }
 @container (min-width: 760px) {
-  .lede { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 28px; align-items: start; }
+  .lede:not(.inline) { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 28px; align-items: start; }
   .side { padding-inline-start: 16px; border-inline-start: 1px solid var(--line); }
   .side .waitline { padding: 0; background: none; }
 }
@@ -542,7 +542,7 @@ function section(it, d, inGroup) {
   main += "</div>";
   if (margin && !(waitEl || depEl)) h += main;
   else if (margin) h += '<div class="lede" id="lede-' + it.id + '"><div class="lmain">' + main + '</div><aside class="side" aria-label="About No. ' + it.n + '">' + (first ? lab("new", "side notes in the margin") : "") + waitEl + depEl + "</aside></div>";
-  else h += waitEl + main + depEl;
+  else h += '<div class="lede inline" id="lede-' + it.id + '">' + waitEl + '<div class="lmain">' + main + "</div>" + depEl + "</div>";
   if (it.kind === "decision") {
     const layout = it.designs ? "cols" : S.opts;
     if (first) h += lab("new", S.opts === "rows" ? "options under the question, full width; the star and its reason on the option" : "option cards under the question; the star and its reason on the card");
