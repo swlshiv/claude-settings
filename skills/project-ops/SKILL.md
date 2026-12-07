@@ -17,7 +17,7 @@ Without a project, each session holds one or more roles, and the owner acts as t
   `templates/brief*.md`: `brief.md` for a lane, `brief-<role>.md` for each other role. Triage, the batch runner and the arbiter
   compact in routine use and are not replaced. The coordinator rotates a standing session only when it
   goes stale or breaks. The coordinator compacts in place and has no successor (owner, 2026-11-10 14:29 CST, G7, standing sessions compact).
-- **App sessions.** A desktop-app or terminal session has no role file and no launcher. It takes its role's lease with `lease take <hat>` (decision `lease`), which proves a local triage push and a local batch runner's merge.
+- **App and cloud sessions.** A desktop-app, terminal or cloud session has no role file for a standing role and no launcher. It takes its role's lease with `lease take <hat>` (decision `lease`), which proves the triage push and the batch runner's or a standing session's merge, local or cloud (ruling 992a).
 - **The roster.** One list of who holds each standing session now. `templates/roster.md`.
 - **Autopilot.** An act that needs the owner's answer gets a "Deferred" line and waits. All other
   work runs. `templates/operating-model.md`.
@@ -95,7 +95,7 @@ Decision `shared-resource-owner` (a shared machine names one owning repo) govern
 
 ## Rules this skill does not restate
 
-- `git-integration-branch-merge`: how lanes join a batch and how a red batch drops a lane, until the cutover. After it, a PR merges alone or joins a batch by the situation (decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling), and a red main becomes the top lane at once, by revert or fix (ruling Q5 v, decision `no-merge-onto-red-main`).
+- `git-integration-branch-merge`: how lanes join a batch and how a red batch drops a lane, until the cutover. After it, a PR merges alone or joins a batch by the situation (decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling), and a red main becomes the top lane, by revert or fix: its first act is a rerun of the failed jobs, then the revert-or-fix lane if the rerun stays red (ruling `own-1015-a-rerun-first`, owner, 13:30 CST Dec 6, 2026; ruling Q5 v, decision `no-merge-onto-red-main`).
 - `roles-review-cap-three`: review rounds.
 - `speak-cite-id-plus-gloss`: give every id a plain name.
 - `parallelism-no-mid-task-talk`: lanes do not talk mid-task.
