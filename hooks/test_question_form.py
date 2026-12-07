@@ -3643,7 +3643,9 @@ def case_parked_line_with_no_id_is_refused_on_meta_page():
 
 def case_parked_line_with_no_id_is_refused_in_a_batch_on_meta_page():
     """A batch whose one write sets meta/page with an id-less parked line is refused as parked-line-id."""
-    write = meta_page_set([{"ref": "Debt label-once-js, the label check reads script text", "note": "Look again in December."}])
+    # A batch entry takes `op` (as the batch cases above do), not `action`.
+    write = {"op": "set", "collection": "meta", "doc_id": "page",
+             "data": {"writer": "triage", "parked": [{"ref": "Debt label-once-js, the label check reads script text", "note": "Look again in December."}]}}
     verdict("guard: a batch with an id-less parked line on meta/page is refused as parked-line-id", page_batch([write]), (PARK_RULE, "no id"))
 
 
