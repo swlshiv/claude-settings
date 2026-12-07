@@ -2789,6 +2789,9 @@ class SessionStartRulingLinesTests(SessionStartAgentWorktreeNoticeTests):
         os.makedirs(clone)
         vcs(clone, "init", "-q", "-b", "main", ".")
         tracked_tree.copy_tracked(clone, "lint")
+        # lint/_transcript.py loads hooks/shared_names.py by path; without it an import warns on stderr.
+        os.makedirs(os.path.join(clone, "hooks"))
+        shutil.copy(os.path.join(HERE, "shared_names.py"), os.path.join(clone, "hooks"))
         vcs(clone, "add", "-A")
         vcs(clone, "commit", "-q", "-m", "claude-settings clone")
         fixture.point_ref(clone, fixture.STORE_REF, store, self.root)
