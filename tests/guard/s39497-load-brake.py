@@ -1423,6 +1423,19 @@ lb_add("'bin/ci-job checks' in the background at 5.1 per CPU: refused by load-br
        "not compile-queue run",
        lb_shell_check("bin/ci-job checks", "deny", LB_SHELL_CPU_OVER, background=True, names=LB_CI_JOB_NAMES,
                       lacks=(LB_COMPILE_QUEUE,)))
+# A CHAIN OF HEAVY PARTS. The CI push is the remedy only when every heavy part of the call is a `ci-job <job>` run, in any
+# order. A local suite part (pytest, swift) anywhere in the chain gets compile-queue run instead. Both orders and both joiners
+# (&& and ;) are pinned, so the remedy cannot read the first heavy part alone.
+LB_CHAIN_LOCAL = ("bin/ci-job checks && pytest -q", "pytest -q && bin/ci-job checks",
+                  "bin/ci-job checks; swift test", "swift test; bin/ci-job checks")
+for _command in LB_CHAIN_LOCAL:
+    lb_add("%r at 5.1 per CPU: refused by load-brake, names compile-queue run and no CI push (a local suite part is in the chain)"
+           % _command,
+           lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE, LB_CPU_WORD), lacks=(LB_CI_PUSH,)))
+for _command in ("bin/ci-job checks && bin/ci-job lane --pinned", "bin/ci-job checks; bin/ci-job lane --pinned"):
+    lb_add("%r at 5.1 per CPU: refused by load-brake, names the CI push and the wait, not compile-queue run (every part is a ci-job run)"
+           % _command,
+           lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, names=LB_CI_JOB_NAMES, lacks=(LB_COMPILE_QUEUE,)))
 for _command in ("bin/ci-job --lint", "bin/ci-job checks --lint", "bin/ci-job checks --plan"):
     lb_add("%r at 5.1 per CPU: allowed (the lint waits inside, and a plan runs nothing)" % _command,
            lb_shell_check(_command, "allow", LB_SHELL_CPU_OVER))
