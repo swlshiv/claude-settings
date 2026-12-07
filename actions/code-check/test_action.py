@@ -9,7 +9,9 @@ Every package.json and package-lock.json in the repo states the typescript versi
 A .mjs file's broken or extensionless relative import, and TS-only syntax in it, is red; its builtin, bare, JSON, .cjs and type-error imports, a JSDoc type, and npm notice lines on stderr are not; a .js or .cjs file is not checked, and a clean .mjs with no tsc on PATH is red. The tsc command that names many tracked .mjs files stays under CMD_LIMIT, the cmd.exe line length, so the file list cannot fail on Windows.
 The tools run from PATH (CODE_CHECK_TOOLS=path), so ruff, mypy, shellcheck (the --pins specs, via pipx) and
 astro-check (the tools/ lockfile, via npm ci, bin on PATH) must be installed. Without astro-check the Astro tests
-skip and say so, except under CI, where they fail."""
+skip and say so, except under CI, where they fail.
+The P7 scope-before-subject cases (class ScopeBeforeSubjectCheck) run the check behind the .code-check.json key
+scope_before_subject, which is off by default; each case first asserts the Code check reached the JS file."""
 import functools, importlib.util, json, os, shlex, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
@@ -114,8 +116,8 @@ def put(root, files):
             f.write(content)
 
 
-def config(modules, exclude=()):
-    return json.dumps({"exclude": list(exclude), "mypy_modules": list(modules)})
+def config(modules, exclude=(), **extra):
+    return json.dumps({"exclude": list(exclude), "mypy_modules": list(modules), **extra})
 
 
 def head(d):
@@ -675,10 +677,12 @@ def path_shim(name, body):
 
 
 def npx_reaches_registry():
-    if not shutil.which("npx"):
+    # On Windows npx is npx.CMD, which subprocess does not find by its bare name, so resolve it through PATH first.
+    npx = shutil.which("npx")
+    if not npx:
         return False
     try:
-        p = subprocess.run(["npx", "--yes", "-p", "typescript@" + TS_PIN, "tsc", "--version"],
+        p = subprocess.run([npx, "--yes", "-p", "typescript@" + TS_PIN, "tsc", "--version"],
                            capture_output=True, timeout=180)
     except (OSError, subprocess.TimeoutExpired):
         return False
@@ -967,6 +971,228 @@ class CommentCheckLanguages(unittest.TestCase):
         rc, out = check({"app.js": JS_HIT}, base_files=base, path_tools=False, PATH=path_with("git"))
         self.assertEqual(rc, 1, out)
         self.assertIn("comment check could not run", out)
+
+
+# P7 (decision test-practices P7, assert the scope before the subject). The Code check runs the scope-before-subject check
+# when .code-check.json sets scope_before_subject (off by default). A row is `<path>:<line>: scope-before-subject: ...`, on the
+# guard's `if` line. Each case first asserts the Code check reached the JS file, then the subject: the row, or a clean run.
+SCOPE_KEY = "scope_before_subject"
+SCOPE_ROW = "scope-before-subject: "
+SCOPE_ON = config([], **{SCOPE_KEY: True})
+MARK = "tests/mark.test.js"
+MARK_LINE = '    assert.equal(await page.locator(".mark").first().textContent(), "New");'
+
+
+def src(*lines):
+    return "\n".join(lines) + "\n"
+
+
+# Red: the guard sits on line 2, and its absent path reaches the test's end with no assert run.
+GUARD_TRUTHY = src('test("mark shows", async ({ page }) => {', '  if (await page.locator(".mark").count()) {', MARK_LINE, '  }', '});')
+RED_GT_ZERO = src('test("mark shows", async ({ page }) => {', '  if ((await page.locator(".mark").count()) > 0) {', MARK_LINE, '  }', '});')
+RED_EQ_ZERO_RETURN = src('test("mark shows", async ({ page }) => {', '  if ((await page.locator(".mark").count()) === 0) return;', MARK_LINE, '});')
+RED_NOT_COUNT_RETURN = src('test("mark shows", async ({ page }) => {', '  if (!(await page.locator(".mark").count())) return;', MARK_LINE, '});')
+RED_VISIBLE = src('test("mark shows", async ({ page }) => {', '  if (await page.locator(".mark").isVisible()) {', MARK_LINE, '  }', '});')
+RED_QUERY = src('test("mark shows", async ({ page }) => {', '  if (document.querySelector(".mark")) {',
+                '    assert.equal(document.querySelector(".mark").textContent, "New");', '  }', '});')
+RED_FOR_OF_ALL = src('test("rows read", async ({ page }) => {', '  for (const row of await page.locator(".row").all()) {',
+                     '    assert.ok((await row.textContent()).trim());', '  }', '});')
+RED_FOR_COUNT = src('test("rows read", async ({ page }) => {', '  for (let i = 0; i < (await page.locator(".row").count()); i++) {',
+                    '    assert.ok((await page.locator(".row").nth(i).textContent()).trim());', '  }', '});')
+# A lone quote in JSX text must not open a string that hides the probe on line 3.
+RED_JSX_QUOTE = src("const label = <p>Don't</p>;", 'test("mark shows", async ({ page }) => {',
+                    '  if (await page.locator(".mark").count()) {', MARK_LINE, '  }', '});')
+
+# Green: the subject is scoped first, or both paths assert, or the probe is only text, or the file is not a test.
+CLEAN_MUST_HAVE = src('test("mark shows", async ({ page }) => {', '  await mustHave(page, ".mark", "mark");',
+                      '  if (await page.locator(".mark").count()) {', MARK_LINE, '  }', '});')
+CLEAN_COUNT_BEFORE_LOOP = src('test("rows read", async ({ page }) => {',
+                              '  assert.ok((await page.locator(".row").count()) > 0, "no rows to read");',
+                              '  for (const row of await page.locator(".row").all()) {',
+                              '    assert.ok((await row.textContent()).trim());', '  }', '});')
+CLEAN_STATE_BEFORE_AFTER = src('test("dirty files clear", async ({ page }) => {',
+                               '  assert.equal(await page.locator(".dirty").count(), 0, "the files were not clean before the act");',
+                               '  await page.locator(".save").click();',
+                               '  assert.equal(await page.locator(".dirty").count(), 1, "the act did not apply");', '});')
+CLEAN_HELPER_RETURN = src('const markName = async (page, it) => {', '  const m = card(page, it).locator(".newmark");',
+                          '  if ((await m.count()) === 0) return null;', '  return m.first().evaluate((el) => el.textContent.trim());', '};')
+CLEAN_EITHER_OR = src('test("empty state", async ({ page }) => {', '  if (await page.locator(".mark").isVisible()) {',
+                      '    assert.equal(await page.locator(".mark").textContent(), "New");', '    return;', '  }',
+                      '  assert.equal(await page.locator(".empty").textContent(), "none");', '});')
+CLEAN_ELSE_ASSERTS = src('test("mark or empty", async ({ page }) => {', '  if (await page.locator(".mark").count()) {', MARK_LINE,
+                         '  } else {', '    assert.equal(await page.locator(".empty").count(), 1, "no empty note");', '  }', '});')
+CLEAN_PLAIN_TRUTHY = src('test("page opens", async () => {', '  const page = await openPage();', '  if (!page) return;',
+                         '  assert.equal(await page.title(), "Waiting");', '});')
+CLEAN_IN_STRING = src('test("the note is quoted", async ({ page }) => {',
+                      '  const note = "if (await page.locator(\'.mark\').count()) { assert.ok(true); }";',
+                      '  assert.equal(note.length > 0, true, "the note is empty");', '});')
+CLEAN_IN_COMMENT = src('test("the guard is quoted", async ({ page }) => {',
+                       '  // if (await page.locator(".mark").count()) { assert.ok(true); }',
+                       '  assert.equal(await page.locator(".mark").count(), 1, "no mark");', '});')
+CLEAN_IN_TEMPLATE = src('test("the guard is quoted", async ({ page }) => {', '  const doc = `', 'if (await page.locator(".mark").count()) {',
+                        '  assert.ok(true);', '}', '`;', '  assert.ok(doc.includes("if"), "the template lost its text");', '});')
+CLEAN_SCOPE_OK = src('test("mark shows if present", async ({ page }) => {',
+                     '  if (await page.locator(".mark").count()) { // scope-ok: the mark is optional, and the mark test asserts it',
+                     MARK_LINE, '  }', '});')
+CLEAN_LOOP_NO_ASSERT = src('test("the rail is read", async ({ page }) => {', '  const count = await page.locator(".prail > button").count();',
+                           '  const out = [];', '  for (let i = 0; i < count; i++) {',
+                           '    out.push(await page.locator(".prail > button").nth(i).textContent());', '  }',
+                           '  assert.equal(out.length, count, "the rail was read short");', '});')
+
+
+class ScopeBeforeSubjectCheck(unittest.TestCase):
+    def reached_js(self, out):
+        self.assertIn("code-check: javascript", out, "the Code check did not reach the JS file, so its verdict says nothing: " + out)
+
+    def assert_flagged(self, rc, out, path, line):
+        self.reached_js(out)
+        self.assertTrue(one_line_with(out, "%s:%d:" % (path, line), SCOPE_ROW.strip()),
+                        "the Code check did not flag the guard at %s:%d: %s" % (path, line, out))
+        self.assertNotEqual(rc, 0, out)
+
+    def assert_clean(self, rc, out):
+        self.reached_js(out)
+        self.assertNotIn(SCOPE_ROW, out, "the Code check flagged a guard it should pass: " + out)
+        self.assertEqual(rc, 0, out)
+
+    @needs_npx
+    def test_count_truthy_guard_with_assert_is_red(self):
+        """A bare count guards the only assert. Its absent path reaches the test's end with no assert, so an empty page passes."""
+        rc, out = check({MARK: GUARD_TRUTHY}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_flagged(rc, out, MARK, 2)
+
+    @needs_npx
+    def test_count_greater_than_zero_guard_is_red(self):
+        rc, out = check({MARK: RED_GT_ZERO}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_flagged(rc, out, MARK, 2)
+
+    @needs_npx
+    def test_count_equals_zero_early_return_before_asserts_is_red(self):
+        """The absent path returns with no assert run, and the asserts after it are never reached."""
+        rc, out = check({MARK: RED_EQ_ZERO_RETURN}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_flagged(rc, out, MARK, 2)
+
+    @needs_npx
+    def test_not_count_early_return_before_asserts_is_red(self):
+        rc, out = check({MARK: RED_NOT_COUNT_RETURN}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_flagged(rc, out, MARK, 2)
+
+    @needs_npx
+    def test_is_visible_guard_with_assert_is_red(self):
+        rc, out = check({MARK: RED_VISIBLE}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_flagged(rc, out, MARK, 2)
+
+    @needs_npx
+    def test_query_selector_guard_with_assert_is_red(self):
+        rc, out = check({MARK: RED_QUERY}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_flagged(rc, out, MARK, 2)
+
+    @needs_npx
+    def test_for_of_await_all_loop_with_assert_is_red(self):
+        """An empty list runs the loop's assert zero times, and the test passes with nothing read."""
+        rc, out = check({MARK: RED_FOR_OF_ALL}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_flagged(rc, out, MARK, 2)
+
+    @needs_npx
+    def test_c_style_loop_over_await_count_with_assert_is_red(self):
+        rc, out = check({MARK: RED_FOR_COUNT}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_flagged(rc, out, MARK, 2)
+
+    @needs_npx
+    def test_jsx_lone_quote_does_not_hide_a_later_probe_is_red(self):
+        """The apostrophe in JSX text is no string start, so the probe on line 3 is still found."""
+        rc, out = check({MARK: RED_JSX_QUOTE}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_flagged(rc, out, MARK, 3)
+
+    @NEEDS_TSC
+    @needs_npx
+    def test_mjs_count_truthy_guard_is_red(self):
+        """The repo's tests are .mjs, so the test-path rule must read that suffix as well as .js."""
+        rc, out = check({"tests/page.test.mjs": GUARD_TRUTHY}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_flagged(rc, out, "tests/page.test.mjs", 2)
+
+    @needs_npx
+    def test_scope_asserted_by_must_have_is_green(self):
+        """mustHave on the same selector comes before the guard, so the guard is not vacuous."""
+        rc, out = check({MARK: CLEAN_MUST_HAVE}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_clean(rc, out)
+
+    @needs_npx
+    def test_count_scope_before_loop_is_green(self):
+        """The count is asserted non-empty before the loop, so the loop's asserts are known to run."""
+        rc, out = check({MARK: CLEAN_COUNT_BEFORE_LOOP}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_clean(rc, out)
+
+    @needs_npx
+    def test_state_asserted_before_and_after_the_act_is_green(self):
+        """The files are asserted clean before the act, and the act is asserted after it."""
+        rc, out = check({MARK: CLEAN_STATE_BEFORE_AFTER}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_clean(rc, out)
+
+    @needs_npx
+    def test_helper_early_return_with_nothing_asserted_is_green(self):
+        """A helper returns null on a zero count and asserts nothing, so no assert is made vacuous."""
+        rc, out = check({MARK: CLEAN_HELPER_RETURN}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_clean(rc, out)
+
+    @needs_npx
+    def test_either_or_body_with_asserts_on_both_paths_is_green(self):
+        rc, out = check({MARK: CLEAN_EITHER_OR}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_clean(rc, out)
+
+    @needs_npx
+    def test_else_branch_that_asserts_is_green(self):
+        rc, out = check({MARK: CLEAN_ELSE_ASSERTS}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_clean(rc, out)
+
+    @needs_npx
+    def test_plain_truthiness_guard_is_green(self):
+        rc, out = check({MARK: CLEAN_PLAIN_TRUTHY}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_clean(rc, out)
+
+    @needs_npx
+    def test_probe_inside_a_string_is_green(self):
+        rc, out = check({MARK: CLEAN_IN_STRING}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_clean(rc, out)
+
+    @needs_npx
+    def test_probe_inside_a_comment_is_green(self):
+        rc, out = check({MARK: CLEAN_IN_COMMENT}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_clean(rc, out)
+
+    @needs_npx
+    def test_probe_inside_a_template_literal_is_green(self):
+        rc, out = check({MARK: CLEAN_IN_TEMPLATE}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_clean(rc, out)
+
+    @needs_npx
+    def test_scope_ok_marker_on_the_if_line_is_green(self):
+        rc, out = check({MARK: CLEAN_SCOPE_OK}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_clean(rc, out)
+
+    @needs_npx
+    def test_loop_over_probed_count_without_assert_is_green(self):
+        """The loop only collects, and the assert after it is on the subject."""
+        rc, out = check({MARK: CLEAN_LOOP_NO_ASSERT}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_clean(rc, out)
+
+    @needs_npx
+    def test_non_test_file_with_the_probe_is_green(self):
+        rc, out = check({"src/app.js": GUARD_TRUTHY}, base_files={".code-check.json": SCOPE_ON})
+        self.assert_clean(rc, out)
+
+    @needs_npx
+    def test_guard_already_in_base_is_green(self):
+        """Added lines only: the guard was in the base, and the change adds an unrelated line."""
+        rc, out = check({MARK: GUARD_TRUTHY + 'const note = "grew";\n'},
+                        base_files={".code-check.json": SCOPE_ON, MARK: GUARD_TRUTHY})
+        self.assert_clean(rc, out)
+
+    @needs_npx
+    def test_switch_off_judges_no_guard(self):
+        """Control: with the key absent (off by default), the same guard gets no row."""
+        rc, out = check({MARK: GUARD_TRUTHY}, base_files={".code-check.json": config([])})
+        self.assert_clean(rc, out)
 
 
 def tearDownModule():
