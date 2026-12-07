@@ -171,6 +171,11 @@ Design:
     `pc/<host-slug>/<owner>-<repo>`. The host slug is the lower-case hostname, with each run of other
     characters as `-`. The repo slug is `<owner>-<repo>` from the origin URL in `.git/config`, found by
     walking up.
+  - Page address: `repo/<owner>-<repo>`, with no host slug. The page writer's session reads it, local or
+    cloud, as its last address. The page writer is whoever holds `lease/triage` on the checkout's origin
+    (decision `lease`), read by `hooks/lease.py`. The holder's `cse_<id>` and `session_<id>` forms compare
+    equal. A lease that cannot be read prints `mail unknown: <reason>`. A session that is not the page
+    writer lists nothing sent there.
   A hook cannot read session tags (`hooks/session_start.sh`). So an address uses only what the hook gets
   from the payload and the environment.
 - Send. `mail send --to <addr> --kind request|inform|reply [--re <id>] --body-file <file|->`, in

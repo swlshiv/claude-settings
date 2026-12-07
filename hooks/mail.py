@@ -8,8 +8,11 @@ Cost of a turn start: one git process (ls-remote) when the ref has not moved, an
 (ls-remote, fetch, grep, log), and files written only in the cache. The four bounds sum to 10 s, so a hung remote costs the
 prompt at most 10 s. A failure prints "mail unknown: <reason>", never "no mail".
 
-Reading the addresses (`own_addrs`) adds two small file reads, lint/layout.json and the repo's extras file, to learn whether the
-session is the page writer. No process starts and no file is written.
+Reading the addresses (`own_addrs`) of a session that has a repo address and a session id also reads lease/triage, to learn whether
+the session is the page writer (hooks/lease.py, `read`). That read starts at most 1 git process (ls-remote) when no triage lease is
+there, and at most 4 (ls-remote, fetch with its one retry, log) when one is, inside a 4 s budget of its own. It runs once at each
+turn start, at `mail read` and `mail take`, and once at the start of `mail wait`; `mail send` skips it. A moved turn start
+therefore costs at most 4 more git starts and 4 s more than the figures above. It writes no file and no ref.
 
 Cost of `mail wait`: one process, one lock file, and one ls-remote per interval (30 s) while the ref has not moved. A moved
 ref adds one fetch and one grep. A wake adds one show (the subject) and the grep's age lookup, one log. Nothing else is
@@ -31,6 +34,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start
 REF = "refs/heads/mail"
 # The git bounds of one moved turn start, in seconds. They sum to 10: each step may run its full bound.
 REMOTE_BOUND, FETCH_BOUND, GREP_BOUND, LOG_BOUND = 3, 4, 2, 1
+LEASE_REMOTE, TRIAGE_LEASE, LEASE_BOUND = "origin", "triage", 4  # the remote and name of the page writer's lease (decision lease), and the seconds its read may take
 TRANSFER_BOUND = 30  # every git call of bin/mail send, read, take and wait, and the grep and log of open_messages for read and wait: no prompt waits on them. The turn start passes GREP_BOUND and LOG_BOUND
 LOG_LIMIT = "200"  # commits the age lookup may walk
 HEADER = re.compile(r"^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)")
@@ -297,46 +301,36 @@ def repo_slug(start):
     return "%s-%s" % parts if parts else None
 
 
-def repo_root(start):
-    """The folder that holds the .git entry (a folder, or the file of a worktree) found by walking up from `start`, or None."""
-    here = os.path.abspath(start)
-    while True:
-        if os.path.exists(os.path.join(here, ".git")):
-            return here
-        parent = os.path.dirname(here)
-        if parent == here:
-            return None
-        here = parent
+def session_form(session_id):
+    """The id in the form an address and a lease holder use: a cloud env id `cse_X` is `session_X`. Other ids pass as they are."""
+    return re.sub(r"^cse_", "session_", session_id) if session_id else session_id
 
 
-def is_page_writer(session_id, cwd):
-    """True when `session_id` is the id the repo's extras file names as its page writer (key page-writer, read by
-    layout.page_writer_key, the one reader). Both id forms compare as `session_X`, since a cloud env id `cse_X` is the
-    address form `session_X`. An unreadable extras file or layout reads as no: a plain session never gets the page
-    address by a fault here, and mail never fails for it."""
+def holds_triage_lease(session_id, cwd):
+    """True when the live lease/triage on the checkout's origin names `session_id` as its holder, so the session is the page
+    writer (decision lease; hooks/lease.py is the one reader). Both id forms compare as `session_X`. A lease that cannot be
+    read raises MailError, which the caller prints as `mail unknown: <reason>`: an unreadable check never reads as not the writer."""
+    if not session_id:
+        return False
+    import lease  # hooks/lease.py, loaded only for a session that has a repo address and an id
     try:
-        import shared_names  # the one home of the install root; stdlib only
-        lint = os.path.join(shared_names.install_root(os.path.dirname(os.path.realpath(__file__))), "lint")
-        if lint not in sys.path:
-            sys.path.insert(0, lint)
-        import layout  # lint/layout.py, imported only for a session that has a repo address
-        root = repo_root(cwd)
-        writer = layout.page_writer_key(root) if root else None
-    except Exception:
-        return False
-    if not writer or not session_id:
-        return False
-    return re.sub(r"^cse_", "session_", writer) == re.sub(r"^cse_", "session_", session_id)
+        record = lease.read(cwd, LEASE_REMOTE, TRIAGE_LEASE, LEASE_BOUND)
+        held = record is not None and lease.live(record, TRIAGE_LEASE)
+    except lease.Unknown as error:
+        raise MailError("cannot read the page writer (lease/%s): %s" % (TRIAGE_LEASE, error)) from None
+    return held and session_form(record.fields.get("holder")) == session_form(session_id)
 
 
-def own_addrs(session_id, cwd, env):
+def own_addrs(session_id, cwd, env, page=True):
     """This session's addresses, most specific first. Cloud: cloud/<id>, where the id `cse_X` is `session_X`. Local:
     pc/<host>/<owner>-<repo>[/<session id>]. The page writer's session, local or cloud, also reads the host-less page
     address repo/<owner>-<repo>, last, since addrs[0] is the sender address of a send. A repo-wide address that every
-    session read would wake and race them all, and a host-bearing one wakes one machine."""
+    session read would wake and race them all, and a host-bearing one wakes one machine. The page writer is the holder of the
+    triage lease. `page=False` skips that read, for a send, which needs only the sender address. A lease that cannot be read
+    raises MailError."""
     cloud = env.get("CLAUDE_CODE_REMOTE_SESSION_ID")
     if cloud:
-        cloud = re.sub(r"^cse_", "session_", cloud)
+        cloud = session_form(cloud)
         if not safe(cloud):
             return []
         addrs = ["cloud/%s" % cloud]
@@ -350,7 +344,7 @@ def own_addrs(session_id, cwd, env):
             return []
         base = "pc/%s/%s" % (host_slug(), slug)
         addrs = ([base + "/" + session_id] if session_id and safe(session_id) else []) + [base]
-    if slug and is_page_writer(own, cwd):
+    if page and slug and holds_triage_lease(own, cwd):
         addrs.append("repo/%s" % slug)
     return addrs
 

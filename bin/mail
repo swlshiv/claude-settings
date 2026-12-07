@@ -118,7 +118,11 @@ def main(argv):
             if value < 1 or (top and value > top):
                 print("mail wait: not started: %s %s" % (name, "below 1" if value < 1 else "above %d" % top))
                 return 2
-        addrs = mail.own_addrs(env.get("CLAUDE_CODE_SESSION_ID"), os.getcwd(), env) if env.get("MAILBOX_REPO") else []
+        try:
+            addrs = mail.own_addrs(env.get("CLAUDE_CODE_SESSION_ID"), os.getcwd(), env) if env.get("MAILBOX_REPO") else []
+        except mail.MailError as error:
+            print("mail unknown: %s" % error, file=sys.stderr)
+            return 1
         return mail.wait(env, addrs, clock=time.time, sleep=time.sleep, interval=args.interval, max_seconds=args.max_seconds)
     if not env.get("MAILBOX_REPO"):
         print("MAILBOX_REPO is not set", file=sys.stderr)
@@ -126,7 +130,12 @@ def main(argv):
     if mail.held(env):
         print("mail is held on this platform until its round trip passes (step mail-mac-unhold)", file=sys.stderr)
         return 2
-    addrs = [args.addr] if getattr(args, "addr", None) else mail.own_addrs(env.get("CLAUDE_CODE_SESSION_ID"), os.getcwd(), env)
+    try:
+        addrs = [args.addr] if getattr(args, "addr", None) else mail.own_addrs(
+            env.get("CLAUDE_CODE_SESSION_ID"), os.getcwd(), env, page=args.command != "send")
+    except mail.MailError as error:
+        print("mail unknown: %s" % error, file=sys.stderr)
+        return 1
     if not addrs:
         print("no address: set CLAUDE_CODE_REMOTE_SESSION_ID or run inside a git repo with an origin", file=sys.stderr)
         return 2
