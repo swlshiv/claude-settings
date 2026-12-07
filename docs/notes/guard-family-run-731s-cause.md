@@ -1,0 +1,1 @@
+- guard-family-run-731s-cause: the child run of hooks/test_guard.py's family branch-worktree that hooks/test_guard_beat.py starts took 731 s alone on Windows (case UnderPipe.test_the_run_exits_zero_with_its_summary, "Ran 1 test in 731.449s, OK", 2026-12-06) and its cause is unmeasured; relayed to Triage through the Sim Manager. Seen: 2026-12-06 x1
