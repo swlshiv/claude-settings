@@ -3618,7 +3618,7 @@ def case_item_stray_field_refused_from_a_record_branch_checkout():
 
 # ------------------------------------------------------------------ a parked line's id (rule parked-line-id)
 #
-# The page turns off Unpark and Drop on a parked line with no id (incident of 2026-11-03).
+# The page turns off Unpark and Drop on a parked line with no id, and the owner reported it on the page.
 # A write of meta/page carries the parked list. page_item_hit passes only the items collection, so such a write
 # reaches the guard only through the rule's own filter on meta/page.
 PARK_RULE = "parked-line-id"
