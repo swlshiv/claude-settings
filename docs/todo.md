@@ -1,3 +1,5 @@
+Ported to roadmap steps Dec 6 2026.
+
 # Todo
 
 Tasks a session caught and did not do. One line each.
