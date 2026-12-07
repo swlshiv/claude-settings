@@ -706,15 +706,18 @@ def record_plans(slugs, cwd):
 
 def plan_note(session_id, cwd):
     """The reorient lines on the handoff's plan pointers: each one's description and the plan's title line, or
-    `not found: <pointer>`. The print is no read of a plan: it shows a title only. "" with no pointer, and then no git
-    starts. Never raises."""
+    `not found: <pointer>`, or `unknown: <pointer>` when the record branch could not be read. The print is no read of a
+    plan: it shows a title only. "" with no pointer, and then no git starts. Never raises."""
     try:
         pointed = plan_pointers(session_id)
         if not pointed:
             return ""
-        texts = record_plans(list(pointed), cwd)[1]
+        ref, texts = record_plans(list(pointed), cwd)
         lines = []
         for slug, words in pointed.items():
+            if not ref:
+                lines.append("unknown: plan:%s %s | the record branch could not be read" % (slug, words))
+                continue
             if slug not in texts:
                 lines.append("not found: plan:%s" % slug)
                 continue
