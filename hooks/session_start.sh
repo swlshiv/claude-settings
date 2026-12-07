@@ -51,18 +51,6 @@ tier_line() {
 
 command -v git >/dev/null 2>&1 || { tier_line; exit 0; }
 
-# One temp folder for the run, removed on a normal end and on TERM (what the harness and the watchdog send). Each step below
-# names its file inside it. A subshell does not run these traps, so the watchdog and each $( ) leave the folder alone. An empty
-# ss_tmp (mktemp failed) leaves each step's file name empty, and each step skips its read then. The Stop-hook patch near the
-# end makes its own file beside the script it replaces, so it stays outside this folder.
-ss_tmp=$(mktemp -d 2>/dev/null)
-ss_clean() {
-  [ -n "$ss_tmp" ] && rm -rf "$ss_tmp" 2>/dev/null
-  return 0
-}
-trap ss_clean EXIT
-trap 'ss_clean; exit 0' TERM
-
 # bounded_run <dir> <outfile> <errfile> <command and args...>: runs the command in <dir>, stdout to <outfile>, stderr to
 # <errfile>, killed after CLAUDE_SETTINGS_FETCH_TIMEOUT seconds (default 2). When the bound hits, the watchdog kills the
 # command and every descendant of it, found by pid from one `ps -A -o pid= -o ppid=` read, so a hung child cannot hold
@@ -214,6 +202,19 @@ ${fr_key:-$1}
 
 toplevel=$(cd "$cwd" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)
 [ -n "$toplevel" ] || { tier_line; exit 0; }
+
+# One temp folder for the run, made only inside a git tree and removed on a normal end and on TERM (what the harness and the
+# watchdog send). Each step below names its file inside it; the first is bf_ls, in bounded_fetch, called after this point. A
+# subshell does not run these traps, so the watchdog and each $( ) leave the folder alone. An empty ss_tmp (mktemp failed)
+# leaves each step's file name empty, and each step skips its read then. The Stop-hook patch near the end makes its own file
+# beside the script it replaces, so it stays outside this folder.
+ss_tmp=$(mktemp -d 2>/dev/null)
+ss_clean() {
+  [ -n "$ss_tmp" ] && rm -rf "$ss_tmp" 2>/dev/null
+  return 0
+}
+trap ss_clean EXIT
+trap 'ss_clean; exit 0' TERM
 
 branch=$(cd "$cwd" 2>/dev/null && git rev-parse --abbrev-ref HEAD 2>/dev/null)
 [ "$branch" = "HEAD" ] && branch="detached"
