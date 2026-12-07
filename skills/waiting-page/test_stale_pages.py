@@ -2541,37 +2541,54 @@ class ParkedStale(FolderCase):
         self.assertEqual(output_lines(r.stdout), ["parked-open windows-live-checks"], "the mode did not read its three files")
         self.assertEqual(self.tree(), before, "the --parked mode wrote or removed a file")
 
+    # A park closes its item (SKILL.md, "Route and close": the park answer closes the item with lastAnswer act park). So a signal
+    # judges a parked line whose item is closed or missing. A line whose item is open carries only its parked-open line.
     def test_a_parked_line_whose_step_is_done_is_named_parked_swallowed(self):
-        self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "open")])
+        self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "closed")])
         rc, out = self.run_parked(steps={"sync-step": {"status": "done", "updatedAt": BEFORE_PARK}})
-        self.assertEqual(sorted(output_lines(out)), ["parked-open windows-live-checks", "parked-swallowed windows-live-checks"],
+        self.assertEqual(output_lines(out), ["parked-swallowed windows-live-checks"],
                          "a parked line whose step is done was not named parked-swallowed: " + out)
 
     def test_a_parked_line_whose_step_is_gone_is_named_parked_swallowed(self):
-        self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "open")])
+        self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "closed")])
         rc, out = self.run_parked(steps={})  # the steps folder holds no file for sync-step
-        self.assertEqual(sorted(output_lines(out)), ["parked-open windows-live-checks", "parked-swallowed windows-live-checks"],
+        self.assertEqual(output_lines(out), ["parked-swallowed windows-live-checks"],
                          "a parked line whose step file is gone was not named parked-swallowed: " + out)
 
     def test_a_parked_line_whose_step_changed_after_it_was_parked_is_named_parked_pressing(self):
-        self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "open")])
+        self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "closed")])
         rc, out = self.run_parked(steps={"sync-step": {"status": "open", "updatedAt": AFTER_PARK}})
-        self.assertEqual(sorted(output_lines(out)), ["parked-open windows-live-checks", "parked-pressing windows-live-checks"],
+        self.assertEqual(output_lines(out), ["parked-pressing windows-live-checks"],
                          "a parked line whose step changed after it was parked was not named parked-pressing: " + out)
 
-    def test_an_open_step_unchanged_since_the_park_names_no_signal_however_old_the_line_is(self):
-        # Age is plain information, never a signal: an old line whose open step has not changed is named by its open item only.
+    def test_a_closed_item_with_an_unchanged_step_names_no_signal_however_old_the_line_is(self):
+        # Age is plain information, never a signal: an old line whose step has not changed is named by nothing.
         old = dict(SYNC_LINE, at=OLD_PARK)
-        self.store(meta={"writer": "triage", "parked": [old]}, items=[item_entry("windows-live-checks", "open")])
+        self.store(meta={"writer": "triage", "parked": [old]}, items=[item_entry("windows-live-checks", "closed")])
         rc, out = self.run_parked(steps={"sync-step": {"status": "open", "updatedAt": "2025-05-01T00:00:00Z"}})
-        self.assertEqual(output_lines(out), ["parked-open windows-live-checks"],
-                         "an old line whose open step is unchanged was named by a signal, so its age decided it: " + out)
+        self.assertEqual(output_lines(out), ["parked: clean"],
+                         "an old line whose step is unchanged was named by a signal, so its age decided it: " + out)
 
     def test_a_parked_line_with_no_at_is_named_parked_undated(self):
-        self.store(meta={"writer": "triage", "parked": [undated(SYNC_LINE)]}, items=[item_entry("windows-live-checks", "open")])
+        self.store(meta={"writer": "triage", "parked": [undated(SYNC_LINE)]}, items=[item_entry("windows-live-checks", "closed")])
         rc, out = self.run_parked()
-        self.assertEqual(sorted(output_lines(out)), ["parked-open windows-live-checks", "parked-undated windows-live-checks"],
+        self.assertEqual(output_lines(out), ["parked-undated windows-live-checks"],
                          "a parked line with no at was not flagged parked-undated: " + out)
+
+    def test_a_parked_line_whose_item_is_missing_is_named_by_its_signal(self):
+        self.store(meta={"writer": "triage", "parked": [undated(SYNC_LINE)]}, items=[])  # no item doc at all
+        rc, out = self.run_parked()
+        self.assertEqual(output_lines(out), ["parked-undated windows-live-checks"],
+                         "a parked line whose item is missing was not named by its signal: " + out)
+
+    def test_an_open_item_keeps_only_its_parked_open_line_whatever_its_signal(self):
+        # An open item's parked lines print parked-open and nothing else: an undated line, and a dated line whose step is done.
+        open_undated = {"id": "open-undated", "ref": "Step open-undated, a line with no date", "note": "Wait."}
+        self.store(meta={"writer": "triage", "parked": [open_undated, SYNC_LINE]},
+                   items=[item_entry("open-undated", "open"), item_entry("windows-live-checks", "open")])
+        rc, out = self.run_parked(steps={"sync-step": {"status": "done", "updatedAt": BEFORE_PARK}})
+        self.assertEqual(sorted(output_lines(out)), ["parked-open open-undated", "parked-open windows-live-checks"],
+                         "an open item's parked line printed a signal besides its parked-open line: " + out)
 
     def test_an_undated_open_line_still_prints_its_parked_open_line(self):
         # Old data: a line with id, ref and note only. Its parked-open line is printed as before; the undated flag comes beside it.
@@ -2585,10 +2602,10 @@ class ParkedStale(FolderCase):
         rc, out = self.run_parked()
         self.assertIn("park-answer-old park.ci-cap-raise", output_lines(out), "the old park answer was not named beside an undated line: " + out)
 
-    def test_an_undated_line_on_a_closed_item_still_prints_parked_clean(self):
-        self.store(meta={"writer": "triage", "parked": [undated(SYNC_LINE)]}, items=[item_entry("windows-live-checks", "closed")])
+    def test_old_data_with_nothing_parked_still_prints_parked_clean(self):
+        self.store(meta={"writer": "triage", "parked": []}, items=[item_entry("windows-live-checks", "open")])
         rc, out = self.run_parked()
-        self.assertEqual((rc, output_lines(out)), (0, ["parked: clean"]), "an undated line on a closed item was named: " + out)
+        self.assertEqual((rc, output_lines(out)), (0, ["parked: clean"]), "a store with nothing parked was not clean: " + out)
 
 
 # --unread: the on-demand pass over the answers the writer has not read back (waiting-page SKILL.md). It reads four saved
