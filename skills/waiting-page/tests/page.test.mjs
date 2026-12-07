@@ -10997,16 +10997,16 @@ test("page-tier-key: the page says how many open items arrived since it placed t
   assert.doesNotMatch(flat(await quiet.locator("#qView").innerText()), /arrived/i, "the page names an arrival though no open item was added after it placed the list");
 });
 
-// Under an Asked by filter the arrival line counts and links only the arrived items that filter shows. Scope first: unfiltered, it counts both.
-test("page-tier-key: under an Asked by filter the arrival line counts and links only the arrived items that filter shows", async (t) => {
-  const OLD = mk("arrf-old", 118, { owner: "sess-a", added: "2026-10-26T00:00:00Z" }), MINE = mk("arrf-mine", 119, { owner: "sess-a", added: "2026-10-28T00:00:00Z" }), OTHER = mk("arrf-other", 120, { owner: "sess-b", added: "2026-10-28T00:00:00Z" });
+// Under a Step filter the arrival line counts and links only the arrived items that filter shows. Scope first: unfiltered, it counts both.
+test("page-tier-key: under a Step filter the arrival line counts and links only the arrived items that filter shows", async (t) => {
+  const OLD = mk("arrf-old", 118, { home: "c1", added: "2026-10-26T00:00:00Z" }), MINE = mk("arrf-mine", 119, { home: "c1", added: "2026-10-28T00:00:00Z" }), OTHER = mk("arrf-other", 120, { home: "c2", added: "2026-10-28T00:00:00Z" });
   const page = await open(t, { items: sevenWith([OLD, MINE, OTHER]), meta: { placed: "2026-10-27T00:00:00Z" } }); if (!page) return;
-  await need(filterOf(page, "Asked by"), "the page with two sessions has no Asked by select");
+  await need(filterOf(page, "Step"), "the page with two steps has no Step select");
   assert.match(flat(await page.locator("#placed-line").innerText()), /\b2 items arrived\b/, "scope: the unfiltered arrival line does not count both arrived items");
-  await pickFilter(filterOf(page, "Asked by"), "sess-a");
-  await need(card(page, MINE), `No. ${MINE.n}, asked by sess-a, is not drawn under the sess-a filter`);
-  assert.match(flat(await page.locator("#placed-line").innerText()), /\b1 items? arrived\b/, "the arrival line counts an arrived item the Asked by filter hides: it does not say 1 arrived under sess-a");
-  assert.deepEqual(await page.locator("#placed-line a").evaluateAll((as) => as.map((a) => a.getAttribute("href"))), ["#item-" + MINE.id], "the arrival line links an arrived item the Asked by filter hides, or no item it shows");
+  await pickFilter(filterOf(page, "Step"), "c1");
+  await need(card(page, MINE), `No. ${MINE.n}, at step c1, is not drawn under the step c1 filter`);
+  assert.match(flat(await page.locator("#placed-line").innerText()), /\b1 items? arrived\b/, "the arrival line counts an arrived item the Step filter hides: it does not say 1 arrived under step c1");
+  assert.deepEqual(await page.locator("#placed-line a").evaluateAll((as) => as.map((a) => a.getAttribute("href"))), ["#item-" + MINE.id], "the arrival line links an arrived item the Step filter hides, or no item it shows");
 });
 
 // With no placing time the page cannot tell what arrived. It says so, and never says 0 arrived (design point 4).
@@ -11143,17 +11143,17 @@ test("page-filter-bar: a filter narrows the list, and a group with one matching 
   assert.deepEqual(counts, { tier: 1, rail: 1, repo: 1 }, "a count under a step c1 filter counts the group mate the filter draws as outside, not only the 1 card it shows");
 });
 
-// A filter that would change nothing is absent, not disabled. The scope is asserted first: the page with two sessions draws Asked by.
-test("page-filter-bar: a filter that would change nothing is absent, and one session or one repo draws no such filter", async (t) => {
-  const A1 = mk("flt-a1", 106, { owner: "sess-a", repo: "acme/alpha" }), A2 = mk("flt-a2", 107, { owner: "sess-b", repo: "acme/alpha" });
-  const page = await open(t, { items: [A1, A2] }); if (!page) return;
-  await need(filterOf(page, "Asked by"), "the one-repo page with two sessions has no Asked by select");
-  assert.equal(await filterOf(page, "Repo").count(), 0, "a Repo filter is drawn on a page with one repo");
-  assert.equal(await filterOf(page, "Lane").count(), 0, "a Lane filter is drawn on a page where no item has a lane");
-  const B1 = mk("flt-b1", 108, { owner: "sess-a", repo: "acme/alpha" }), B2 = mk("flt-b2", 109, { owner: "sess-a", repo: "acme/beta" });
+// A filter that would change nothing is absent, not disabled. Scope first: a page whose open items differ in step and in repo draws the Step
+// and Repo filters. Only then is a page whose items share one step and one repo checked: it draws neither.
+test("page-filter-bar: a filter that would change nothing is absent: Step and Repo are drawn only when the open items differ in them", async (t) => {
+  const B1 = mk("flt-b1", 108, { home: "c1", repo: "acme/alpha" }), B2 = mk("flt-b2", 109, { home: "c2", repo: "acme/beta" });
   const two = await open(t, { items: [B1, B2] }); if (!two) return;
-  await need(filterOf(two, "Repo"), "the two-repo page asked by one session has no Repo select");
-  assert.equal(await filterOf(two, "Asked by").count(), 0, "an Asked by filter is drawn when one session asked every item");
+  await need(filterOf(two, "Step"), "the page whose open items hold two steps has no Step select");
+  await need(filterOf(two, "Repo"), "the page whose open items hold two repos has no Repo select");
+  const A1 = mk("flt-a1", 106, { home: "c1", repo: "acme/alpha" }), A2 = mk("flt-a2", 107, { home: "c1", repo: "acme/alpha" });
+  const page = await open(t, { items: [A1, A2] }); if (!page) return;
+  assert.equal(await filterOf(page, "Step").count(), 0, "a Step filter is drawn when every open item holds the same step");
+  assert.equal(await filterOf(page, "Repo").count(), 0, "a Repo filter is drawn on a page with one repo");
 });
 
 // Under a Step filter a group mate it excludes is marked by that filter, naming its own step, not by who asked it.
