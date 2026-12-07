@@ -80,6 +80,7 @@ Owner, 2026-10-13 11:20 CDT: the reorient and re-read hooks live in claude-setti
     - Not covered: an agent brief inside a Workflow run, since the ruling names Agent and Task spawns. A brief that names a plan by its slug alone. A `git show` whose long output the Bash tool cuts still counts. A spawn from a folder outside the repo reads no plan.
     - State: PostCompact writes `<session>.plans`. Each read writes `<session>.<slug>.planread`, in the shape of the re-read flag. PreCompact removes the read files. SessionEnd `clear` removes both kinds, and the sweep drops old ones.
     - Cost: file reads. At most one git start per spawn that names a pointed plan, per reorient with a pointer, per bare `git show` of a pointed plan, and per Stop rewrite check that finds a `plan:` pointer gone. No timer, log or long-lived process. `case_plan_spawn_starts_git_at_most_once` and `case_plain_spawn_under_plan_debt_starts_no_git` in `hooks/test_handoff_wave2.py` count the spawn's git starts. No test counts the other three.
+    - The plan read sets no time limit of its own (decision `outsider-fixed-numbers`): the app's hook limit bounds a hung git.
 
 Reason for items 8 and 9: after /clear or a fork a session started blind. After compaction a session could work a turn before it read its handoff. The guard refuses that work at each call it judges. The Stop refusal catches a turn that ends unread. Reason for item 10: a compaction summary and an old handoff hold beliefs with no source.
 

@@ -685,7 +685,7 @@ def record_plans(slugs, cwd):
         ref = "origin/" + layout_module().record_branch(root)
         asked = "".join("refs/remotes/%s:plans/%s.md\n" % (ref, slug) for slug in slugs)
         done = _nowindow.run(["git", "-C", root, "cat-file", "--batch"], input=asked.encode("utf-8"),
-                             capture_output=True, timeout=5)
+                             capture_output=True)
         if done.returncode != 0:
             return "", {}
         out, found, at = done.stdout, {}, 0
