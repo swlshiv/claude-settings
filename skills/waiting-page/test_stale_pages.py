@@ -3312,6 +3312,82 @@ class UnreadStale(FolderCase):
                 rc, got, out = self.undelivered_run(env)
                 self.assertCountEqual(got, want + [scope_line], "the answer at %s was judged against the cutoff wrongly: %s" % (at, out))
 
+    def test_notify_lane_prints_for_an_answer_newer_than_the_wake(self):
+        """An answer given after `woke` is not listed as unread, and its step's lane is still named: the notify line is due whatever the wake."""
+        self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID)],
+                   answers=[pick_answer_entry("colour-pick", LATE)])
+        rc, out = self.run_unread(env=self.step_env({STEP_ID: lane_step(LANE_B)}))
+        self.assertEqual((rc, output_lines(out)), (1, [notify_line(LANE_B, "colour-pick")]),
+                         "an answer newer than the wake did not name its step's lane as its only line: " + out)
+
+    def test_a_send_dated_before_the_answer_does_not_count_and_one_at_its_time_does(self):
+        """A `delivered` send to the step's lane counts for an answer only when it is at or after that answer. A send dated before the answer
+        leaves the lane to tell (notify) and the closed item undelivered. A send at the answer's own time counts."""
+        env = self.step_env({STEP_ID: lane_step(LANE_B)})
+        open_item = item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID)
+        with self.subTest(case="notify: a send before the answer"):
+            self.clear_store()
+            self.store(items=[open_item], answers=[pick_answer_entry("colour-pick", LATE)],
+                       receipts=[receipt_entry("colour-pick", delivered=[{"addr": LANE_B, "msg": "m-0", "at": BEFORE_LATE}])])
+            rc, out = self.run_unread(env=env)
+            self.assertEqual(output_lines(out), [notify_line(LANE_B, "colour-pick")], "a send dated before the answer counted as delivered: " + out)
+        with self.subTest(case="notify: a send at the answer's time"):
+            self.clear_store()
+            self.store(items=[open_item], answers=[pick_answer_entry("colour-pick", LATE)],
+                       receipts=[receipt_entry("colour-pick", delivered=[{"addr": LANE_B, "msg": "m-1", "at": LATE}])])
+            rc, out = self.run_unread(codes=(0,), env=env)
+            self.assertEqual((rc, output_lines(out)), (0, ["unread: clean"]), "a send at the answer's own time did not count as delivered: " + out)
+        with self.subTest(case="undelivered: a send before the answer"):
+            self.clear_store()
+            self.store(items=[closed_routed_item("colour-pick", 143, "step " + STEP_ID)],
+                       receipts=[receipt_entry("colour-pick", read=SENT, filed=SENT, delivered=[{"addr": LANE_B, "msg": "m-0", "at": BEFORE_LATE}])])
+            rc, got, out = self.undelivered_run(env)
+            self.assertEqual((rc, got), (1, [undelivered_line("colour-pick", LANE_B)]), "a send dated before the answer counted as delivered: " + out)
+        with self.subTest(case="undelivered: a send at the answer's time"):
+            self.clear_store()
+            self.store(items=[closed_routed_item("colour-pick", 143, "step " + STEP_ID)],
+                       receipts=[receipt_entry("colour-pick", read=SENT, filed=SENT, delivered=[{"addr": LANE_B, "msg": "m-1", "at": LATE}])])
+            rc, got, out = self.undelivered_run(env)
+            self.assertEqual((rc, got), (0, []), "a send at the answer's own time did not count as delivered: " + out)
+
+    def test_notify_names_the_steps_lane_and_never_the_items_lane(self):
+        """The lane to tell is the step file's `lane`. An item's own `lane` names another address, and that one is never the lane told."""
+        self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID, lane=LANE_A)],
+                   answers=[pick_answer_entry("colour-pick", LATE)])
+        rc, out = self.run_unread(env=self.step_env({STEP_ID: lane_step(LANE_B)}))
+        self.assertEqual((rc, output_lines(out)), (1, [notify_line(LANE_B, "colour-pick")]),
+                         "the notify did not name the step's lane alone, or named the item's: " + out)
+
+    def test_a_routed_parked_or_open_item_or_one_with_no_step_file_is_not_named_answer_undelivered(self):
+        """The undelivered line is for an answered closed item only. A routed closed item (its item has a `lane` and a lastAnswer, the busy-lane
+        path), a parked lastAnswer (`act` park), an open item with a lastAnswer, and an item whose step has no file are silent. Each run holds a
+        scope item that is named, so the run reads the folder."""
+        env = self.step_env({STEP_ID: lane_step(LANE_B), "scope-step": lane_step(LANE_B)})
+        scope = closed_routed_item("scope-item", 144, "step scope-step")
+        scope_line = undelivered_line("scope-item", LANE_B, 144, "scope-step")
+        last = {"choice": "a", "note": "", "at": LATE}
+        cases = (
+            ("a routed closed item", item_entry("colour-pick", "closed", n=143, owner="triage", home="step " + STEP_ID, lane=LANE_A, lastAnswer=last)),
+            ("an open item with a lastAnswer", item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID, lastAnswer=last)),
+            ("a parked lastAnswer", item_entry("colour-pick", "closed", n=143, owner="triage", home="step " + STEP_ID,
+                                               lastAnswer={"act": "park", "note": "Later.", "at": LATE})),
+            ("a step with no file", item_entry("colour-pick", "closed", n=143, owner="triage", home="step no-such-step", lastAnswer=last)),
+        )
+        for label, item in cases:
+            with self.subTest(case=label):
+                self.clear_store()
+                self.store(items=[item, scope])
+                rc, got, out = self.undelivered_run(env)
+                self.assertEqual(got, [scope_line], "%s was named answer-undelivered, or the scope item was not: %s" % (label, out))
+
+    def test_an_answered_item_whose_answer_time_is_unreadable_is_judged_and_named(self):
+        """An unreadable `lastAnswer.at` is judged as new, as home_judged judges an unreadable `added`: with no send to the step's lane, it is named."""
+        item = item_entry("colour-pick", "closed", n=143, owner="triage", home="step " + STEP_ID,
+                          lastAnswer={"choice": "a", "note": "", "at": "not-a-time"})
+        self.store(items=[item])
+        rc, got, out = self.undelivered_run(self.step_env({STEP_ID: lane_step(LANE_B)}))
+        self.assertEqual((rc, got), (1, [undelivered_line("colour-pick", LANE_B)]), "an answer with an unreadable time was not judged: " + out)
+
 # The close batch (SKILL.md, "Route and close", steps 1 and 2 as one write). The mode reads no clock: its time is `--now`.
 CLOSE_ID = "colour-pick"
 CLOSE_NOW = "2026-11-13T13:40:00Z"
