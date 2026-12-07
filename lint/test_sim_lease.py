@@ -127,7 +127,7 @@ class LeaseCase(unittest.TestCase):
                 f.write(text)
             os.chmod(path, 0o755)
         self.set_load("0.50", "0.50", "0.50")
-        self.set_ncpu(15)  # 15 CPUs: the default load (0.50) is far under 4.0 per CPU, so a case that sets no load is granted
+        self.set_ncpu(15)  # 15 CPUs: the default load (0.50) is far under 5.0 per CPU, so a case that sets no load is granted
         self.set_fleet(FLEET_PAIRS)
 
     def set_load(self, one, five, fifteen):
@@ -239,13 +239,13 @@ class Slots(LeaseCase):
         self.assertEqual(grant(self.take("duo", first.pid)), (0, "1"), "the first duo take is not granted slot 1")
         self.assertEqual(grant(self.take("duo", second.pid)), (0, "2"), "the second duo take is not granted slot 2")
 
-    def test_slot_2_is_refused_at_a_per_cpu_load_of_4_0(self):
+    def test_slot_2_is_refused_at_a_per_cpu_load_of_5_0(self):
         first, second = self.spawn(), self.spawn()
         self.set_ncpu(10)
         self.assertEqual(grant(self.take("duo", first.pid)), (0, "1"), "the first duo take is not granted slot 1")
-        self.set_load("0.50", "40.00", "0.50")
+        self.set_load("0.50", "50.00", "0.50")
         r = self.take("duo", second.pid)
-        self.assertEqual(r.returncode, 1, "slot 2 is not refused at 4.0 per CPU (a 5-minute load of 40.00 on 10 CPUs)")
+        self.assertEqual(r.returncode, 1, "slot 2 is not refused at 5.0 per CPU (a 5-minute load of 50.00 on 10 CPUs)")
         self.assertEqual(r.stdout.strip(), "", "a refused duo take prints a slot")
 
     def test_slot_2_is_granted_under_a_per_cpu_load_of_4_0(self):
@@ -494,16 +494,16 @@ class Avoid(LeaseCase):
         self.assertEqual(r.stdout.strip(), "", "a refused pro take with --avoid prints a UDID")
 
     def test_slot_2_keeps_its_per_cpu_load_bar_when_slot_1_is_avoided(self):
-        # The CPU count is explicit: on 10 CPUs the per-CPU bar of 4.0 is a 5-minute load of 40.00.
+        # The CPU count is explicit: on 10 CPUs the per-CPU bar of 5.0 is a 5-minute load of 50.00.
         first, second = self.spawn(), self.spawn()
         self.set_ncpu(10)
-        self.set_load("0.50", "40.00", "0.50")
+        self.set_load("0.50", "50.00", "0.50")
         r = self.take("duo", first.pid, udid=True, avoid=[FLEET["iPhone Duo"]])
-        self.assertEqual(r.returncode, 1, "slot 2 is granted at 4.0 per CPU (a 5-minute load of 40.00 on 10 CPUs) when slot 1 is avoided")
+        self.assertEqual(r.returncode, 1, "slot 2 is granted at 5.0 per CPU (a 5-minute load of 50.00 on 10 CPUs) when slot 1 is avoided")
         self.assertEqual(r.stdout.strip(), "", "a refused duo take with --avoid prints a UDID")
-        self.set_load("0.50", "39.90", "0.50")
+        self.set_load("0.50", "49.90", "0.50")
         self.assertEqual(grant(self.take("duo", second.pid, udid=True, avoid=[FLEET["iPhone Duo"]])),
-                         (0, FLEET["iPhone Duo 2"]), "slot 2 is refused at 3.99 per CPU (a 5-minute load of 39.90 on 10 CPUs) when slot 1 is avoided")
+                         (0, FLEET["iPhone Duo 2"]), "slot 2 is refused at 4.99 per CPU (a 5-minute load of 49.90 on 10 CPUs) when slot 1 is avoided")
 
 
 class NameLookup(LeaseCase):
@@ -693,27 +693,27 @@ class Concurrency(LeaseCase):
 
 class PerCpuLoadTest(LeaseCase):
     """A grant reads the 5-minute load per CPU: the load over the CPU count (`sysctl -n hw.ncpu`, faked per case). The
-    limit is the darwin row load-per-cpu-darwin, 4.0 (owner B1 a, 18:02 CST Dec 3 2026), and over is at or above it.
+    limit is the darwin row load-per-cpu-darwin, 5.0 (owner, 22:05 CST Dec 6 2026), and over is at or above it.
     Both the load and the CPU count are faked, so no case reads this host's load or CPUs."""
 
-    def test_a_take_is_refused_at_a_per_cpu_load_of_4_0(self):
+    def test_a_take_is_refused_at_a_per_cpu_load_of_5_0(self):
         self.set_ncpu(10)
-        self.set_load("0.50", "40.00", "0.50")
+        self.set_load("0.50", "50.00", "0.50")
         for device in ("duo", "pro"):
             with self.subTest(device=device):
                 holder = self.spawn()
                 r = self.take(device, holder.pid, wait=2)
                 self.assertEqual(r.returncode, 1,
-                                 "a %s take is granted at a 5-minute load of 40.00 on 10 CPUs (4.0 per CPU, the darwin "
+                                 "a %s take is granted at a 5-minute load of 50.00 on 10 CPUs (5.0 per CPU, the darwin "
                                  "row's limit): it must be refused" % device)
                 self.assertEqual(r.stdout.strip(), "", "a refused %s take prints a slot" % device)
 
-    def test_control_a_take_is_granted_just_under_a_per_cpu_load_of_4_0(self):
+    def test_control_a_take_is_granted_just_under_a_per_cpu_load_of_5_0(self):
         self.set_ncpu(10)
-        self.set_load("0.50", "39.90", "0.50")
+        self.set_load("0.50", "49.90", "0.50")
         holder = self.spawn()
         self.assertEqual(grant(self.take("duo", holder.pid)), (0, "1"),
-                         "a duo take is refused at 3.99 per CPU (39.90 on 10 CPUs), under the darwin row's limit of 4.0")
+                         "a duo take is refused at 4.99 per CPU (49.90 on 10 CPUs), under the darwin row's limit of 5.0")
 
     def test_control_the_load_is_divided_by_the_cpu_count(self):
         self.set_ncpu(20)

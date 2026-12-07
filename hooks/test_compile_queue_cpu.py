@@ -40,14 +40,14 @@ CALLER_VARS = ("CI", "GITHUB_ACTIONS", "CLAUDE_CODE_REMOTE", "COMPILE_SLOTS", "C
                "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_FROM_SIM_TEST", "COMPILE_QUEUE_WAIT_S", "COMPILE_QUEUE_LOAD_PER_CPU",
                "COMPILE_QUEUE_PLATFORM")
 QUEUE_HOST = "cpu-test-host"  # COMPILE_QUEUE_HOST: the host id is fixed, so no case reads the hardware id
-QUIET_LOAD = "0.5"  # the CPU stand-in every case pins: well under the darwin row's 4.0, so no case waits on this host's load
+QUIET_LOAD = "0.5"  # the CPU stand-in every case pins: well under the darwin row's 5.0, so no case waits on this host's load
 QUIET_PLATFORM = "darwin"  # the platform whose row judges the stand-in
 NUMBER = r"^[0-9]+(\.[0-9]+)?$"
 
 
 def clean_env(config, **extra):
     """The caller's environment with the queue's own variables stripped, CLAUDE_CONFIG_DIR at `config`, the CPU stand-ins pinned
-    quiet, then `extra`. A case outside CpuWaitTest that reads the host's live load at 4.0 per CPU would hang to HANG_S."""
+    quiet, then `extra`. A case outside CpuWaitTest that reads the host's live load at 5.0 per CPU would hang to HANG_S."""
     env = {key: value for key, value in os.environ.items() if key not in CALLER_VARS}
     env.update(CLAUDE_CONFIG_DIR=config, COMPILE_QUEUE_HOST=QUEUE_HOST,
                COMPILE_QUEUE_LOAD_PER_CPU=QUIET_LOAD, COMPILE_QUEUE_PLATFORM=QUIET_PLATFORM)
@@ -378,14 +378,14 @@ class CpuWaitTest(CompileCpuCase):
                               COMPILE_QUEUE_LOAD_PER_CPU=per_cpu, COMPILE_QUEUE_PLATFORM=platform, COMPILE_QUEUE_WAIT_S="0.5")
         return proc, os.path.exists(marker)
 
-    def test_a_run_waits_and_does_not_start_its_command_at_a_darwin_load_per_cpu_of_4_0(self):
-        proc, ran = self.run_at("ran-under", "3.9", "darwin")
-        self.assertTrue(ran, "scope: the command did not run at a darwin load per CPU of 3.9, under the row's limit of 4.0, "
-                             "so the 4.0 case below proves nothing: %s" % proc.stderr.strip())
+    def test_a_run_waits_and_does_not_start_its_command_at_a_darwin_load_per_cpu_of_5_0(self):
+        proc, ran = self.run_at("ran-under", "4.9", "darwin")
+        self.assertTrue(ran, "scope: the command did not run at a darwin load per CPU of 4.9, under the row's limit of 5.0, "
+                             "so the 5.0 case below proves nothing: %s" % proc.stderr.strip())
         self.assert_exit(proc, 0)
-        proc, ran = self.run_at("ran-at", "4.0", "darwin")
-        self.assertFalse(ran, "the command ran at a darwin load per CPU of 4.0 (the row's limit): the queue must wait, not start it")
-        self.assertNotEqual(proc.returncode, 0, "exit 0 at a darwin load per CPU of 4.0: a run that waits must not read as granted")
+        proc, ran = self.run_at("ran-at", "5.0", "darwin")
+        self.assertFalse(ran, "the command ran at a darwin load per CPU of 5.0 (the row's limit): the queue must wait, not start it")
+        self.assertNotEqual(proc.returncode, 0, "exit 0 at a darwin load per CPU of 5.0: a run that waits must not read as granted")
 
     def test_control_a_platform_with_no_row_judges_no_cpu(self):
         proc, ran = self.run_at("ran-linux", "9.0", "linux")
@@ -439,22 +439,22 @@ class SharedCpuWaitTest(unittest.TestCase):
 
     def test_returns_at_once_when_the_cpu_is_under_the_limit(self):
         said, slept, _ = self.wait(lambda s: 0.5)
-        self.assertEqual(slept, [], "the wait slept at 0.5 per CPU, under the darwin row's 4.0: it must return at once")
+        self.assertEqual(slept, [], "the wait slept at 0.5 per CPU, under the darwin row's 5.0: it must return at once")
         self.assertEqual(said, [], "the wait said a line at 0.5 per CPU, under the limit: %s" % said)
 
     def test_waits_while_over_and_returns_once_the_load_falls(self):
-        said, slept, end = self.wait(lambda s: 4.5 if s < 60 else 3.9)
-        self.assertTrue(slept, "the wait did not sleep at 4.5 per CPU, over the darwin row's 4.0, so the return below proves nothing")
+        said, slept, end = self.wait(lambda s: 5.1 if s < 60 else 4.9)
+        self.assertTrue(slept, "the wait did not sleep at 5.1 per CPU, over the darwin row's 5.0, so the return below proves nothing")
         self.assertGreaterEqual(end, 60, "the wait returned at fake second %s, before the load fell at 60 s" % end)
         self.assertLessEqual(end, 120, "the wait returned at fake second %s, two polls or more after the load fell at 60 s" % end)
         self.assertEqual(len(said), 1, "the wait said %d lines when it began to wait, want one: %s" % (len(said), said))
 
     def test_says_one_line_when_it_starts_and_one_per_five_minutes(self):
-        said, slept, _ = self.wait(lambda s: 4.5 if s < 90 else 3.9)
-        self.assertTrue(slept, "scope: the wait did not sleep at 4.5 per CPU over 90 s")
+        said, slept, _ = self.wait(lambda s: 5.1 if s < 90 else 4.9)
+        self.assertTrue(slept, "scope: the wait did not sleep at 5.1 per CPU over 90 s")
         self.assertEqual(len(said), 1, "the wait said %d lines over 90 s of waiting, want the start line only: %s" % (len(said), said))
-        said, slept, _ = self.wait(lambda s: 4.5 if s < 320 else 3.9)
-        self.assertTrue(slept, "scope: the wait did not sleep at 4.5 per CPU over 320 s")
+        said, slept, _ = self.wait(lambda s: 5.1 if s < 320 else 4.9)
+        self.assertTrue(slept, "scope: the wait did not sleep at 5.1 per CPU over 320 s")
         self.assertEqual(len(said), 2, "the wait said %d lines over 320 s of waiting, want the start line and the 5-minute line: %s"
                          % (len(said), said))
 
@@ -464,7 +464,7 @@ class SharedCpuWaitTest(unittest.TestCase):
         self.assertEqual(said, [], "the wait said a line on linux at 9.0 per CPU: %s" % said)
 
     def test_control_the_same_load_on_darwin_waits(self):
-        said, slept, _ = self.wait(lambda s: 9.0 if s < 60 else 3.9, platform="darwin")
+        said, slept, _ = self.wait(lambda s: 9.0 if s < 60 else 4.9, platform="darwin")
         self.assertTrue(slept, "the control did not wait on darwin at 9.0 per CPU, so the linux case above proves nothing")
 
 
