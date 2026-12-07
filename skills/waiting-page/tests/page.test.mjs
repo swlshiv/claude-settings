@@ -11044,50 +11044,59 @@ const subheads = (page) => page.evaluate(() => [...document.querySelectorAll("p.
   ids: [...p.parentElement.querySelectorAll("article.card")].map((c) => c.id).sort(),
 })));
 
-test("page-filter-bar: the bar holds Asked by, Lane and Repo selects, each option with its count over all open items, and a no-value option keeps its choice and narrows the list", async (t) => {
-  const F1 = mk("flt-1", 100, { owner: "sess-a", repo: "acme/alpha", lane: "lane-x" });
-  const F2 = mk("flt-2", 101, { owner: "sess-a", repo: "acme/beta", lane: "lane-y" });
-  const F3 = mk("flt-3", 102, { owner: "sess-b", repo: "acme/alpha" });
-  // F3 is the one item with no lane. F4 has no session and no repo, so the Asked by and Repo no-value options draw it alone.
-  const F4 = mk("flt-4", 110, { owner: "", repo: "", lane: "lane-x" });
+test("page-filter-bar: the bar holds Step and Repo selects and no Asked by, Lane, By session or By lane option, each option with its count over all open items, and a no-value option keeps its choice and narrows the list", async (t) => {
+  // Two sessions and two lanes stay in the fixture, so the dropped Asked by and Lane selects and their orders are drawn if the bar still holds them.
+  const F1 = mk("flt-1", 100, { owner: "sess-a", repo: "acme/alpha", home: "c1", lane: "lane-x" });
+  const F2 = mk("flt-2", 101, { owner: "sess-a", repo: "acme/beta", home: "c2", lane: "lane-y" });
+  const F3 = mk("flt-3", 102, { owner: "sess-b", repo: "acme/alpha", home: "c1", lane: "lane-x" });
+  // F4 has no step and no repo, so the No step and this repo options draw it alone.
+  const F4 = mk("flt-4", 110, { owner: "", repo: "", home: "", lane: "lane-y" });
   const page = await open(t, { items: [F1, F2, F3, F4] }); if (!page) return;
-  const owner = filterOf(page, "Asked by"), lane = filterOf(page, "Lane"), repo = filterOf(page, "Repo");
-  await need(owner, "the filter bar has no Asked by select");
-  await need(lane, "the filter bar has no Lane select");
-  await need(repo, "the filter bar has no Repo select");
-  assert.equal(countIn(await optionTexts(owner), "sess-a"), 2, "Asked by does not count sess-a's two open items");
-  assert.equal(countIn(await optionTexts(owner), "sess-b"), 1, "Asked by does not count sess-b's one open item");
-  assert.equal(countIn(await optionTexts(lane), "No lane"), 1, "Lane does not count the one item with no lane");
-  assert.equal(countIn(await optionTexts(repo), "acme/alpha"), 2, "Repo does not count the two open items in acme/alpha");
-  // Each select's no-value option keeps its choice and draws the items with no value. lane-x is the control, a normal value. Per row: the cards
-  // drawn (scope) first, then the count line, the option's own count and the kept choice; then All draws every item again.
-  const NOVALUE = [
-    { select: "Lane", option: "lane-x", draws: ["flt-1", "flt-4"] },
-    { select: "Asked by", option: "No session", draws: ["flt-4"] },
-    { select: "Lane", option: "No lane", draws: ["flt-3"] },
+  const causes = [];
+  if ((await filterOf(page, "Asked by").count()) !== 0) causes.push("the bar still holds an Asked by select, which the owner ruling drops");
+  if ((await filterOf(page, "Lane").count()) !== 0) causes.push("the bar still holds a Lane select, which the owner ruling drops");
+  const dropped = await page.locator("select option").filter({ hasText: /^By (session|lane)\b/ }).allTextContents();
+  if (dropped.length) causes.push(`the bar still offers ${dropped.join(" and ")}, which the owner ruling drops: the order keeps only triage's`);
+  const step = filterOf(page, "Step"), repo = filterOf(page, "Repo");
+  if ((await step.count()) !== 1) causes.push("the bar has no Step select, which the owner ruling adds");
+  if ((await repo.count()) !== 1) causes.push("the bar has no Repo select");
+  else for (const [name, n] of [["acme/alpha", 2], ["acme/beta", 1], ["this repo", 1]]) {
+    if (countIn(await optionTexts(repo), name) !== n) causes.push(`Repo does not count ${n} open item(s) for ${name}`);
+  }
+  if ((await step.count()) === 1) for (const [name, n] of [["c1", 2], ["c2", 1], ["No step", 1]]) {
+    if (countIn(await optionTexts(step), name) !== n) causes.push(`Step does not count ${n} open item(s) for ${name}`);
+  }
+  // Each row: the cards drawn (scope) first, then the count line, the option's own count and the kept choice; then All draws every item again.
+  // The acme/alpha row is the control, a value the Repo select already keeps. The no-value rows pin that an empty value keeps its choice.
+  const ROWS = [
+    { select: "Repo", option: "acme/alpha", draws: ["flt-1", "flt-3"] },
+    { select: "Step", option: "c1", draws: ["flt-1", "flt-3"] },
+    { select: "Step", option: "No step", draws: ["flt-4"] },
     { select: "Repo", option: "this repo", draws: ["flt-4"] },
   ];
-  const rowCauses = [];
-  for (const row of NOVALUE) {
+  for (const row of ROWS) {
     const sel = filterOf(page, row.select);
+    if ((await sel.count()) !== 1) continue; // a missing select is one cause above
     await pickFilter(sel, row.option);
     const view = await page.evaluate(drawnView), got = view.cards.map((c) => c.id).sort();
-    if (JSON.stringify(got) !== JSON.stringify(row.draws)) rowCauses.push(`${row.select}: picking ${row.option} draws ${got.join(", ") || "nothing"}, not ${row.draws.join(", ")}`);
-    if (!view.bar.includes(`Showing ${row.draws.length} of 4.`)) rowCauses.push(`${row.select}: picking ${row.option} leaves the count line at "${view.bar}", not "Showing ${row.draws.length} of 4."`);
+    if (JSON.stringify(got) !== JSON.stringify(row.draws)) causes.push(`${row.select}: picking ${row.option} draws ${got.join(", ") || "nothing"}, not ${row.draws.join(", ")}`);
+    if (!view.bar.includes(`Showing ${row.draws.length} of 4.`)) causes.push(`${row.select}: picking ${row.option} leaves the count line at "${view.bar}", not "Showing ${row.draws.length} of 4."`);
     const optN = countIn(await optionTexts(sel), row.option);
-    if (optN !== got.length) rowCauses.push(`${row.select}: the ${row.option} option counts ${optN}, but the list shows ${got.length} cards`);
+    if (optN !== got.length) causes.push(`${row.select}: the ${row.option} option counts ${optN}, but the list shows ${got.length} cards`);
     const kept = await sel.evaluate((s) => s.options[s.selectedIndex].text.trim());
-    if (!kept.startsWith(row.option + " (")) rowCauses.push(`${row.select}: picking ${row.option} leaves the select on "${kept}", not on ${row.option}`);
+    if (!kept.startsWith(row.option + " (")) causes.push(`${row.select}: picking ${row.option} leaves the select on "${kept}", not on ${row.option}`);
     await pickFilter(sel, "All");
     const all = await page.evaluate(drawnView);
-    if (all.cards.length !== 4) rowCauses.push(`${row.select}: All after ${row.option} draws ${all.cards.length} cards, not 4`);
-    if (!all.bar.includes("Showing all 4.")) rowCauses.push(`${row.select}: All after ${row.option} leaves the count line at "${all.bar}", not "Showing all 4."`);
+    if (all.cards.length !== 4) causes.push(`${row.select}: All after ${row.option} draws ${all.cards.length} cards, not 4`);
+    if (!all.bar.includes("Showing all 4.")) causes.push(`${row.select}: All after ${row.option} leaves the count line at "${all.bar}", not "Showing all 4."`);
   }
-  assert.deepEqual(rowCauses, [], `a select's option does not keep its choice or draw its items, one line per cause:\n${rowCauses.join("\n")}`);
-  // A count is over all open items, so a second filter leaves the owner counts where they were.
-  await pickFilter(lane, "lane-x");
-  assert.equal(await gone(page, F2), true, `No. ${F2.n} is still drawn under a lane-x filter`);
-  assert.equal(countIn(await optionTexts(owner), "sess-a"), 2, "the Asked by count moved when a Lane filter was set");
+  // A count is over all open items, so a second filter leaves the Repo counts where they were.
+  if ((await step.count()) === 1) {
+    await pickFilter(step, "c2");
+    if (!(await gone(page, F1))) causes.push(`No. ${F1.n} is still drawn under a c2 step filter`);
+    if (countIn(await optionTexts(repo), "acme/alpha") !== 2) causes.push("the Repo count for acme/alpha moved when a Step filter was set");
+  }
+  assert.deepEqual(causes, [], `the filter bar does not hold the owner ruling's selects, or a select's option does not keep its choice or draw its items, one line per cause:\n${causes.join("\n")}`);
 });
 
 // A group never splits under a filter: a member that matches keeps its group whole, and the other member is marked Outside your filter.
