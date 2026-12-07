@@ -1,8 +1,9 @@
 {
-  "at": "2026-12-06T23:42:07.675Z",
-  "choice": "none",
+  "at": "2026-12-07T01:08:02.000Z",
+  "choice": "b",
   "item": "lucidity-ask-to-place",
-  "label": "none of these",
+  "label": "B: No: leave the Not placed box as a plain list",
   "n": 1037,
-  "note": "Why is it called a button"
+  "note": "Relayed: typed 19:05 CST Dec 6 in the Lucidity lane's chat: approved (to the lane's option 8b, do not build it).",
+  "optionId": "no-ask-to-place"
 }

@@ -1,5 +1,7 @@
 {
   "added": "2026-12-06T16:02:57-06:00",
+  "choice": "b",
+  "closed": "2026-12-06T19:08:02-06:00",
   "context": "Goal: an item that is not placed gets placed with one click, not a message you type.\nProblem (rule): the designer's picture (docs/design/page-item-placed.html) adds one new clickable thing to the page; its notes say it needs your yes before it is built.\nBased on (read): the lucidity lane's plan and picture. The gain and lose below are the lane's words, not checked by me. The lane (local_0a80cf52-6db9-4c4b-a7e3-870470edd3e5) sent this at 15:54 CST Dec 6; your chat answer to it closes the item.\nDeparts from: main \u2014 the page has no such button; option a adds one to the Not placed box.\nWaiting on: nothing stopped; the lucidity lane builds it only on your yes.\nPlain version. Your question was why it is called a button: because it is a small labeled thing on the screen that you click, nothing more. Here is what it does. An item is placed when it has a rank and a one-line reason (your pick on item 1036). Items that have neither are listed in a box called Not placed. Today, to get one placed you type a message to me. The button would sit in that box; when you click it, it writes that message for you into your chat box, and you press send. It does not place anything by itself and changes nothing about how items are ranked. If the word button is the trouble, it can be called a shortcut or a link; say so and the lane renames it.",
   "home": "decision lucidity-design",
   "kind": "decision",
@@ -28,8 +30,8 @@
   "rank": 7,
   "recommended": "a",
   "ref": "Lucidity lane draft #4439; mockup docs/design/page-item-placed.html",
-  "replied": "2026-12-06T17:45:45-06:00",
-  "reply": "You asked why it is called a button. It is a small labeled thing you click; it only writes a message for you to send. I explained that in the item's plain version and reworded both options. Say if you want it called something else. Still open.",
+  "replied": "2026-12-06T19:08:02-06:00",
+  "reply": "You picked b (typed 19:05 CST Dec 6 in the Lucidity lane's chat, relayed by the lane, quoted: \"approved\", to its option 8b, do not build it). The Not placed box stays a plain list and the Ask to place button is not built. Filed as ruling own-1037-b-no-ask-to-place-button.",
   "repo": "swlshiv/claude-settings",
   "short": "Ask to place button",
   "shown": [
@@ -44,7 +46,7 @@
       "label": "Do not build it"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May the lucidity lane add an Ask to place button (a click on the page) to the Not placed box?",
   "why": "One click saves typing the message each time an item is unplaced; say b to keep the screen simpler."
 }
