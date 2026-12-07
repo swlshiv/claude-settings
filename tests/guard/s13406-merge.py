@@ -1114,6 +1114,11 @@ ROLE_LINES = {
     # A lane whose own step is `own`, in another repo, and with no repo tag: the lane role is not proven by either.
     "lane-step-degen": role_call("g1", ["cs-build:lane", "cs-step:own", "cs-repo:shivinate7/degen"]),
     "lane-step-none": role_call("g1", ["cs-build:lane", "cs-step:own"]),
+    # Ruling own-998-b-lane-branch-proof: a lane is proved by its checkout's branch, so a record with no tags proves nothing and a
+    # record that holds the step's tags proves nothing either. `lane-untagged` is a record with no tags at all; `lane-step-own-cs` names
+    # step `own` and claude-settings, so only the checkout can refuse it.
+    "lane-untagged": role_call("g1", []),
+    "lane-step-own-cs": role_call("g1", ["cs-build:lane", "cs-step:own", CS_REPO_TAG]),
     "lane-step-title": role_call("g1", LANE_TAGS, title="cs-step:" + ARCHIVE_SLUG),
     "lane-step-foreign": role_call("g1", ARCH_LANE_TAGS, session=ROLE_OTHER),
     "lane-step-then-no-step": role_call("g1", ARCH_LANE_TAGS) + role_call("g2", LANE_TAGS),
@@ -1141,16 +1146,16 @@ def write_role_transcripts():
 lazy_fixture([role_path(name) for name in ROLE_LINES] + [role_path("unreadable")], write_role_transcripts)
 
 
-def role_refuse(name, command, transcript, env=ROLE_ENV, **kw):
-    """A `merge --role` the guard refuses. The reason names its rule, and never the role flag."""
+def role_refuse(name, command, transcript, env=ROLE_ENV, cwd=NOGIT, **kw):
+    """A `merge --role` the guard refuses. The reason names its rule, and never the role flag. `cwd` is the checkout the call runs in."""
     sh("merge-role-proof: " + name, command, "deny", rule=ROLE_RULE, lacks=ROLE_FLAG,
-       transcript=transcript, env=env, cwd=NOGIT, **kw)
+       transcript=transcript, env=env, cwd=cwd, **kw)
 
 
-def role_allow(name, command, transcript, env=ROLE_ENV, **kw):
-    """A `merge --role`, or a command that is not one, that the guard lets through silently."""
+def role_allow(name, command, transcript, env=ROLE_ENV, cwd=NOGIT, **kw):
+    """A `merge --role`, or a command that is not one, that the guard lets through silently. `cwd` is the checkout the call runs in."""
     sh("merge-role-proof: " + name, command, "allow", silent=True, transcript=transcript, env=env,
-       cwd=NOGIT, **kw)
+       cwd=cwd, **kw)
 
 
 # A record's own tier is allowed. Any other tier is refused, both ways round.
@@ -1296,6 +1301,30 @@ standing_refuse("with no session id in the env, no record matches, so a standing
 # Ruling own-lanes-merge-claude-settings-prs (owner, 11:12 CST Nov 15, 2026): a cloud lane records `--role lane --step <slug>`.
 # The step must be a cs-step tag of the lane's own newest record. A title, another session's record, and a triage record never give it.
 LANE_ROLE = MERGE_SHIM + " --role lane --step " + ARCHIVE_SLUG
+
+# Ruling own-998-b-lane-branch-proof (owner pick 1051 a): a cloud lane proves itself by its checkout. The checkout must be on one of
+# its step's lane branches (lane_head_refs: the bare slug or lane/<slug>), and its origin must be claude-settings. A record's tags
+# prove nothing (ruling 992a, "a tag proves nothing"). Each checkout is built on its head, and read back, by _build_origins.
+LANE_BR_ON = os.path.join(ROOT, "lanebr-on")                 # claude-settings, on the step's branch ARCHIVE_SLUG
+LANE_BR_FORM = os.path.join(ROOT, "lanebr-form")             # claude-settings, on lane/<ARCHIVE_SLUG>, the other head form
+LANE_BR_ICON = os.path.join(ROOT, "lanebr-icon")             # claude-settings, on icon-b, the second step of STEP_OLD_TAGS
+LANE_BR_MAIN = os.path.join(ROOT, "lanebr-main")             # claude-settings, on main
+LANE_BR_DETACHED = os.path.join(ROOT, "lanebr-detached")     # claude-settings, a detached HEAD
+LANE_BR_DEGEN = os.path.join(ROOT, "lanebr-degen")           # shivinate7/q_max, on the branch `own`
+LANE_BR_HEADS = {LANE_BR_ON: ARCHIVE_SLUG, LANE_BR_FORM: "lane/" + ARCHIVE_SLUG, LANE_BR_ICON: "icon-b", LANE_BR_MAIN: "main",
+                 LANE_BR_DETACHED: DETACHED_HEAD, LANE_BR_DEGEN: "own"}
+LANE_BR_ORIGINS = {LANE_BR_ON: "https://github.com/" + ARCH_REPO_SETTINGS, LANE_BR_FORM: "https://github.com/" + ARCH_REPO_SETTINGS,
+                   LANE_BR_ICON: "https://github.com/" + ARCH_REPO_SETTINGS, LANE_BR_MAIN: "https://github.com/" + ARCH_REPO_SETTINGS,
+                   LANE_BR_DETACHED: "https://github.com/" + ARCH_REPO_SETTINGS, LANE_BR_DEGEN: "https://github.com/" + ARCH_REPO_QMAX}
+
+
+def _build_lane_branch_checkouts():
+    """The six checkouts of the lane-branch cases, each on the head LANE_BR_HEADS names (see _build_origins)."""
+    _build_origins(LANE_BR_ORIGINS, LANE_BR_HEADS)
+
+
+lazy_fixture(list(LANE_BR_ORIGINS), _build_lane_branch_checkouts)
+LANE_BR_PREFIX = "cd lanebr-on && "   # the same checkout reached by a cd, run from ROOT: the call's cwd is ROOT
 role_allow("a lane records its own step: --role lane --step <its cs-step slug> allows", LANE_ROLE, role_path("lane-step"))
 role_allow("a lane's second cs-step tag allows the step it names: the full-size record", MERGE_SHIM + " --role lane --step icon-b",
            role_path("lane-step-old"))
