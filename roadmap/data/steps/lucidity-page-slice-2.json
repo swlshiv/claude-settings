@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "blockedBy": [],
+  "status": "doing",
+  "updatedAt": "2026-12-07T02:59:19-06:00",
+  "id": "lucidity-page-slice-2",
+  "title": "Waiting page: show unplaced items, the placing line, and a Step and Repo filter",
+  "why": "The owner cannot tell which items triage has placed, and the older sort controls do not narrow by step or repo.",
+  "source": "Lane lucidity message to triage, 02:58 CST Dec 7, and PR 4494",
+  "note": "PR 4494 (draft, branch lucidity-page-build, head 171a397b31, REST read 02:58 CST Dec 7), built by lane lucidity. Slice 2 of decision lucidity-design: an item with no rank and reason shows as not placed, the page says when the list was placed, and a Step and Repo filter replaces the older sort controls. Open question, page item 1054 (not blocking): do the filter bar and the arrived-since-placed line stay until reload, or hide at once with a scroll correction. The lane builds the stay-until-reload option meanwhile."
+}
