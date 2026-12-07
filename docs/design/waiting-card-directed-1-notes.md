@@ -3,15 +3,25 @@
 Designer kind: directed. Direction: one question at a time, large, with the queue beside it.
 
 Mockup: `docs/design/waiting-card-directed-1.html`. Screen: `skills/waiting-page/page.html` on main at 72849ccfeb (`buildCard`, `optCard`, `recLine`, `splitWait`, `sorted`, `renderRail`, the `.bar` block).
-Deep links: `#s=main|picked|none|asked|details|multi|task|look|group|sent|empty|failed|queue`, `&o=matters|today|ranked`, `&p=sheet|strip`, `&w=both|mac|390`, `&t=light|dark`, `&lab=off`, `&hide=today,ranked,sheet,strip`.
+Deep links: `#s=main|picked|none|asked|details|multi|task|look|group|sent|empty|failed|queue`, `&o=matters|today|ranked`, `&p=sheet|strip`, `&k=line|fold`, `&w=both|mac|390`, `&t=light|dark`, `&lab=off`, `&hide=matters,today,ranked,sheet,strip,line,fold`.
 Sizes: Mac desktop at 1280 wide, phone at 390 wide (the brief's sizes; `layout.py devices` prints `unknown` for this repo, so no device list sets them). Themes: light and dark.
 Tokens: page.html's `:root` blocks, word for word, plus one new fluid token, `--type-fluid-title` (24 px to 34 px), read by the question title only. The file loads nothing from the network, so Atkinson Hyperlegible Next and IBM Plex Mono fall back to the system faces.
-Focus: the picture of each choice is a whole frame, `#frameMac` or `#framePhone` (outer ids; the screen sits in iframe srcdoc). The order options are the toolbar buttons `#order-matters`, `#order-today`, `#order-ranked`; the phone patterns `#phone-sheet`, `#phone-strip`.
+Focus: each choice's picture is the phone frame, `#framePhone`, at its own link, because the screen sits in iframe srcdoc and only outer ids resolve. A 1280-wide frame drawn into a 390-px card scales to about 0.3, the thin strip that `page-item-design` refuses, so no choice uses `#frameMac` as its card picture.
+
+| Choice | Link (focus `#framePhone`) |
+|---|---|
+| Order: what matters most | `#s=queue&w=390&o=matters` |
+| Order: today's order | `#s=queue&w=390&o=today` |
+| Order: one ranked list | `#s=queue&w=390&o=ranked` |
+| Phone: queue sheet | `#s=queue&w=390&p=sheet` |
+| Phone: queue strip | `#s=main&w=390&p=strip` |
+| Stake: one line | `#s=main&w=390&k=line` |
+| Stake: in Details | `#s=main&w=390&k=fold` |
 
 ## 1. The desk: the queue beside one large question (pick), all states
 
 - Mac: a Sidebar primitive. The queue sits left at 300 px, where the rail sits today (`.main`, `.rail`). The open item takes the rest, one card at a time.
-- The queue replaces both the rail's number chips (`renderRail`, `.nchip`) and the long list of cards (`.list`, `.tier`). Each row shows `n`, `short` (or the cut `title`), and one line: "stops N" in Blocking, "by <date>" in Upcoming, the kind in Whenever. The open row carries `aria-current` and an accent bar.
+- The queue replaces both the rail's number chips (`renderRail`, `.nchip`) and the long list of cards (`.list`, `.tier`). Each row shows `n` and `short` (or the cut `title`). A second line shows "stops N" in Blocking and "by <date>" in Upcoming. A Whenever row has no second line, so no enum word repeats down the list. "stops" repeats from row to row as a unit beside its count, as `stopsMark` does on each Blocking card today. The open row carries `aria-current` and an accent bar.
 - A row press opens that item in place of the current one. Drafts stay per item (`state.drafts` today), so moving away keeps a pick and a note (ux-keep-what-was-made).
 - Gain: one question fills the view. Its title is the largest text on the page, and you read nothing else first. The queue shows the whole load and your place in it.
 - Loss: you can no longer scroll past every card at once. To compare two items, you open each one in turn.
@@ -28,11 +38,11 @@ Focus: the picture of each choice is a whole frame, `#frameMac` or `#framePhone`
 
 - The `holds` sentence keeps today's solid fill (`.stake.holds`), cut to one line. `by` keeps `.stake.due`. The full sentence and the `stops` list sit in Details, under "What it stops".
 - Gain: you see why this item is first before you read the question. Loss: on a phone, a long `holds` sentence is cut (state `main` at 390).
-- Other choice, not drawn: drop the stake into Details. The owner would then see the order but not its reason.
+- Other choice, drawn as `&k=fold` (hide: "Hide in Details"): the stake and the deadline move into Details. The title then opens the card, but the card no longer says why it is first. The queue row still shows "stops N" or "by <date>".
 
 ## 4. Recommended on the option card only (pick, owner approved), state `main`, element `recOnCard`
 
-- The starred card ends in a gold panel with the sparkle, "Recommended" and `why`. `recLine` (the card-level line above the options) is gone. A multi or ranked item puts "Recommended, 1st" and "Recommended, 2nd" on each starred card. The `why` shows once, on the first one (state `multi`).
+- The starred card ends in a gold panel with the sparkle, "Recommended" and `why`. `recLine` (the card-level line above the options) is gone. The word "Recommended" shows on the first starred card on the screen only (ux-label-once, as `SEEN_WORDS` does today). A later star shows the sparkle and, on a ranked item, its ordinal ("2nd"), and keeps the word for a screen reader. The `why` shows once, on the first starred card (states `multi` and `group`).
 - The page still never preselects (decision `page-never-preselects`). No card renders `.sel` on load. State `picked` shows a pick that the owner pressed.
 - Gain: the reason sits beside the thing it recommends, once. Loss: on a phone the starred card is the tallest card.
 - Departs from: `page.html` `recLine` and `.opt .pick.star`. The `why` has had one home, the card-level line. It moves to the starred card.
@@ -65,7 +75,7 @@ Focus: the picture of each choice is a whole frame, `#frameMac` or `#framePhone`
 - What changes: arrival and seen status no longer sort. A new item takes its place by the keys above and carries a small accent dot. The "arrived after placing" line (`page-rank-key` item 2) stays at the top of the queue.
 - Gain: the first row is always the item that stops the most work, whether you have seen it or not. Loss: an item you have not seen can sit below one you have.
 - Departs from: `page.html` `sorted()` `part()`: "an arrival after load comes first, then new items before seen ones". Owner grant: yes (skill `waiting-page`, "The database", `rank`: "Inside a tier, new items come first, then seen ones").
-- Hides with "Hide today's order" and "Hide one ranked list", which leave this one.
+- Hide: "Hide what matters most".
 
 ## 8. Today's order (hide: "Hide today's order"), `#order-today`
 
@@ -80,7 +90,7 @@ Focus: the picture of each choice is a whole frame, `#frameMac` or `#framePhone`
 
 ## 10. Next, not auto-advance (pick), state `picked`, element `next412`
 
-- After a pick, the ready line turns green and "Next question" fills. The page never moves on by itself. On Mac, Next sits beside the ready line. On a phone, it sits in the bar.
+- After a pick, the ready line turns green and "Next" fills. It has one name, "Next", at both sizes. The page never moves on by itself. On Mac, Next sits beside the ready line. On a phone, it sits in the bar.
 - One Send still sends every ready item, as the `.bar` does today. The queue marks each ready row with an accent diamond.
 - Gain: a pick never changes the screen under the pointer (ux-answer-at-press). Loss: one more press per item.
 - Other choice, not drawn: auto-advance after a pick. It is faster, but a misclick moves you away from the pick.
@@ -135,13 +145,19 @@ From the `itemFields` block (`page.html`, line 1101 on main):
 - The ready mark is a diamond and the new mark is a filled dot. No tier uses either shape, so each icon keeps one meaning (ux-one-plain-name). Today's tier shapes stay as they are.
 - `label_once.py` on the shoot output printed nothing. It read the harness document, not the srcdoc screen, so the screen's labels are unmeasured.
 
-## Critique (impeccable, degraded: single context, no sub-agent tool; detector: 0 findings)
+## Critique (impeccable, degraded: single context, no sub-agent tool)
+
+The detector printed `[]`, but that result is unknown, not clean. The screen's CSS sits in a `<script type="text/plain">` block, and its markup is built in srcdoc, so the detector most likely read only the harness.
 
 Fixed:
 - The queue and the card overflowed sideways at 390 px. Their grid columns now use `minmax(0, 1fr)`.
 - The ready mark (a filled square) matched the Blocking shape, and the new mark (a ring) matched the Whenever shape. They are now a diamond and a dot.
 - The queue's key took five lines. It is now one sentence.
 - The task's command lines carried machine-style copy. They now read "Mac command" and "PowerShell command".
+- "Recommended" showed on every starred card. It now shows once per screen.
+- Next had two names, "Next question" and "Next". It is now "Next" everywhere.
+- The queue-foot tag said "Today:" for a new placement. It now says "New:".
+- The stake-in-Details choice and "Hide what matters most" had no control. Both now have one.
 
 Open:
 - At 1280 px, Answered, Arbiter rulings and Parked sit below the queue's first screen. They are reachable, but only by scrolling.

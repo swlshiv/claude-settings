@@ -37,6 +37,7 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
   <div class="row" id="rowS"><span>State</span></div>
   <div class="row" id="rowO"><span>Order</span></div>
   <div class="row" id="rowP"><span>Phone queue</span></div>
+  <div class="row" id="rowK"><span>Stake</span></div>
   <div class="row" id="rowW"><span>Size</span>
     <button data-w="both">Both</button><button data-w="mac">Mac 1280</button><button data-w="390">Phone 390</button>
   </div>
@@ -44,7 +45,7 @@ body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 15px/1.5 s
     <button data-t="light">Light</button><button data-t="dark">Dark</button>
     <button id="labBtn">Labels on</button>
   </div>
-  <p>Deep links: <code>#s=main|picked|none|asked|details|multi|task|look|group|sent|empty|failed|queue</code>, <code>&amp;o=matters|today|ranked</code>, <code>&amp;p=sheet|strip</code>, <code>&amp;w=both|mac|390</code>, <code>&amp;t=light|dark</code>, <code>&amp;lab=off</code>, <code>&amp;hide=today,ranked,strip</code>. Dashed tags: "Today:" is on main now, "New:" is what this design adds. Fonts fall back to the system face: the file loads nothing from the network.</p>
+  <p>Deep links: <code>#s=main|picked|none|asked|details|multi|task|look|group|sent|empty|failed|queue</code>, <code>&amp;o=matters|today|ranked</code>, <code>&amp;k=line|fold</code>,<code>&amp;p=sheet|strip</code>, <code>&amp;w=both|mac|390</code>, <code>&amp;t=light|dark</code>, <code>&amp;lab=off</code>, <code>&amp;hide=today,ranked,strip</code>. Dashed tags: "Today:" is on main now, "New:" is what this design adds. Fonts fall back to the system face: the file loads nothing from the network.</p>
 </header>
 <main id="stage"></main>
 
@@ -384,21 +385,24 @@ const STATES = [["main", "Single pick"], ["picked", "Picked"], ["none", "None of
 const OPEN = { main: 412, picked: 412, none: 412, asked: 412, details: 412, multi: 408, task: 405, look: 377, group: 399, sent: 399, queue: 412 };
 
 /* ---------- Harness state ---------- */
-const H = { s: "main", o: "matters", p: "sheet", w: "both", t: null, lab: true, hide: new Set() };
+const H = { s: "main", o: "matters", p: "sheet", k: "line", w: "both", t: null, lab: true, hide: new Set() };
+let recWordShown = false;
 function readHash() {
   const q = new URLSearchParams(location.hash.slice(1));
   if (STATES.some(([k]) => k === q.get("s"))) H.s = q.get("s");
   if (ORDERS[q.get("o")]) H.o = q.get("o");
   if (["sheet", "strip"].includes(q.get("p"))) H.p = q.get("p");
+  if (["line", "fold"].includes(q.get("k"))) H.k = q.get("k");
   if (["both", "mac", "390"].includes(q.get("w"))) H.w = q.get("w");
   H.t = ["light", "dark"].includes(q.get("t")) ? q.get("t") : null;
   H.lab = q.get("lab") !== "off";
   H.hide = new Set((q.get("hide") || "").split(",").filter(Boolean));
   if (H.hide.has(H.o)) H.o = Object.keys(ORDERS).find((k) => !H.hide.has(k)) || "matters";
   if (H.hide.has(H.p)) H.p = ["sheet", "strip"].find((k) => !H.hide.has(k)) || "sheet";
+  if (H.hide.has(H.k)) H.k = ["line", "fold"].find((k) => !H.hide.has(k)) || "line";
 }
 function writeHash() {
-  const q = new URLSearchParams({ s: H.s, o: H.o, p: H.p, w: H.w });
+  const q = new URLSearchParams({ s: H.s, o: H.o, p: H.p, k: H.k, w: H.w });
   if (H.t) q.set("t", H.t);
   if (!H.lab) q.set("lab", "off");
   if (H.hide.size) q.set("hide", [...H.hide].join(","));
@@ -423,7 +427,7 @@ function rowState(id, s) {
 function rowSub(it) {
   if (it.tier === "holds") return `stops ${it.stops.length}`;
   if (it.tier === "due") return `by ${it.by}`;
-  return it.kind === "task" ? "task" : "decision";
+  return "";
 }
 function qrow(id, s, cur, ranked) {
   const it = ITEMS[id], st = rowState(id, s);
@@ -431,7 +435,7 @@ function qrow(id, s, cur, ranked) {
   return `<li><button class="qrow" type="button" ${id === cur ? 'aria-current="true"' : ""}>
     <span class="no">${it.n}</span><span class="nm">${esc(it.short)}</span>
     <span class="st">${mark}</span>
-    <span class="sub">${ranked ? `<span class="g ${it.tier}" aria-hidden="true"></span><span class="sr">${TIER_NAME[it.tier]}, </span>` : ""}${esc(rowSub(it))}</span></button></li>`;
+    ${ranked || rowSub(it) ? `<span class="sub">${ranked ? `<span class="g ${it.tier}" aria-hidden="true"></span><span class="sr">${TIER_NAME[it.tier]}, </span>` : ""}${esc(rowSub(it))}</span>` : ""}</button></li>`;
 }
 function qstops(stops, s, cur, ranked) {
   return stops.map((x) => Array.isArray(x)
@@ -462,7 +466,7 @@ function queueEl(s, cur, inSheet) {
 }
 function qmore(s) {
   const ans = s === "sent" ? 4 : 3;
-  return `<div class="qmore">${tag("Today", "Answered, Arbiter rulings, Parked and Ask, moved into the queue")}
+  return `<div class="qmore">${tag("New", "Answered, Arbiter rulings, Parked and Ask in the queue foot")}
     <details><summary>Answered<span class="ct">${ans}</span></summary><p>Your sent answers, newest first. A row opens its answer in the question area.</p></details>
     <details><summary>Arbiter rulings<span class="ct">1</span></summary><p>Each ruling opens with its Overturn button.</p></details>
     <details><summary>Parked by you<span class="ct">2</span></summary><p>Each line keeps Unpark and Drop.</p></details>
@@ -482,7 +486,10 @@ function stripEl(s, cur) {
 function optCard(it, o, s, i) {
   const rec = Array.isArray(it.recommended) ? it.recommended.indexOf(o.key) : (it.recommended === o.key ? 0 : -1);
   const sel = (s === "picked" && it.n === 412 && o.key === "b") || (s === "multi" && false);
-  const recEl = rec >= 0 ? `<div class="rec" id="${it.n === 412 && o.key === "b" ? "recOnCard" : ""}"><span class="spark">${SPARK}</span><span><b>Recommended${it.ranked ? ", " + ordinal(rec + 1) : ""}</b></span>${rec === 0 && it.why ? `<p class="why">${esc(it.why)}</p>` : ""}</div>` : `<span class="norec"></span>`;
+  // The word shows on the first starred card of the screen only; later stars show the sparkle and the ordinal, and keep the word for a screen reader.
+  const word = rec >= 0 && !recWordShown; if (word) recWordShown = true;
+  const recHead = word ? `Recommended${it.ranked ? ", " + ordinal(rec + 1) : ""}` : `<span class="sr">Recommended</span>${it.ranked ? ordinal(rec + 1) : ""}`;
+  const recEl = rec >= 0 ? `<div class="rec" id="${it.n === 412 && o.key === "b" ? "recOnCard" : ""}"><span class="spark">${SPARK}</span><span><b>${recHead}</b></span>${rec === 0 && it.why ? `<p class="why">${esc(it.why)}</p>` : ""}</div>` : `<span class="norec"></span>`;
   const pic = it.look ? `<span class="pic"><span class="shot">${o.pic === "plain" ? '<i class="hi"></i><i></i><i></i><i></i><i></i>' : '<i class="hi"></i><i class="rowb"></i><i class="pill"></i><i class="rowb"></i><i class="pill"></i>'}</span><span class="view">View</span></span>` : "";
   const head = it.multi ? `<span class="tick" aria-hidden="true"></span><span class="key">${o.key.toUpperCase()}</span><span class="lab">${esc(o.label)}</span>`
     : `<span class="key">${o.key.toUpperCase()}</span><span class="lab">${esc(o.label)}</span>`;
@@ -519,8 +526,8 @@ function cardEl(it, s, pos, total, inGroup) {
   const parts = [];
   const head = `<div class="qhead"><span class="num" aria-label="No. ${it.n}, ${it.kind}">No. ${it.n}</span>${inGroup ? "" : `<span class="pos">${pos} of ${total}</span>`}${it.minutes ? `<span>about ${it.minutes} min</span>` : ""}${it.repo && it.repo !== "this repo" ? `<span>about ${esc(it.repo)}</span>` : ""}</div>`;
   parts.push(head);
-  if (it.holds && !inGroup) parts.push(`<p class="stake holds" id="${it.n === 412 ? "stake412" : ""}"><span class="g holds" aria-hidden="true"></span><span>${esc(it.holds)}</span></p>`);
-  if (it.by) parts.push(`<p class="stake due"><span class="g due" aria-hidden="true"></span><span><b>Answer by ${esc(it.by)}</b>, ${esc(it.byLeft)}.</span></p>`);
+  if (it.holds && !inGroup && H.k === "line") parts.push(`<p class="stake holds" id="${it.n === 412 ? "stake412" : ""}"><span class="g holds" aria-hidden="true"></span><span>${esc(it.holds)}</span></p>`);
+  if (it.by && H.k === "line") parts.push(`<p class="stake due"><span class="g due" aria-hidden="true"></span><span><b>Answer by ${esc(it.by)}</b>, ${esc(it.byLeft)}.</span></p>`);
   parts.push(`<h1 class="qtitle" id="title${it.n}">${esc(it.title)}</h1>`);
   if (it.n === 412 && s === "asked") parts.push(tag("New", "the earlier answer in one line"), earlierEl(it, false));
   if (it.kind === "decision") {
@@ -545,7 +552,7 @@ function cardEl(it, s, pos, total, inGroup) {
     const ready = picked ? `<p class="ready on" aria-live="polite">Ready: B, Use the Mac mini runner.</p>`
       : none ? `<p class="ready" aria-live="polite">Say what you want instead, then it is ready.</p>`
       : `<p class="ready" aria-live="polite">${it.kind === "task" ? "Press Mark done or write a note." : it.multi ? "Tick at least one." : "Pick one, or None of these with a note."}</p>`;
-    parts.push(`<div class="readyrow" id="${it.n === 412 ? "next412" : ""}">${ready}<button class="btn ${picked ? "" : "alt "}next" type="button">Next question</button></div>`);
+    parts.push(`<div class="readyrow" id="${it.n === 412 ? "next412" : ""}">${ready}<button class="btn ${picked ? "" : "alt "}next" type="button">Next</button></div>`);
   }
   if (it.n === 412 && !inGroup) parts.push(tag("New", "the rest folded under Details"));
   parts.push(detailsEl(it, s, s === "details"));
@@ -558,9 +565,10 @@ function groupEl(ids, s, pos, total) {
     <p class="stake holds"><span class="g holds" aria-hidden="true"></span><span>${esc(it.holds)}</span></p>
     ${tag("New", "a group is one stop; every member shows")}
     ${ids.map((id) => cardEl(ITEMS[id], s, pos, total, true)).join("")}
-    <div class="readyrow"><p class="ready">Answer both, or either one.</p><button class="btn alt next" type="button">Next question</button></div></section>`;
+    <div class="readyrow"><p class="ready">Answer both, or either one.</p><button class="btn alt next" type="button">Next</button></div></section>`;
 }
 function screen(width) {
+  recWordShown = false;
   const s = H.s, cur = OPEN[s], ids = itemIds(H.o), total = ids.filter((id) => !(s === "sent" && id === 412)).length;
   const pos = cur ? ids.filter((id) => !(s === "sent" && id === 412)).indexOf(cur) + 1 : 0;
   let main;
@@ -613,6 +621,7 @@ function render() {
   if (H.w !== "mac") stage.append(frame(390, "Phone, 390 wide", "framePhone"));
   document.querySelectorAll("[data-s]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.s === H.s)));
   document.querySelectorAll("[data-o]").forEach((b) => { b.setAttribute("aria-pressed", String(b.dataset.o === H.o)); b.hidden = H.hide.has(b.dataset.o); });
+  document.querySelectorAll("[data-k]").forEach((b) => { b.setAttribute("aria-pressed", String(b.dataset.k === H.k)); b.hidden = H.hide.has(b.dataset.k); });
   document.querySelectorAll("[data-p]").forEach((b) => { b.setAttribute("aria-pressed", String(b.dataset.p === H.p)); b.hidden = H.hide.has(b.dataset.p); });
   document.querySelectorAll("[data-hide]").forEach((b) => { b.hidden = H.hide.has(b.dataset.hide); });
   document.querySelectorAll("[data-w]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.w === H.w)));
@@ -623,7 +632,12 @@ function render() {
 function mk(row, attrs, text) { const b = document.createElement("button"); b.type = "button"; Object.entries(attrs).forEach(([k, v]) => b.setAttribute(k, v)); b.textContent = text; document.getElementById(row).append(b); return b; }
 STATES.forEach(([k, n]) => mk("rowS", { "data-s": k }, n));
 Object.entries(ORDERS).forEach(([k, o]) => mk("rowO", { "data-o": k, id: "order-" + k }, o.name + (k === "matters" ? " (pick)" : "")));
+mk("rowO", { "data-hide": "matters", class: "hide" }, "Hide what matters most");
 mk("rowO", { "data-hide": "today", class: "hide" }, "Hide today's order");
+mk("rowK", { "data-k": "line", id: "stake-line" }, "One line (pick)");
+mk("rowK", { "data-k": "fold", id: "stake-fold" }, "In Details");
+mk("rowK", { "data-hide": "line", class: "hide" }, "Hide one line");
+mk("rowK", { "data-hide": "fold", class: "hide" }, "Hide in Details");
 mk("rowO", { "data-hide": "ranked", class: "hide" }, "Hide one ranked list");
 mk("rowP", { "data-p": "sheet", id: "phone-sheet" }, "Queue sheet (pick)");
 mk("rowP", { "data-p": "strip", id: "phone-strip" }, "Queue strip");
@@ -634,9 +648,10 @@ document.querySelector(".tool").addEventListener("click", (e) => {
   if (b.dataset.s) H.s = b.dataset.s;
   else if (b.dataset.o) H.o = b.dataset.o;
   else if (b.dataset.p) H.p = b.dataset.p;
+  else if (b.dataset.k) H.k = b.dataset.k;
   else if (b.dataset.w) H.w = b.dataset.w;
   else if (b.dataset.t) H.t = H.t === b.dataset.t ? null : b.dataset.t;
-  else if (b.dataset.hide) { H.hide.add(b.dataset.hide); if (H.o === b.dataset.hide) H.o = Object.keys(ORDERS).find((k) => !H.hide.has(k)); if (H.p === b.dataset.hide) H.p = ["sheet", "strip"].find((k) => !H.hide.has(k)) || "sheet"; }
+  else if (b.dataset.hide) { H.hide.add(b.dataset.hide); if (H.o === b.dataset.hide) H.o = Object.keys(ORDERS).find((k) => !H.hide.has(k)); if (H.p === b.dataset.hide) H.p = ["sheet", "strip"].find((k) => !H.hide.has(k)) || "sheet"; if (H.k === b.dataset.hide) H.k = ["line", "fold"].find((k) => !H.hide.has(k)) || "line"; }
   else if (b.id === "labBtn") H.lab = !H.lab;
   render();
 });
