@@ -51,6 +51,8 @@ Q10 ruling (owner, 17:27 CST Dec 6, page item 1036 option a; Triage's record own
 
 Q9 ruling (owner, 17:27 CST Dec 6, page item 1038 option b; Triage's record own-1038-b-claim-check-refuses): add the refusal in `lint/report_guard.py` on cause and "filed or landed" claims without `unchecked`, `(measured <date>, <check>)` or a commit read this turn. Condition: measure the false-alarm rate before it ships. The reply judge itself stays log-only (`reply-judge-samples-never-refuses`); only the report guard refuses. "Ask to place" (item 1037) is undecided: he asked for context.
 
+Q7 changed (owner, 18:07 CST Dec 6, typed "ok works", to option a, relayed by the waiting-page lane from its return-path plan, which holds the words): the filter bar shows "Step", reading each item's `home` (a roadmap step), and drops "Asked by" (`owner`) and "Lane" (`lane`). Reason given: `owner` names the page writer on all 9 open items and `lane` is empty on 63 of 63, so those filters show one bucket. The ruling covers the tests that expect the "Asked by" and "Lane" filters, the By session and By lane orders that my reading drops with them (unconfirmed), and the group-head tests built for them (`groupHead`, `laneShown`, the owner and lane marks). Repo stays. `concept` stays later.
+
 ## Prior-work sweep
 
 13:52 CST, five sources, 15 `gh` search terms: nothing else covers the placement rule, `rankWhy`, "arrived since placed" or "lucid". Precedent for a write-time item-field guard: PR #3543 (merged).
