@@ -79,6 +79,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
+from _test_standin import write_standin  # noqa: E402  the one home of a stand-in: a .cmd twin on Windows (lint/_test_standin.py)
 sys.path.append(os.path.join(HERE, "..", "testing"))  # append: the signal-test helpers (testing/proc_fixture.py)
 import proc_fixture  # noqa: E402  the one home of the signal-test helpers; this module's wait_for is the rendezvous helper, so call proc_fixture's qualified
 from workflow_steps import job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
@@ -181,10 +182,7 @@ class Job(unittest.TestCase):
         bin_dir = os.path.join(self.root, "stubs")
         os.makedirs(bin_dir, exist_ok=True)
         for name, body in tools.items():
-            path = os.path.join(bin_dir, name)
-            with open(path, "w", encoding="utf-8", newline="\n") as f:
-                f.write("#!/bin/sh\n" + body + "\n")
-            os.chmod(path, 0o755)
+            write_standin(bin_dir, name, "#!/bin/sh\n" + body + "\n")
         rest = os.environ.get("PATH", "") if after is None else after
         return {"PATH": os.pathsep.join([bin_dir, rest])}
 
@@ -2884,9 +2882,7 @@ def stub_pipx():
     """(PATH with a stub pipx first, the stub's argv file). The stub writes its argv, one word a line, to that file. The one home of the stub."""
     bin_dir = tempfile.mkdtemp(prefix="pipx_", dir=RUN_FOLDER)
     argv_file = os.path.join(bin_dir, "argv.txt")
-    with open(os.path.join(bin_dir, "pipx"), "w", encoding="utf-8", newline="\n") as f:
-        f.write("#!/bin/sh\nprintf '%%s\\n' \"$@\" > '%s'\n" % argv_file)
-    os.chmod(os.path.join(bin_dir, "pipx"), 0o755)
+    write_standin(bin_dir, "pipx", "#!/bin/sh\nprintf '%%s\\n' \"$@\" > '%s'\n" % argv_file)
     return os.pathsep.join([bin_dir, os.environ.get("PATH", "")]), argv_file
 
 
@@ -2966,7 +2962,6 @@ class LintTools(Job):
         self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), out)
         self.assertIn("pipx", lines[0])
 
-    @unittest.skipIf(os.name == "nt", EXTENSIONLESS_STAND_IN_SKIP)
     def test_a_code_check_whose_pipx_cannot_fetch_ruff_is_unknown_and_names_ruff(self):
         self.lane({"a.py": 'print("fine")\n'})
         calls = os.path.join(self.root, "pipx-calls.txt")
@@ -2976,7 +2971,6 @@ class LintTools(Job):
         self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), out)
         self.assertIn("ruff", lines[0], out)
 
-    @unittest.skipIf(os.name == "nt", EXTENSIONLESS_STAND_IN_SKIP)
     def test_a_code_check_whose_pipx_runs_ruff_with_a_finding_still_fails(self):  # control
         self.lane({"a.py": 'print("fine")\n'})
         env = self.stub_path(pipx='case "$*" in *--version*) exit 0 ;; esac\necho "a.py:1:1: F401 unused"\nexit 1')
