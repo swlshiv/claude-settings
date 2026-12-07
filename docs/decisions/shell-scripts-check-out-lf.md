@@ -12,7 +12,7 @@ Why: on Windows, `core.autocrlf=true` checked out the pin's `bin/rm` with CRLF, 
 
 ## Limits
 
-- A checkout made before the rule keeps its CRLF files until it is checked out again. Each old checkout, the main checkout and `claude-settings-live` among them, needs one re-checkout. The Sim Manager's session makes it, on his 10:44 CST words above; a worktree made after the rule lands checks out LF.
+- A checkout made before the rule keeps its CRLF files until it is checked out again. Each old checkout, the main checkout and `claude-settings-live` among them, needs one re-checkout. The Sim Manager's session makes it, on the owner's 10:44 CST words above; a worktree made after the rule lands checks out LF.
 - Windows CI on an LF checkout is unmeasured until this change's own Windows run.
 - A binary file is untouched: `text=auto` leaves a file Git reads as binary as it is.
 
