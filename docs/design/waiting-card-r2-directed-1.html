@@ -195,7 +195,8 @@ p { margin: 0; }
 /* None of these as a column (alternate). */
 .oc.none .c-head .lab { font-weight: 700; }
 .oc.none .nbody { grid-row: span calc(var(--rows) - 1); padding: 10px 12px 12px; font-size: 14.5px; color: var(--muted); }
-.oc.none { background: repeating-linear-gradient(135deg, transparent 0 10px, color-mix(in srgb, var(--line) 35%, transparent) 10px 11px), var(--surface); }
+.oc + .oc.none { border-left: 1.5px dashed var(--faint); }
+.oc.none .c-head { background: var(--surface); border-bottom-style: dashed; }
 
 /* Pictures (look question): a small drawing of each option. */
 .mini { display: grid; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); font-size: 12px; }

@@ -66,7 +66,7 @@ Content: sample items, marked Sample on the page. Source: round 1 informed-1 (No
 
 ## 10. None of these as a column (other way), state `nonecol`, focus `#none912`
 
-- None of these is the last column of the grid, hatched, with one line on the note.
+- None of these is the last column of the grid, set off by a dashed rule (the dashed style of today's None of these button), with one line on the note.
 - Gain: it sits beside the options it refuses. Loss: it takes a fifth of the width from real options, and a multi item cannot use it. Pick: no.
 
 ## 11. Density switch: Comfortable and Compact (pick), state `compact`, focus `#densitySwitch`
