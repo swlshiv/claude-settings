@@ -7,13 +7,29 @@ feedback guard and the pick guard in report_guard both read them.
 read_transcript / is_last_human / owner_text / tool_uses / records_after_last_human walk the JSONL
 transcript and its `content` blocks. last_reply returns the text of the last assistant reply.
 """
+import importlib.util
 import json
 import os
 import re
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
-from shared_names import CLAUDE_ARTIFACTS_DB  # noqa: E402  the one home of the claude-artifacts db tool prefix (hooks/shared_names.py)
+
+def _db_prefix():
+    """CLAUDE_ARTIFACTS_DB of hooks/shared_names.py beside this file, its one home; None when it cannot be read. Loaded by
+    path under a private name, with no sys.path entry: a `shared_names` this import registered would win over the stamped
+    guard.d copy that report_guard puts on the path after it imports this module."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks", "shared_names.py")
+    try:
+        spec = importlib.util.spec_from_file_location("_transcript_shared_names", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.CLAUDE_ARTIFACTS_DB
+    except Exception as error:  # an older or missing copy: every reader here still loads, and reads no claude-artifacts db call
+        sys.stderr.write("_transcript: cannot read the claude-artifacts db prefix: %s\n" % error)
+        return None
+
+
+CLAUDE_ARTIFACTS_DB = _db_prefix()
 
 SEND_TOOLS = ("mcp__claude-code-remote__send_message", "mcp__ccd_session_mgmt__send_message", "SendMessage")
 # A desktop send's tool result ends with "(delivery: <state>; message_id: ...)". The state is delivered, queued or undelivered.
@@ -21,7 +37,7 @@ DESKTOP_DELIVERY = "(delivery: "
 DESKTOP_DELIVERED = DESKTOP_DELIVERY + "delivered;"  # the state that means the message reached its session
 DESKTOP_QUEUED = DESKTOP_DELIVERY + "queued;"  # the state that means its session holds the message and has not run it
 # The tool-name prefixes of the page db tools, for `name.startswith(ARTIFACT_DATA)`. read_artifact is no db tool, so it never matches.
-ARTIFACT_DATA = ("ArtifactData", "mcp__ArtifactData", CLAUDE_ARTIFACTS_DB)
+ARTIFACT_DATA = tuple(p for p in ("ArtifactData", "mcp__ArtifactData", CLAUDE_ARTIFACTS_DB) if p)
 WRITE_VERBS = ("set", "update", "merge", "batch", "str_replace")
 TOOL_WRITE_VERBS = ("write", "str_replace")  # the claude-artifacts tool-name verbs that write: db_write stands for set, update and batch
 
@@ -390,7 +406,9 @@ def tool_verb(name):
     """The verb in a claude-artifacts db tool name (db_get gives get, db_write gives write), else None.
     read_artifact and every other tool name give None."""
     name = name if isinstance(name, str) else ""
-    return name[len(CLAUDE_ARTIFACTS_DB):] or None if name.startswith(CLAUDE_ARTIFACTS_DB) else None
+    if not CLAUDE_ARTIFACTS_DB or not name.startswith(CLAUDE_ARTIFACTS_DB):
+        return None
+    return name[len(CLAUDE_ARTIFACTS_DB):] or None
 
 
 def as_artifact_data(name, inp):
