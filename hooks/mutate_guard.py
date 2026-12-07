@@ -3677,6 +3677,12 @@ MUTATIONS = [
     ("agent-no-mcp-tools: with no readable allow list every MCP tool is covered, so an agent's listed call is allowed",
      '    return ()\n\n\ndef mcp_allow_covers', '    return ("mcp__*",)\n\n\ndef mcp_allow_covers',
      "guard", "agent-no-mcp-tools: mcp__Claude_Browser__navigate from a designer agent is refused when settings.json has no permissions key"),
+    # ---- handoff-plan-unread (decision precompact-handoff, item 20): the refusal in guard_handoff.py. Its cases are
+    # tests/guard/s43888-handoff-plan-unread.py, run by test_guard.py under GUARD_FAMILY=handoff-plan-unread.
+    ("handoff-plan-unread: the refusal is never printed",
+     '        refuse(tool, "deny", "handoff-plan-unread", HANDOFF_PLAN_UNREAD_REASON % commands, ", ".join(slugs))',
+     '        pass',
+     "guard", "handoff-plan-unread: after compaction, a Agent spawn that names an unread pointed plan is refused"),
     # ---- compaction-audit (decision precompact-handoff, item 16): one mutant per arm the rule needs. Each is
     # judged by test_handoff_wave2.py part 4 (target "audit"), so its required name is one of that suite's checks.
     ("compaction-audit: the refusal is never printed",
@@ -4229,7 +4235,7 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_simulator.py holds the simulator family moved out of guard.py. Its mutants meet the simulator section.
     "hooks/guard_simulator.py": ["simulator"],
     # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet four family sections.
-    "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc"],
+    "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc", "handoff-plan-unread"],
     # hooks/guard_readonly.py holds the readonly family moved out of guard.py. Its mutants meet the readonly-shell-write section.
     "hooks/guard_readonly.py": ["readonly-shell-write"],
     # hooks/guard_checkout.py holds the checkout family moved out of guard.py. Its mutants meet the worktree-home, session-home
