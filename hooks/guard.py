@@ -35,6 +35,7 @@ set_override_veto and session_home_keep):
                        `agent_id` passes. An override lifts it. A failed import of reread_check, or of its sibling precompact_handoff, refuses as guard-crash at load.
                        (precompact-handoff, item 9)
   compaction-audit     deny. Text: hooks/guard_handoff.py
+  handoff-plan-unread  deny. Text: hooks/guard_handoff.py
 
 Shell tools (Bash, PowerShell), in judge_shell order:
   builder-diff         deny. A builder commit or push whose diff holds a test path, judged
@@ -181,16 +182,21 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        heredoc body pass. (process-args-guard)
   merge-checks         deny. A merge while the head has a check pending or red, while another
                        ready PR on the base runs CI, or when the read could not run. `--auto` too.
-  merge-role-proof     deny. A merge-tool call with a role flag whose tier the session's own get_session
-                       record (read from the transcript) does not show in its cs-build tags. The standing tier
-                       needs the own newest record to show a coordinator, triage or consultant tag, with no set_session_tags after it.
-                       For the lane tier, also a `--step` that is no cs-step tag of that record, or a record with no cs-repo
-                       tag for swlshiv/claude-settings. Read inside wrappers
+  merge-role-proof     deny. A merge-tool call with a role flag other than the lane's: the batch-runner and
+                       standing roles are the hat lease the session holds, which the merge tool reads, so the flag is
+                       refused whatever tag or lease the session has (ruling 992a). The lane tier needs the own
+                       get_session record (read from the transcript) to show a cs-build:lane tag, a `--step` that is a
+                       cs-step tag of that record, and a cs-repo tag for swlshiv/claude-settings. Read inside wrappers
                        (`bash -c`, `$(...)`) too. Also a cloud `merge <pr> --ready` from a session whose own
                        record carries cs-build:lane and that cs-repo tag, or an MCP update_pull_request with draft false from
                        one, except a lane's own: `merge --role lane --step <its step> <pr> --ready`, where the
                        step is a cs-step tag of that record and the pull request's head is that step's lane branch
                        (a pull request read that fails refuses). A lane of another repo is not judged.
+  merge-bare-call      deny. A shell call whose command word is python, or `uv run`, on merge/merge.py: it runs this checkout's
+                       own copy of the merge tool, old code in a lane worktree cut from an old base. The shims (`merge`,
+                       `~/.claude/bin/merge`, `bin/merge`), `merge --dev`, merge/launch.py, the test files beside the script
+                       and a grep of it pass. Judged last, after every other family, so a call another rule refuses keeps
+                       that rule's id. Text: hooks/guard_merge.py (BARE_CALL_REASON). (merge-bare-call)
   merge-confirm-repo   deny. In a cloud session, a merge-tool call with --confirm whose checkout (the -C or
                        --repo-dir value as the merge tool's own parser reads it, else the `cd X &&` directory, else
                        the working directory) has a repo (`git_reads.github_repo`) that no cs-repo tag of the
@@ -1984,7 +1990,7 @@ def _brief_spawns(tool: str, tool_input):
     """Yield each spawn whose brief this rule reads, as (`subagent_type`, `prompt`). Unlike spawn_inputs, a Workflow
     agent() call counts whatever its model (none, or held in a variable). An agentType the scan cannot read is the
     default role, which writes, so its brief is judged. A prompt the scan cannot read yields nothing."""
-    if tool == "Workflow" and isinstance(tool_input.get("script"), str):
+    if tool == WORKFLOW_TOOL and isinstance(tool_input.get("script"), str):
         for prompt, bodies in script_agent_calls(tool_input["script"]):
             keys, unseen = {}, set()
             for k, u, _ in bodies:
@@ -2073,7 +2079,7 @@ def step_up_hit(tool: str, tool_input) -> str:
     passes here and is refused by the Opus ceiling (opus_spawn_hit), so the remedy names Sonnet only (decision agent-model-cap)."""
     if tool in SPAWN_TOOLS and isinstance(tool_input.get("prompt"), str):
         return step_up_reason(tool_input["prompt"], tool_input.get("subagent_type"), tool_input.get("model"))
-    if tool == "Workflow" and isinstance(tool_input.get("script"), str):
+    if tool == WORKFLOW_TOOL and isinstance(tool_input.get("script"), str):
         for prompt, bodies in script_agent_calls(tool_input["script"]):
             keys, unseen = {}, set()
             for k, u, _ in bodies:
@@ -2552,7 +2558,7 @@ def spawn_inputs(tool: str, tool_input, roleless=False):
     model such a call is served; every other caller leaves it out."""
     if tool in SPAWN_TOOLS:
         yield tool_input
-    elif tool == "Workflow" and isinstance(tool_input.get("script"), str):
+    elif tool == WORKFLOW_TOOL and isinstance(tool_input.get("script"), str):
         for prompt, bodies in script_agent_calls(tool_input["script"]):
             keys, unseen = {}, set()
             for k, u, _ in bodies:
@@ -2776,6 +2782,8 @@ def model_spawn_reason(model: str) -> str:
     return MODEL_SPAWN_HEAD % model + standing + MODEL_SPAWN_TAIL
 
 
+WORKFLOW_TOOL = "Workflow"  # the script tool that starts agents; with SPAWN_TOOLS, the call names that spawn one (lint/report_guard.py reads it too)
+
 LIFT_PASSED_REASON = (
     "Rule (configuration): a project settings file (%s) sets the agent model above Sonnet and its _agentCapUntil "
     "deadline has passed, so this spawn would run on an expired lift. Remedy: take the lift out of that file, or "
@@ -2786,7 +2794,7 @@ LIFT_PASSED_REASON = (
 def lift_passed_hit(tool: str, cwd: str) -> str:
     """The settings file whose cap lift is past its deadline, for an Agent, Task or Workflow spawn, else "". The reader is
     guard_model_cap's lift_past_deadline; a file it cannot read gives "" and leaves the call to config_watch's own sweep."""
-    return lift_past_deadline(cwd) if tool in SPAWN_TOOLS or tool == "Workflow" else ""
+    return lift_past_deadline(cwd) if tool in SPAWN_TOOLS or tool == WORKFLOW_TOOL else ""
 
 
 def opus_spawn_hit(tool: str, tool_input) -> tuple:
@@ -3448,6 +3456,9 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
                      log_path_and_text(matched, change), "settings write")
     guard_core.run_family_hits(_FAMILY_MODULES, "shell_hit", payload, tool, (payload or {}).get("tool_input") or {},
                                cwd, session_id, role, transcript, raw, stripped, cmd)
+    # The bare merge script call runs last, so a call a family above refuses keeps that family's rule id (rule merge-bare-call).
+    guard_core.run_family_hits(("guard_merge",), "last_shell_hit", payload, tool, (payload or {}).get("tool_input") or {},
+                               cwd, session_id, role, transcript, raw, stripped, cmd)
     judge_inline_lines(tool, inline_texts, cwd, session_id, role, transcript, agent, background, description,
                        payload, timeout_ms)
     if typed:
@@ -3459,7 +3470,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
 # `command-in-item`, `gh-login-switch`, `task-names-check`, `task-why-cited`, `owner-judge`, `question-form`, `question-departs`, `option-letter-keys`, `option-letters-frozen`). This check runs them only for a
 # write to this repo's waiting page. `option-labels-match-chat` runs after them (data_tool_label_hit): it
 # reads the transcript, and starts that read only for a write that carries options.
-from shared_names import COMMENTS_TOOL, DATA_TOOL  # noqa: E402  the one home of the tool name, shared with hooks/call_judge.py
+from shared_names import CLAUDE_ARTIFACTS_DB, COMMENTS_TOOL, DATA_TOOL  # noqa: E402  the one home of the tool name, shared with hooks/call_judge.py
 
 
 def data_tool_judge(tool_input, cwd="", session_id=None):
@@ -3820,6 +3831,8 @@ def judge(payload) -> None:
     tool_input = payload.get("tool_input", {}) or {}
     if not isinstance(tool_input, dict):
         return
+    if tool.startswith(CLAUDE_ARTIFACTS_DB):  # a claude-artifacts db_write is the ArtifactData write it stands for; no other tool pays the import (a guard copy with no lint/ cannot make it)
+        tool, tool_input = guard_core.transcript_module().as_artifact_data(tool, tool_input)
     # Read and Grep: no rule judges them, so the guard leaves at once and spends no git call.
     # worktree-home never judged them, the settings deny list owns the env files (Read and Edit of
     # `.env*` at any depth, `.env.example` carved out), and a frozen path stays readable.
@@ -3856,6 +3869,9 @@ def judge(payload) -> None:
             transcript = payload.get("transcript_path")
             note = COMPACTION_AUDIT_TRANSCRIPT + transcript if isinstance(transcript, str) and transcript else ""
             refuse(tool, "deny", "compaction-audit", COMPACTION_AUDIT_REASON % pending + note, pending)
+    # 0, handoff-plan-unread. A spawn that names a plan the handoff points at needs a read of the plan since the
+    # compaction. Not in never_lifted: the owner may mean the spawn.
+    guard_handoff.plan_unread_judge(payload, tool)
     # 0. Each agent stays inside its own worktree.
     home_hit = worktree_home_hit(payload, tool, tool_input, cwd)
     if home_hit:
@@ -3969,7 +3985,7 @@ def judge(payload) -> None:
     # An unread table or agent folder passes and logs one line. Opus is judged at 9d.
     # The owner's model hold (his judged word for a model, held_model) is read for a spawn call only, and replaces the row
     # of the roles it covers with his model as the ceiling (role_hold_verdict).
-    hold = held_model(payload) if tool in SPAWN_TOOLS or tool == "Workflow" else None
+    hold = held_model(payload) if tool in SPAWN_TOOLS or tool == WORKFLOW_TOOL else None
     role_reason, role_matched, role_unread = role_model_check(tool, tool_input, hold)
     if role_unread:
         record(tool, "noted", "agent-role-model-unread", role_matched)
@@ -4144,6 +4160,8 @@ def judge(payload) -> None:
             refuse(tool, "deny", "item-field-rendered", question_form.PAGE_REASONS["item-field-rendered"], matched)
         if rule == "stops-named-in-holds":
             refuse(tool, "deny", "stops-named-in-holds", question_form.PAGE_REASONS["stops-named-in-holds"], matched)
+        if rule == "item-home-step":
+            refuse(tool, "deny", "item-home-step", question_form.PAGE_REASONS["item-home-step"], matched)
         if rule == "question-checked-with-repo":
             refuse(tool, "deny", "question-checked-with-repo", question_form.PAGE_REASONS["question-checked-with-repo"], matched)
         if rule == "option-labels-match-chat":

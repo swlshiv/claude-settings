@@ -19513,6 +19513,54 @@ class CloudSession(Env):
             data["step"] = step  # a lane's record names the step its own pull request carries (ruling own-lanes-merge-claude-settings-prs)
         put(self.role_file, json.dumps(data))
 
+    def cloud_holder(self):
+        """The holder id of this cloud session's lease: lease.holder_id of the cloud environment, session_<x> for cse_<x>, never the raw id."""
+        import lease  # hooks/lease.py, on sys.path from the top of merge.py: the one home of a lease record
+        with self.cloud():
+            return lease.holder_id(os.environ)
+
+    def take_lease(self, name, holder=None, given=False, lifted=False):
+        """Take lease/<name> on origin for `holder` (default: this cloud session's holder), from the second clone, with hooks/lease.py's own
+        take, so the record on origin is the one a real hat leaves. `given` gives it back after the take; `lifted` lifts it. -> the holder."""
+        import lease
+        holder = holder or self.cloud_holder()
+        taken = lease.take(self.other, "origin", name, holder)
+        self.assertIn(taken.status, ("taken", "own"), "the lease was not taken for %s: %r" % (holder, taken))  # own: this holder took it before, so no push
+        if given:
+            self.assertEqual(lease.give(self.other, "origin", name, holder), "given", "the lease was not given back")
+        if lifted:
+            self.assertEqual(lease.lift(self.other, "origin", name), "lifted", "the lease was not lifted")
+        return holder
+
+    def assert_reads_standing(self):
+        """Scope first (P7): this cloud session reads as the standing role, by the same read the gate makes (merge.read_merge_role)."""
+        with self.cloud():
+            self.assertEqual(merge.read_merge_role(self.co), merge.STANDING_ROLE, "scope: this session does not read as standing")
+
+    def runner_setup(self):
+        """A batch runner's setup for a case that tests something else: the lease it holds and the role file the writer used to leave. The
+        lease is the proof after ruling 992a; the file is the proof before it, so the case passes on both."""
+        self.put_role("batch-runner")
+        self.take_lease("batch-runner")
+
+    def count_lease_reads(self, run):
+        """Run `run()` and count hooks/lease.py's reads (lease.read) and its git starts (lease._git) in it. -> (reads, starts, run's result).
+        The cost pin of ruling 992a: merge.py is the one lease reader, so a cloud run reads the lease at most once per hat it reads."""
+        import lease  # hooks/lease.py, on sys.path from the top of merge.py
+        reads, starts = [], []
+        real_read, real_git = lease.read, lease._git
+
+        def read(*args, **kwargs):
+            reads.append(args)
+            return real_read(*args, **kwargs)
+
+        def git(*args, **kwargs):
+            starts.append(args)
+            return real_git(*args, **kwargs)
+        with unittest.mock.patch.object(lease, "read", read), unittest.mock.patch.object(lease, "_git", git):
+            result = run()
+        return len(reads), len(starts), result
+
     def put_bytes(self, data):
         os.makedirs(os.path.dirname(self.role_file), exist_ok=True)
         with open(self.role_file, "wb") as f:
@@ -19900,7 +19948,7 @@ class ConfirmBatchHint(CloudSession):
     def test_a_measured_backlog_of_four_gives_the_build_line_and_the_verdict_reason(self):
         """No count of ten: four ready pull requests beside the front one fold on the measures of the integration history, so the line gives the
         build command, names the set the build takes, and carries the verdict's reason (decision session-tiers, item 2)."""
-        self.put_role("batch-runner")  # decision session-tiers, item 3: the build line goes to the batch runner, which a lane is not handed
+        self.runner_setup()  # decision session-tiers, item 3: the build line goes to the batch runner, which a lane is not handed
         others = 4
         ready = self.ready_pulls(others)
         acts = self.lane_lint(ready)  # lane-lint rows: four heads with no proof beside the front #5
@@ -19919,7 +19967,7 @@ class ConfirmBatchHint(CloudSession):
         self.assertIn(reason, line, "the line does not carry the verdict's reason %r: %s" % (reason, line))
 
     def test_a_measured_batch_runner_backlog_names_the_build_set_and_the_verdict_reason(self):
-        self.put_role("batch-runner")
+        self.runner_setup()
         ready = self.ready_pulls(4)  # #5 (the front PR) and #7 with 8 to 10: #7 is a lane-lint row, no proof, so the build takes it
         acts = self.lane_lint(ready)
         rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, acts=acts, cloud=True, history=folding_history())
@@ -19939,7 +19987,7 @@ class ConfirmBatchHint(CloudSession):
     def test_batch_runner_build_set_when_n_is_no_batch_row(self):
         """#7 is no lane-lint row, so the build takes the lane-lint rows but the front #5: three. The measured backlog folds, so the hint must name those three
         and the build command, and must not name #7."""
-        self.put_role("batch-runner")
+        self.runner_setup()
         ready = (5, 8, 9, 10)  # the front #5 and three more lane-lint rows; #7 is not among them
         acts = self.lane_lint(ready)
         self.assertNotIn(7, ready, "scope: #7 is a lane-lint row here, so this case tests the other shape")
@@ -19960,7 +20008,7 @@ class ConfirmBatchHint(CloudSession):
     def test_when_n_is_the_front_pr_hint_and_build_set_agree(self):
         """#7 is the lowest lane-lint row, the front PR the build leaves out, so the hint's set and the build's set agree, and the measured backlog of
         four folds with the verdict's reason on the line."""
-        self.put_role("batch-runner")
+        self.runner_setup()
         ready = (7, 8, 9, 10, 11)  # #7 the front, then four lane-lint rows
         acts = self.lane_lint(ready)
         rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, acts=acts, cloud=True, history=folding_history())
@@ -19980,7 +20028,7 @@ class ConfirmBatchHint(CloudSession):
     def test_two_ready_heads_without_proof_fold_into_one_train(self):
         """The members are the ready heads with no proof yet (`lane lint` rows): #7 and #8 beside the front #5, which merges alone. Two members fold on
         the history's measures (2 x 550 s against 550 s + 0.2 x 1200 s), so the line gives the build command and names the two heads (F2, case A)."""
-        self.put_role("batch-runner")
+        self.runner_setup()
         ready = self.ready_pulls(2)  # #5, #7, #8: #5 the front PR, left out
         acts = {n: "lane lint" for n in ready}
         want = self.build_set(ready, acts=acts)
@@ -19997,7 +20045,7 @@ class ConfirmBatchHint(CloudSession):
     def test_a_proof_head_beside_lane_lint_heads_is_left_out_and_the_hint_names_the_build_set(self):
         """#10 holds a lint PASS (a `batch` row), so it merges alone and is no member: the members are #7, #8 and #9 beside the front #5. The hint judges
         that set and the build takes the same one, and the line carries the verdict's reason (F2, case C)."""
-        self.put_role("batch-runner")
+        self.runner_setup()
         ready = self.ready_pulls(4)  # #5, #7, #8, #9, #10
         acts = {n: "lane lint" for n in ready}
         acts[10] = "batch"
@@ -20017,7 +20065,7 @@ class ConfirmBatchHint(CloudSession):
     def test_an_unmeasured_history_says_the_backlog_goes_alone_at_the_hint(self):
         """No past integration PR: the reader measures no clash rate and no rebuild time, so the verdict goes alone, names them, and the line gives no
         build command. The pull list reaches host_json as merge.Host.api's (code, text) tuple, the branch the real host takes (F10)."""
-        self.put_role("batch-runner")
+        self.runner_setup()
         ready = self.ready_pulls(4)
         acts = {n: "lane lint" for n in ready}
         with unittest.mock.patch.object(combine_train, "host_json", wraps=combine_train.host_json) as read_json:
@@ -20232,25 +20280,37 @@ class MergeRoleCheck(CloudSession):
                 self.assertEqual(os.path.normpath(os.fspath(merge.role_path())), want)
 
     def test_the_reader_gives_the_role_of_this_session(self):
-        # decision session-tiers: re-pointed from coordinator to batch-runner, the only merge role
+        # ruling 992a: a cloud session's role is the lease it holds. No role file is written here, so the file cannot answer for it.
+        self.take_lease("batch-runner")
         with self.cloud():
-            self.put_role("batch-runner")
-            self.assertEqual(merge.read_merge_role(), "batch-runner")
+            self.assertEqual(merge.read_merge_role(self.co), "batch-runner")
+
+    def test_a_role_file_alone_gives_no_batch_runner_role(self):
+        # ruling 992a: the file names batch-runner, but no lease holds it, so the cloud reader gives no role
+        self.put_role("batch-runner")
+        with self.cloud():
+            self.assertIsNone(merge.read_merge_role(self.co))
+
+    def test_a_lease_under_the_raw_remote_id_gives_no_role(self):
+        # control, green on the old code: hooks/lease.py holder_id maps cse_<x> to session_<x>, the holder a take writes. The raw cse_<x> holds nothing.
+        self.take_lease("batch-runner", holder=ROLE_SESSION)
+        with self.cloud():
+            self.assertIsNone(merge.read_merge_role(self.co))
 
     def test_the_reader_gives_no_role_for_a_recorded_coordinator(self):
         # decision session-tiers: a coordinator record is no merge role, so the reader gives None
         with self.cloud():
             self.put_role("coordinator")
-            self.assertIsNone(merge.read_merge_role())
+            self.assertIsNone(merge.read_merge_role(self.co))
 
     def test_the_reader_gives_none_for_a_missing_malformed_or_unreadable_file(self):
         with self.cloud():
-            self.assertIsNone(merge.read_merge_role())  # no file
+            self.assertIsNone(merge.read_merge_role(self.co))  # no file
             self.put_bytes(b'{"session": ')
-            self.assertIsNone(merge.read_merge_role())
+            self.assertIsNone(merge.read_merge_role(self.co))
             os.remove(self.role_file)
             os.makedirs(self.role_file)  # a folder at the path: open() fails on every platform, as for an unreadable file (chmod proves nothing as root)
-            self.assertIsNone(merge.read_merge_role())
+            self.assertIsNone(merge.read_merge_role(self.co))
 
     # ---- the role check refuses
     def test_no_role_file_refuses_before_any_host_read_or_lock(self):
@@ -20331,11 +20391,61 @@ class MergeRoleCheck(CloudSession):
         self.put_role("coordinator")
         self.assert_refused()
 
+    def assert_runner_confirm_refused(self):
+        """A batch runner's confirm with its head, refused at the role check (rule 992a): rc 1, a line on stderr, no merge, no claim or push."""
+        refs = self.refs()
+        rc, out, err = self.runner_confirm()
+        self.assertEqual(rc, 1, out + err)
+        self.assertTrue(err.strip(), "the refusal said nothing on stderr")
+        self.assertNotIn("Traceback", err)
+        self.assertFalse(getattr(self.host, "merged", False), out + err)
+        self.assertEqual(self.refs(), refs, "the refused run took the lock or pushed")
+
+    # ruling 992a (owner, 22:16 CST Dec 5, 2026): a cloud session's role is the lease lease/<hat> it holds, read where a local session's is
     def test_a_batch_runner_session_merges(self):
-        self.put_role("batch-runner")
+        self.take_lease("batch-runner")  # the lease alone proves the batch runner role: no role file is written
         rc, out, err = self.runner_confirm()  # decision auto-mode-owner-acts: the runner's confirm names its head
         self.assertEqual(rc, 0, out + err)
         self.assertTrue(self.host.merged)
+
+    def test_a_batch_runner_confirm_reads_the_lease_once_and_starts_at_most_four_git_processes(self):
+        # ruling 992a cost pin: each merge.main run reads the lease once, and a read is at most 4 git starts (ls-remote, the fetch and its
+        # retry, the log). A two-step confirm is two runs, the claim run and the merge run, so it reads once in each, not once in all.
+        # Scope first: the run must read the lease at all (P7). Red on the old code, which reads the file and no lease.
+        self.take_lease("batch-runner")
+        reads, starts, (rc, out, err) = self.count_lease_reads(self.runner_confirm)
+        runs = len(self.run_texts)
+        self.assertGreaterEqual(reads, 1, "scope: the confirm read no lease, so it was proved some other way: " + out + err)
+        self.assertEqual(reads, runs, "the confirm read the lease %d times in %d runs, want once per run" % (reads, runs))
+        self.assertLessEqual(starts, 4 * reads, "the lease reads started %d git processes, want at most 4 per read" % starts)
+        self.assertEqual(rc, 0, out + err)
+
+    def test_a_role_file_alone_refuses_the_batch_runner_confirm(self):
+        # ruling 992a: a file that names batch-runner, with no lease held, proves nothing (the file was the proof before the lease)
+        self.put_role("batch-runner")
+        self.assert_runner_confirm_refused()
+
+    def test_a_given_back_lease_refuses_the_confirm_though_the_file_names_batch_runner(self):
+        # F7, lease.md Known gap: a batch runner that gives its lease back still confirms from its file. The next confirm refuses.
+        self.put_role("batch-runner")
+        self.take_lease("batch-runner", given=True)
+        self.assert_runner_confirm_refused()
+
+    def test_a_lifted_lease_refuses_the_confirm_though_the_file_names_batch_runner(self):
+        self.put_role("batch-runner")
+        self.take_lease("batch-runner", lifted=True)
+        self.assert_runner_confirm_refused()
+
+    def test_another_sessions_lease_refuses_the_confirm_though_the_file_names_batch_runner(self):
+        self.put_role("batch-runner")
+        self.take_lease("batch-runner", holder="session_another_session")
+        self.assert_runner_confirm_refused()
+
+    def test_the_raw_remote_id_as_lease_holder_refuses_the_confirm(self):
+        # hooks/lease.py holder_id: a lease held under cse_<x> is no proof. The holder is session_<x>, the id the take of a cloud session writes.
+        self.put_role("batch-runner")
+        self.take_lease("batch-runner", holder=ROLE_SESSION)
+        self.assert_runner_confirm_refused()
 
     # ---- not checked: these pass before the role check exists, and stop a check that is too wide
     def test_a_preview_in_the_cloud_needs_no_role(self):
@@ -20364,13 +20474,10 @@ class MergeRoleCheck(CloudSession):
                 self.assert_reaches_host("7", "--confirm", CLAUDE_CODE_REMOTE=remote)
 
     # ---- the writer: merge --role <tier>
-    def test_role_writes_this_sessions_role_and_makes_the_state_folder(self):
+    # ruling 992a: a batch runner's role is its lease, so the writer records the lane tier only. Its refusal writes no file and reads no host.
+    def test_role_refuses_the_batch_runner_session_role_and_writes_no_file(self):
         self.assertEqual(self.role_files(), {})
-        rc, out, err = self.run_main("--role", "batch-runner")  # decision session-tiers: re-pointed; the coordinator is refused below
-        self.assertEqual(rc, 0, out + err)
-        self.assertEqual(self.read_role_file(), (ROLE_SESSION, "batch-runner"))
-        with self.cloud():
-            self.assertEqual(merge.read_merge_role(), "batch-runner")
+        self.assert_writer_refused("--role", "batch-runner")
         self.assertEqual(self.host.pr_calls, [])  # the writer reads no host
 
     # decision session-tiers: the writer refuses the coordinator tier as it refuses any non-merge tier, and names no tier
@@ -20382,24 +20489,22 @@ class MergeRoleCheck(CloudSession):
             self.assertNotIn(name, err.lower())
         self.assertEqual(self.role_files(), {}, "the refused call wrote a role file")
 
-    def test_role_replaces_the_role_of_an_earlier_session(self):
+    def test_role_refuses_the_batch_runner_session_role_and_leaves_an_earlier_session_record(self):
+        # ruling 992a: the writer records no batch-runner role, so an earlier session's record stays as it was
         self.put_role("batch-runner", session="cse_an_earlier_session")
-        rc, out, err = self.run_main("--role", "batch-runner")
-        self.assertEqual(rc, 0, out + err)
-        self.assertEqual(self.read_role_file(), (ROLE_SESSION, "batch-runner"))
+        self.assert_writer_refused("--role", "batch-runner")
+        self.assertEqual(self.read_role_file(), ("cse_an_earlier_session", "batch-runner"))
 
-    def test_a_role_the_writer_recorded_passes_the_check(self):
-        # decision session-tiers: re-pointed from coordinator to batch-runner
-        rc, out, err = self.run_main("--role", "batch-runner")
-        self.assertEqual(rc, 0, out + err)
-        rc, out, err = self.runner_confirm()  # decision auto-mode-owner-acts: the runner's confirm names its head
-        self.assertEqual(rc, 0, out + err)
-        self.assertTrue(self.host.merged)
+    def test_a_role_file_the_writer_used_to_leave_no_longer_passes_the_check(self):
+        # ruling 992a: the batch-runner role file the writer used to record is no proof; the lease is (see test_a_batch_runner_session_merges)
+        self.put_role("batch-runner")
+        self.assert_runner_confirm_refused()
 
-    def test_role_refuses_a_tier_outside_the_merge_set_and_writes_nothing(self):
-        for tier in ("lane", "triage", "", "solo", "Coordinator", "coordinator ", "batch_runner"):
-            with self.subTest(tier=tier):
-                self.assert_writer_refused("--role", tier)
+    def test_role_refuses_every_session_role_but_the_lane_and_writes_nothing(self):
+        # ruling 992a: the writer records the lane tier only. A lane with no step is refused too (test_role_lane_with_no_step...).
+        for session_role in ("lane", "triage", "", "solo", "Coordinator", "coordinator ", "batch_runner", "batch-runner", "standing"):
+            with self.subTest(session_role=session_role):
+                self.assert_writer_refused("--role", session_role)
                 self.assertEqual(self.role_files(), {})
 
     def test_the_refusal_of_a_tier_outside_the_merge_set_does_not_list_the_valid_tiers(self):
@@ -20418,10 +20523,10 @@ class MergeRoleCheck(CloudSession):
         self.assertIn("merge --lane-lint", err, "the --role refusal does not name merge --lane-lint")
 
     def test_a_refused_role_leaves_an_earlier_role_file_as_it_was(self):
-        self.put_role("batch-runner")  # decision session-tiers: re-pointed from coordinator to batch-runner
+        self.put_role("lane", step="feat")  # the lane tier is the one the writer records, so the earlier record it must leave alone is a lane's
         self.assert_writer_refused("--role", "lane")
         with self.cloud():
-            self.assertEqual(merge.read_merge_role(), "batch-runner")
+            self.assertEqual(merge.read_merge_role(self.co), "lane")
 
     def test_role_refuses_outside_the_cloud_and_writes_nothing(self):
         for remote in (None, "", "false", "1", "TRUE"):
@@ -20462,10 +20567,11 @@ class StandingMergeRole(CloudSession):
     bounded by line or file counts. The batch runner is not judged by this gate. A refusal names no tier word and no command."""
 
     def own_pr(self, changed, body=OWN_PR_BODY):
-        """Make pull request 7 a case's pull request: its body is `body`, its files are `changed`, and this session records standing."""
+        """Make pull request 7 a case's pull request: its body is `body`, its files are `changed`, and this session holds its standing lease
+        (ruling own-1009-b-lease-by-hand: the roster's standing file is no proof of the role)."""
         self.host.body = body
         self.host.changed = list(changed)
-        self.put_role("standing")
+        self.take_lease("coordinator")
 
     def scripted_records(self, *bodies):
         """Pull request 7's review records, served through both readers of record bodies (review_comments and issue_comments), so the
@@ -20476,6 +20582,7 @@ class StandingMergeRole(CloudSession):
 
     def standing_confirm(self):
         """`merge 7 --confirm --head <live head>` as this cloud session. The head is named, as a standing merge names it (decision auto-mode-owner-acts)."""
+        self.assert_reads_standing()
         return self.run_main("7", "--confirm", "--head", self.head())
 
     def assert_standing_refused(self):
@@ -20515,18 +20622,28 @@ class StandingMergeRole(CloudSession):
         self.assertTrue(getattr(self.host, "merged", False), out + err)
 
     # ---- the writer and the reader: standing is a merge role, recorded like the batch runner's
-    def test_a_standing_role_is_recorded_like_a_batch_runner_role(self):
-        rc, out, err = self.run_main("--role", "standing")
-        self.assertEqual(rc, 0, out + err)
-        self.assertEqual(self.read_role_file(), (ROLE_SESSION, "standing"))
-        with self.cloud():
-            self.assertEqual(merge.read_merge_role(), "standing")
+    # ruling 992a: the standing role is the lease a standing session holds, so the writer refuses the standing tier and writes nothing
+    def test_a_standing_writer_call_is_refused_and_writes_no_file(self):
+        self.assert_writer_refused("--role", "standing")
+        self.assertEqual(self.role_files(), {})
         self.assertEqual(self.host.pr_calls, [])  # the writer reads no host
 
-    def test_a_standing_role_file_is_read_as_standing(self):
+    def test_a_coordinator_lease_with_no_role_file_merges_an_own_pull_request(self):
+        # ruling 992a (and own-993-a-standing-leases): a coordinator's standing role is its lease, with no role file. Red on the old code, which reads the file only.
+        self.commit_feat({"docs/notes.md": "Notes.\n"})
+        self.host.body = OWN_PR_BODY
+        self.host.changed = [("docs/notes.md", "modified", 1)]
+        self.take_lease("coordinator")
+        rc, out, err = self.standing_confirm()
+        self.assertEqual(rc, 0, out + err)
+        self.assertTrue(getattr(self.host, "merged", False), out + err)
+
+    def test_a_standing_role_file_is_not_read_as_standing(self):
+        # ruling own-1009-b-lease-by-hand (owner, item 1009 b, 01:10 CST Dec 6): the roster's standing file is no proof of a standing role,
+        # and a standing session takes its lease by hand. A file that names the role alone reads as no role.
         self.put_role("standing")
         with self.cloud():
-            self.assertEqual(merge.read_merge_role(), "standing")
+            self.assertIsNone(merge.read_merge_role(self.co), "the standing role file alone reads as a role")
 
     # ---- the gate lets through: the session's own pull request, on green
     def test_an_own_docs_only_pr_merges_under_standing(self):
@@ -20982,7 +21099,7 @@ class StandingMergeRole(CloudSession):
         self.commit_feat({"tools/note.py": "X = 1\n"})
         self.host.body = "Small edit.\n"
         self.host.changed = [("tools/note.py", "added", 1)]
-        self.put_role("batch-runner")
+        self.runner_setup()
         rc, out, err = self.runner_confirm()
         self.assertEqual(rc, 0, out + err)
         self.assertTrue(getattr(self.host, "merged", False), out + err)
@@ -20992,10 +21109,23 @@ class StandingMergeRole(CloudSession):
         self.commit_feat({"merge/x.py": "X = 1\n"})
         self.host.body = "Small edit.\n"
         self.host.changed = [("merge/x.py", "added", 1)]
-        self.put_role("batch-runner")
+        self.runner_setup()
         rc, out, err = self.runner_confirm()
         self.assertEqual(rc, 0, out + err)
         self.assertTrue(getattr(self.host, "merged", False), out + err)
+
+    def test_a_coordinator_standing_confirm_reads_its_lease_at_most_four_times_and_starts_at_most_thirteen_git_processes(self):
+        # ruling 992a cost pin for the standing role: its read is the lease of each standing hat in turn, at most four reads, and at most
+        # 13 git starts (one ls-remote, then three per present lease of the four). Scope first (P7): the confirm must read a lease at all.
+        self.commit_feat({"docs/notes.md": "Notes.\n"})
+        self.host.body = OWN_PR_BODY
+        self.host.changed = [("docs/notes.md", "modified", 1)]
+        self.take_lease("coordinator")
+        reads, starts, (rc, out, err) = self.count_lease_reads(self.standing_confirm)
+        self.assertGreaterEqual(reads, 1, "scope: the standing confirm read no lease, so it was proved some other way: " + out + err)
+        self.assertLessEqual(reads, 4, "the standing confirm read the lease %d times, want at most 4" % reads)
+        self.assertLessEqual(starts, 13, "the standing lease read started %d git processes, want at most 13" % starts)
+        self.assertEqual(rc, 0, out + err)
 
     def test_a_standing_writer_call_outside_the_cloud_writes_nothing(self):
         for remote in (None, "", "false"):
@@ -21003,8 +21133,8 @@ class StandingMergeRole(CloudSession):
                 self.assert_writer_refused("--role", "standing", CLAUDE_CODE_REMOTE=remote)
                 self.assertEqual(self.role_files(), {})
 
-    def test_a_local_confirm_is_not_judged_by_a_standing_role_file(self):
-        self.put_role("standing")
+    def test_a_local_confirm_is_not_judged_by_a_standing_lease(self):
+        self.take_lease("coordinator")
         self.assert_reaches_host("7", "--confirm", CLAUDE_CODE_REMOTE=None, CLAUDE_CODE_REMOTE_SESSION_ID=None)
 
 
@@ -21451,7 +21581,7 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         head = self.workflow_base()
         self.set(checks_seq=[[("checks", "pass", "")]], issue_comments=[])  # the comment list reads, and no lane-lint PASS names the head
         with self.cloud():
-            self.put_role("batch-runner")  # the cloud confirm needs a merge role, and a batch runner names its head with --head
+            self.runner_setup()  # the cloud confirm needs a merge role, and a batch runner names its head with --head
             rc, out = self.run_merge_once("7", "--confirm", "--head", head, host=self.gh_host(required="first-proof"))
         self.assertEqual(rc, 1, out)
         self.assertIn("not ready to join", out, "the cloud confirm no longer refuses before the lock when no lane-lint PASS names the head: " + out)
@@ -21697,6 +21827,8 @@ class StandingGrantSwitch(CloudSession):
     def refused_as(self, role):
         """`merge 7 --confirm` in a cloud session as `role`, after a false grant on the base: the grant refusal, and nothing merged."""
         self.put_role(role)
+        if role == "batch-runner":  # ruling 992a: a batch runner's role is its lease, so the case holds lease/batch-runner too
+            self.take_lease(role)
         refs = self.refs()
         rc, out, err = self.run_main("7", "--confirm", "--head", self.head())  # decision auto-mode-owner-acts: a confirm names the head it runs on
         self.assert_grant_refused(rc, out, err, refs)
@@ -21704,7 +21836,7 @@ class StandingGrantSwitch(CloudSession):
     # ---- the key is optional: absent is today's behaviour, and no notice names it
     # decision session-tiers: re-pointed from coordinator to batch-runner
     def test_an_absent_key_proceeds_for_a_batch_runner_and_no_notice_names_it(self):
-        self.put_role("batch-runner")  # the fixture's base is CONFIG, which leaves out requiredChecks: the defaults notice prints
+        self.runner_setup()  # the fixture's base is CONFIG, which leaves out requiredChecks: the defaults notice prints
         rc, out, err = self.runner_confirm()  # decision auto-mode-owner-acts: the runner's confirm names its head
         self.assert_merged(rc, out, err)
         self.assertIn("leaves out", out)  # the notice is there, so the check below reads a real one
@@ -21712,7 +21844,7 @@ class StandingGrantSwitch(CloudSession):
 
     def test_no_stamp_json_proceeds_for_a_batch_runner_and_no_notice_names_the_key(self):
         drop_config(self)
-        self.put_role("batch-runner")
+        self.runner_setup()
         with unittest.mock.patch.object(merge, "host_default_branch", return_value="main"):
             rc, out, err = self.runner_confirm()  # decision auto-mode-owner-acts: the runner's confirm names its head
         self.assert_merged(rc, out, err)
@@ -21729,7 +21861,7 @@ class StandingGrantSwitch(CloudSession):
 
     def test_true_proceeds_for_a_batch_runner_in_the_cloud(self):
         self.grant_config(standingGrant=True)
-        self.put_role("batch-runner")
+        self.runner_setup()
         rc, out, err = self.runner_confirm()  # decision auto-mode-owner-acts: the runner's confirm names its head
         self.assert_merged(rc, out, err)
 
@@ -21763,7 +21895,7 @@ class StandingGrantSwitch(CloudSession):
 
     def test_false_changes_no_preview_in_the_cloud(self):
         self.grant_config(standingGrant=False)
-        self.put_role("batch-runner")  # decision session-tiers: re-pointed from coordinator
+        self.runner_setup()  # decision session-tiers: re-pointed from coordinator
         refs = self.refs()
         rc, out, err = self.run_main("7")
         self.assertEqual(rc, 0, out + err)
@@ -21800,7 +21932,7 @@ class StandingGrantSwitch(CloudSession):
     def test_the_base_without_the_key_proceeds_even_when_the_pr_tree_says_false(self):  # control
         self.grant_config()
         self.put_pr_tree(self.grant_text(standingGrant=False))
-        self.put_role("batch-runner")  # decision session-tiers: re-pointed from coordinator
+        self.runner_setup()  # decision session-tiers: re-pointed from coordinator
         rc, out, err = self.runner_confirm()  # decision auto-mode-owner-acts: the runner's confirm names its head
         self.assert_merged(rc, out, err)
 
@@ -22011,12 +22143,12 @@ class BatchRunnerHead(CloudSession):
 
     def setUp(self):
         super().setUp()
-        self.put_role("batch-runner")
+        self.runner_setup()
 
     def assert_scope(self):
-        """The case probes the batch-runner branch, so the role it probes is read back first (P7)."""
+        """The case probes the batch-runner branch, so the role it probes is read back first (P7). The read names the clone, not the process directory."""
         with self.cloud():
-            self.assertEqual(merge.read_merge_role(), "batch-runner", "the case did not record the batch-runner role it probes")
+            self.assertEqual(merge.read_merge_role(self.co), "batch-runner", "the case did not record the batch-runner role it probes")
 
     def refused_without_head(self):
         """`merge 7 --confirm` with no --head in the batch runner's session: rc 1, a line on stderr, nothing merged. -> stderr"""
@@ -22074,8 +22206,12 @@ CLOUD_ALLOW_RULES = tuple(f"Bash({shim} * --confirm{tail})" for shim in CLOUD_AL
 # tier, and the only star. No other lane form is allowed.
 LANE_ROLE = "lane"
 LANE_STEP_RULE = "Bash(~/.claude/bin/merge --role lane --step *)"
-CLOUD_ROLE_RULES = tuple(f"Bash({shim} --role {role})" for shim in CLOUD_ALLOW_SHIMS
-                         for role in sorted(merge.MERGE_ROLES - {LANE_ROLE})) + (LANE_STEP_RULE,)
+# Ruling 992a (owner, 22:16 CST Dec 5, 2026): a cloud session takes its hat with `lease take <hat>` and gives it back with `lease give back <hat>`,
+# one exact rule each for the four hats. No star, no `lift`. The batch-runner and standing role rules go: the lease is the proof now.
+LEASE_SHIM = "~/.claude/bin/lease"
+LEASE_HATS = ("batch-runner", "triage", "coordinator", "consultant")  # the hats a cloud session holds with its lease (decision lease, session-tiers)
+LEASE_RULES = tuple(f"Bash({LEASE_SHIM} {verb} {hat})" for hat in LEASE_HATS for verb in ("take", "give back"))
+CLOUD_ROLE_RULES = (LANE_STEP_RULE,) + LEASE_RULES
 # One left-to-right pass over a shell script: a quoted string, an escaped character, or a comment, whichever starts first. A `#` opens a
 # comment at a line start or after a space, `;`, `&`, `|` or `(`, never inside a string or in `$#` and `${#x}`.
 SH_TOKEN = re.compile(r"""'[^']*'|"(?:\\.|[^"\\])*"|\\.|(?:^|(?<=[\s;&|(]))#[^\n]*""", re.M | re.S)
@@ -22186,13 +22322,25 @@ class CloudAllow(unittest.TestCase):
 
     # decision session-tiers: the coordinator never merges, so its role rule goes; the batch-runner rule stays. Ruling
     # own-lanes-merge-claude-settings-prs adds the lane's one step rule, so the file holds four rules.
-    def test_the_rules_file_holds_five_rules_and_no_coordinator_role_rule(self):
+    # ruling 992a: the batch-runner and standing role rules go, and the eight lease rules come in: the rules file holds 11 rules
+    def test_the_rules_file_holds_the_eleven_rules_and_no_batch_runner_or_standing_role_rule(self):
         allow = self.allow()
-        self.assertEqual(len(allow), 5, allow)
+        self.assertEqual(len(allow), 11, allow)
         self.assertNotIn("Bash(~/.claude/bin/merge --role coordinator)", allow)
-        self.assertIn("Bash(~/.claude/bin/merge --role batch-runner)", allow)
-        self.assertIn("Bash(~/.claude/bin/merge --role standing)", allow)
+        self.assertNotIn("Bash(~/.claude/bin/merge --role batch-runner)", allow)
+        self.assertNotIn("Bash(~/.claude/bin/merge --role standing)", allow)
         self.assertIn(LANE_STEP_RULE, allow)
+
+    def test_the_rules_file_holds_one_exact_take_and_give_back_rule_per_hat(self):
+        allow = self.allow()
+        for hat in LEASE_HATS:
+            for verb in ("take", "give back"):
+                with self.subTest(hat=hat, verb=verb):
+                    self.assertIn(f"Bash(~/.claude/bin/lease {verb} {hat})", allow)
+        self.assertEqual(sorted(rule for rule in allow if LEASE_SHIM in rule), sorted(LEASE_RULES), "want the eight lease rules, no more")
+
+    def test_the_rules_file_holds_no_lease_lift_rule(self):
+        self.assertEqual([rule for rule in self.allow() if "lift" in rule], [], "a lift rule would let a cloud session take a hat from another")
 
     def test_the_rules_file_is_exactly_the_confirm_and_role_rules_of_the_home_shim(self):
         with open(CLOUD_ALLOW_FILE, encoding="utf-8") as f:
@@ -22211,7 +22359,7 @@ class CloudAllow(unittest.TestCase):
         for rule in self.allow():
             with self.subTest(rule=rule):
                 self.assertTrue(rule.startswith("Bash(") and rule.endswith(")"), rule)
-                self.assertIn(rule[len("Bash("):-1].split(" ", 1)[0], CLOUD_ALLOW_SHIMS)
+                self.assertIn(rule[len("Bash("):-1].split(" ", 1)[0], CLOUD_ALLOW_SHIMS + (LEASE_SHIM,))  # the merge shim, or the lease shim
 
     def test_no_rule_has_merge_or_bin_merge_as_its_command_word(self):
         # `merge` is not on a cloud PATH (measured: `command -v merge` is empty); `bin/merge` is the cwd's file, any repo's own.
@@ -22222,21 +22370,26 @@ class CloudAllow(unittest.TestCase):
     def test_every_rule_is_a_confirm_shape_or_an_exact_role_command_and_none_is_broad(self):
         narrow = re.compile(r"Bash\(~/\.claude/bin/merge \* --confirm( \*)?\)")
         role = re.compile(r"Bash\(~/\.claude/bin/merge --role (\S+)\)")
+        lease = re.compile(r"Bash\(~/\.claude/bin/lease (take|give back) (\S+)\)")
         for rule in self.allow():
             with self.subTest(rule=rule):
                 self.assertNotEqual(rule, "Bash(*)")
                 if rule == LANE_STEP_RULE:  # the lane's one form: test_no_role_rule_holds_a_star_or_anything_after_the_tier pins its shape
                     continue
                 m = role.fullmatch(rule)
+                held = lease.fullmatch(rule)
                 if m:
                     self.assertIn(m.group(1), merge.MERGE_ROLES, f"{rule} names a tier the code does not know")
+                elif held:
+                    self.assertIn(held.group(2), LEASE_HATS, f"{rule} names a hat the lease rules do not hold")
                 else:
                     # the shim, one `*` for the PR, --confirm, then at most one `*` for trailing arguments
-                    self.assertTrue(narrow.fullmatch(rule), f"{rule} is neither a narrow confirm shape nor an exact role command")
+                    self.assertTrue(narrow.fullmatch(rule), f"{rule} is neither a narrow confirm shape, an exact role command nor an exact lease command")
 
     def test_no_role_rule_holds_a_star_or_anything_after_the_tier(self):
         role_rules = [rule for rule in self.allow() if "--role" in rule]
-        self.assertEqual(len(role_rules), len(merge.MERGE_ROLES), "want one role rule per tier")
+        # ruling 992a: the only merge role rule left is the lane's step rule. A batch-runner or standing role rule is no proof.
+        self.assertEqual(role_rules, [LANE_STEP_RULE], "want the lane's step rule as the one role rule")
         for rule in role_rules:
             with self.subTest(rule=rule):
                 if rule == LANE_STEP_RULE:  # the lane's one form: one star, for the step, and nothing after it
@@ -22246,6 +22399,19 @@ class CloudAllow(unittest.TestCase):
                 self.assertNotIn("*", rule)
                 self.assertTrue(rule.endswith(")"), rule)
                 self.assertIn(rule[:-1].rsplit(" ", 1)[1], merge.MERGE_ROLES)  # the tier is the last word: nothing after it
+
+    def test_each_start_brief_names_its_hat_take_command_word_for_word_as_its_rule_allows_it(self):
+        # The 3b plan's Taken block (22:30 CST Dec 5): an exact rule matches only the text typed, so a start step must print the rule's
+        # command word for word. The rule is read first, so the case fails on the old rules file and not on the brief alone (P7).
+        allow = self.allow()
+        for hat in LEASE_HATS:
+            with self.subTest(hat=hat):
+                rule = f"Bash({LEASE_SHIM} take {hat})"
+                self.assertIn(rule, allow, "scope: the take rule for %s is not in the rules file" % hat)
+                command = rule[len("Bash("):-1]
+                path = os.path.join(REPO_ROOT, "skills", "project-ops", "templates", "brief-%s.md" % hat)
+                with open(path, encoding="utf-8") as f:
+                    self.assertIn(command, f.read(), "the %s start brief does not name `%s` word for word" % (hat, command))
 
     def test_install_sh_names_the_rules_file_in_its_cloud_branch(self):
         with open(os.path.join(REPO_ROOT, "install.sh"), encoding="utf-8") as f:
@@ -25836,6 +26002,36 @@ class ReviewRoundModel(ReviewEnv):
         self.assertIn("unknown", err, "the refusal of rounds that start at 2 does not say unknown when the model is not known:\n" + err)
         self.assertNotIn("Traceback", err)
 
+    # A fourth review pass needs a grant (--grant). With a grant, its model may be the round row's model or the haiku floor; without one,
+    # the pass is refused on any model. The model check reads the round rows through the guard (decision agent-model-cap, the round rows).
+    THREE_SONNET_FAILS = ("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:sonnet:FAIL")
+
+    def round_four_run(self, model, *grant):
+        """-> (rc, out, err) of --review-record for the three failed sonnet passes, then a fourth pass on `model`, with `grant` (the --grant flag, or nothing)."""
+        return self.run_args("7", "--review-record", *self.round_flags(*self.THREE_SONNET_FAILS, f"4:reviewer:{model}:PASS"), *grant)
+
+    def test_a_granted_round_four_on_haiku_is_accepted(self):
+        rc, out, err = self.round_four_run("haiku", "--grant", REVIEW_GRANT_TEXT)
+        self.assertEqual(rc, 0, "a granted round 4 on haiku was refused, though a granted round past 3 takes the haiku floor:\n" + out + err)
+        self.assertNotIn("Traceback", err)
+        parse_text(self, posted_body(self, out))
+
+    def test_a_granted_round_four_on_sonnet_is_accepted(self):
+        # Control: the row's model, sonnet, prints a record with the same grant and the same three failed passes.
+        rc, out, err = self.round_four_run("sonnet", "--grant", REVIEW_GRANT_TEXT)
+        self.assertEqual(rc, 0, "a granted round 4 on sonnet was refused:\n" + out + err)
+        self.assertNotIn("Traceback", err)
+        parse_text(self, posted_body(self, out))
+
+    def test_a_round_four_without_a_grant_is_refused_on_haiku_and_on_sonnet(self):
+        # Control: without the grant a fourth pass is refused on any model, so the haiku floor never lifts an ungranted pass.
+        for model in ("haiku", "sonnet"):
+            with self.subTest(model=model):
+                rc, out, err = self.round_four_run(model)
+                self.assertEqual(rc, 2, f"an ungranted round 4 on {model} was accepted:\n" + out + err)
+                self.assertNotIn(REVIEW_MARKER, out, f"a refused ungranted round 4 on {model} still printed a record")
+                self.assertNotIn("Traceback", err)
+
 class ReviewNoRestart(ReviewEnv):
     """`merge <pr> --review-record` refuses a record whose rounds restart on a pull request that already holds rounds (decision pr-review-record;
     rule roles-review-cap-three). The earlier records are the pull request's review comments, oldest first, as review_comments reads them. A
@@ -26743,7 +26939,8 @@ class UnparsedRecordStanding(CloudSession, ReviewEnv):
 
     def standing_refusal(self, *comments):
         """-> (rc, stdout, stderr) of `merge 7 --confirm --head <live head>` as this cloud session, on a code pull request whose records are `comments`."""
-        self.put_role("standing")
+        self.take_lease("coordinator")  # ruling own-1009-b-lease-by-hand: a standing session holds its lease, the roster file is no proof
+        self.assert_reads_standing()
         host = self.standing_host(*comments)
         with self.cloud():
             return self.run_args("7", "--confirm", "--head", REVIEW_HEAD, host=host)
@@ -26758,6 +26955,7 @@ class UnparsedRecordStanding(CloudSession, ReviewEnv):
     def assert_refusal_names(self, body, causes):
         """`body` does not parse (scope). The refusal exits 1 with no traceback, names the comment by its id and holds one of `causes`, and claims nothing."""
         self.assertIsNone(review_fn(self, "parse_review")(body), "fixture: the body parses, so the case tests nothing")
+        self.take_lease("coordinator")  # the lease push is set-up, so it lands before the snapshot; the refusal's own take is then a no-push "own"
         refs = self.refs()
         rc, out, err = self.standing_refusal(review_comment(UNPARSED_CID, 7, body))
         self.assertEqual(rc, 1, out + err)
@@ -29976,9 +30174,15 @@ class ModelStarted(BaseException):
     """Raised when a test would start `claude -p`. A BaseException, so the judge's `except Exception` cannot turn it into UNKNOWN."""
 
 
+def is_claude_start(args):
+    """True when args starts `claude`, judged by the program's base name: decision_watch._program hands a full path when claude is on PATH,
+    and a bare-name match misses that start."""
+    return bool(args) and os.path.splitext(os.path.basename(str(args[0])))[0] == "claude"
+
+
 def guarded_run(args, **kwargs):
     """decision_watch._nowindow.run with `claude` refused: a test that tries it fails with ModelStarted."""
-    if args and os.path.splitext(os.path.basename(str(args[0])))[0] == "claude":
+    if is_claude_start(args):
         raise ModelStarted("a test started `claude -p`: patch decision_watch.invoke_model, or opt in to REAL_INVOKE_MODEL")
     return REAL_RUN(args, **kwargs)
 
@@ -30077,7 +30281,7 @@ class ProseJudgeFixture(Env):
         real_run, claude_calls = decision_watch._nowindow.run, []
 
         def run(args, **kwargs):
-            if args and args[0] == "claude":
+            if is_claude_start(args):
                 claude_calls.append(args)
                 return answer(args)
             return real_run(args, **kwargs)
@@ -30346,7 +30550,7 @@ class ProseJudge(ProseJudgeFixture):
         seen, scratch = [], tempfile.mkdtemp(dir=self.t)
 
         def run(args, **kwargs):
-            if args and args[0] == "claude":
+            if is_claude_start(args):
                 seen.append(kwargs.get("timeout"))
                 return types.SimpleNamespace(returncode=0, stdout=json.dumps({"result": '{"verdict": "ALLOW"}'}), stderr="")
             return REAL_RUN(args, **kwargs)
@@ -30355,6 +30559,22 @@ class ProseJudge(ProseJudgeFixture):
             REAL_INVOKE_MODEL("probe")
         self.assertEqual(decision_watch.MODEL_TIMEOUT, 120, "decision_watch.MODEL_TIMEOUT is not 120 s")
         self.assertEqual(seen, [120], "the caller with no timeout ran claude under %s s, want MODEL_TIMEOUT 120 s" % seen)
+
+    def test_a_claude_start_by_full_path_is_answered_by_the_fake(self):
+        # decision_watch._program hands a full path when claude is on PATH, so the fake must answer that start too. Scope first: under
+        # the patch, _program returns the full path for claude; then the case reads what the fake answered.
+        full = os.path.join(self.t, "bin", "claude")
+        real_program = decision_watch._program
+        reply = json.dumps({"verdicts": [{"path": PROSE, "line": 3, "verdict": "holds", "why": "the cited file agrees"}]})
+        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
+        with unittest.mock.patch.object(decision_watch, "_program", lambda name, env: full if name == "claude" else real_program(name, env)):
+            self.assertEqual(decision_watch._program("claude", {}), full, "scope: _program does not return the full path for claude")
+            try:
+                claude_calls, rc, out = self.real_judge(reply)
+            except ModelStarted as refused:  # the guard refused the start: the fake did not answer it
+                self.fail("the fake did not answer a claude start by full path: the guard refused it (%s)" % refused)
+        self.assertEqual(len(claude_calls), 1, "claude starts: %d, want 1: the fake did not answer the full-path start" % len(claude_calls))
+        self.assertEqual(claude_calls[0][0], full, "the fake answered a start that is not the full path")
 
     def test_two_lines_that_name_the_same_window_show_it_once_in_one_call(self):
         # Two lines of PROSE name run_all in NAMED, the same window of that file. One call holds both lines, and the window's row xs012
@@ -32261,6 +32481,9 @@ class DraftReady(CloudSession):
         if role is None:  # a subtest's earlier role file would otherwise still name a role here
             if os.path.exists(self.role_file):
                 os.remove(self.role_file)
+        elif role == "standing":  # ruling own-1009-b-lease-by-hand: a standing session holds its lease, and the roster file is no proof
+            self.take_lease("coordinator")
+            self.assert_reads_standing()
         else:
             self.put_role(role)
         return self.run_main(str(n), "--ready")
@@ -33282,9 +33505,21 @@ class LocalSessionRoleCheck(CloudSession):
     def take_local_lease(self, holder=LOCAL_SID):
         """Take lease/batch-runner on origin for `holder`, from the second clone, with the lease home's own take (hooks/lease.py), so the
         record on origin is the one a real batch runner leaves."""
-        import lease  # hooks/lease.py, on sys.path from the top of merge.py
-        taken = lease.take(self.other, "origin", "batch-runner", holder)
-        self.assertEqual(taken.status, "taken", "the lease was not taken for %s: %r" % (holder, taken))
+        self.take_lease("batch-runner", holder=holder)  # CloudSession.take_lease: the one home of a case's lease setup
+
+    def test_a_remote_id_is_judged_by_the_lease_its_session_id_holds(self):
+        # ruling 992a: local_batch_runner_record reads the holder with lease.holder_id, so an env that names cse_<x> and holds
+        # lease/batch-runner as session_<x> is a batch runner. The old reader keys on CLAUDE_CODE_SESSION_ID alone, which is unset here.
+        self.take_lease("batch-runner")  # the holder is cloud_holder(): session_<x> for this case's cse_<x>
+        env = {"CLAUDE_CODE_REMOTE": None, "CLAUDE_CODE_SESSION_ID": None, "CLAUDE_CODE_REMOTE_SESSION_ID": ROLE_SESSION}
+        with unittest.mock.patch.dict(os.environ):
+            for name, value in env.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+            record = merge.local_batch_runner_record(self.co)
+        self.assertEqual(record, {"role": "batch-runner"})
 
     # The refusal and reach assertions have one home, MergeRoleCheck. They call run_main, which this class overrides.
     assert_refused = MergeRoleCheck.assert_refused
