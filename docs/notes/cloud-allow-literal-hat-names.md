@@ -1,0 +1,1 @@
+- cloud-allow-literal-hat-names: merge/cloud_allow.json:7-14 spells the hat names as literals, not `lease.BATCH_HAT` and `lease.STANDING_HATS` (hooks/lease.py:63-64). Kept literal because JSON cannot import the constants, and `CloudAllow` in merge/test_merge.py pins the literals, so a hat rename is a hand edit in both. Cites ruling 992a. Seen: 2026-12-06 x1
