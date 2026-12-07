@@ -29,6 +29,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: this suite's folders come from the run folder (lint/_test_temp.py)
+import _test_standin  # noqa: E402  the one home of a stand-in program, with its .cmd twin on Windows (lint/_test_standin.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 MODULE_PATH = os.environ.get("DECISION_WATCH_UNDER_TEST") or os.path.join(HERE, "decision_watch.py")
@@ -972,6 +973,46 @@ def case_invoke_model_prompt_bytes_reach_child_exact():
           "—".encode("utf-8") in received and "é".encode("utf-8") in received, received)
     check("prompt bytes: the child receives the prompt byte-for-byte as UTF-8",
           received == BYTE_PROMPT.encode("utf-8"), received)
+
+
+def _claude_stub_first_on_path(name):
+    """One stub `claude` first on PATH for one case: a script, and on Windows its .cmd twin (lint/_test_standin.py write_standin).
+    It prints a fixed line and exits 0, so a start that reaches it gives no verdict. -> (the stub's folder, the restore of PATH)."""
+    bindir = os.path.join(ROOT, name + "_stub_bin")
+    _test_standin.write_standin(bindir, "claude", "#!/bin/sh\necho STUB-CLAUDE\nexit 0\n")
+    prior = os.environ.get("PATH", "")
+    os.environ["PATH"] = bindir + os.pathsep + prior
+
+    def restore():
+        os.environ["PATH"] = prior
+    return bindir, restore
+
+
+def case_invoke_model_full_path_start_reaches_the_fake():
+    # Once claude is on PATH, decision_watch starts it by the full path _program resolves. The shim must answer that start as it
+    # answers the bare name: a start it misses runs the real program. The bare-name start is the green control.
+    prompt = "FULL PATH PROMPT"
+    bindir, restore = _claude_stub_first_on_path("fullpath")
+    try:
+        resolved = dw._program("claude", {"PATH": os.environ["PATH"]})
+        check("full path scope: _program resolves claude into the stub folder",
+              os.path.normcase(os.path.dirname(resolved)) == os.path.normcase(bindir), resolved)
+        verdict, error, argv = _invoke_through_fake_claude(prompt, "fullpath")
+    finally:
+        restore()
+    check("full path scope: the start is the full path _program resolved", argv[:1] == [resolved], argv)
+    check("a claude start by full path is answered by the fake",
+          (verdict or {}).get("stdin_len") == len(prompt), "verdict %r, error %r" % (verdict, error))
+
+    prior = os.environ.get("PATH", "")
+    os.environ["PATH"] = os.path.join(ROOT, "no-claude-here")  # no claude on this PATH: _program gives the bare name
+    try:
+        bare_verdict, bare_error, bare_argv = _invoke_through_fake_claude(prompt, "barename")
+    finally:
+        os.environ["PATH"] = prior
+    check("control: the bare-name start is answered by the fake",
+          (bare_verdict or {}).get("stdin_len") == len(prompt) and bare_argv[:1] == ["claude"],
+          "verdict %r, error %r, argv %r" % (bare_verdict, bare_error, bare_argv))
 
 
 # --------------------------------------------------------------------------- case 10
@@ -2302,6 +2343,7 @@ def main():
     for case in (
         case_invoke_model_long_prompt_reaches_child_whole,
         case_invoke_model_prompt_bytes_reach_child_exact,
+        case_invoke_model_full_path_start_reaches_the_fake,
         case_invoke_model_return_shape_pinned,
         case_parse_verdict_default_shape,
         case_parse_verdict_honours_a_custom_shape,
