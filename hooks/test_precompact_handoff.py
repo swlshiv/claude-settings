@@ -1447,10 +1447,13 @@ def plan_handoff(*lines):
     return HANDOFF_WITH_PREMISES + "\n## Work in flight\n" + "".join(line + "\n" for line in lines)
 
 
-def run_plan_reorient(c, handoff_text):
-    """A PreCompact run, the handoff text on disk, then --reorient. Returns the reorient process."""
+def run_plan_reorient(c, handoff_text, broken_git=False):
+    """A PreCompact run, the handoff text on disk, then --reorient. Returns the reorient process. broken_git points GIT_DIR
+    at a folder that is no repo, so each git call the reorient makes fails; PreCompact runs before it, with git intact."""
     write_compaction(c)
     put(c.handoff_path(), handoff_text)
+    if broken_git:
+        c.extra_env["GIT_DIR"] = os.path.join(c.root, "no-git-dir")
     return c.run_reorient()
 
 
@@ -1500,6 +1503,25 @@ def case_reorient_moved_plan_prints_not_found():
         check("moved plan: prints not found: <pointer>", ("not found: " + PLAN_POINTER) in out,
               "stdout: %r" % out[-300:])
         check("moved plan: prints no title line", PLAN_TITLE not in out, "stdout: %r" % out[-300:])
+    finally:
+        c.cleanup()
+
+
+def case_reorient_failed_git_read_prints_unknown():
+    """A plan pointer whose plan is on the record branch, but git cannot read the branch: reorient prints `unknown` on the
+    pointer's line and no `not found`, since the plan may well be there. The healthy-git twin is
+    case_reorient_prints_plan_description_and_title."""
+    c = Case("plan_git_fails")
+    try:
+        put_record_plan(c.repo)
+        proc = run_plan_reorient(c, plan_handoff(PLAN_LINE), broken_git=True)
+        out = proc.stdout or ""
+        check("failed git read: exits 0", proc.returncode == 0,
+              "rc=%r err=%r" % (proc.returncode, (proc.stderr or "")[-200:]))
+        pointer_lines = [line for line in out.splitlines() if PLAN_POINTER in line]
+        check("failed git read: the pointer's line says unknown",
+              any("unknown" in line for line in pointer_lines), "stdout: %r" % out[-300:])
+        check("failed git read: no line says not found", "not found" not in out, "stdout: %r" % out[-300:])
     finally:
         c.cleanup()
 
@@ -4386,6 +4408,7 @@ def main() -> int:
     case_reorient_prints_plan_description_and_title()
     case_reorient_missing_plan_prints_not_found()
     case_reorient_moved_plan_prints_not_found()
+    case_reorient_failed_git_read_prints_unknown()
     case_reorient_prints_each_plan_pointer()
     case_reorient_without_plan_pointer_prints_no_plan_line()
     case_reorient_survives_undecodable_handoff()
