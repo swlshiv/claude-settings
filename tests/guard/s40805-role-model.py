@@ -1820,7 +1820,10 @@ add("prior-work: a Plan spawn whose first line is Designer kind: blind and has n
 # prior_work_lines: a `.`, a `_`, a backtick and a parenthesised qualifier are not words, and `,` or `|` split pieces).
 # `n/a` and `tbd` are the bare forms; the rest are forms the reader reads as empty. Each is refused like a bare line.
 BLIND_EMPTY_FORMS = ("n/a", "tbd", "n/a.", "tbd.", "_n/a_", "`n/a`", "n/a (new area)", "n/a, tbd", "n/a | tbd", "<reason>")
-for form in BLIND_EMPTY_FORMS:
+# A none is no reason either. The reader reads `none` and `none found` as a none, which names no thing the brief is blind to,
+# so a blind tag that says only that is refused. The control, a real reason, is the allowed case above (`Blind: owner asked...`).
+BLIND_NONE_FORMS = ("none", "none found")
+for form in BLIND_EMPTY_FORMS + BLIND_NONE_FORMS:
     add("prior-work: a builder spawn whose Blind: line says %s and has no Prior work line is refused" % form, "deny", PW_RULE,
         carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent",
         raw=pw_raw_spawn("builder", "sonnet", "Blind: %s\n%s" % (form, PW_BUILD)))
