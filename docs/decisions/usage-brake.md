@@ -20,7 +20,7 @@ Owner, 2026-12-06 14:51 CST, typed in the usage-brake lane: "thresholds lik 85%,
 
 The steps cost less at each level than one wall at 90%. A seven-day window can hold a 95% stop for days, so the override matters.
 
-Measured 2026-12-06 (Haiku probes, one run each): a mod's `{ deny }` refuses a main-session call and a call inside an Explore subagent. Measured 2026-12-06 17:46 CST in this desktop session: a throwaway mod's `session.measure` read `seven_day` 68%, resetting 2026-12-12 19:00 UTC; `get_usage` for the same session read 69%, same reset. So the mod's reading is the session's own account (the shell login read the other one). Unmeasured: workflow agents and engine forks; how often an account runs out mid-work.
+Measured 2026-12-06 (Haiku probes, one run each): a mod's `{ deny }` refuses a main-session call and a call inside an Explore agent. Measured 2026-12-06 17:46 CST in this desktop session: a throwaway mod's `session.measure` read `seven_day` 68%, resetting 2026-12-12 19:00 UTC; `get_usage` for the same session read 69%, same reset. So the mod's reading is the session's own account (the shell login read the other one). Unmeasured: workflow agents and engine forks; how often an account runs out mid-work.
 
 ## Where the brake lives
 
@@ -67,7 +67,7 @@ Departs from: the earlier build note read the override file directly and claimed
 
 Open points:
 
-- Whether a mod's `deny` reaches calls inside agents. Measured for an Explore subagent only: one Haiku run on 2026-12-06 refused the inner `Read` and the mod log showed `agentId` set (null in the main session). The output was in a scratch folder and is not kept; one run, so a repeat is owed. Other agent types: unmeasured.
+- Whether a mod's `deny` reaches calls inside agents. Measured for an Explore agent only: one Haiku run on 2026-12-06 refused the inner `Read` and the mod log showed `agentId` set (null in the main session). The output was in a scratch folder and is not kept; one run, so a repeat is owed. Other agent types: unmeasured.
 - Whether a workflow's agents and the engine's own forks pass through `tool.call` at all. The type file says they carry ids no agent list names. Unmeasured.
 
 Clash, settled at build: decision `session-board-mod-limits` (the mod's limits record) said session-board's other hooks only observe. It now names `usage-brake` as the second guard. The figure from `$.session.usage()` is not read for this; the `session.measure` event is.

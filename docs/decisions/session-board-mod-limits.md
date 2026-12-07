@@ -66,7 +66,7 @@ Rule `usage-brake` refuses calls from the `tool.call` hook once the account's us
 - **92%.** Also refused: each `Agent` or `Task` spawn, unless its type is `reviewer`, `refuter` or `Explore`, or its brief's first non-blank line begins `Round 2 of 3`, `Round 3 of 3` or `Fix check`. One `/safe-stop` prompt per crossing. The store key `brake:<id>` marks it, so a reload does not send it again. The key clears at the first reading under 92%, and `session.end` removes it.
 - **95%.** Every main and agent call is refused, except, in the main session only, one `git push`, `git status`, `git add` or `git commit` line (no second command; the chaining list in decision `usage-brake` says which shapes chain, and a fd duplicate such as `2>&1` does not) and a write to the session's own handoff file. Every agent call is refused. The typed override lifts it.
 - **Override.** `hooks/override.py` `take`, in one python start per refusal. The same start writes the `guard.log` line. A start that fails leaves the refusal standing.
-- **Not covered.** A refusal reached an Explore subagent's call in one Haiku run; workflow agents and engine forks are unmeasured (decision `usage-brake`, open points). An account whose host raises no `session.measure` reading never brakes.
+- **Not covered.** A refusal reached an Explore agent's call in one Haiku run; workflow agents and engine forks are unmeasured (decision `usage-brake`, open points). An account whose host raises no `session.measure` reading never brakes.
 
 Why: a subscription account that runs out mid-work loses the unsaved work (decision `usage-brake`, "Why").
 
