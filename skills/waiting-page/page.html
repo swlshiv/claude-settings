@@ -2458,7 +2458,8 @@ function setOptions(e, opts, value) {
 }
 function filterBar() {
   const open = openItems(), fs = FILTERS.filter((f) => filterShown(f, open));
-  if (!open.length || !fs.length) return null;
+  // With no open item only a set filter is in fs, so the bar and its Clear filters stay: the filter still hides answered items.
+  if (!fs.length) return null;
   if (!fbar.el) {
     fbar.count = h("p", { class: "fcount", role: "status", tabindex: "-1" });
     fbar.el = h("div", { class: "fbar", role: "group", "aria-label": "Filter the open items" });
