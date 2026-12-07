@@ -3662,6 +3662,20 @@ def case_parked_line_with_a_slug_id_passes_on_meta_page():
     verdict("control: the guard passes it too", guard_hit("set", meta_page_set(lines)), None)
 
 
+def case_parked_line_with_a_repeated_id_is_refused_on_meta_page():
+    """A set of meta/page whose two parked lines share an id is refused as parked-line-id, by the filter and by the guard."""
+    lines = [{"id": "ci-cap-raise", "ref": "Step ci-cap-raise, a 20-minute cap for one CI job", "note": "Wait until the mutation job is split."},
+             {"id": "ci-cap-raise", "ref": "D41, a count of filed answers on the rail", "note": "Wait for a month of use first."}]
+    write = dict(meta_page_set(lines), url=PAGE_URL)
+    scope = call("is_waiting_page", write, PAGE_REPO) is True
+    check("scope: the meta/page write names this repo's waiting page", scope, "the page url does not name this repo's waiting page, so no page check runs")
+    if not scope:
+        return
+    verdict("page_item_hit: a meta/page set whose parked lines share an id is refused as parked-line-id",
+            call("page_item_hit", write, PAGE_REPO)[0], (PARK_RULE, "repeats"))
+    verdict("guard: a meta/page set whose parked lines share an id is refused as parked-line-id", guard_hit("set", meta_page_set(lines)), (PARK_RULE, "repeats"))
+
+
 # ------------------------------------------------------------------ a decision on another repo is checked with that repo
 #
 # Rule question-checked-with-repo (CROSS_REPO_RULE). An open decision or task set that names a `repo` other than the
@@ -5114,7 +5128,8 @@ def main():
                  case_git_read_on_the_fallback_passes_no_tree_key,
                  case_parked_line_with_no_id_is_refused_on_meta_page,
                  case_parked_line_with_no_id_is_refused_in_a_batch_on_meta_page,
-                 case_parked_line_with_a_slug_id_passes_on_meta_page):
+                 case_parked_line_with_a_slug_id_passes_on_meta_page,
+                 case_parked_line_with_a_repeated_id_is_refused_on_meta_page):
         try:
             case()
         except Exception as exc:
