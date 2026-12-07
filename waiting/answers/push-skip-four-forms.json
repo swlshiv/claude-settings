@@ -1,8 +1,8 @@
 {
-  "at": "2026-12-06T23:42:07.675Z",
+  "at": "2026-12-07T02:40:31.867Z",
   "choice": "none",
   "item": "push-skip-four-forms",
   "label": "none of these",
   "n": 1035,
-  "note": "\"Based on (read): the refuter's read of actions/push-skip/push-skip.py (whole file), lint/all_jobs_passed_rules.py:128-192, skills/ci-hygiene/snippets.md:86-88, claude-settings checks.yml and q_max checks.yml:496-536 at origin/main. It did not read degen's or mailaudit's workflow, and did not measure how GitHub names a reusable workflow's rows. Not re-read by me.\nDeparts from: main \u2014 the shared tool matches a check to one exact job key and q_max alone carries a name line to fit it; options a and b change the shared tool for every repo, option c documents q_max's line as the form, option d changes every repo's workflow.\nReplaces item 1006.\nPlain version (added 17:29 CST after your note asking for the pros and cons of what q_max, mailaudit and claude-settings each did). The problem in one line: the tests run as 12 parallel pieces, and on main we want to skip the pieces that already passed on the pull request, but the skip tool finds a test piece by its exact name.\" I actually think this entire question/concept might already be stale and that claude-settings in the past week has already landed advancements that maybe just need to be passed down to child repos?"
+  "note": "i need a simple comparison on cost, time, efficiacy please"
 }

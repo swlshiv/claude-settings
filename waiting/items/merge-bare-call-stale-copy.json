@@ -1,29 +1,29 @@
 {
   "added": "2026-12-06T19:44:52-06:00",
-  "context": "Goal: every merge runs the stable merge tool, never a stale copy.\nProblem (risk): a lane can run an old merge.py by typing its path and get old limits and old checks with no warning; you asked at 19:22 CST why there are several copies and why they do not point at stable.\nBased on (notes): Windows Sim Manager's read of bin/merge, merge/launch.py:42-88 and hooks/guard_merge.py:2185-2197 on origin/main 72c2b8f64a (mail a26b93263500, 19:41 CST Dec 6; I have not read them): the `merge` command fetches stable and runs that copy; a bare `python3 merge/merge.py` runs whatever file sits in its folder, and the guard reads that call as the merge tool and lets it through.\nBased on (notes): the same mail says the copies are expected (every checkout holds one; the live install keeps one tree per stable SHA); running the wrong one is the gap. No decision, debt or ruling covers the bare call or --dev.\nDeparts from: main \u2014 a bare `merge/merge.py` call is allowed; option a refuses it, option b makes the tool refuse itself, option c leaves it.\nWaiting on: nothing stopped; Windows builds a or b after your pick (its mail says PR 4468's rule lets an owner-typed ask be built without an incident; I have not read that PR).",
+  "context": "Goal: every merge runs the stable merge tool, never a stale copy.\nProblem (risk): a lane can run an old merge.py by typing its path and get old limits and old checks with no warning; you asked at 19:22 CST why there are several copies and why they do not point at stable.\nBased on (notes): the Windows Sim Manager's read of the merge command, the merge launcher and the merge guard on main (its 19:41 CST Dec 6 mail; I have not read them): the `merge` command fetches stable and runs that copy; a bare `python3 merge/merge.py` runs whatever file sits in its folder, and the guard reads that call as the merge tool and lets it through.\nBased on (notes): the same mail says the copies are expected (every checkout holds one; the live install keeps one tree per stable SHA); running the wrong one is the gap. No decision, debt or ruling covers the bare call or --dev.\nDeparts from: main \u2014 a bare `merge/merge.py` call is allowed; option a refuses it, option b makes the tool refuse itself, option c leaves it.\nWaiting on: nothing stopped; Windows builds a or b after your pick (its mail says a pending rule change lets an owner-typed ask be built without an incident; I have not read it).\nAnswer to your two questions (20:58 CST; from a fresh agent read of the stable pin, not re-read by me). Why items are not pointed at stable: most are. The live install is a link to the stable pin. Your global CLAUDE.md, the merge command, the lane-start and lease commands, the merge guard and the lint scripts all link into it, and session start moves the pin when stable moves. The merge command itself fetches stable and runs that copy from a temporary folder. What does not point at stable is a lane's own working folder. A lane worktree is a full copy of the repo at the commit it was cut from (the setting names the spawning checkout's head as its base; not confirmed in any file), so it holds its own merge.py, and a typed `python3 merge/merge.py` runs that file. Lane trees sit at assorted commits, five of them about 141 commits behind stable. Stable itself is 10 commits behind main right now. The tradeoffs in the options below say what each one catches and misses; note that `merge --dev` does not test a branch by itself. A and B are not exclusive.",
   "home": "step merge-bare-call-runs-stale-copy",
   "kind": "decision",
   "n": 1050,
   "options": [
     {
-      "gain": "No session can run a stale copy by mistake; one small guard.",
-      "how": "A guard refuses `python3 merge/merge.py` outside tests and prints the remedy; `merge --dev` stays for testing a change to the tool.",
+      "gain": "Stops the common typed mistake on every branch as soon as stable has the guard, since the hooks are links into stable; one small change, and no existing test breaks.",
+      "how": "A guard refuses a typed `python3 merge/merge.py` (also `./merge/merge.py` and the absolute path) and prints the remedy. It lets through `cd merge && python3 merge.py`, `python3 -m merge.merge`, a renamed copy and `python3 -c`.",
       "id": "refuse-bare-merge-py",
       "key": "a",
       "label": "Refuse a bare `merge/merge.py` call (outside tests) and say 'run `merge ...`'",
-      "lose": "A session testing a tool change must type `merge --dev`."
+      "lose": "Misses the odd forms, and the `cd merge` form is a plausible typo. A session testing a change to the tool needs `CLAUDE_SETTINGS_DIR=<lane folder> merge --dev`, because plain `merge --dev` runs stable's tree, and no guard reads that variable."
     },
     {
-      "gain": "Covers every way of starting it.",
-      "how": "The tool compares its own tree with stable on start and stops on a difference, however it was started.",
+      "gain": "Catches every way of starting it, including callers that have no hooks.",
+      "how": "At start the tool compares the tree it runs from with stable and stops when they differ, however it was started. The launcher must pass a signal for dev runs, and the check sits where the script starts, not in the code the tests call.",
       "id": "merge-py-checks-its-tree",
       "key": "b",
       "label": "merge.py itself checks its tree against stable and refuses when they differ",
-      "lose": "Tests that run merge.py from a branch need an escape, so it is a bigger change."
+      "lose": "Only copies that carry the check refuse themselves: a lane copy cut before it lands has none, and five lane trees are about 141 commits behind. The launcher's deliberate offline fallback would refuse, and so would a pin that lags stable."
     },
     {
       "gain": "No work.",
-      "how": "No guard. README.md:242-243 and the step text are corrected.",
+      "how": "No guard. The README sentence that says each run uses main (the code uses stable) and the step text are corrected.",
       "id": "leave-fix-text-only",
       "key": "c",
       "label": "Leave it; fix only the step text and README",
@@ -34,6 +34,8 @@
   "rank": 21,
   "recommended": "a",
   "ref": "Windows mail a26b93263500; bin/merge; merge/launch.py:42-88; hooks/guard_merge.py:2185-2197",
+  "replied": "2026-12-06T21:01:33-06:00",
+  "reply": "Most things do point at stable: the live install, the merge command (it runs a fresh stable copy), the hooks and the lint scripts. A lane's own working folder does not, and that is where a typed merge/merge.py reads a stale file. I corrected the tradeoffs in the options: A catches the common typed mistake on every branch at once but misses forms like cd merge; B catches every form but only on copies that carry the check. Still open.",
   "repo": "swlshiv/claude-settings",
   "short": "Bare merge.py call",
   "shown": [

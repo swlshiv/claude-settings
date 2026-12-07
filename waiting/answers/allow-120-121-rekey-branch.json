@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-07T02:40:31.867Z",
+  "choice": "a",
+  "item": "allow-120-121-rekey-branch",
+  "label": "A: Yes: re-key settings.json autoMode.allow entries 120 (Merge Review Record) and 121 (Lane Own Merge) to the lane branch, in the 3b-2 PR",
+  "n": 1052,
+  "note": "",
+  "optionId": "rekey-in-3b2"
+}

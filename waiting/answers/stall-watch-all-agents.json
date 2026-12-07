@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-07T02:40:31.867Z",
+  "choice": "a",
+  "item": "stall-watch-all-agents",
+  "label": "A: Yes: block Stop once for each open background agent with no check-in, and ask for one check-in at 30 minutes",
+  "n": 1039,
+  "note": "",
+  "optionId": "widen-stall-watch-all"
+}

@@ -1,6 +1,6 @@
 {
   "added": "2026-12-06T18:31:45-06:00",
-  "context": "Goal: the rule parallelism-keep-going (a session never ends its turn with queued work it could start) is enforced by a check at Stop, not only by CLAUDE.md.\nProblem (rule): the check can refuse an Unstarted item with no allowed reason (a) only when nothing of the session runs, or (b) also while builds run. The refuter found (a) never fires for a coordinator, which nearly always has an unarchived lane, so it misses the idle-coordinator incident.\nBased on (ruling): your 12:23 CST Dec 3 words, \"the rule exists but its bad that its not mechanized\"; may be stale, the two incidents since are what the plan replays.\nBased on (read): the refuter of the plan, 10:21 CST Dec 5: option b drops the job and lane reads, costs one pattern pass over the reply the report guard already holds, and catches incident 2 at its first Stop. Windows roles lane, forwarded by the Windows Sim Manager (mail ab775c07483f, 18:30 CST Dec 6) and by the Mac diplomat; its own report, not read by me.\nDeparts from: main \u2014 rule parallelism-keep-going is listed unmechanized (lint/rule_mechanisms.json); this adds a refusal in the report guard's Unstarted check.\nWaiting on: nothing stopped; the Windows roles lane builds nothing for this until you answer and meanwhile starts step no-time-caps-one-home; it then builds step keep-going-stop-check.",
+  "context": "Goal: the rule parallelism-keep-going (a session never ends its turn with queued work it could start) is enforced by a check at Stop, not only by CLAUDE.md.\nProblem (rule): the check can refuse an Unstarted item with no allowed reason (a) only when nothing of the session runs, or (b) also while builds run. The refuter found (a) never fires for a coordinator, which nearly always has an unarchived lane, so it misses the idle-coordinator incident.\nBased on (ruling): your 12:23 CST Dec 3 words, \"the rule exists but its bad that its not mechanized\"; may be stale, the two incidents since are what the plan replays.\nBased on (notes): the refuter of the plan, 10:21 CST Dec 5: option b drops the job and lane reads, costs one pattern pass over the reply the report guard already holds, and catches the idle-coordinator incident at its first Stop. Windows roles lane, forwarded by the Windows Sim Manager (its 18:30 CST Dec 6 mail) and by the Mac diplomat; its own report, not read by me.\nDeparts from: main \u2014 rule parallelism-keep-going is listed unmechanized (lint/rule_mechanisms.json); options a, b and c add a refusal in the report guard's Unstarted check, option d adds a one-line reminder instead.\nWaiting on: nothing stopped; the Windows roles lane builds nothing for this until you answer and meanwhile it works on the step that moves fixed time limits to one place, then builds this Stop check.\nYou asked the planner for two more options (20:40 CST). The Windows roles lane sent them at 20:52 CST and I added them as c and d, in its words. The lane leans c. It also named a more forceful route it did not offer as an option: refuse a first appearance too, but only when a worktree and the load brake are free, at the price of reading load state.",
   "home": "step keep-going-stop-check",
   "kind": "decision",
   "n": 1045,
@@ -20,12 +20,30 @@
       "key": "b",
       "label": "Refuse any Unstarted item with no allowed reason, running work or not",
       "lose": "More refusals in the middle of a batch."
+    },
+    {
+      "gain": "No false alarm for an item that is simply next in line; the idle session is caught at its second Stop.",
+      "how": "At Stop the check compares this report's Unstarted items with the last report's. An unchanged item with no allowed reason, and no new agent or job started in between, is refused on its second appearance; a first appearance passes.",
+      "id": "refuse-only-a-repeat",
+      "key": "c",
+      "label": "Refuse only a repeat: the same item with no allowed reason at two Stops in a row",
+      "lose": "One idle turn passes first, and a session that rewords the item each time slips through, since the check compares words."
+    },
+    {
+      "gain": "No refusal, no stuck session, no false alarm to clear; the cheapest.",
+      "how": "The check blocks nothing. It adds one line to the session's next prompt: 'Unstarted: <item>: start it or name the wait'.",
+      "id": "remind-never-refuse",
+      "key": "d",
+      "label": "Remind, never refuse",
+      "lose": "The session can ignore the line, so a session that wants to idle still can and the rule stays unmechanized."
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
   "rank": 16,
-  "recommended": "b",
+  "recommended": "c",
   "ref": "Rule parallelism-keep-going; Windows roles lane question 8 (keep-going Q1)",
+  "replied": "2026-12-06T21:01:33-06:00",
+  "reply": "You asked for two more options. The Windows roles lane sent them and I added them: c, refuse only a repeat (the same item at two Stops in a row), and d, remind but never refuse. The lane leans c, and I moved my recommendation from b to c. Still open.",
   "repo": "swlshiv/claude-settings",
   "short": "Keep-going: when to refuse",
   "shown": [
@@ -38,9 +56,19 @@
       "id": "refuse-while-builds-run",
       "key": "b",
       "label": "Refuse any Unstarted item with no allowed reason, running work or not"
+    },
+    {
+      "id": "refuse-only-a-repeat",
+      "key": "c",
+      "label": "Refuse only a repeat: the same item with no allowed reason at two Stops in a row"
+    },
+    {
+      "id": "remind-never-refuse",
+      "key": "d",
+      "label": "Remind, never refuse"
     }
   ],
   "status": "open",
-  "title": "Should the Stop check refuse a queued item with no allowed reason even while the session's own builds run?",
-  "why": "It catches the idle-coordinator incident at its first Stop, and the rule already says own builds are no reason to wait; say a for fewer mid-batch refusals."
+  "title": "When should the Stop check act on a queued item with no allowed reason?",
+  "why": "It catches the idle coordinator at its second Stop with far fewer false alarms than b, and the roles lane leans the same way; say b if one idle turn is too many."
 }

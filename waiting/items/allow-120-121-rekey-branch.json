@@ -1,5 +1,6 @@
 {
   "added": "2026-12-06T19:50:38-06:00",
+  "closed": "2026-12-06T20:45:55-06:00",
   "context": "Goal: the auto-mode allow text matches what proves a lane after hats part 3b-2 (a lane proves itself by the local branch check, your ruling 998 b).\nProblem (rule): two grant lines in settings.json still say a lane is proved by a session tag, which you ruled proves nothing (992 a), and a standing note says you must rule before any allow text is re-keyed.\nBased on (notes): Windows Sim Manager's read, not read by me: settings.json autoMode.allow lines 120-121 name the tag (mail 063af426aac1, 19:46 CST Dec 6).\nDeparts from: main \u2014 entries 120 and 121 name the lane tag; they would name \"a session whose checkout is on one of its step's lane branches\".\nWaiting on: nothing stopped; Windows puts the wording change in the 3b-2 PR on a yes. If you choose to hold part 3b-2 on the cloud lane branch question, the tag stays.",
   "home": "step hats-code-build",
   "kind": "decision",
@@ -26,6 +27,8 @@
   "rank": 23,
   "recommended": "a",
   "ref": "Windows mail 063af426aac1; settings.json autoMode.allow 120-121; note rekey-grant-lines-to-leases",
+  "replied": "2026-12-06T20:45:55-06:00",
+  "reply": "You picked a (saved on the page at 20:40 CST Dec 6): re-key settings.json autoMode.allow entries 120 (Merge Review Record) and 121 (Lane Own Merge) from the lane tag to the lane branch, in the 3b-2 PR. Windows builds it in step hats-code-build. It goes in only together with part 3b-2; if you choose to hold 3b-2 on the cloud lane branch question (item 1051), the tag wording stays until that is settled.",
   "repo": "swlshiv/claude-settings",
   "short": "Re-key allow 120, 121",
   "shown": [
@@ -40,7 +43,7 @@
       "label": "No: hold settings.json autoMode.allow entries 120 and 121 as they are"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "May settings.json allow entries 120 (Merge Review Record) and 121 (Lane Own Merge) be re-keyed from the lane tag to the lane branch?",
   "why": "The allow text and the guard stay in agreement and nothing is lost but a wording change; say b to look at the grant lines separately."
 }

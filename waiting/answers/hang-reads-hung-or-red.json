@@ -1,0 +1,8 @@
+{
+  "at": "2026-12-07T02:40:31.867Z",
+  "choice": "none",
+  "item": "hang-reads-hung-or-red",
+  "label": "none of these",
+  "n": 1049,
+  "note": "If we go with B -- will it be easy to see that the reason it went red is because of a hang (and then the hang gets addressed)? Also, explain under A what happens when we find a run that has hung? It doesn't pass does it? IT's just inconclusive?"
+}
