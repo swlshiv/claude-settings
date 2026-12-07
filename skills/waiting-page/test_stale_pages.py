@@ -2328,6 +2328,10 @@ def output_lines(out):
 class FolderCase(unittest.TestCase):
     """A folder of saved store files, one folder per case. The store modes share this base: the run-folder temp, the file writer, the unknown check and the tree."""
     FOLDER = "folder"
+    # The git clone and step-folder helpers have one home, on Stale. They read only self.tmp, which this base has too.
+    make_clone = Stale.make_clone
+    steps_checkout = Stale.steps_checkout
+    docs_folder = Stale.docs_folder
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(dir=RUN_FOLDER)  # test-temp-standard: never the system temp dir
@@ -2536,7 +2540,7 @@ class ParkedStale(FolderCase):
 WOKE = "2026-11-05T13:10:00Z"
 EARLY = "2026-11-05T02:40:00Z"  # long before WOKE: the incident shape, an answer that stayed unread that long
 LATER_REPLY = "2026-11-05T03:40:00Z"  # an item reply an hour after EARLY, still before WOKE
-UNREAD_LINE = re.compile(r"answer-unread \S+ \(|answer-needs-reply \S+ \(|lane-missing \S+ \(|unread: clean$|unknown: ")  # the mode's own line shapes
+UNREAD_LINE = re.compile(r"answer-unread \S+ \(|answer-needs-reply \S+ \(|lane-missing \S+ \(|notify-lane \S+ \(|answer-undelivered \S+ \(|unread: clean$|unknown: ")  # the mode's own line shapes
 
 
 def good_files(meta=None):
@@ -2587,6 +2591,40 @@ def none_answer_entry(item_id, at, note):
 
 ROUTED_READ = "2026-11-05T03:00:00Z"  # the routing session's read, an hour after EARLY: it writes this receipt when it routes the answer
 
+# The answer's delivery to its step's lane. A step file's `lane` is the lane's address, `session_<id>` (roadmap SKILL.md, "Lane and grants").
+# LANE_A is the address a lane had before it was retried: a delivery to it is not a delivery to LANE_B.
+NOTE = "zq-note-7731"  # an answer's note: no notify or undelivered line may print it
+LANE_A, LANE_B = "session_0a1ce", "session_0b2ce"
+STEP_ID = "live-lane"  # the step an item's `home` names in these cases
+
+
+def lane_step(lane, status="open"):
+    """A step file as roadmap/data/steps holds it: `lane` is its `lane` field, and None leaves the field out."""
+    data = {"title": "A step", "status": status}
+    if lane is not None:
+        data["lane"] = lane
+    return data
+
+
+def noted_answer_entry(item_id, at):
+    """A pick answer whose note is NOTE, so a line that prints the note is caught."""
+    return {"id": item_id, "data": {"item": item_id, "n": 143, "at": at, "choice": "a", "note": NOTE}}
+
+
+def notify_line(addr, item_id, n=143, step=STEP_ID):
+    """The line that names the lane to notify of an answer on item `item_id`, whose home step is `step`."""
+    return "notify-lane %s (item %s, %s, step %s)" % (addr, n, item_id, step)
+
+
+def undelivered_line(item_id, addr, n=143, step=STEP_ID):
+    """The line that names an answered item whose step lane `addr` has no delivery recorded."""
+    return "answer-undelivered %s (item %s, step %s, lane %s)" % (item_id, n, step, addr)
+
+
+def closed_routed_item(item_id, n, home):
+    """A closed item whose answer is in `lastAnswer`, as --close-batch leaves it: the answer is no longer in the answers folder."""
+    return item_entry(item_id, "closed", n=n, owner="triage", home=home, lastAnswer={"choice": "a", "note": "", "at": EARLY})
+
 
 class UnreadStale(FolderCase):
     """The --unread mode. Each case writes its own four files, then runs the script on them."""
@@ -2607,9 +2645,21 @@ class UnreadStale(FolderCase):
     def assert_no_listed_line(self, out, why):
         self.assertEqual([line for line in output_lines(out) if line.startswith("answer-unread")], [], "%s: %s" % (why, out))
 
-    def run_unread(self, codes=(0, 1)):
-        """Runs the mode on the folder through Stale.run_script, the one runner of CMD in this file."""
-        r = Stale.run_script(self, "--unread", self.folder)
+    def step_env(self, steps, raw=None):
+        """The env that names the step folder ROADMAP_STEPS_FOLDER reads: one <step id>.json per entry of `steps`, and each `raw` name written as its text."""
+        folder = self.docs_folder(steps, "steps", complete=False)
+        for step_id, text in (raw or {}).items():
+            write_text(os.path.join(folder, step_id + ".json"), text)
+        return {FOUND_ENV: folder}
+
+    def assert_notify_lines(self, out, want):
+        """The notify lines of a run are exactly `want`, in any order."""
+        got = [line for line in output_lines(out) if line.startswith("notify-lane ")]
+        self.assertCountEqual(got, want, "the notify lines are not the ones due: " + out)
+
+    def run_unread(self, codes=(0, 1), env=None):
+        """Runs the mode on the folder through Stale.run_script, the one runner of CMD in this file. `env` adds variables, such as ROADMAP_STEPS_FOLDER."""
+        r = Stale.run_script(self, "--unread", self.folder, extra_env=env)
         self.assert_mode_lines(r.stdout, r.stderr)
         self.assertIn(r.returncode, codes, "the --unread mode exited %d, want one of %s: %s" % (r.returncode, codes, r.stdout + r.stderr))
         return r.returncode, r.stdout
@@ -2834,6 +2884,39 @@ class UnreadStale(FolderCase):
         self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage")], answers=[pick_answer_entry("colour-pick", EARLY)])
         rc, out = self.run_unread()
         self.assertEqual((rc, output_lines(out)), (1, [unread_line("colour-pick", 143, "triage", EARLY)]), "an answer on an item with no lane changed its line: " + out)
+        # Each case below keeps the plain line and names no lane: the step has no lane, the folder is unset, or the item is on another repo.
+        # Each run also holds a scope item on a laned step. Its notify line shows the folder was read, so a run that names no lane is not clean by accident.
+        scope_answer = pick_answer_entry("scope-pick", EARLY)
+        scope = item_entry("scope-pick", "open", n=144, owner="triage", home="step scope-step")
+        scope_plain = unread_line("scope-pick", 144, "triage", EARLY)
+        plain_line = unread_line("colour-pick", 143, "triage", EARLY)
+        with self.subTest(case="the step has no lane"):
+            self.clear_store()
+            self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID), scope],
+                       answers=[pick_answer_entry("colour-pick", EARLY), scope_answer])
+            rc, out = self.run_unread(env=self.step_env({STEP_ID: lane_step(None), "scope-step": lane_step(LANE_B)}))
+            self.assertEqual(rc, 1, "exit %d, want 1: %s" % (rc, out))
+            self.assertIn(plain_line, output_lines(out), "the answer on a step with no lane lost its plain line: " + out)
+            self.assert_notify_lines(out, [notify_line(LANE_B, "scope-pick", 144, "scope-step")])
+        with self.subTest(case="ROADMAP_STEPS_FOLDER unset"):
+            self.clear_store()
+            self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID), scope],
+                       answers=[pick_answer_entry("colour-pick", EARLY), scope_answer])
+            rc, out = self.run_unread()
+            self.assertEqual((rc, output_lines(out)), (1, [plain_line, scope_plain]), "the folder unset changed the plain lines: " + out)
+            rc, out = self.run_unread(env=self.step_env({STEP_ID: lane_step(LANE_B), "scope-step": lane_step(LANE_B)}))
+            self.assert_notify_lines(out, [notify_line(LANE_B, "colour-pick"), notify_line(LANE_B, "scope-pick", 144, "scope-step")])
+        with self.subTest(case="the item is on another repo"):
+            self.clear_store()
+            other = item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID, repo=OTHER_REPO)
+            here = item_entry("scope-pick", "open", n=144, owner="triage", home="step scope-step", repo=ON_PAGE_REPO)
+            self.store(items=[other, here], answers=[pick_answer_entry("colour-pick", EARLY), scope_answer])
+            # The page's repo is the origin of the checkout that holds the steps, so the one item on this repo is the only notify.
+            env = {FOUND_ENV: self.steps_checkout(ON_PAGE_ORIGIN, {STEP_ID: lane_step(LANE_B), "scope-step": lane_step(LANE_B)})}
+            rc, out = self.run_unread(env=env)
+            self.assertEqual(rc, 1, "exit %d, want 1: %s" % (rc, out))
+            self.assertIn(plain_line, output_lines(out), "the answer on another repo's item lost its plain line: " + out)
+            self.assert_notify_lines(out, [notify_line(LANE_B, "scope-pick", 144, "scope-step")])
 
     # A routed answer is the busy-lane path's: its item's lane and lastAnswer.at equal the answer's at. It is skipped only when a
     # receipt with a `read` at or after the answer's at exists: the routing session writes that receipt when it routes the answer.
@@ -3086,6 +3169,44 @@ class UnreadStale(FolderCase):
             self.assertEqual((rc, output_lines(out)), (0, ["unread: clean"]),
                              "a full store of waiting items, each with a receipt read at its answer, still listed a none question: " + out[:300])
 
+
+    # The notify line. An answer's item names its step in `home`, and the step file's `lane` names the lane to tell. The item has no `lane`
+    # of its own here, so a line that names the lane can only come from the step. Each run with the folder set reads the step's origin
+    # through git, which the no-PATH case above does not cover: that case runs with the folder unset.
+
+    def test_an_unread_answer_on_an_item_whose_step_has_a_lane_names_that_lane_to_notify(self):
+        """The item's home step names its lane. The run prints one notify line that names the lane, the item and the step, beside the
+        answer's plain line. The answer's note is never printed."""
+        with self.subTest(case="one item"):
+            self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID)],
+                       answers=[noted_answer_entry("colour-pick", EARLY)])
+            rc, out = self.run_unread(env=self.step_env({STEP_ID: lane_step(LANE_B)}))
+            self.assertEqual(rc, 1, "exit %d, want 1: %s" % (rc, out))
+            self.assertCountEqual(output_lines(out), [unread_line("colour-pick", 143, "triage", EARLY), notify_line(LANE_B, "colour-pick")],
+                                  "the answer on a laned step did not name its lane beside its plain line: " + out)
+            self.assertNotIn(NOTE, out, "the run printed the answer's note: " + out)
+        with self.subTest(case="a full store, every third item on a laned step"):
+            self.clear_store()
+            count = 120
+            items, answers, steps, expected = [], [], {}, []
+            for i in range(count):
+                item_id, step_id = "item-%03d" % i, "step-%03d" % i
+                lane = LANE_B if i % 3 == 0 else None
+                steps[step_id] = lane_step(lane)
+                items.append(item_entry(item_id, "open", n=i + 1, owner="triage", home="step " + step_id))
+                answers.append(pick_answer_entry(item_id, EARLY))
+                expected.append(unread_line(item_id, i + 1, "triage", EARLY))
+                if lane is not None:
+                    expected.append(notify_line(LANE_B, item_id, i + 1, step_id))
+            self.store(items=items, answers=answers)
+            rc, out = self.run_unread(env=self.step_env(steps))
+            self.assertEqual(rc, 1, "exit %d, want 1: %s" % (rc, out[:300]))
+            self.assertCountEqual(output_lines(out), expected, "a full store did not name each laned step's lane once: " + out[:300])
+        with self.subTest(case="an empty store with the folder set"):
+            self.clear_store()
+            self.store()
+            rc, out = self.run_unread(codes=(0,), env=self.step_env({STEP_ID: lane_step(LANE_B)}))
+            self.assertEqual((rc, output_lines(out)), (0, ["unread: clean"]), "an empty store with the folder set did not read clean: " + out)
 
 # The close batch (SKILL.md, "Route and close", steps 1 and 2 as one write). The mode reads no clock: its time is `--now`.
 CLOSE_ID = "colour-pick"
