@@ -30144,9 +30144,15 @@ class ModelStarted(BaseException):
     """Raised when a test would start `claude -p`. A BaseException, so the judge's `except Exception` cannot turn it into UNKNOWN."""
 
 
+def is_claude_start(args):
+    """True when args starts `claude`, judged by the program's base name: decision_watch._program hands a full path when claude is on PATH,
+    and a bare-name match misses that start."""
+    return bool(args) and os.path.splitext(os.path.basename(str(args[0])))[0] == "claude"
+
+
 def guarded_run(args, **kwargs):
     """decision_watch._nowindow.run with `claude` refused: a test that tries it fails with ModelStarted."""
-    if args and os.path.splitext(os.path.basename(str(args[0])))[0] == "claude":
+    if is_claude_start(args):
         raise ModelStarted("a test started `claude -p`: patch decision_watch.invoke_model, or opt in to REAL_INVOKE_MODEL")
     return REAL_RUN(args, **kwargs)
 
@@ -30245,7 +30251,7 @@ class ProseJudgeFixture(Env):
         real_run, claude_calls = decision_watch._nowindow.run, []
 
         def run(args, **kwargs):
-            if args and args[0] == "claude":
+            if is_claude_start(args):
                 claude_calls.append(args)
                 return answer(args)
             return real_run(args, **kwargs)
@@ -30514,7 +30520,7 @@ class ProseJudge(ProseJudgeFixture):
         seen, scratch = [], tempfile.mkdtemp(dir=self.t)
 
         def run(args, **kwargs):
-            if args and args[0] == "claude":
+            if is_claude_start(args):
                 seen.append(kwargs.get("timeout"))
                 return types.SimpleNamespace(returncode=0, stdout=json.dumps({"result": '{"verdict": "ALLOW"}'}), stderr="")
             return REAL_RUN(args, **kwargs)
