@@ -1062,6 +1062,15 @@ RED_LATER_OTHER_SUBJECT = src('test("mark shows", async ({ page }) => {', '  if 
 CLEAN_EITHER_OR_THROW = src('test("mark or empty", async ({ page }) => {', '  if (await page.locator(".mark").count()) {', MARK_LINE,
                             '    throw new Error("the mark is the check");', '  }',
                             '  assert.equal(await page.locator(".empty").textContent(), "none");', '});')
+# P7 finding F3: an `if` that follows an `else` was skipped, so an `else if` guard was never judged.
+RED_ELSE_IF = src('test("mark or empty", async ({ page }) => {', '  if (await page.locator(".empty").count()) {',
+                  '    assert.equal(await page.locator(".empty").textContent(), "none");',
+                  '  } else if (await page.locator(".mark").count()) {', MARK_LINE, '  }', '});')
+CLEAN_ELSE_IF_ELSE_ASSERTS = src('test("mark, empty, or other", async ({ page }) => {', '  if (await page.locator(".empty").count()) {',
+                                 '    assert.equal(await page.locator(".empty").textContent(), "none");',
+                                 '  } else if (await page.locator(".mark").count()) {', MARK_LINE,
+                                 '  } else {', '    assert.equal(await page.locator(".other").count(), 0, "neither shown");',
+                                 '  }', '});')
 
 
 class ScopeBeforeSubjectCheck(unittest.TestCase):
@@ -1246,6 +1255,15 @@ class ScopeBeforeSubjectCheck(unittest.TestCase):
         self.assert_rows([
             ("guard body asserts, then an assert on another subject follows", RED_LATER_OTHER_SUBJECT, 2),
             ("either/or: the guard body asserts, then throws", CLEAN_EITHER_OR_THROW, None),
+        ])
+
+    @needs_npx
+    def test_else_if_guard_is_judged_like_a_plain_if(self):
+        """An `if` that follows an `else` is a guard too. Its absent path reaches the test's end with no assert, so it is
+        flagged as a plain `if` with the same body is."""
+        self.assert_rows([
+            ("else if guards an assert, with no else after it", RED_ELSE_IF, 4),
+            ("else if guards an assert, and the final else asserts", CLEAN_ELSE_IF_ELSE_ASSERTS, None),
         ])
 
 
