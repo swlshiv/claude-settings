@@ -11044,11 +11044,13 @@ const subheads = (page) => page.evaluate(() => [...document.querySelectorAll("p.
   ids: [...p.parentElement.querySelectorAll("article.card")].map((c) => c.id).sort(),
 })));
 
-test("page-filter-bar: the bar holds Asked by, Lane and Repo selects, each option with its count over all open items", async (t) => {
+test("page-filter-bar: the bar holds Asked by, Lane and Repo selects, each option with its count over all open items, and a no-value option keeps its choice and narrows the list", async (t) => {
   const F1 = mk("flt-1", 100, { owner: "sess-a", repo: "acme/alpha", lane: "lane-x" });
   const F2 = mk("flt-2", 101, { owner: "sess-a", repo: "acme/beta", lane: "lane-y" });
   const F3 = mk("flt-3", 102, { owner: "sess-b", repo: "acme/alpha" });
-  const page = await open(t, { items: [F1, F2, F3] }); if (!page) return;
+  // F3 is the one item with no lane. F4 has no session and no repo, so the Asked by and Repo no-value options draw it alone.
+  const F4 = mk("flt-4", 110, { owner: "", repo: "", lane: "lane-x" });
+  const page = await open(t, { items: [F1, F2, F3, F4] }); if (!page) return;
   const owner = filterOf(page, "Asked by"), lane = filterOf(page, "Lane"), repo = filterOf(page, "Repo");
   await need(owner, "the filter bar has no Asked by select");
   await need(lane, "the filter bar has no Lane select");
@@ -11057,6 +11059,31 @@ test("page-filter-bar: the bar holds Asked by, Lane and Repo selects, each optio
   assert.equal(countIn(await optionTexts(owner), "sess-b"), 1, "Asked by does not count sess-b's one open item");
   assert.equal(countIn(await optionTexts(lane), "No lane"), 1, "Lane does not count the one item with no lane");
   assert.equal(countIn(await optionTexts(repo), "acme/alpha"), 2, "Repo does not count the two open items in acme/alpha");
+  // Each select's no-value option keeps its choice and draws the items with no value. lane-x is the control, a normal value. Per row: the cards
+  // drawn (scope) first, then the count line, the option's own count and the kept choice; then All draws every item again.
+  const NOVALUE = [
+    { select: "Lane", option: "lane-x", draws: ["flt-1", "flt-4"] },
+    { select: "Asked by", option: "No session", draws: ["flt-4"] },
+    { select: "Lane", option: "No lane", draws: ["flt-3"] },
+    { select: "Repo", option: "this repo", draws: ["flt-4"] },
+  ];
+  const rowCauses = [];
+  for (const row of NOVALUE) {
+    const sel = filterOf(page, row.select);
+    await pickFilter(sel, row.option);
+    const view = await page.evaluate(drawnView), got = view.cards.map((c) => c.id).sort();
+    if (JSON.stringify(got) !== JSON.stringify(row.draws)) rowCauses.push(`${row.select}: picking ${row.option} draws ${got.join(", ") || "nothing"}, not ${row.draws.join(", ")}`);
+    if (!view.bar.includes(`Showing ${row.draws.length} of 4.`)) rowCauses.push(`${row.select}: picking ${row.option} leaves the count line at "${view.bar}", not "Showing ${row.draws.length} of 4."`);
+    const optN = countIn(await optionTexts(sel), row.option);
+    if (optN !== got.length) rowCauses.push(`${row.select}: the ${row.option} option counts ${optN}, but the list shows ${got.length} cards`);
+    const kept = await sel.evaluate((s) => s.options[s.selectedIndex].text.trim());
+    if (!kept.startsWith(row.option + " (")) rowCauses.push(`${row.select}: picking ${row.option} leaves the select on "${kept}", not on ${row.option}`);
+    await pickFilter(sel, "All");
+    const all = await page.evaluate(drawnView);
+    if (all.cards.length !== 4) rowCauses.push(`${row.select}: All after ${row.option} draws ${all.cards.length} cards, not 4`);
+    if (!all.bar.includes("Showing all 4.")) rowCauses.push(`${row.select}: All after ${row.option} leaves the count line at "${all.bar}", not "Showing all 4."`);
+  }
+  assert.deepEqual(rowCauses, [], `a select's option does not keep its choice or draw its items, one line per cause:\n${rowCauses.join("\n")}`);
   // A count is over all open items, so a second filter leaves the owner counts where they were.
   await pickFilter(lane, "lane-x");
   assert.equal(await gone(page, F2), true, `No. ${F2.n} is still drawn under a lane-x filter`);
