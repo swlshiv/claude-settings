@@ -1,1 +1,0 @@
-- lint-tools-node-modules-copy-errors: on this Windows PC, with `actions/code-check/tools/node_modules` present, 13 `LintTools` cases in `lint/test_ci_job.py` error with WinError 3 while copying it into temp; the 4462 author cleared the folder before clean runs. The cause is unmeasured. Seen: 2026-12-06 x1
