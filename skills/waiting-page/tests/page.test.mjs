@@ -11060,16 +11060,22 @@ test("page-filter-bar: the bar holds Step and Repo selects and no Asked by, Lane
   const step = filterOf(page, "Step"), repo = filterOf(page, "Repo");
   if ((await step.count()) !== 1) causes.push("the bar has no Step select, which the owner ruling adds");
   if ((await repo.count()) !== 1) causes.push("the bar has no Repo select");
-  else for (const [name, n] of [["acme/alpha", 2], ["acme/beta", 1], ["this repo", 1]]) {
-    if (countIn(await optionTexts(repo), name) !== n) causes.push(`Repo does not count ${n} open item(s) for ${name}`);
+  else {
+    // A Repo option reads the page's name for its repo ("beta", as the heads say), and this repo's option comes first.
+    const repoOpts = (await optionTexts(repo)).map((x) => x.trim()).filter((x) => !x.startsWith("All ("));
+    if (repoOpts.some((x) => /^[\w.-]+\/[\w.-]+ \(/.test(x))) causes.push(`a Repo option names its repo as owner/name, not the page's name: ${repoOpts.join(", ")}`);
+    if (!/^this repo \(/.test(repoOpts[0] || "")) causes.push(`the Repo select lists "${repoOpts[0]}" first, not this repo's option`);
+    for (const [name, n] of [["alpha", 2], ["beta", 1], ["this repo", 1]]) {
+      if (countIn(repoOpts, name) !== n) causes.push(`Repo has no "${name} (${n})" option`);
+    }
   }
   if ((await step.count()) === 1) for (const [name, n] of [["c1", 2], ["c2", 1], ["No step", 1]]) {
     if (countIn(await optionTexts(step), name) !== n) causes.push(`Step does not count ${n} open item(s) for ${name}`);
   }
   // Each row: the cards drawn (scope) first, then the count line, the option's own count and the kept choice; then All draws every item again.
-  // The acme/alpha row is the control, a value the Repo select already keeps. The no-value rows pin that an empty value keeps its choice.
+  // The alpha row is the control, a value the Repo select already keeps. The no-value rows pin that an empty value keeps its choice.
   const ROWS = [
-    { select: "Repo", option: "acme/alpha", draws: ["flt-1", "flt-3"] },
+    { select: "Repo", option: "alpha", draws: ["flt-1", "flt-3"] },
     { select: "Step", option: "c1", draws: ["flt-1", "flt-3"] },
     { select: "Step", option: "No step", draws: ["flt-4"] },
     { select: "Repo", option: "this repo", draws: ["flt-4"] },
@@ -11077,6 +11083,7 @@ test("page-filter-bar: the bar holds Step and Repo selects and no Asked by, Lane
   for (const row of ROWS) {
     const sel = filterOf(page, row.select);
     if ((await sel.count()) !== 1) continue; // a missing select is one cause above
+    if (countIn(await optionTexts(sel), row.option) === null) { causes.push(`${row.select} has no "${row.option}" option to pick`); continue; }
     await pickFilter(sel, row.option);
     const view = await page.evaluate(drawnView), got = view.cards.map((c) => c.id).sort();
     if (JSON.stringify(got) !== JSON.stringify(row.draws)) causes.push(`${row.select}: picking ${row.option} draws ${got.join(", ") || "nothing"}, not ${row.draws.join(", ")}`);
@@ -11094,8 +11101,13 @@ test("page-filter-bar: the bar holds Step and Repo selects and no Asked by, Lane
   if ((await step.count()) === 1) {
     await pickFilter(step, "c2");
     if (!(await gone(page, F1))) causes.push(`No. ${F1.n} is still drawn under a c2 step filter`);
-    if (countIn(await optionTexts(repo), "acme/alpha") !== 2) causes.push("the Repo count for acme/alpha moved when a Step filter was set");
+    if (countIn(await optionTexts(repo), "alpha") !== 2) causes.push("the Repo count for alpha moved when a Step filter was set");
   }
+  // The page names its own repo (meta repo acme/alpha): that option reads "alpha" and comes first, ahead of "beta".
+  const named = await open(t, { items: [F1, F2, F3, F4], meta: { repo: "acme/alpha" } }); if (!named) return;
+  const ownOpts = (await optionTexts(filterOf(named, "Repo"))).map((x) => x.trim()).filter((x) => !x.startsWith("All ("));
+  if (ownOpts.some((x) => /^[\w.-]+\/[\w.-]+ \(/.test(x))) causes.push(`with the page's repo named acme/alpha, a Repo option names its repo as owner/name: ${ownOpts.join(", ")}`);
+  if (!/^alpha \(3\)$/.test(ownOpts[0] || "")) causes.push(`with the page's repo named acme/alpha, the Repo select lists "${ownOpts[0]}" first, not "alpha (3)": this repo's option comes first`);
   assert.deepEqual(causes, [], `the filter bar does not hold the owner ruling's selects, or a select's option does not keep its choice or draw its items, one line per cause:\n${causes.join("\n")}`);
 });
 
@@ -11106,8 +11118,8 @@ test("page-filter-bar: the Step select lists each step an open item holds with i
   const S3 = mk("stp-3", 122, { home: "c2", repo: "acme/beta" }), S4 = mk("stp-4", 123, { home: "", repo: "acme/beta" });
   const S5 = mk("stp-5", 124, { home: "c9", repo: "acme/beta" });
   const page = await open(t, { items: [S1, S2, S3, S4, S5], answers: { [S5.id]: { item: S5.id, n: 124, at: "2026-10-26T01:00:00Z", choice: "a", note: "" } } }); if (!page) return;
-  // Control, green on the old code: the Repo select counts the open items in each repo.
-  assert.equal(countIn(await optionTexts(filterOf(page, "Repo")), "acme/alpha"), 2, "control: Repo does not count 2 open items in acme/alpha");
+  // Control: the Repo select counts the open items in each repo, under the page's name for it.
+  assert.equal(countIn(await optionTexts(filterOf(page, "Repo")), "alpha"), 2, "control: Repo does not count 2 open items in alpha");
   const causes = [];
   const step = filterOf(page, "Step");
   if ((await step.count()) !== 1) causes.push("the bar has no Step select, which the owner ruling adds");
@@ -11230,7 +11242,7 @@ const drawnView = () => {
 // Then the repo heads' counts, and the count bar and its counted cards under a filter.
 async function filterCauses(page, all, f, label) {
   if (f && (await filterOf(page, f[0]).count()) !== 1) return [`${label}: the bar has no ${f[0]} select`];
-  if (f) await pickFilter(filterOf(page, f[0]), f[1]);
+  if (f) await pickFilter(filterOf(page, f[0]), f[2] ?? f[1]); // f[2]: the option's name, when the value is a repo's owner/name
   const view = await page.evaluate(drawnView);
   const want = all.filter((it) => drawnF(all, it, f)).map((it) => it.id).sort();
   const got = view.cards.map((c) => c.id).sort();
@@ -11252,10 +11264,62 @@ async function filterCauses(page, all, f, label) {
 // marked Outside your filter. The count bar and each head count only the cards the filter shows. The Repo rows are the control.
 test("page-filter-bar: a filter never splits a group under a Step or Repo filter, and the count bar and each head count only the cards the filter shows", async (t) => {
   const causes = [], mixed = sevenWith([MIX_A, MIX_B, MIX_S, MIX_R]);
-  for (const f of [null, ["Repo", "acme/alpha"], ["Repo", "acme/beta"], ["Step", "c1"], ["Step", "c2"]]) {
-    const label = f ? f.join(" ") : "no filter";
+  for (const f of [null, ["Repo", "acme/alpha", "alpha"], ["Repo", "acme/beta", "beta"], ["Step", "c1"], ["Step", "c2"]]) {
+    const label = f ? f.slice(0, 2).join(" ") : "no filter";
     const page = await open(t, { items: mixed }); if (!page) return;
     causes.push(...(await filterCauses(page, mixed, f, label)));
   }
   assert.deepEqual(causes, [], `a filter splits a group, or a count does not match the cards it shows, one line per cause:\n${causes.join("\n")}`);
+});
+
+// The Step select takes the full row at a phone width. Beside Repo each select gets about half of the 358 px row, too little for a 32-character
+// step and its count. The measure: the chosen option's text in the select's own font, against the room the select leaves inside its padding.
+test("page-filter-bar: at 390 px the Step select has room for a chosen 32-character step and its count in full", async (t) => {
+  const LONG = "lucidity-page-filter-bar-step-01";
+  assert.equal(LONG.length, 32, "the fixture step is not 32 characters");
+  const L1 = mk("wide-1", 130, { home: LONG, repo: "acme/alpha" }), L2 = mk("wide-2", 131, { home: "c1", repo: "acme/beta" });
+  const page = await open(t, { items: [L1, L2], viewport: { width: 390, height: 844 } }); if (!page) return;
+  await need(filterOf(page, "Step"), "the 390 px page has no Step select");
+  await pickFilter(filterOf(page, "Step"), LONG);
+  const m = await page.evaluate(() => {
+    const sel = document.getElementById("fb-step"), cs = getComputedStyle(sel), ctx = document.createElement("canvas").getContext("2d");
+    ctx.font = [cs.fontStyle, cs.fontWeight, cs.fontSize, cs.fontFamily].join(" ");
+    const text = sel.options[sel.selectedIndex].text.trim();
+    return { text, wide: ctx.measureText(text).width, room: sel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) };
+  });
+  assert.match(m.text, /\(1\)$/, `control: the chosen option does not end with its count: "${m.text}"`);
+  assert.ok(m.room >= m.wide, `at 390 px the Step select leaves ${Math.floor(m.room)} px for "${m.text}", which needs ${Math.ceil(m.wide)} px: the select does not take the full row`);
+});
+
+// With filters that match no open item the empty state drew a Clear filters button and so did the filter bar, two buttons for one action.
+// The page draws one, and it shows every item again.
+test("page-filter-bar: under filters that match no open item the page draws one Clear filters button, and it shows every item again", async (t) => {
+  const C1 = mk("clr-1", 150, { home: "c1", repo: "acme/alpha" }), C2 = mk("clr-2", 151, { home: "c2", repo: "" });
+  const page = await open(t, { items: [C1, C2] }); if (!page) return;
+  await pickFilter(filterOf(page, "Step"), "c1");
+  await pickFilter(filterOf(page, "Repo"), "this repo");
+  // Control, green on the old code: the empty state says no open item matches the filters.
+  await need(page.locator("#empty-filter"), "no empty state under a c1 step and this repo filter, which no open item matches");
+  assert.match(await page.locator("#empty-filter").innerText(), /No open item matches these filters\./, "the empty state does not say no open item matches these filters");
+  const clears = page.getByRole("button", { name: "Clear filters", exact: true });
+  const n = await clears.count();
+  assert.equal(n, 1, `the page draws ${n} Clear filters buttons under filters that match nothing, not one`);
+  await clears.first().click();
+  await need(card(page, C1), `No. ${C1.n} is not drawn once the filters are cleared`);
+  assert.match(flat(await page.locator("p.fcount").innerText()), /Showing all 2\./, "the count bar does not show all 2 after Clear filters");
+});
+
+// An item with no home, or an empty one, draws no Lands in line. The card never reads "Lands in undefined." or "Lands in .".
+test("page-filter-bar: the Lands in line is drawn for an item with a home, and for no item without one", async (t) => {
+  const NO_HOME = { ...mk("dest-none", 160), home: undefined }, EMPTY_HOME = mk("dest-empty", 161, { home: "" });
+  const page = await open(t, { items: [DECISION, NO_HOME, EMPTY_HOME] }); if (!page) return;
+  // Control, green on the old code: an item with a home draws its line.
+  assert.match(await card(page, DECISION).locator(".dest").innerText(), /^Lands in c1\./, `control: No. ${DECISION.n} does not draw its Lands in c1 line`);
+  const causes = [];
+  for (const [it, why] of [[NO_HOME, "no home"], [EMPTY_HOME, "an empty home"]]) {
+    await need(card(page, it), `No. ${it.n} is not drawn`);
+    const line = card(page, it).locator(".dest");
+    if ((await line.count()) !== 0) causes.push(`No. ${it.n}, with ${why}, draws a Lands in line: "${(await line.innerText()).split(" Added")[0]}"`);
+  }
+  assert.deepEqual(causes, [], `an item with no home or an empty home draws a Lands in line, one line per item:\n${causes.join("\n")}`);
 });
