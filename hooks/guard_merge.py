@@ -2186,6 +2186,20 @@ ROLE_REASON = (
 )
 
 
+def _merge_tool_call(tokens, index: int):
+    """(the script's file name, the arguments after it) when the command word at `index` is python on `merge/merge.py` or `merge/launch.py`, or
+    ("", the arguments) when it is the shim `merge`, else None. The one reader of the tool's call shapes."""
+    word = basename(tokens[index])
+    rest = tokens[index + 1:]
+    if word.startswith("python"):
+        script = next((t for t in rest if not t.startswith("-")), None)
+        if script is None or basename(script) not in ("merge.py", "launch.py") \
+                or basename(os.path.dirname(script.replace("\\", "/"))) != "merge":
+            return None
+        return basename(script), rest[rest.index(script) + 1:]
+    return ("", rest) if word == "merge" else None
+
+
 def merge_tool_args(segment: str):
     """The arguments after the merge tool in a segment that runs it, else None. The one reader of which segment runs the merge tool.
 
@@ -2196,17 +2210,55 @@ def merge_tool_args(segment: str):
     if not tokens:
         return None
     index = resolve_command(tokens)
+    found = _merge_tool_call(tokens, index) if index is not None else None
+    return found[1] if found else None
+
+
+# ---- a bare call of the merge script (rule merge-bare-call)
+# `python merge/merge.py` runs this checkout's own copy of the merge tool, so a lane worktree cut from an old base runs old code. The shims
+# (`merge`, `~/.claude/bin/merge`, `bin/merge`) run the stable copy, and `merge --dev` runs the checkout's own copy on purpose.
+UV_VALUE_FLAGS = ("--with", "--with-editable", "--with-requirements", "--python", "-p", "--project", "--directory", "--env-file",
+                  "--extra", "--group", "--package", "--index", "--index-url")
+BARE_CALL_REASON = (
+    "Rule (Git): a bare call of the merge tool's script runs this checkout's own copy, which in a lane worktree cut from an old "
+    "base is old code that can print a removed cap or skip a current check. "
+    "Remedy: run the merge tool through its shim, `merge <pr> ...` (the stable copy), and add `merge --dev <pr> ...` only when you mean to run "
+    "this checkout's own copy."
+)
+
+
+def bare_merge_call(segment: str) -> bool:
+    """True when the segment's command word is python, or `uv run` (with or without python), on the merge folder's merge.py. The shims, `merge --dev`,
+    launch.py, the test files beside the script and a grep of it are no hit. The call shapes are _merge_tool_call's."""
+    tokens = segment_tokens(segment)
+    index = resolve_command(tokens) if tokens else None
     if index is None:
-        return None
-    word = basename(tokens[index])
-    rest = tokens[index + 1:]
-    if word.startswith("python"):
-        script = next((t for t in rest if not t.startswith("-")), None)
-        if script is None or basename(script) not in ("merge.py", "launch.py") \
-                or basename(os.path.dirname(script.replace("\\", "/"))) != "merge":
-            return None
-        return rest[rest.index(script) + 1:]
-    return rest if word == "merge" else None
+        return False
+    if basename(tokens[index]) == "uv":
+        at = index + 1
+        if at >= len(tokens) or tokens[at] != "run":
+            return False
+        at += 1
+        while at < len(tokens) and tokens[at].startswith("-"):
+            at += 2 if tokens[at] in UV_VALUE_FLAGS else 1
+        if at >= len(tokens):
+            return False
+        # `uv run merge/merge.py` runs the script with python: read it as the python call it stands for
+        tokens, index = (tokens[:at] + ["python"] + tokens[at:], at) if not basename(tokens[at]).startswith("python") else (tokens, at)
+    found = _merge_tool_call(tokens, index)
+    return bool(found) and found[0] == "merge.py"
+
+
+def last_shell_hit(call):
+    """Refuse a bare call of the merge script (rule merge-bare-call). It runs after every other shell family, so a call another rule refuses keeps that
+    rule's id. A script a wrapper hands on (`bash -c`, `$(...)`) is read as role_proof_hit reads it. Cost: one substring test per call, then the tokens of
+    each segment of a call that names merge.py."""
+    stripped = getattr(call, "stripped", None)
+    if not stripped or "merge.py" not in stripped:
+        return
+    for segment, too_deep in _nested_segments(stripped):
+        if not too_deep and bare_merge_call(segment):
+            guard_core.refuse(call.tool, "deny", "merge-bare-call", BARE_CALL_REASON, "python merge script")
 
 
 def role_call_of(segment: str):
