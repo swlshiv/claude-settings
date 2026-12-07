@@ -62,6 +62,7 @@ import guard  # noqa: E402  the full-disk floor's constants: hooks/guard_load_br
 import guard_load_brake  # noqa: E402  the load brake's memory reader: hooks/guard_load_brake.py _read_memory
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
 from pin_note import MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's marker (hooks/pin_note.py)
+import _nowindow  # noqa: E402  the one home of the hang stop's default (HANG_SECONDS_DEFAULT, hooks/_nowindow.py)
 from workflow_steps import CHECKS_SUITE_JOBS, job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 import mutate_shared  # noqa: E402  the one home of a mutation test run's report (hooks/mutate_shared.py format_report)
 from test_cheap_lints import ALSO_FAILS_ON_BASE, BASE_NOT_READ, PASSES_ON_BASE  # noqa: E402  the three base phrases, one home: lint/test_cheap_lints.py BaseRun
@@ -1123,17 +1124,17 @@ class LaneLint(LaneFixture):
         self.use_ci_job(PASSING, 0)
         real_sh, seen = merge.sh, []
 
-        def time_out_the_lint(args, *rest, **kwargs):
+        def fail_to_start_the_lint(args, *rest, **kwargs):  # the ci-job's interpreter cannot be started: an OSError, the exception sh raises for it
             if any(isinstance(a, str) and os.path.basename(a) == os.path.basename(self.stub) for a in args):
                 cwd = kwargs.get("cwd")
                 seen.append((cwd, bool(cwd) and os.path.isdir(cwd)))
-                raise subprocess.TimeoutExpired(args, 1)
+                raise OSError("the interpreter could not be started")
             return real_sh(args, *rest, **kwargs)
 
-        with unittest.mock.patch.object(merge, "sh", time_out_the_lint):
+        with unittest.mock.patch.object(merge, "sh", fail_to_start_the_lint):
             try:
                 rc, out = self.run_lane("--lane-lint", "7")
-            except subprocess.TimeoutExpired:
+            except OSError:
                 rc, out = None, ""  # the exception may leave the tool: the worktree check below still applies
         self.assertTrue(seen, "the lint run never started, so the case proves nothing")
         cwd, existed = seen[0]
@@ -3225,6 +3226,65 @@ class TouchedTests(LaneFixture):
         self.assertEqual(len(timed), 1, "run_touched_tests made %d calls for lint/test_treepin.py, want one: %s" % (len(timed), [a for a, _ in calls]))
         self.assertIs(timed[0].get("tree"), True, "run_touched_tests runs a touched test with no tree=True, so a timeout leaves its children running on Windows")
 
+    def touched_test_calls(self, branch, path):
+        """run_touched_tests on `branch`, with each sh call recorded but none run except the git reads. -> [(argv, kwargs)] of the calls
+        whose last argument is `path`: one per touched test that ran through sh."""
+        real_sh, calls = merge.sh, []
+
+        def sh_recording(args, *rest, **kwargs):
+            if args[0] == "git":  # the diff and the listing run for real: the cases read only the test's own call
+                return real_sh(args, *rest, **kwargs)
+            calls.append((list(args), kwargs))
+            return 0, ""
+        with unittest.mock.patch.object(merge, "sh", sh_recording):
+            merge.run_touched_tests(self.other, "main", branch)
+        return [(args, kw) for args, kw in calls if args[-1] == path]
+
+    def test_each_touched_test_runs_through_the_tools_own_verdict_with_the_hang_stop(self):
+        """A touched test runs through bin/verdict of the tool that runs the lint (never the lane's copy), with the hang stop's default
+        as its silence limit (decision hang-stop: the one home is bin/ci-job's hang_default, read as _nowindow.HANG_SECONDS_DEFAULT)."""
+        self.push_commit("lane-v", {"lint/test_one.py": logged_test(self.touched_log, "lint/test_one.py")})
+        timed = self.touched_test_calls("lane-v", "lint/test_one.py")
+        self.assertEqual(len(timed), 1, "lint/test_one.py ran through sh %d times, want once" % len(timed))
+        args, kwargs = timed[0]
+        verdict = os.path.realpath(os.path.join(REPO, "bin", "verdict"))
+        self.assertIn(verdict, [os.path.realpath(a) for a in args],
+                      "lint/test_one.py did not run through the tool's own bin/verdict, so no hang stop watches it: %r" % (args,))
+        self.assertEqual((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"), str(_nowindow.HANG_SECONDS_DEFAULT),
+                         "lint/test_one.py ran with VERDICT_HANG_SECONDS %r, not the hang stop's default" % ((kwargs.get("env") or {}).get("VERDICT_HANG_SECONDS"),))
+        self.assertIsNone(kwargs.get("timeout"), "lint/test_one.py ran with a time limit of its own: %r" % (kwargs.get("timeout"),))
+
+    def test_a_touched_test_whose_path_names_mutate_keeps_the_skip_and_gets_no_hang_stop(self):
+        """HANG_DEFAULT_SKIP (bin/ci-job) names `mutate`: a touched test whose path names it runs through the tool's verdict with no
+        silence limit, as a mutation step does."""
+        self.push_commit("lane-x", {"lint/test_mutate_probe.py": logged_test(self.touched_log, "lint/test_mutate_probe.py")})
+        timed = self.touched_test_calls("lane-x", "lint/test_mutate_probe.py")
+        self.assertEqual(len(timed), 1, "lint/test_mutate_probe.py ran through sh %d times, want once" % len(timed))
+        args, kwargs = timed[0]
+        verdict = os.path.realpath(os.path.join(REPO, "bin", "verdict"))
+        self.assertIn(verdict, [os.path.realpath(a) for a in args],
+                      "lint/test_mutate_probe.py did not run through the tool's own bin/verdict: %r" % (args,))
+        self.assertNotIn("VERDICT_HANG_SECONDS", kwargs.get("env") or {},
+                         "lint/test_mutate_probe.py got a hang stop, but its path names mutate, which keeps the skip")
+
+    def test_an_hang_skip_the_tools_own_ci_job_does_not_read_is_unknown_and_no_test_runs_bare(self):
+        """The skip word is read by ast from the tool's own bin/ci-job, the one home. A file that holds no readable word is unknown,
+        never a run of every touched test with no hang stop."""
+        self.push_commit("lane-e", {"lint/test_plain.py": logged_test(self.touched_log, "lint/test_plain.py")})
+        tree = self.merge_tree_copy()
+        ci_job = os.path.join(tree, "bin", "ci-job")
+        with open(ci_job, encoding="utf-8") as f:
+            text = f.read()
+        edited = re.sub(r"^HANG_DEFAULT_SKIP = .*\n", "", text, count=1, flags=re.M)
+        self.assertNotEqual(edited, text, "precondition: the tool's bin/ci-job has no HANG_DEFAULT_SKIP line to remove")
+        with open(ci_job, "w", encoding="utf-8") as f:
+            f.write(edited)
+        module = self.load_merge_from(tree)
+        ran, skips, fails, unknowns = module.run_touched_tests(self.other, "main", "lane-e")
+        self.assertTrue(unknowns, "a tool whose bin/ci-job holds no readable HANG_DEFAULT_SKIP read its touched tests as a pass: ran %r" % (ran,))
+        self.assertEqual(self.ran("lint/test_plain.py"), [], "the touched test ran with no hang stop read: " + "; ".join(unknowns))
+        self.assertEqual(ran, 0, "a touched test was counted as run when the skip word was unreadable")
+
     def push_commit(self, branch, files):
         """Push one commit on `branch`, made from origin/main with `files` ({path: text}) written. -> the pushed sha."""
         o = self.other
@@ -3446,32 +3506,53 @@ class TouchedTests(LaneFixture):
         self.assertIn("marker-sh-fail", text, "the refusal lacks the last output of the bash test: " + text)
         self.assertEqual(pass_lines(text), [], "a refused batch printed a PASS line: " + text)
 
-    def test_a_touched_test_that_times_out_is_unknown_never_a_pass_and_only_a_reason_lifts_it(self):
+    def test_a_touched_test_that_hangs_is_unknown_names_the_hang_and_no_reason_lifts_it(self):
+        """The tool's own verdict stops a touched test that goes silent: its one HANG line, exit 124. The batch reads unknown, names
+        the hang, and no --lint-unknown-ok reason lifts it (decision hang-stop)."""
         self.push_commit("lane-t", {"lint/test_slow.py": logged_test(self.touched_log, "lint/test_slow.py")})
         self.use_ci_job(PASSING, 0)
         real_sh = merge.sh
-        timeouts = []  # the timeout= each touched-test run was given: a run with none would never end
+        hang = "HANG lint/test_slow.py rc=124 no output or CPU for 600s, stopped (601.2s) log=verdict.log"
 
-        def time_out_the_touched_test(args, *rest, **kwargs):  # a run that never ends: the one way a child of the lint tree times out
+        def hang_the_touched_test(args, *rest, **kwargs):  # the verdict's stop: the test prints nothing and uses no CPU
             if any(isinstance(a, str) and a.endswith("lint/test_slow.py") for a in args):
-                timeouts.append(kwargs.get("timeout"))
-                raise subprocess.TimeoutExpired(args, 1)
+                return 124, hang
             return real_sh(args, *rest, **kwargs)
 
-        with unittest.mock.patch.object(merge, "sh", time_out_the_touched_test):
+        with unittest.mock.patch.object(merge, "sh", hang_the_touched_test):
             rc, text = self.flagged("--lane-lint", "lane-t", "--touched-tests")
-            self.assertEqual(rc, 1, "a touched test that timed out did not refuse (rc %r): %s" % (rc, text))
-            self.assertTrue(timeouts, "the touched test never ran through sh, so the case probes nothing: " + text)
-            bound = timeouts[0]
-            self.assertIsInstance(bound, (int, float), "the touched test ran with no numeric timeout: %r" % (bound,))
-            self.assertGreater(bound, 0, "the touched test ran with a timeout that is not positive: %r" % (bound,))
-            self.assertLessEqual(bound, merge.LINT_SECONDS, "the touched test ran with a timeout past LINT_SECONDS: %r" % (bound,))
-            self.assertRegex(text, r"(?i)unknown", "a timed-out touched test does not read as unknown: " + text)
-            self.assertEqual(pass_lines(text), [], "a timed-out touched test printed a PASS line: " + text)
+            self.assertEqual(rc, 1, "a hung touched test did not refuse (rc %r): %s" % (rc, text))
+            self.assertRegex(text, r"(?i)unknown", "a hung touched test does not read as unknown: " + text)
+            self.assertIn("HANG", text, "a hung touched test does not name the hang: " + text)
+            self.assertEqual(pass_lines(text), [], "a hung touched test printed a PASS line: " + text)
             rc, text = self.flagged("--lane-lint", "lane-t", "--touched-tests", "--lint-unknown-ok", "the test box is slow")
-            self.assertEqual(rc, 0, "a timed-out touched test was not lifted by a reason (rc %r): %s" % (rc, text))
-            self.assertIn("the test box is slow", text, "the lifted timeout does not log its reason: " + text)
-            self.assertEqual(pass_lines(text), [], "a lifted timeout printed a PASS line: " + text)
+            self.assertEqual(rc, 1, "a hung touched test was lifted by a reason, and a hang is no flag's to lift (rc %r): %s" % (rc, text))
+            self.assertIn("HANG", text, "the refusal after the reason does not name the hang: " + text)
+            self.assertEqual(pass_lines(text), [], "a hung touched test printed a PASS line under a reason: " + text)
+
+    def test_a_long_touched_test_that_keeps_printing_is_never_cut_by_merge(self):
+        """merge gives a touched test no time limit of its own. A run that goes on and prints is not cut: the tool's verdict stops only
+        a silent run (decision hang-stop), so a limit from merge would cut a long test that is working."""
+        self.push_commit("lane-l", {"lint/test_long.py": logged_test(self.touched_log, "lint/test_long.py")})
+        self.use_ci_job(PASSING, 0)
+        real_sh = merge.sh
+        limits = []  # the time limit each touched-test call was given: a limit here cuts the run
+
+        def long_printing_test(args, *rest, **kwargs):  # the run prints as it goes, for as long as it runs: no call waits for a clock
+            if any(isinstance(a, str) and a.endswith("lint/test_long.py") for a in args):
+                if kwargs.get("timeout") is not None:
+                    limits.append(kwargs.get("timeout"))
+                    raise subprocess.TimeoutExpired(args, kwargs.get("timeout"))
+                return 0, "progress\n" * 40
+            return real_sh(args, *rest, **kwargs)
+
+        with unittest.mock.patch.object(merge, "sh", long_printing_test):
+            rc, text = self.flagged("--lane-lint", "lane-l", "--touched-tests")
+        self.assertEqual(limits, [], "merge gave the touched test a time limit of %r s, which cuts a run that keeps printing" % (limits,))
+        self.assertEqual(rc, 0, "a long touched test that keeps printing did not pass (rc %r): %s" % (rc, text))
+        lines = pass_lines(text)
+        self.assertEqual(len(lines), 1, text)
+        self.assertTrue(pass_has_counts(lines[0], 1, 0), "the PASS line does not name 1 run and 0 skipped: " + lines[0])
 
     def test_an_unloadable_selector_is_unknown_never_a_pass_and_only_a_reason_lifts_it(self):
         self.push_commit("lane-s", {
@@ -3707,22 +3788,22 @@ class TouchedTests(LaneFixture):
         self.assertEqual(len(runs), 1, "the lint ran %d times, want once: %s" % (len(runs), text))
         self.assert_lint_tree_merges(runs[0]["head"], old, "main", text=text)
 
-    def test_a_touched_test_unknown_and_lifted_behind_main_pushes_nothing(self):
+    def test_a_touched_test_that_cannot_start_is_unknown_and_lifted_behind_main_pushes_nothing(self):
         old = self.push_lane({"lint/test_budget.py": logged_test(self.touched_log, "lint/test_budget.py", BUDGET)})
         tip = self.head("main")
         self.assertFalse(self.contains(old, tip), "precondition: the head holds origin/main's tip, so the case probes nothing")
         self.use_ci_job(PASSING, 0)
         real_sh = merge.sh
 
-        def time_out_the_touched_test(args, *rest, **kwargs):  # the touched test never ends: its run times out, which reads as unknown
+        def fail_to_start_the_touched_test(args, *rest, **kwargs):  # the touched test's interpreter cannot be started: an OSError, which reads as unknown and a reason lifts
             if any(isinstance(a, str) and a.endswith("lint/test_budget.py") for a in args):
-                raise subprocess.TimeoutExpired(args, 1)
+                raise OSError("the interpreter could not be started")
             return real_sh(args, *rest, **kwargs)
 
-        with unittest.mock.patch.object(merge, "sh", time_out_the_touched_test):
+        with unittest.mock.patch.object(merge, "sh", fail_to_start_the_touched_test):
             rc, text = self.flagged("--lane-lint", "7", "--touched-tests")
-            self.assertEqual(rc, 1, "a touched test that times out did not refuse without a reason (rc %r): %s" % (rc, text))
-            self.assertRegex(text, r"(?i)unknown", "a touched test that times out does not read as unknown: " + text)
+            self.assertEqual(rc, 1, "a touched test that cannot start did not refuse without a reason (rc %r): %s" % (rc, text))
+            self.assertRegex(text, r"(?i)unknown", "a touched test that cannot start does not read as unknown: " + text)
             self.assertEqual(self.head("feat"), old, "an unknown touched test without a reason moved origin's branch: " + text)
             self.forget_saved_passes()
             rc, text = self.flagged("--lane-lint", "7", "--touched-tests", "--lint-unknown-ok", "the test runner is being fixed")
@@ -5290,12 +5371,12 @@ class BatchHeadMutation(LaneFixture):
 
     def pre_join(self, comments, role="batch-runner"):
         """The batch runner's pre-join call: `merge --lane-lint 7` in a cloud session, through the real Host on the gh shim, with `comments` as the
-        repo's issue comments, which the hand-off PASS record is read from. `role` is the session's recorded merge role; None records none, as a lane's
-        hand-off session does. -> (rc, stdout and stderr)."""
+        repo's issue comments, which the hand-off PASS record is read from. `role` is the hat lease the session holds (ruling 992a); None holds none, as a
+        lane's hand-off session does. -> (rc, stdout and stderr)."""
         tm.install_gh_shim(self)
         tm.GhHalf.set(self, issue_comments=comments, checks_seq=[[("touched", "pass", "")]])  # the draft's touched job passed: a PR-number lint reads the head's draft run first
         if role is not None:
-            self.put_role(role)
+            self.take_lease(role)
         out, err = io.StringIO(), io.StringIO()
         with self.cloud():
             try:
@@ -6397,13 +6478,13 @@ class LintCheckJoin(tm.CloudSession):
     def setUp(self):
         super().setUp()
         tm.gh_case_setup(self)  # GhHalf's setUp: the shim on PATH, the wait's clock, and one green check
+        self.take_lease("batch-runner")  # ruling 992a: the batch runner is the hat lease this session holds, not the role file. Taken here, so assert_refused's refs snapshot holds it on both sides
 
     def join(self, comments, ran_on=None, once=False, **state):
         """-> (rc, stdout and stderr) of `merge 7 --confirm --head <ran_on>` run by the batch runner, with `comments` as the repo's issue comments.
         `ran_on` defaults to the live head of feat, read when the call is made (main's runner_confirm does the same). once: one run of
         merge, so a join that pushes its claim stops there (two-step confirm), where the default runs both steps."""
         tm.GhHalf.set(self, issue_comments=comments, **state)
-        self.put_role("batch-runner")
         ran_on = ran_on or self.head("feat")
         run = self.run_merge_once if once else self.run_merge
         with self.cloud():
@@ -7350,10 +7431,15 @@ class MergedLintTree(LaneFixture):
         self.assert_comments_name(claim, text)
 
     def test_a_batch_runner_pre_join_lint_behind_main_pushes_nothing(self):
+        # ruling 992a: the batch runner's role is the lease it holds in the run's checkout, not its role file (the file is no proof)
         old, _ = self.behind_main()
-        self.put_role("batch-runner")
+        import lease  # hooks/lease.py, the one home of a lease record: the case takes the hat lease with it, not through a helper of another file
+        with self.cloud():
+            holder = lease.holder_id(os.environ)
+        taken = lease.take(self.other, "origin", "batch-runner", holder)
+        self.assertIn(taken.status, ("taken", "own"), "the batch-runner lease was not taken for %s: %r" % (holder, taken))
         with self.cloud(CLAUDE_CODE_REMOTE=None):
-            self.assertEqual(merge.read_merge_role(), "batch-runner", "precondition: the session does not read the batch-runner role, so the run is not the pre-join call")
+            self.assertEqual(merge.read_merge_role(self.co), "batch-runner", "precondition: the session does not read the batch-runner role, so the run is not the pre-join call")
         self.use_ci_job(PASSING, 0)
         rc, text, _ = self.lint_once("--lane-lint", "7")
         self.assertEqual(rc, 0, text)
@@ -7370,7 +7456,7 @@ class MergedLintTree(LaneFixture):
         else a lint from a checkout that holds origin/main and not the head. -> (the head, origin/main's tip)."""
         old, tip = self.behind_main()
         if pre_join:
-            self.put_role("batch-runner")
+            self.take_lease("batch-runner")  # ruling 992a: the hat lease, not the role file
             scope = "batch runner pre-join"
         else:
             self.check_out(tip)
@@ -8423,17 +8509,21 @@ class LintResumesPassedJobs(LaneFixture):
         return module
 
     @contextlib.contextmanager
-    def ci_job_timing_out(self):
-        """merge's sh raises TimeoutExpired for the stub ci-job's call, as a run past LINT_SECONDS does, so no case waits for a clock."""
+    def ci_job_under_a_time_limit(self):
+        """merge's sh gives the stub ci-job's call a numeric time limit, and a call that has one is cut as a run past it would be, so no
+        case waits for a clock. The stub's run is the one a limit would cut: yields the limits the ci-job call was given, so a case reads
+        whether the lint set one at all."""
         real_sh = merge.sh
+        limits = []
 
-        def sh_timing_out(args, *rest, **kwargs):
-            if len(args) > 1 and args[1] == self.stub:
+        def sh_limited(args, *rest, **kwargs):
+            if len(args) > 1 and args[1] == self.stub and kwargs.get("timeout") is not None:
+                limits.append(kwargs.get("timeout"))
                 raise subprocess.TimeoutExpired(args, kwargs.get("timeout"))
             return real_sh(args, *rest, **kwargs)
 
-        with unittest.mock.patch.object(merge, "sh", sh_timing_out):
-            yield
+        with unittest.mock.patch.object(merge, "sh", sh_limited):
+            yield limits
 
     def ran(self):
         """How many times the stub ci-job ran the lint."""
@@ -8638,21 +8728,33 @@ class LintResumesPassedJobs(LaneFixture):
         rc, out = self.lint_at(self.DATE_A)
         self.assertEqual(self.ran(), ran, "the pass that followed a failed job was not saved: its rerun ran the job again: " + out)
 
-    def test_a_timed_out_job_is_run_again_and_a_later_pass_is_saved(self):
+    def test_a_job_that_outruns_the_old_bound_is_not_cut_and_its_pass_is_saved(self):
+        """A ci-job run past 5400 s, the old bound, still reads PASS: the lint gives the run no time limit (ruling own-lint-bound-c-4115-first)."""
         self.scope_and_save()
         self.push_second_lane_commit()
-        with self.ci_job_timing_out():
+        with self.ci_job_under_a_time_limit() as limits:
             rc, out = self.lint_at(self.DATE_A)
-        self.assertIn("did not finish", out, "precondition: the timeout did not reach the lint's refusal: " + out)
-        self.assertEqual(rc, 1, "precondition: the timed-out job did not refuse the lint: " + out)
-        self.write_stub(PASSING, 0)
-        ran = self.ran()
-        rc, out = self.lint_at(self.DATE_B)
-        self.assertEqual(self.ran(), ran + 1, "a rerun after a timed-out job did not run the job: " + out)
-        self.assertEqual(rc, 0, out)
+        self.assertEqual(limits, [], "the lint gave its ci-job run a time limit of %r s, so a run past the bound is cut: %s" % (limits, out))
+        self.assertEqual(rc, 0, "a ci-job run that outran the old bound did not read PASS (rc %r): %s" % (rc, out))
         ran = self.ran()
         rc, out = self.lint_at(self.DATE_A)
-        self.assertEqual(self.ran(), ran, "the pass that followed a timed-out job was not saved: its rerun ran the job again: " + out)
+        self.assertEqual(self.ran(), ran, "the pass that outran the old bound was not saved: its rerun ran the job again: " + out)
+
+    def test_a_tool_with_no_limits_file_still_runs_its_lint_and_reads_no_bound(self):
+        """merge reads no limits row. A copy of the tool whose hooks/limits.json is gone still runs the lane lint's ci-job and is not
+        refused for a bound it cannot read (the one unread-bound stop, LINT_BOUND_UNREAD, is gone with the row)."""
+        self.use_ci_job(PASSING, 0)
+        tree = self.merge_tree_copy()
+        os.remove(os.path.join(tree, "hooks", "limits.json"))
+        with unittest.mock.patch.dict(sys.modules):  # the copy's hooks/limits.py is imported fresh, so it reads the copy's folder, not this process's
+            sys.modules.pop("limits", None)
+            module = self.load_merge_from(tree)
+            module.CI_JOB = self.stub
+            ran = self.ran()
+            rc, out = self.lint_at(self.DATE_A, module=module)
+        self.assertNotIn("could not be read", out, "a copy of the tool with no limits file refused its lint for an unread bound: " + out)
+        self.assertEqual(self.ran(), ran + 1, "a copy of the tool with no limits file did not run its ci-job: " + out)
+        self.assertEqual(rc, 0, "a copy of the tool with no limits file did not pass its lint: " + out)
 
     def test_a_job_that_gave_no_verdict_is_run_again_and_a_later_pass_is_saved(self):
         self.scope_and_save()
@@ -9383,7 +9485,7 @@ class CombineHint(LaneFixture):
         self.lock_lint_tree(self.live_pid())
         rc, text = self.hint_run(ReviewedRead(ready=range(101, 112)), "--lane-lint", "7")  # the control: a lane's own call prints the hint
         self.assertEqual(len(hint_lines(text)), 1, "control: no hint for a lane's own call, so the pre-join case proves nothing: " + text)
-        self.put_role("batch-runner")
+        self.take_lease("batch-runner")  # ruling 992a: the hat lease, not the role file
         reads = ReviewedRead(ready=range(101, 112))
         rc, text = self.hint_run(reads, "--lane-lint", "7", cloud=True)
         self.assertEqual(rc, 0, text)

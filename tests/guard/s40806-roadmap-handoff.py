@@ -178,6 +178,10 @@ HAND_LINES = {
     "hand-title": role_call("g1", ["cs-repo:o/r"], title="handed to cs-build:lane"),
     "hand-other": role_call("g1", LANE_TAGS, session=ROLE_OTHER),
     "hand-tagged-after": role_call("g1", LANE_TAGS) + role_tag_call("t1"),
+    # A set_session_tags call that names no sessions may have named this one, so it voids the lane's proof too.
+    "hand-tags-no-ids": role_call("g1", LANE_TAGS) + role_tag_call("t1", ids=False),
+    # A tag call on another session leaves the lane's own proof current: only a call that names this session voids it.
+    "hand-then-other-tags": role_call("g1", LANE_TAGS) + role_tag_call("t1", session=ROLE_OTHER),
 }
 _CLASH = sorted(set(HAND_LINES) & set(ROLE_LINES))
 if _CLASH:
@@ -203,13 +207,13 @@ LOCAL_HANDOFF_ENV = {"CLAUDE_CODE_SESSION_ID": LT_SID}
 record_allow("roadmap-one-writer handoff: a local session with no tags pushes its own handoff from lane/<slug>, and is allowed",
              HANDOFF_PUSH, None, cwd=HANDOFF_REPO["modify-own"], env=LOCAL_HANDOFF_ENV, session=LT_SID, config=LT_EMPTY)
 
-# Triage keeps its full allow: none of these is read as a lane's handoff.
-record_allow("roadmap-one-writer handoff: triage's push of two files is allowed",
-             HANDOFF_PUSH, TRIAGE, cwd=HANDOFF_REPO["two-files"])
-record_allow("roadmap-one-writer handoff: triage's push of a delete is allowed",
-             HANDOFF_PUSH, TRIAGE, cwd=HANDOFF_REPO["delete-own"])
-record_allow("roadmap-one-writer handoff: triage's push of a file outside roadmap/ is allowed",
-             HANDOFF_PUSH, TRIAGE, cwd=HANDOFF_REPO["outside-roadmap"])
+# Triage's pushes are not a lane's handoff, and a triage tag is no proof: with no lease held, each push to roadmap is refused (ruling 992a).
+record_refuse("roadmap-one-writer handoff: triage's push of two files is refused without a lease (ruling 992a)",
+              HANDOFF_PUSH, TRIAGE, cwd=HANDOFF_REPO["two-files"])
+record_refuse("roadmap-one-writer handoff: triage's push of a delete is refused without a lease (ruling 992a)",
+              HANDOFF_PUSH, TRIAGE, cwd=HANDOFF_REPO["delete-own"])
+record_refuse("roadmap-one-writer handoff: triage's push of a file outside roadmap/ is refused without a lease (ruling 992a)",
+              HANDOFF_PUSH, TRIAGE, cwd=HANDOFF_REPO["outside-roadmap"])
 
 # A local session's push that is not its own handoff stays refused, as a cloud session's is.
 record_refuse("roadmap-one-writer handoff: a local session's push of another lane's handoff is refused",
@@ -280,6 +284,11 @@ record_refuse("roadmap-one-writer handoff: a session with no cs-build tag is ref
               HANDOFF_PUSH, role_path("hand-untagged"), cwd=HANDOFF_REPO["modify-own"])
 record_refuse("roadmap-one-writer handoff: a lane record with a set_session_tags call after it is refused",
               HANDOFF_PUSH, role_path("hand-tagged-after"), cwd=HANDOFF_REPO["modify-own"])
+record_refuse("roadmap-one-writer handoff: a lane record with a set_session_tags call that names no sessions is refused, "
+              "it may have named this one",
+              HANDOFF_PUSH, role_path("hand-tags-no-ids"), cwd=HANDOFF_REPO["modify-own"])
+record_allow("roadmap-one-writer handoff: a lane's own handoff is allowed after a tag call on another session",
+             HANDOFF_PUSH, role_path("hand-then-other-tags"), cwd=HANDOFF_REPO["modify-own"])
 record_refuse("roadmap-one-writer handoff: a lane tag in a record's title is not a proof",
               HANDOFF_PUSH, role_path("hand-title"), cwd=HANDOFF_REPO["modify-own"])
 record_refuse("roadmap-one-writer handoff: another session's lane record is not a proof",
@@ -378,7 +387,8 @@ def handoff_push_cost_case():
         ("a lane's handoff for another lane's slug", HANDOFF_PUSH, LANE, HANDOFF_REPO["add-other"], "deny", (1, 1, 1)),
         ("a lane's push to lane/foo", VCS + " push origin lane/foo", LANE, HANDOFF_REPO["modify-own"], "allow",
          (0, 0, 0)),
-        ("a triage push to roadmap", HANDOFF_PUSH, TRIAGE, HANDOFF_REPO["modify-own"], "allow", (0, 0, 0)),
+        # Triage is proved by its lease, not its tag (ruling 992a): LT_HELD_CLOUD's origin holds lease/triage for the cloud session.
+        ("a triage push to roadmap", HANDOFF_PUSH, TRIAGE, LT_HELD_CLOUD, "allow", (0, 0, 0)),
         ("a coordinator's push to roadmap", HANDOFF_PUSH, role_path("coordinator"), HANDOFF_REPO["modify-own"],
          "deny", (0, 0, 0)),
         ("another session's lane record", HANDOFF_PUSH, role_path("hand-other"), HANDOFF_REPO["modify-own"],
