@@ -1,0 +1,422 @@
+[
+ {
+  "id": "cull-narration-fix-lane-start",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "cull-narration-fix-red-tests",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "cull-prs-to-runner-10",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "cull-reading-stale",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "meta/cull.json not on main; may live on record branch. Not checked there."
+ },
+ {
+  "id": "cut-runs-for-any-list-text",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/session_start.sh:244 cut still runs on any non-Remedy text; comment at 224 unchanged"
+ },
+ {
+  "id": "cwd-gone-hook-start-unmeasured",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "L522",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "L2205",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "L405",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/daily_note.py:161 drops-file fit short head lacks unknown; still true"
+ },
+ {
+  "id": "L401",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/daily_note.py:34 still states no volume check"
+ },
+ {
+  "id": "L404",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; unmeasured or still true"
+ },
+ {
+  "id": "daily-sweep-archive-unbounded",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "dash-separator-space-one-side",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/question_form.py:227 regex needs spaces both sides for hyphen; note ambiguous"
+ },
+ {
+  "id": "L962",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "L963",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "L961",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "L2168",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "janitor/sweep.py:442 _ticks_lock_stale still Linux-only"
+ },
+ {
+  "id": "dead-run-extended-lock-holds",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "dead-wait-blockedby-unread",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "skills/roadmap/SKILL.md:384 still names blockedBy as the fix; build.py row reads text only"
+ },
+ {
+  "id": "dead-wait-closed-after-word",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "skills/roadmap/build.py:1698 lookahead only after #N; forms still list"
+ },
+ {
+  "id": "dead-wait-no-ref-lists-again",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "build.py waits_on_closed_pulls unchanged in shape; not re-probed"
+ },
+ {
+  "id": "dead-wait-repoints-11-58",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "dead-wait-row-misses-forms",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "build.py:1698 WAIT_ON_PULL regex still needs phrase then #N"
+ },
+ {
+  "id": "L581",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "debate-model-levels-critic",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/plans/debate-model-tiers.md:5 still says Critic:; check is lint/check_plan_refuter.py reading Refuter:"
+ },
+ {
+  "id": "debt-branch-pointer",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/debts/agent-reports-with-live-watcher.md still names branch stop-blocks-live-tasks; only archive/ copy on origin"
+ },
+ {
+  "id": "L42",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "L1461",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "NOT_RECORDS still hard-codes notes.md at skills/plain-english-map/scripts/lib/decisions.mjs:14"
+ },
+ {
+  "id": "L2214",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "debt-retire-names-green-suite",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "debt-retire-selector-not-small",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "L43",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "L1063",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/decision_watch.py has 154-char comment lines at 991; cosmetic"
+ },
+ {
+  "id": "decision-watch-merge-tools-copy",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/decision_watch.py:1007 still own MERGE_TOOLS; guard_merge.py:127 has another"
+ },
+ {
+  "id": "L1262",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "L452",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "default-branch-export-page-id",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "L1757",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "L1758",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "default-log-hides-added-record",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "L1164",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "degen-702-mac-rerun",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "degen-d1-d2-mailbox-read-backs",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "degen-d15-owner-grant-relay",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "degen-d16-isolation-refusal",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "degen-hand-ready-no-debt-check",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-probed in merge/merge.py ready step"
+ },
+ {
+  "id": "L1472",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/mutate_guard.py:4342-4344 comment wording unchanged"
+ },
+ {
+  "id": "delete-case-asserts-nonzero",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "delete-glued-skips-cwd-compare",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "delete-list-mail-wait-notes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "origin/mail-wait-notes still exists; delete not run"
+ },
+ {
+  "id": "L1571",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "delete-route-decision-name",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no docs/decisions/cloud-branch-delete.md on main"
+ },
+ {
+  "id": "L575",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "L1059",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/question_form.py DEPARTS rules unchanged; not re-probed"
+ },
+ {
+  "id": "departs-copy-verb-blind-spot",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/compliance_probes.py:450-457 exclusion still present"
+ },
+ {
+  "id": "L1710",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "guard code design_branch_delete_ask not on main (branch design-branch-delete); note still true there"
+ },
+ {
+  "id": "L628",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; unmeasured or still true"
+ },
+ {
+  "id": "L626",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; unmeasured or still true"
+ },
+ {
+  "id": "L1091",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "L1669",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; unmeasured or still true"
+ },
+ {
+  "id": "L1218",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/blind_brief.py reads spawn repo device list; unchanged"
+ },
+ {
+  "id": "L777",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; unmeasured or still true"
+ },
+ {
+  "id": "L1236",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "L779",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "desktop-cannot-reach-cloud",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "desktop-delivery-marker",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "documents measured form; still describes lint/report_guard.py behaviour"
+ },
+ {
+  "id": "desktop-lane-effort-unpinned",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "L494",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not verifiable from main in this pass; keep"
+ },
+ {
+  "id": "dir-walk-home-default",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/guard_core.py:1643 known.clear path unchanged; not re-probed"
+ },
+ {
+  "id": "dir-walk-scanner-cases",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/test_dir_before_segment.py not re-read for the cases"
+ }
+]

@@ -1,0 +1,82 @@
+[
+ {
+  "id": "L362",
+  "final": "delete",
+  "reason": "rule_audit.py rewritten; _def_emitters gone, link_problem (l330) checks row-test link"
+ },
+ {
+  "id": "L360",
+  "final": "delete",
+  "reason": "_module_bindings gone on main; guard_rule_names reads no module tables"
+ },
+ {
+  "id": "L367",
+  "final": "delete",
+  "reason": "_module_bindings gone on main; no module table read"
+ },
+ {
+  "id": "L359",
+  "final": "delete",
+  "reason": "_module_bindings gone on main; no module table read"
+ },
+ {
+  "id": "L366",
+  "final": "delete",
+  "reason": "no or set() in rule_audit.py; f-string id raises ValueError (l456)"
+ },
+ {
+  "id": "L361",
+  "final": "delete",
+  "reason": "_scope_bindings gone on main; no outer-def table following"
+ },
+ {
+  "id": "L369",
+  "final": "delete",
+  "reason": "no _UNREAD in rule_audit.py on main"
+ },
+ {
+  "id": "L368",
+  "final": "delete",
+  "reason": "_rows_of gone on main; no table lookup to shadow"
+ },
+ {
+  "id": "L258",
+  "final": "delete",
+  "reason": "merge.py:7251 prints rule-file line itself for each rule_files entry"
+ },
+ {
+  "id": "rule-mechanisms-test-ref",
+  "final": "delete",
+  "reason": "def at tests/guard/s27664-owner-judge.py:546, exec-loaded into test_guard; rule_audit _with_sections resolves it"
+ },
+ {
+  "id": "ruled-store-audit-2992",
+  "final": "delete",
+  "reason": "ruled_store.py _ref_key (l563) keys refs; false-flag fix present; used l383, l716"
+ },
+ {
+  "id": "run-cancel-example-bar-literal",
+  "final": "delete",
+  "reason": "Own CI Run Cancel entry absent from settings.json and test_auto_mode_allow; guard_run_cancel.py exists"
+ },
+ {
+  "id": "run-cancel-forms-unpinned",
+  "final": "delete",
+  "reason": "entry gone; forms parsed by guard_run_cancel.py cancel_of (l70)"
+ },
+ {
+  "id": "run-cancel-own-branch-unmeasured",
+  "final": "delete",
+  "reason": "keeper run-cancel-own-branch-unknown exists on main, kept, same facts plus #1983 cite"
+ },
+ {
+  "id": "s25354-port-question-no-os",
+  "final": "delete",
+  "reason": "section file exec-loaded into test_guard globals (l731); test_guard imports os (l64)"
+ },
+ {
+  "id": "L794",
+  "final": "delete",
+  "reason": "identical to L804, which exists and is kept"
+ }
+]

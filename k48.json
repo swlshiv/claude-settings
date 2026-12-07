@@ -1,0 +1,57 @@
+[
+ {
+  "id": "sim-test-bootstatus-cost-line",
+  "final": "keep",
+  "reason": "bin/sim-test line 91 still says bootstatus runs only on an own boot; case 121 (hold on reuse) does not pin bootstatus"
+ },
+ {
+  "id": "slug-check-reader-row",
+  "final": "delete",
+  "reason": "verified on origin/main: slug-length-step-name holds both items (a)+(b); file exists on main"
+ },
+ {
+  "id": "source-chain-dead-non-carry",
+  "final": "delete",
+  "reason": "verified on origin/main: git grep origin/main finds source_chain_problem only in its own two notes; merge/merge.py no longer has it"
+ },
+ {
+  "id": "source-chain-problem-cost",
+  "final": "delete",
+  "reason": "verified on origin/main: git grep origin/main finds source_chain_problem only in its own two notes; function is gone"
+ },
+ {
+  "id": "spawn-model-env-order-unmeasured",
+  "final": "delete",
+  "reason": "verified on origin/main: Same claim; keeper docs/notes/spawn-model-env-read-order.md exists on main and cites #2307"
+ },
+ {
+  "id": "L2012",
+  "final": "delete",
+  "reason": "verified on origin/main: Identical text to L1999 (docs/debts/notes.md line 1999 on main)"
+ },
+ {
+  "id": "L2011",
+  "final": "delete",
+  "reason": "verified on origin/main: Identical text to L1998 (docs/debts/notes.md line 1998 on main)"
+ },
+ {
+  "id": "L2014",
+  "final": "delete",
+  "reason": "verified on origin/main: Identical text to L2001 (docs/debts/notes.md line 2001 on main)"
+ },
+ {
+  "id": "L2013",
+  "final": "delete",
+  "reason": "verified on origin/main: Identical text to L2000 (docs/debts/notes.md line 2000 on main)"
+ },
+ {
+  "id": "stack-base-merge-of-main",
+  "final": "delete",
+  "reason": "verified on origin/main: git grep origin/main finds no stacked_without_base outside notes; the refusing code is gone"
+ },
+ {
+  "id": "stack-lane-retired-18-10",
+  "final": "delete",
+  "reason": "verified on origin/main: Identical text; docs/notes/stack-lane-retired-push-skip.md exists on main"
+ }
+]

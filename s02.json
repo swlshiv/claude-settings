@@ -1,0 +1,422 @@
+[
+ {
+  "id": "asmc-debt-text-wrong",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/debts/review-record-model-not-served.md still says \"round 2/3\" and \"any posted Haiku record as done\"."
+ },
+ {
+  "id": "asmc-per-spawn-unmeasured",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "asmc-pinned-test-flips",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L2271",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "merge/test_merge.py:26301 assert message still says \"fix check\"."
+ },
+ {
+  "id": "L1437",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L387",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "audit-hold-cap-stop-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "audit-hold-gone-clause-unpinned",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "clause text \"answered and not agent\" not found in hooks/reread_check.py on main; line moved or changed, not re-read."
+ },
+ {
+  "id": "audit-reads-item-ruling",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "audit-scratch-files-unguarded",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "audit-type-labels-renames",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "merge/merge.py audit_type_labels still runs git diff --name-only -z base...head with no -M."
+ },
+ {
+  "id": "L1471",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/guard_paths.py:44 AUTHOR_BASENAMES = {\"requirements-dev.txt\"}; requirements-all.txt still absent."
+ },
+ {
+  "id": "L1158",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "auto-merge-matcher-draft-3008",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "auto-merge-refused-notes",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "hooks/guard_merge.py forms not re-read."
+ },
+ {
+  "id": "L819",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1381",
+  "verdict": "delete-dup",
+  "keeper": "L1294",
+  "evidence": "L1294 classifier-refuses-lease-push (docs/debts/notes.md) is the fuller record of the same lease-push refusal and its remedy."
+ },
+ {
+  "id": "auto-mode-lint-push-stale",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/decisions/auto-mode-owner-acts.md:95 still says push until 2026-12-03."
+ },
+ {
+  "id": "L1261",
+  "verdict": "delete-dup",
+  "keeper": "L1294",
+  "evidence": "L1294 covers the same classifier refusal of a lane force-with-lease push and the new-branch workaround; fuller."
+ },
+ {
+  "id": "L1121",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "docs/decisions/auto-mode-owner-acts.md:58 now records the ruling: a page grant never typed in chat does not count."
+ },
+ {
+  "id": "L1244",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1214",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1159",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L2250",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L2251",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L2249",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L2248",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "awaiting-elided-form-wording",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "skills/waiting-page/stale_pages.py:1328 AWAITING_ELIDED still matches only \"N comment(s) elided\"."
+ },
+ {
+  "id": "L453",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "backlog-item-605-v4",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "backlog-items-712-717",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1163",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "bare-chromium-launch-left",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/test_shoot.mjs:167 and docs/plans/3d-browser-dummy/check.mjs:42 still launch Chromium bare."
+ },
+ {
+  "id": "bare-git-reset-q-passes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "bare-links-repointed-artifact",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L419",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L19",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L20",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L418",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L21",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1235",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L893",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L22",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1113",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1114",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1514",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L23",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L2283",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "CLAUDE.md on main (rule git-red-main-reverts) no longer says only the revert merges with --base-red-ok; merge.py:5915 says revert PR needs no flag."
+ },
+ {
+  "id": "bash-apply-wrote-tests",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "bash-fallback-reaches-wsl-stub",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/test_config_watch.py:44 and lint/test_check_debt_retire.py:864 still fall back to bare bash."
+ },
+ {
+  "id": "L1230",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/refusal_note.py header: an agent row (agent_id) is dropped by lint/report_guard.py, so the agent-refusal false alarm is gone."
+ },
+ {
+  "id": "basis-line-omits-fb-0947-9",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "waiting-data-in-repo.md:49 Basis line still lacks fb-0947-9."
+ },
+ {
+  "id": "batch-brake-on-every-guard-merge",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L706",
+  "verdict": "delete-dup",
+  "keeper": "L712",
+  "evidence": "L712 is the same finding with the file path and Fix/Until lines; fuller."
+ },
+ {
+  "id": "L712",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "batch-code-comments-stale",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "batch-drop-empties-batch",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "batch-freeze-low-notes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L685",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1974",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "batch-hint-on-ready-draft",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "batch-history-query-in-route",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "merge/combine_train.py:217 and :226 still put query values in the route."
+ },
+ {
+  "id": "batch-label-setter-missing",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "batch-label-test-empty-scope",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/test_auto_mode_allow.py:950 MergeBatchLabelEntryIsGone still has no non-empty scope assert."
+ },
+ {
+  "id": "L1975",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "batch-member-record-text",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "batch-member-text-stale",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "batch-ready-cloud-graphql",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "batch-ready-moved-lane",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1968",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ }
+]

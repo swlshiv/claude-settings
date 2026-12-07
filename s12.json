@@ -1,0 +1,422 @@
+[
+ {
+  "id": "dir-walk-single-amp",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "dir-walk-var-twins",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "dirty-archive-decision-gaps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "dirty-archive-first-real-run",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "disable-auto-judged-as-merge",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "disallowed-glob-unmeasured",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L44",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "dismissed-field-asks-unjudged",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "dispatch-wording-manual-run",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "doc-cites-of-literal-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "docs-debts-write-refused",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L1379",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L2273",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "docs-only-fresh-sonnet-pick",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "docs-only-lookalike-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L1729",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L3",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "docs-with-text-phrase-gone",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "git grep origin/main docs: phrase 'with text after it' matches only this note; the note itself says no change needed."
+ },
+ {
+  "id": "L1442",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "skills/roadmap/build.py DONE_CHECK_SINCE=2026-11-10T06:00Z is past; done_without_check exists (PR 1317 step landed). Window concern moot."
+ },
+ {
+  "id": "L493",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "done-models-peer-only-skip",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L1443",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L1444",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "draft-batch-macos-jobs-claim",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "draft-checks-name-copied",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L1517",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "draft-cut-same-second-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L1233",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L2166",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L882",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L1234",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L1475",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "draft-merge-voids-lane-lint",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "merge/merge.py claim_only: 'kinds = kinds or []' comment says page commits carry with no kinds; page_only/page_is_generated branch precedes the kinds test. Fixed."
+ },
+ {
+  "id": "draft-pr-gh-api-limits",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "draft-select-non-dict-raises",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L796",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L806",
+  "verdict": "delete-dup",
+  "keeper": "L796",
+  "evidence": "Same text as L796, which also carries Fix and Until lines; DRAFT_SKIP_CHECK still in merge/merge.py and actions/ci-alarm/dropped.sh."
+ },
+ {
+  "id": "draft-skip-failed-run-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L881",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "draft-step-label-sync-lag",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "draft-step-ready-lock-1200s",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L883",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "draft-until-reviewed-size-skip",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "drain-count-rest-baseline",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Nov 13 review-process instruction; could not tell whether any review since read REST counts."
+ },
+ {
+  "id": "drive-rule-shell-tools-check",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "git grep on origin/main: no drive-rule or SHELL_COMMAND_TOOLS anywhere outside this note; the drive-rule gate no longer exists."
+ },
+ {
+  "id": "drop-refused-tree-reports-gone",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "drop-worktree-gone-tree-true",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "drop-worktree-return-unread",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "drop-worktree-say-unguarded",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L1225",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L1224",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L1223",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L571",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L570",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L569",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L572",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L45",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L46",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "drops-lines-excuses-too-wide",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "drops-lines-no-blank-line-hint",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L47",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L48",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L49",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L50",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L689",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L1920",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L1918",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L1919",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L1891",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ },
+ {
+  "id": "L1892",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; still true or unmeasured (spot-checked merge.py, build.py, ci-scope.sh, decisions)."
+ }
+]

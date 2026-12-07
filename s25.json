@@ -1,0 +1,422 @@
+[
+ {
+  "id": "live-unknown-strays-zero",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "skills/roadmap/build.py:879,1239 handle unread strays; \"entries skipped\" row not checked"
+ },
+ {
+  "id": "llrcc-claim-only-keyerror",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "llrcc-claim-only-rules-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "llrcc-lint-check-hides-cause",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "llrcc-revert-claim-relint",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "llrcc-reviewed-usage-states",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L903",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "load-and-leases-r43-unbacked",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "docs/concepts/load-and-leases.md has no r43 on main; roadmap/rulings/r43.json is absent; the note records its own fix"
+ },
+ {
+  "id": "L2200",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "load-brake-no-cpu-read",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1134",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1764",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1956",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "loader-compile-fail-no-verdict",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "loading-line-ten-seconds-hang",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "local-checks-deleted-source-pass",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "local-checks-per-os-table-unread",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "local-checks-sh-timeout-child",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1961",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "local-time-120-cut-stderr-only",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L407",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L173",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L406",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L408",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "local-time-prompt-remedy-last",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L677",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L2160",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L174",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1370",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1369",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1371",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L865",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1259",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L845",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "lone-quote-record-gap",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "loop-body-cd-last-item",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "loop-clears-known-vars",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "loop-var-literal-idioms",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "loop-while-until-dead",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "_LOOP_OPENERS no longer in hooks/guard_frozen.py; where loops now parse not checked"
+ },
+ {
+  "id": "loose-ref-not-object-id",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "lost-lane-draft-3020",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "lpfib-all-moves-silent",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "lpfib-push-forms-code-read",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "lsof-batch-timeout-whole-read",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1156",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1152",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L815",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "mac-item-802-session-facts",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "mac-item-802-start-session-logs",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "mac-job-name-hides-runner",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "mac-mailbox-host-slug-local",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "mac-once-3021-on-main",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "mac-once-widened-f2-f3",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L2069",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "mac-postgres-installed-22-03",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "mac-probe-card-prompt",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "mac-runner-no-setup-prompt",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "mac-runs-on-bare-self-hosted",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L2061",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L2180",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "mail-body-file-missing-raises",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1771",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "mail-git-no-tree-kill-windows",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "mail-guards-blocked-wake",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1777",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1776",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1770",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "docs/decisions/session-messages.md:7 says PR 1371 merged 2026-11-08; neither it nor skills/waiting-page/SKILL.md holds \"not merged\" or \"not in main\""
+ },
+ {
+  "id": "L1775",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1773",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1774",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ }
+]

@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L1715",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/guard_stream.py:1223 CLOCK_LITERAL still has \\d{9,}$, no upper bound."
+ },
+ {
+  "id": "L1714",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L1716",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/guard_stream.py:1394 long_ok = background and followed, unchanged."
+ },
+ {
+  "id": "L532",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L529",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L531",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L530",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L533",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L652",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L653",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "waiting-copy-lags-live-page",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L647",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L654",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "page.html:3389 dPos form set only in showDesign; unchanged."
+ },
+ {
+  "id": "L649",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L650",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "page.html fitFrame key = slug|focus|state, still no drawn."
+ },
+ {
+  "id": "L655",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L2300",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L642",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L641",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L640",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L1094",
+  "verdict": "delete-dup",
+  "keeper": "L1095",
+  "evidence": "L1095 is the fuller line (adds line ref, Fix, Until); same heading Chat first still at skills/waiting-page/SKILL.md:268 on main."
+ },
+ {
+  "id": "L1095",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Heading Chat first at skills/waiting-page/SKILL.md:268; still true, keeper for L1094."
+ },
+ {
+  "id": "L736",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "page.html:1725-1726 keyboard pass (detail 0) still there; no test grep hit on it."
+ },
+ {
+  "id": "L737",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L643",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L675",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "page.html stageFrame key (line 3384) still slug|state|label."
+ },
+ {
+  "id": "L674",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "waiting-take-zero-read-passes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/test_sim_lease.py:573 still assertLessEqual(xcrun_calls, 1); zero reads pass."
+ },
+ {
+  "id": "waiting-tests-fail-in-suite",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L648",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "waits-floor-pointer-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "waits-read-grows-with-draft-age",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L1453",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "page.html notifyClaude (~2586-2589) still falls to a new anchored thread at once, no delay."
+ },
+ {
+  "id": "L1455",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "page.html NO_FALLBACK (line 2575) still holds invalid; stored thread never replaced."
+ },
+ {
+  "id": "wake-step-drop-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "wake-step-macos-never-runs",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checks.yml shell-macos job if (line 2214) excludes pull_request; wake step on it never runs."
+ },
+ {
+  "id": "wake-step-no-timeout",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checks.yml wake steps (e.g. line 193-197) set no timeout-minutes."
+ },
+ {
+  "id": "wake-step-windows-unexercised",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L1456",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "page.html notifyClaude still reads and writes localStorage waiting.thread across visits."
+ },
+ {
+  "id": "L1454",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L348",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "walker-inline-case-false-read",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/test_checks_step_scope.py CASE_PATTERN still anchored with ^."
+ },
+ {
+  "id": "walker-multiline-subst-cut",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "walker-quoted-and-ext-misses",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "CODE_TOKEN still matches only py|sh|mjs; no .ps1/.js/.cjs."
+ },
+ {
+  "id": "walker-wrapped-runs-missed",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "walker-zsh-dash-prose-reads",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "INVOKE (line 631) still lists zsh and dash."
+ },
+ {
+  "id": "L567",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L566",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L564",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L2206",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "docs/decisions/stall-watch.md:120 reads Status: ruled (stall-watch-exceptions-180a); .claude/rules/hooks.md:11 names the three exceptions. Status flip is done."
+ },
+ {
+  "id": "L565",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L568",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "watchdog-no-ps-leaves-child",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/session_start.sh bounded_run: wd_tree starts as fetch_pid only; no ps means wrapper pid only."
+ },
+ {
+  "id": "watcher-survey-lane-id",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "where-else-cap-test-pins-sum",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "whole-script-frozen-false-alarm",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "whole-script-join-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L1620",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L1622",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L1624",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/report_guard.py cite_tokens_verdict (2502) still has no dated-cite stop."
+ },
+ {
+  "id": "L1626",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/question_form.py:1056 substring gate still restates openers."
+ },
+ {
+  "id": "L1625",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "mutate_guard REPORT_TARGETS (4192) report_guard suites; question_form test not seen listed."
+ },
+ {
+  "id": "L1623",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L1621",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/question_form.py why_cited_hit still judges only labelled lines."
+ },
+ {
+  "id": "wide-plain-copy-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "widening-question-pr-2929",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "widening-rests-on-plan-a2-10",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L906",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "win-cleaners-settled-review-nits",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ },
+ {
+  "id": "L866",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked or not contradicted on main; no fix found, still true or unmeasured."
+ }
+]

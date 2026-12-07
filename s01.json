@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L1274",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1272",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1271",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1273",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1276",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "all-jobs-red-nightly-skip",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "checks.yml (main) scope job: if has !cancelled() and nightly-skip.outputs.skip != 'true'; comment says the skip job runs on every event, empty off schedule, so scope runs."
+ },
+ {
+  "id": "all-jobs-rules-red-on-main",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "checks.yml:864 now runs lint/test_all_jobs_passed.py, which imports the rules; could not run rules on main to see if it still fails."
+ },
+ {
+  "id": "L504",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "anchor-cut-keeps-first-words",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "anchor-map-get-in-silent",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "anchor-one-side-no-budget-pin",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L12",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1688",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1052",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1050",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "answered-approved-ruled-anywhere",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1028",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1030",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1029",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1031",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "answered-cite-printed-twice",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "answered_claims.py:78 puts the cite in its reason and guard.py:4097 appends ANSWERED_CLAIM_CITE again; still twice, lines moved."
+ },
+ {
+  "id": "answered-cwd-repo-only",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "answered-draw-loop-repeats",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1280",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "answered-no-answers-file",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "answered-no-status-gap",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "skills/waiting-page/stale_pages.py (main) now reads an open item as 'status not closed', so an item with no status field is covered."
+ },
+ {
+  "id": "answered-owner-cite-comma",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "answered-rail-plan-dropped",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1670",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1281",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "answers-guard-pr-2971",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1572",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "archive-checks-validity",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "archive-default-base-local-main",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "archive-dry-run-delete-denied",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "archive-dup-agent-model-cap",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Both archive/agent-model-cap-string-false-alarm(-tests) and the archive/lane/ copies still exist on origin."
+ },
+ {
+  "id": "L1342",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "archive-may-drop-async-wake",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L964",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "archive-push-octopus-refused",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L966",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "archive-ref-prefix-copy",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "archive-refusal-names-branch",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "archive-sweep-leads-conflict",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L965",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1327",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1329",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1328",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "artifact-guard-item-626",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1345",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L13",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L14",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "ask-alone-heredoc-false-alarm",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L15",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L16",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L17",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L18",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "ask-lane-clause",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "ask-notes-gain-grant-word",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/design/ask-phase-out-notes.md:22 still reads 'Gain: the owner's grant'."
+ },
+ {
+  "id": "ask-panel-names-cut-at-80",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "page.html:2738,2740 still .slice(0, MAX_OWNER) with MAX_OWNER=80, no ellipsis."
+ },
+ {
+  "id": "ask-phase-out-marked-read",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1079",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1307",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1310",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1308",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1309",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1080",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "ask-time-check-six-reasks",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1311",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ },
+ {
+  "id": "L1312",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not checked on main; no evidence it is fixed. Kept."
+ }
+]

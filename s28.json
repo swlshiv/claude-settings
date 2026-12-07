@@ -1,0 +1,422 @@
+[
+ {
+  "id": "merge-route-cost-line-overstates",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L1568",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "merge-rules-one-way-mode-check",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L2127",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L1139",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L605",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L1129",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L1130",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "merge-test-unclosed-file",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "merge-tool-holds-no-batch-ci",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L617",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L616",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L618",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L457",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L2121",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L2285",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "merge-usage-sonnet-only",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "merge/merge.py usage line 65 now: fix check MODEL must be sonnet; first round takes its row model, below-row only flagged"
+ },
+ {
+  "id": "merge-value-flags-dead-r",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L423",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L428",
+  "verdict": "delete-dup",
+  "keeper": "L423",
+  "evidence": "same line as L423 (docs/debts/notes.md:423, with Until); L423 stays"
+ },
+ {
+  "id": "merged-3292-not-proven",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "message-ref-pr-lines-word-2",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "message-ref-short-colour",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "meta-error-flips-split",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "method-of-last-flag-wins",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "mhct-docs-no-whole-ci",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "mhct-env-filter-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "mhct-summary-drops-skipped",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L1246",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L1949",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L1946",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "missing-copy-mutant-passes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L1459",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "missing-file-case-repeated",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "missing-in-log-bare-dollar",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L1470",
+  "verdict": "delete-dup",
+  "keeper": "L1474",
+  "evidence": "L1474 (notes.md:1474) states same finding plus the broke-into detail"
+ },
+ {
+  "id": "L1474",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "mistake-guard-limits-14-33",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "mixed-roles-control-comment",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "mixed-roles-no-edit-write-path",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "mixed-section-head-reads-wrong",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "mjs-execute-runs-there-claim",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "mjs-temp-folder-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L1215",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L1216",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L767",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L184",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L374",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "mod-timers-stale-record-lines",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L974",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L490",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L491",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L185",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L1429",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "model-stop-guard-step-name-fa",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "model-table-one-home-nits",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L187",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": ".github/scripts/mod-tests.sh:21 find includes -name check.mjs; line 18 comment says a red one fails the phase"
+ },
+ {
+  "id": "L186",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": ".github/workflows/checks.yml job checks-rest (ubuntu-latest) runs bash .github/scripts/mod-tests.sh at line 1520"
+ },
+ {
+  "id": "L188",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L189",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L190",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L191",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L192",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "monitor-url-without-scheme",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L1950",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L1953",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L1951",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L1952",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "L193",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ },
+ {
+  "id": "mqa-ruling-words-missing",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "checked on main where named; still true or unmeasured"
+ }
+]

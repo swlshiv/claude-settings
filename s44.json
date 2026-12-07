@@ -1,0 +1,422 @@
+[
+ {
+  "id": "rsg3-held-state-untested",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L363",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L364",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "rule-audit-cite-homes-unpicked",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L362",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "lint/rule_audit.py rewritten: _module_bindings/_scope_bindings/_rows_of/_def_emitters gone; row-to-test link now checked by link_problem (lint/rule_audit.py:330)."
+ },
+ {
+  "id": "L360",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "lint/rule_audit.py rewritten: _module_bindings/_scope_bindings/_rows_of/_def_emitters gone; guard_rule_names reads no module tables."
+ },
+ {
+  "id": "L367",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "lint/rule_audit.py rewritten: _module_bindings/_scope_bindings/_rows_of/_def_emitters gone; no module table is read, so no rebind misread."
+ },
+ {
+  "id": "L359",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "lint/rule_audit.py rewritten: _module_bindings/_scope_bindings/_rows_of/_def_emitters gone; guard_rule_names reads no module tables."
+ },
+ {
+  "id": "L366",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "lint/rule_audit.py has no 'or set()' drop; an f-string id now raises ValueError in guard_rule_names (line 437)."
+ },
+ {
+  "id": "L361",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "lint/rule_audit.py rewritten: _module_bindings/_scope_bindings/_rows_of/_def_emitters gone; no outer-def table following exists."
+ },
+ {
+  "id": "L369",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "lint/rule_audit.py has no _UNREAD or renamed-id helper path; guard_rule_names reads literals by call position only."
+ },
+ {
+  "id": "L365",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L358",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L368",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "lint/rule_audit.py rewritten: _module_bindings/_scope_bindings/_rows_of/_def_emitters gone; no table lookup to shadow."
+ },
+ {
+  "id": "L258",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "merge/merge.py:7251 prints 'changes X, a rule file every session loads' itself (RULE_FILES, line 558); no report bolding needed."
+ },
+ {
+  "id": "L2284",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L2231",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "rule-mechanisms-test-ref",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "def subject_unread_log_case exists at tests/guard/s27664-owner-judge.py:546; hooks/test_guard.py:731 exec's section files; lint/check_unknown_reads_contract.py:77 calls it."
+ },
+ {
+  "id": "ruled-ref-key-skips-colon-end",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "ruled-store-audit-2992",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "lint/ruled_store.py _ref_key now keys main-sentence refs whole (false r61/r62 flag fixed); hooks/question_form.py:2586 and merge/merge.py:7814 call the lookup."
+ },
+ {
+  "id": "ruled-store-check-unrun",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "ruled-store-git-timeout-2",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "ruled-store-ls-tree-untested",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "ruled-store-no-git-refuses",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L2008",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L2002",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L2006",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L2005",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L2007",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L2003",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L2004",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L1032",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L259",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L1119",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L398",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L1118",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L1120",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L513",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L514",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "ruling-ow-13-rewritten",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "run-cancel-example-bar-literal",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "No 'Own CI Run Cancel' entry or any cancel text in settings.json, hooks/test_auto_mode_allow.py or docs/decisions/auto-mode-owner-acts.md on main; guard_run_cancel.py covers it."
+ },
+ {
+  "id": "run-cancel-forms-unpinned",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "Entry Own CI Run Cancel is gone from settings.json and test_auto_mode_allow.py; forms now read by hooks/guard_run_cancel.py cancel_of (decision run-cancel)."
+ },
+ {
+  "id": "run-cancel-own-branch-unknown",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "run-cancel-own-branch-unmeasured",
+  "verdict": "delete-dup",
+  "keeper": "run-cancel-own-branch-unknown",
+  "evidence": "Same finding; the unknown note adds the #1983 round 3 cite and stays."
+ },
+ {
+  "id": "run-cancel-skipped-run-join",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L1939",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L1938",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L1898",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "run-folder-bare-import",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "run-folder-hardlink-windows",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L1360",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L1361",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L1362",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "runner10-close-rows-cleared",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "runner10-round3-owed-fixcheck",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "s08204-write-comment-stale",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "s25354-port-question-no-os",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "Section file is exec'd into hooks/test_guard.py globals (line 731), which imports os (line 64); no NameError when run."
+ },
+ {
+  "id": "s43200-cap-copy-claim-stale",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "safe-name-comment-stale-figures",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L260",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L261",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L794",
+  "verdict": "delete-dup",
+  "keeper": "L804",
+  "evidence": "Same text as L804 (same-name-check-order-unmeasured); L804 stays."
+ },
+ {
+  "id": "L804",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "same-path-normcase-untested",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "same-tree-push-record",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "saved-settings-copies-uncapped",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "savings-mandate-quote-scope",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L465",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L262",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ },
+ {
+  "id": "L462",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Still true or unmeasured on main; no evidence it is fixed."
+ }
+]

@@ -1,0 +1,422 @@
+[
+ {
+  "id": "idle-feedback-waits-for-stop",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "idle-lane-live-file-fresh",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L1476",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "idle-lanes-line-80-clash",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "session-tiers l.99 still lists five tests with no replaced-pull case; skills/roadmap/SKILL.md l.330 says listed whatever its step status."
+ },
+ {
+  "id": "idle-lanes-merge-by-hand",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "merge/merge.py def idle_lanes_after_merge (l.9460) and header l.23: each landed merge onto default branch now prints the idle-lane report; no longer by hand only."
+ },
+ {
+  "id": "L2131",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "idle_lanes still in skills/roadmap/build.py:2096; unpinned claim not disproved."
+ },
+ {
+  "id": "idle-red-reready-comments-twice",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "idle-resume-autocompact-line",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "idle-sweep-no-author-filter",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L525",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L528",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L905",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L416",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L782",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L129",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L130",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L1154",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "in-service-guard-then-override",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "in-service-here-overwrites",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "in-service-in-view",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "in-service-lint-name-check",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "in-service-tagless-frame",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L131",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L134",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L133",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L135",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L132",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L136",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L1978",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L137",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L2033",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L138",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "inherited-tuple-scratchpad-copy",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L614",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L1212",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "inline-rare-forms",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "inline-regex-after-paren",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "inside-case-unc-temp-fixture",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "install-cleanup-kills-children",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L897",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L139",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L1989",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L929",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L1984",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L1981",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L1982",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L594",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L140",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "install-hooks-whole-imprecise",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L153",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "git grep install.sh:482 on origin/main finds only this note; no doc cites it any more, so the stale cite is moot."
+ },
+ {
+  "id": "L141",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L142",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L931",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L758",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L756",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L757",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L759",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L1967",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L143",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "install-ps1-hash-keeps-pycache",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L930",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L144",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L1965",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L625",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L507",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L145",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L146",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L147",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L148",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ },
+ {
+  "id": "L927",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Not shown fixed on main; code/files named still exist or claim unmeasured."
+ }
+]

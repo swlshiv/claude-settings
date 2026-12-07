@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L1580",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1612",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1874",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1595",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1576",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1583",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1584",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1882",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1880",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1606",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/report_guard.py _prose_acts calls _clause.unopen ('PR 12 is open' is a state); probe: 'PR 12 is open, but its checks failed. I cannot merge it.' passes after a failed merge"
+ },
+ {
+  "id": "L1610",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/report_guard.py _prose_acts calls _clause.unopen ('PR 12 is open' is a state); probe: the note's line passes after a failed merge"
+ },
+ {
+  "id": "L1600",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1604",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1603",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1879",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1614",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1585",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1873",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1876",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1588",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1602",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1594",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1607",
+  "verdict": "delete-dup",
+  "keeper": "L1611",
+  "evidence": "CANNOT_VERB_RE is gone; weren't now in _clause.VERBS (_BE_NT_FORMS); the rest (haven't, hasn't, can't, couldn't) is the keeper's finding"
+ },
+ {
+  "id": "L1611",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1877",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1590",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1591",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1619",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "stale comment in lint/test_report_guard_cannot.py not located"
+ },
+ {
+  "id": "L1608",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/_clause.py _PLACE_END_RE/_OWN_RE: probe 'This session is not able to merge PR 12.' and '...is unable to...' now read as claims (block with no try)"
+ },
+ {
+  "id": "L1593",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1601",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "cannot-claim-unread-read",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1587",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1875",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1615",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1582",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L2302",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L33",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L584",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L586",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L585",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "cap-lock-mutants-survive",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "cap-lock-sigkill-during-boot",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1209",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "guard.py rule 8 split into hooks/guard_model_cap.py; python open-write not re-probed"
+ },
+ {
+  "id": "L34",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "_agentCapUntil teaching in hooks/config_watch.py not re-read end to end"
+ },
+ {
+  "id": "L35",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not run the cap guard on a python write here"
+ },
+ {
+  "id": "L36",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not run the cap guard on a glued & write here"
+ },
+ {
+  "id": "caps-now-75-history",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "caps-pr-glosses",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L750",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "carried-prs-close-after-merge",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "PR open/closed state needs gh, which the brief did not name"
+ },
+ {
+  "id": "carried-ready-head-no-lint",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L1721",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "docs/debts/carried-run-reedit-false-alarm.md never on main (PR #1512 branch only); PR status unknown"
+ },
+ {
+  "id": "L1720",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "carried-run code of PR #1512 (commit 2d016ff41f) is not on main; PR status unknown"
+ },
+ {
+  "id": "L1722",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "carried-run code of PR #1512 not on main; PR status unknown"
+ },
+ {
+  "id": "L2187",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L955",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "carry-fail-safes-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L956",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L2190",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L954",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L957",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L953",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "L2269",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "case-dir-cite-no-slash",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "case-exists-only-guard-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "case-line-wording-rule-audit",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "case-name-reads-backwards",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "case-read-oserror-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ },
+ {
+  "id": "case-times-report-no-run-id",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true on main by probe or read (lint/report_guard.py, lint/_clause.py, merge/merge.py, bin/sim-test, checks.yml, page.html) or unmeasured"
+ }
+]

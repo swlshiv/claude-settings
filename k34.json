@@ -1,0 +1,6 @@
+[
+{"id":"L1923","final":"delete","reason":"Comment text gone: no 'extra trees' or 'reads as extra' in hooks/ or tests/ on main; test_guard.py is 1334 lines, split into tests/guard/. The fix was a comment edit."},
+{"id":"L222","final":"delete","reason":"tests/guard/s04769-pointer-edit.py lines 16-17 are reworded: no hooks/lint/agents list, only config-dir spelling, live pin or main mirror. Fix done."},
+{"id":"pr-body-powershell-session","final":"delete","reason":"Keeper pr-body-ps-vars-unmeasured exists on main, stays keep, same unmeasured question and also names its lane."},
+{"id":"pr-files-api-first-page","final":"delete","reason":"docs/decisions/merge-practices.md M4 'Read every page of a PR's file list, or read git' cites banchi #1042 and this note. The ask is recorded."}
+]

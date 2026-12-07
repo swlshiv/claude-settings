@@ -1,0 +1,22 @@
+[
+ {
+  "id": "L1606",
+  "final": "delete",
+  "reason": "Fixed on main: probe on origin/main passes \"PR 12 is open, but its checks failed. I cannot merge it.\" after failed merge; _clause.unopen exists; red test present."
+ },
+ {
+  "id": "L1610",
+  "final": "delete",
+  "reason": "Same finding as L1606; fixed on main (probe passes after failed merge; _prose_acts calls _clause.unopen)."
+ },
+ {
+  "id": "L1607",
+  "final": "delete",
+  "reason": "weren't fixed (probe passes). Remaining forms (haven't, hasn't, can't, couldn't) are in keeper L1611, kept; probe still blocks can't/couldn't."
+ },
+ {
+  "id": "L1608",
+  "final": "delete",
+  "reason": "Gap closed: probe on origin/main blocks \"This session is not able to merge PR 12.\" and \"...is unable to...\" as claims with no try."
+ }
+]

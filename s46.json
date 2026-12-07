@@ -1,0 +1,422 @@
+[
+ {
+  "id": "scratchpad-skip-before-stash",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L1889",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L1888",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L1886",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/guard_frozen.py _JS_STR still has (?![\\w$]|\\s*[.(]) lookahead."
+ },
+ {
+  "id": "L1887",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "script-spots-node-fallback",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L1210",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L1211",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "search-claim-send-lane-brief",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "search-line-nums-unicode-breaks",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "search-read-error-after-hits",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "search-utf16-note-zero-hits",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/search_claims.py _is_text still skips a file with NUL in the first BINARY_PROBE bytes silently."
+ },
+ {
+  "id": "second-sighting-pointer-edits",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L1401",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "export_page.py google-key regex still uses lookbehind excluding '-'; Until 2026-11-23 passed but still true."
+ },
+ {
+  "id": "L1402",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "export_page.py line 215 still needs AIzaSy prefix."
+ },
+ {
+  "id": "section-clash-refusal-edges",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "section-file-no-number-skips",
+  "verdict": "delete-dup",
+  "keeper": "sections-unnumbered-skips-name",
+  "evidence": "Same finding: lint/_guard_sections.py faults() skips the name check when NAME_NUMBER does not match; keeper is fuller and has the Retire line."
+ },
+ {
+  "id": "sections-unnumbered-skips-name",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true: faults() in lint/_guard_sections.py only checks name number when NAME_NUMBER.match succeeds."
+ },
+ {
+  "id": "L1247",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "seed-turn-origin-only",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/override.py _seed_turn (line 724) still reads only turnOrigin."
+ },
+ {
+  "id": "L2120",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "bin/ci-job still never picks bash suites; it prints unknown/not run for them (owed_suites)."
+ },
+ {
+  "id": "L2117",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L2116",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L2118",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L2119",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L708",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L789",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L1093",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "send-to-page-writer-unguarded",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L480",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L271",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "sendmessage-lift-context-line",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "sendmessage-limits-refuse-cite",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/sendmessage_state.py line 31 still says 'Fail open'; limits refusal at line 356 uses default rule."
+ },
+ {
+  "id": "L867",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "sendmessage-test-pr1-narration",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "origin/main hooks/test_sendmessage_state.py exists; no keep_main_inner_limits_on_every_platform, 'PR 1 scope' or 'in this PR' text remains."
+ },
+ {
+  "id": "L273",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L272",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L473",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "session-board-count-nits",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L370",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "session-end-keeps-dirty-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L747",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "session-home-import-subprocess",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "session-home-located-arm",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "cdf_git_dir_env_case in s43887 still has rows for only GIT_DIR, CEILING, OBJECT_DIRECTORY."
+ },
+ {
+  "id": "L746",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L748",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "session-messages-556a-time",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/decisions/session-messages.md line 10 still says 12:04 CST."
+ },
+ {
+  "id": "L2104",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "session-messages.md lines 46, 113, 153 still say 'No build is started' / 'doorbell open'."
+ },
+ {
+  "id": "session-messages-timer-ban",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/decisions/session-messages.md line 52 still says outcomes-mechanize-rules bans timers."
+ },
+ {
+  "id": "session-start-cut-bytes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/session_start.sh line 244 still cut -c1-400."
+ },
+ {
+  "id": "L2026",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "session-start-literal-main",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "session-start-part-counts",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L2029",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L2028",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L2027",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "session-start-watchdog-load",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L1527",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L1627",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L842",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L841",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "seventh-sighting-voided",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "sha-hex-followups",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L1077",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L1074",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L1073",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "git_reads.branch_proof now returns None on failed shallow probe; how the guard treats None not traced."
+ },
+ {
+  "id": "L1659",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "checks.yml lines moved; many caps now carry '# provisional' but -b/-c jobs not identified."
+ },
+ {
+  "id": "shard-leg-prose-in-tests",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited lines moved, but 'leg' prose remains (test_lane_lint.py 8449-8453, test_mutate_shared.py 1988); no glossary term checked."
+ },
+ {
+  "id": "shard-named-tests-skip-shard",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ },
+ {
+  "id": "L1976",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; kept (unmeasured or still true)."
+ }
+]

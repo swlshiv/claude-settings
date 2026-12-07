@@ -1,0 +1,422 @@
+[
+ {
+  "id": "start-session-lane-row",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "Lane long finished; decision docs/decisions/start-session-not-pretooluse.md and start_check.py are on main. Nov 14 row status is a stale, unchecked relay."
+ },
+ {
+  "id": "start-short-prompt-shadows",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L322",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L323",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1861",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/guard_shared_tree.py:312 and :907 still say \"the two reads\"."
+ },
+ {
+  "id": "L1863",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/test_guard.py on main has no docstring saying stash create \"reads the stack\"; guard_shared_tree.py:193 states create reads tree and index."
+ },
+ {
+  "id": "L324",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/test_guard.py on main holds no comment saying import and export are not git subcommands (grepped subcommand/not git sub)."
+ },
+ {
+  "id": "L1864",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1862",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L325",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L511",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1485",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "status-hold-test-no-read-check",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "status-sweep-misses-late-run",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ".github/scripts/cancel_closed_pr_runs.py list_active_runs still exists; gap unmeasured."
+ },
+ {
+  "id": "L477",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L326",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L751",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1075",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L752",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L327",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L328",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "ste-fixture-windows-fails",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1860",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "actions/ste-lint/action.yml:10 and :31 still say \"diffs against the base branch\" and git diff --name-only."
+ },
+ {
+  "id": "L1857",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1855",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L506",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "ste-lint-import-dir-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "ste-lint-no-mac-ci-run",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1858",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L582",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1856",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1859",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "ste-lint-unset-case-comment",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "ste-on-object-commits",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "ste-pin-pattern-copy",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "pin_pattern and LINT_PIN appear nowhere on main (git grep); the named guard file is not on main, pin_regex in hooks/action_pin.py is the one home."
+ },
+ {
+  "id": "ste-push-chain-refuse-rate",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "ste-shallow-lock-no-deepen-test",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "ste-step-test-lost-unknown-line",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "step-6c4-renames-refusal-rule",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "step-dup-live-untagged-allows",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L739",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L738",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1265",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "step-landed-wording-clash",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/decisions/session-tiers.md:99 and :103 still carry both wordings."
+ },
+ {
+  "id": "step-runs-skip-python-pin",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L2242",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L2241",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/test_checks_step_scope.py:621 still says 83 scoped python suites."
+ },
+ {
+  "id": "L2240",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L2244",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L645",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L483",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L482",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L485",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L484",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L486",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L788",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L497",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "stop-message-owner-docstring",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/decisions/stall-watch.md still says the systemMessage tells the model; stall_watch.py:2028 says owner only. Clash remains."
+ },
+ {
+  "id": "stray-branch-mailbox-repo",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "git ls-remote origin shows no branch mailbox-repo-default; only archive/ copies remain."
+ },
+ {
+  "id": "stray-branch-step-done-check",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "origin/step-done-check-field still exists (git ls-remote)."
+ },
+ {
+  "id": "L329",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "stricter-than-spawned-names",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "stub-passes-unknown-claude-start",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "stylisms-table-signed-six",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Merge #3340 is on main (a2f1c1cb79), but could not verify the follow-up style-file lane."
+ },
+ {
+  "id": "subbullet-rides-parent-proof",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/decisions/gripe-loop.md:107 lists it; still true."
+ },
+ {
+  "id": "L1759",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L1895",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/guard_core.py:1861 WRAPPER_CHDIR_FLAGS still names only env."
+ },
+ {
+  "id": "suite-marker-omits-run-sh",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L330",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ },
+ {
+  "id": "L331",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ""
+ }
+]

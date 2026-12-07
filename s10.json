@@ -1,0 +1,422 @@
+[
+ {
+  "id": "config-watch-judge-error-allows",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "config-watch-lift-past-ask",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L876",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "ConfirmWaitCites not on main; PR 1485 state unread."
+ },
+ {
+  "id": "L875",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "ConfirmWaitCites not on main; PR 1485 state unread."
+ },
+ {
+  "id": "L877",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "ConfirmWaitCites not on main; PR 1485 state unread."
+ },
+ {
+  "id": "confirm-needs-proof-literals",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Cited lines are from a PR branch; not re-read on main."
+ },
+ {
+  "id": "confirm-reads-no-review",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "confirm-repeats-page-proofs",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "confirm-test-docstring-stale",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Test exists in merge/test_merge.py; it has a comment not a docstring; staleness not judged."
+ },
+ {
+  "id": "confirm-test-skips-claim-push",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L1551",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L1534",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L1552",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L1533",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L1532",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L1535",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L1536",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L1531",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L1530",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "consultant-tag-unrecorded",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "context-weight-audit-90k",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "coordinator-scope-missed-writes",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "coordinator_scope_hit not found in hooks/lint on main; could not check."
+ },
+ {
+  "id": "coordinator-scope-operator-words",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "coordinator_scope_hit not found in hooks/lint on main; could not check."
+ },
+ {
+  "id": "copy-mode-doc-stale-pyc",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "docs/decisions/copy-mode-overwrites-no-backup.md line 11 on main now says the tree hash leaves out __pycache__ folders and *.pyc files."
+ },
+ {
+  "id": "L1628",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/test_report_guard_stalled.py has no capitalised copy; CORRECTION_STEP no longer exists on main (uses RG.CORRECTION_TAIL, one home)."
+ },
+ {
+  "id": "L2045",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L2047",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L2046",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L2209",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L2041",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L2052",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L2038",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/check_cost_pins.py read_paragraph: a backtick run opens a span and the next run of the same length closes it."
+ },
+ {
+  "id": "L2037",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/check_cost_pins.py abbreviation(): e.g. and i.e. end no sentence in read_paragraph."
+ },
+ {
+  "id": "L2054",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L2049",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L2039",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/check_cost_pins.py HEADING needs `#{1,6}\\s+\\S`, so a wrapped `#1850` line is no heading."
+ },
+ {
+  "id": "L2053",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L2055",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L2036",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L2042",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L2050",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L2035",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/check_cost_pins.py TEST_NAME now includes .*Tests.swift and .spec.(js|ts|...), so those names are pin candidates."
+ },
+ {
+  "id": "L2040",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L2051",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L1484",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L471",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "cq-descendants-read-fail-silent",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "cq-docstring-ps-not-proc",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "cq-grace-kill-reused-pid",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "cq-start-failed-stop-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "cq-tree-term-test-gaps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "cq-win-grace-kill-is-terminate",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L1385",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L1384",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L1503",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L1672",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "crlf-added-no-free-number-case",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "crlf-measured-layout-inferred",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L1179",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "PRs 1016 and 1023 merge state not found by log grep."
+ },
+ {
+  "id": "cross-repo-question-reason",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/question_form.py cross_repo_hit: missing-repo and bad-repo reasons name the page's own repo (`own`); decision last bullet matches."
+ },
+ {
+  "id": "cross-repo-repo-name-import",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "L1753",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/layout.py GITHUB regex has (?::\\d+)? and hooks/git_reads.py origin_slug keeps the path of scheme://host:port/o/n, so the ssh port form parses."
+ },
+ {
+  "id": "L1754",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "cull-docs-pr-last",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "PRs 3056/3028/3043 not found merged by log grep; branch cull-docs-notes still on origin."
+ },
+ {
+  "id": "cull-family-11-held",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "cull-family-4-held",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "cull-family-8b-held",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "cull-feedback-addon-dropped",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "cull-feedback-addon-pick",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true or unmeasured on main (origin/main 5c8d60de20)."
+ },
+ {
+  "id": "cull-guard-refusals-pick-tag",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Decision lines moved since the note; which line it meant is unclear."
+ }
+]

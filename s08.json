@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L438",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L433",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2217",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2216",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2215",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L434",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L430",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/stall_watch.py ci_events emits (\"undo\") for --undo and draft true; open_ci_wait (~1813) closes the wait on undo; docstring line 102 says so"
+ },
+ {
+  "id": "L432",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "ci-wake-arm-rows-widen-mac",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "MACOS_REACH rows still name the merge family; cost unmeasured"
+ },
+ {
+  "id": "L638",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L637",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1945",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/debts/ci-wake-cloud-unproven.md line 3 still states the claim with no cite"
+ },
+ {
+  "id": "ci-wake-deadline-real-clock",
+  "verdict": "debt",
+  "keeper": "",
+  "evidence": "hooks/test_ci_wake.py:1362 and :2346 still assert 3.5 <= elapsed < 15 on a real clock; load-flaky in normal Windows runs"
+ },
+ {
+  "id": "ci-wake-emit-cuts-300",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/ci_wake.py emit still cuts parts at [:300]"
+ },
+ {
+  "id": "L2198",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "ci-wake-gh-which",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/ci_wake.py:131 still uses shutil.which(\"gh\")"
+ },
+ {
+  "id": "L447",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L574",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "ci-wake-reach-comment-wording",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/test_guard.py comment above the three stall_watch rows still has the narrow wording"
+ },
+ {
+  "id": "L445",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L636",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "ci-wake-rows-miss-short-flags",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L424",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Same behavior in hooks/ci_wake.py; related debt open; not re-measured"
+ },
+ {
+  "id": "L444",
+  "verdict": "delete-dup",
+  "keeper": "L424",
+  "evidence": "Same finding as L424, which also carries Fix and Until and stays"
+ },
+ {
+  "id": "ci-wake-still-going-copy",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/ci_wake.py:82 RUN_STILL_GOING still a copy; pinned by a case in test_ci_wake.py"
+ },
+ {
+  "id": "L446",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "ci-wake-verdict-read-no-deadline",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L448",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/ci_wake.py wait_for calls watch_run outside any try; Unknown still propagates"
+ },
+ {
+  "id": "L422",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L427",
+  "verdict": "delete-dup",
+  "keeper": "L422",
+  "evidence": "Same finding as L422, which carries Fix and Until and stays"
+ },
+ {
+  "id": "L39",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "cite-parser-count-as-item",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "cite-parser-paren-wrapped-lists",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1098",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1099",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1100",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2225",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/question_form.py:1727 _cited_ids still has no caller (git grep: def only)"
+ },
+ {
+  "id": "L40",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2263",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "merge/merge.py claim_only still has the return False after page commit"
+ },
+ {
+  "id": "claim-overwrites-excluded-file",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "actions/stamp/stamp.mjs finishStamp still writes then unlinks with no exists check"
+ },
+ {
+  "id": "L1117",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2230",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "clash-read-names-front-pr",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "classifier-draft-records-step",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "classifier-merge-reviewed",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "settings.json autoMode.allow entry \"Merge Tool Read Checks\" (line 119) now allows merge --reviewed, --lane-lint and --review-record: the fix it awaited"
+ },
+ {
+  "id": "L1184",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1403",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1341",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1334",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1294",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "classifier-refuses-merge-check",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "settings.json autoMode.allow entry \"Merge Tool Read Checks\" (line 119) now allows merge --reviewed, --lane-lint and --review-record: the fix it awaited"
+ },
+ {
+  "id": "L1397",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "classifier-refuses-review-post",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1343",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1349",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "claude-md-40-unbacked",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "claude-md-cites-skips-meta",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "claude-md-edit-cloud-refused",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L451",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "claude-name-refusal-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/test_reply_judge.py:2397 started_only_claude still has only accepting callers"
+ },
+ {
+  "id": "claude-name-set-two-copies",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "test_call_judge.py:264 and test_sendmessage_state.py:109 still hold the copy"
+ },
+ {
+  "id": "L461",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1617",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/decisions/checks-share-the-clause-parser.md line 12 still omits end/conditional/join read by lint/_clause.py reasons_before"
+ },
+ {
+  "id": "L1182",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L386",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1466",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "close-comment-done-check",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1935",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1183",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "closed-2771-not-in-ledger",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ }
+]

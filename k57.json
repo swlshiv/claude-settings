@@ -1,0 +1,5 @@
+[
+{"id":"L117","final":"keep","reason":"_RUN_LAUNCHERS only serves heredoc interpreter reading (guard_core.py:905); COMMAND_WRAPPERS (line 379) still lacks poetry, so other rules still miss it."},
+{"id":"L704","final":"delete","reason":"L710 on main carries the same finding plus Fix and Until; L710 is not deleted in this batch."},
+{"id":"L1726","final":"delete","reason":"L1734 on main has identical text and stays; same finding, same Until and Decision."}
+]

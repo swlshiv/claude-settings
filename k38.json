@@ -1,0 +1,42 @@
+[
+ {
+  "id": "L2228",
+  "final": "delete",
+  "reason": "Wording at page.html:1478/1487 and test pins at page.test.mjs:9791/9794 are gone; no 'option goes'/'next Send' text remains in skills/waiting-page."
+ },
+ {
+  "id": "L1478",
+  "final": "keep",
+  "reason": "reconcile (page.html:2274) still insertBefore-moves kept cards on a reorder, which detaches them; 'no card detached' unverified. Keep."
+ },
+ {
+  "id": "L2025",
+  "final": "delete",
+  "reason": "origin/main docs/records.md has no finished-agent-shells-keep-tree row; only the note names it."
+ },
+ {
+  "id": "records-page-hit-comment",
+  "final": "delete",
+  "reason": "Same finding as keeper records-gitignore-comment-stale (kept, fuller); guard_merge.py:989 comment still says 'Any read that fails is no hit'."
+ },
+ {
+  "id": "L2155",
+  "final": "delete",
+  "reason": "Text identical to L1993 (kept); base_state try/except around breaking_line still maps errors to unknown."
+ },
+ {
+  "id": "L1992",
+  "final": "delete",
+  "reason": "red_base has no broke/first_red; base_state builds one breaking_line segment per red run (judgment.order), so no cross-group suppression."
+ },
+ {
+  "id": "L2154",
+  "final": "delete",
+  "reason": "Same text as L1992; red_base has no broke/first_red; base_state builds one breaking_line segment per red run (judgment.order)."
+ },
+ {
+  "id": "L2156",
+  "final": "delete",
+  "reason": "Text identical to L1994 (kept); clear_rule.breaking_run still steps over cancelled/skipped/neutral runs."
+ }
+]

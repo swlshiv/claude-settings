@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L332",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L500",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L333",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "sweep-and-copies-skip-windows",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "sweep-cli-tests-flake",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "sweep-equivalent-live-only",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L573",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L562",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L557",
+  "verdict": "delete-dup",
+  "keeper": "L558",
+  "evidence": "same finding as L558, which is fuller (gives why no fix); sweep.py:4448 marks fetch failed only for unreadable-subject"
+ },
+ {
+  "id": "L558",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L560",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L561",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "sweep-leftover-never-printed",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "sweep-lock-no-owner-tag",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L334",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L859",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L559",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "janitor/sweep.py line 16 on main now says the run fetches and prunes remote-tracking refs"
+ },
+ {
+  "id": "sweep-quiet-when-nothing-removed",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "sweep-quotepath-non-ascii-links",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "sweep-read-fail-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L1658",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "mutate_shared.py:556 still reads MUTATE_SHARD; mutate_sweep.py:1920 calls run_mutants"
+ },
+ {
+  "id": "sweep-real-ignored-folder-pin",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L1076",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "sweep-suite-bare-mkdtemp",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L335",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L336",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "sweep-unreadable-tag-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "sweep-young-folder-half-age",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L1137",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L337",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L1947",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "install_from_main.sh:268 still returns silently with no origin; :269 tmo empty without timeout"
+ },
+ {
+  "id": "L1948",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "merge/install_from_main.sh:284 still says \"push them or move main back\""
+ },
+ {
+  "id": "L1665",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "grep T11b in skills/plain-english-map/tests/fact-lines.test.mjs and tested-by.test.mjs on main: no match, label no longer reused"
+ },
+ {
+  "id": "L1165",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "harness/tests/t7_box_map.py absent from main tree, yet hooks/test_mutate_replay.py:799 imports it; could not resolve"
+ },
+ {
+  "id": "L1166",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "tag-base-ref-unknown",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L717",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L716",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L714",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L715",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L713",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "tee-false-alarm-tail-step",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L595",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "temp-leftover-gitout",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "temp-leftover-merge-trees",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "temp-leftover-session-start",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "temp-leftover-stall-watch",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "temp-module-skips-win-jobs",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L588",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L589",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L2264",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "term-gap-skips-holder-reap",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "term-inside-judge-is-swallowed",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "test-15i-no-sh-run-case",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L1567",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L1566",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L1435",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L1448",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "skills/roadmap/test_build.py on main has no \"old script used\" text; comment now reads \"page script the roadmap branch build.py put\""
+ },
+ {
+  "id": "L874",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L873",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "test-comments-old-macos-counts",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "test_checks_step_scope.py:1594 still says \"two macOS steps\"; test_ios_ship.sh:2 and test_sim_test.sh:2 still say shell-macos"
+ },
+ {
+  "id": "L849",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L848",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "test-guard-dup-toplevel",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "test_guard.py split into tests/guard/s*.py; check_hook_dup_names.py now covers sections; within-section dups (s03975 _load_git_reads x2) remain"
+ },
+ {
+  "id": "test-guard-history-comment",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "hooks/test_guard.py is now 1334 lines; ~line 28410 gone (split to tests/guard); comment not located"
+ },
+ {
+  "id": "L914",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "tests/guard/s40805-role-model.py:17 still says \"that constant is new\""
+ },
+ {
+  "id": "L338",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "test-guard-reap-second-int",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L596",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ },
+ {
+  "id": "L1546",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not shown fixed on main; unmeasured or still true"
+ }
+]

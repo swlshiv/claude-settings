@@ -1,0 +1,22 @@
+[
+ {
+  "id": "L557",
+  "final": "delete",
+  "reason": "L558 on main is identical plus why no fix; L558 not deleted"
+ },
+ {
+  "id": "L559",
+  "final": "keep",
+  "reason": "sweep.py:4562 printed preview header still says no branch or worktree is deleted; only the docstring (line 16) was fixed"
+ },
+ {
+  "id": "L1665",
+  "final": "delete",
+  "reason": "T11b absent from all skills/plain-english-map/tests files on main; label no longer reused"
+ },
+ {
+  "id": "L1448",
+  "final": "delete",
+  "reason": "test_build.py:56 comment now reads page script the roadmap branch build.py put; stale phrase gone"
+ }
+]

@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L886",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L32",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L898",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "frozen-guard-long-command",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "frozen-loop-body-quadratic",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "_loop_body absent on main; lives only in commit 8ff7c0f4d8, not on main (git log --all -S). Branch work still unmerged; keep."
+ },
+ {
+  "id": "frozen-loop-type-drop",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "_resolve_loops absent on main; only in unmerged commits 8ff7c0f4d8/ce0fe6d94c. Keep until branch abandoned."
+ },
+ {
+  "id": "frozen-loop-var-literal",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "_resolve_loops absent on main; only in unmerged commits. guard_frozen.py:381 lists loop variable as residual gap. Keep."
+ },
+ {
+  "id": "L896",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "frozen-path-grep-false-alarm",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "frozen-path-handoff-false-alarm",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "frozen-path-python-rmtree",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L1713",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L1383",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "frozen-path-settings-unfrozen",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L913",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "frozen-path-tee-false-alarm",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L885",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L31",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L37",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L537",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L538",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L536",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "full-lint-guard-spellings",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "PR 4330 now merged (guard.py:3176 agent-full-lint); spellings not re-probed. Keep."
+ },
+ {
+  "id": "full-lint-heredoc-false-alarm",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "guard.py:2881 stripped = strip_heredoc_bodies(raw) default shells_only off; still true."
+ },
+ {
+  "id": "fully-run-checks-job-skip",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "gap-check-no-merge-base-wording",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "geometry-reds-epi2b-3",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Refers to q_max repo PR 1162; could not check there. Unsure."
+ },
+ {
+  "id": "L597",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "gh-body-h-hides-write",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "guard_merge.py:497 gh_write_of returns \"\" if \"-h\" anywhere in rest; still true."
+ },
+ {
+  "id": "L1937",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L1914",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L1912",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L1913",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "gh-call-first-repo-wins",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "gh-cloud-heredoc-sighting",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L1374",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L699",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L696",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L698",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L700",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L697",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "gh-open-web-refused",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "guard_merge.py undrafted_pr_create treats gh pr create --web without --draft as undrafted; still refused."
+ },
+ {
+  "id": "gh-quota-budget-round4",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Parked PR, code not on main; keep."
+ },
+ {
+  "id": "gh-quota-budget-stop-notes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Parked PR, code not on main; keep."
+ },
+ {
+  "id": "gh-quota-merge-put-wait",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Parked PR, code not on main; keep."
+ },
+ {
+  "id": "gh-quota-pr3288-held",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Quota code absent on main; owner parked PR 3288 (docs/concepts/review.md:107). Still parked; keep."
+ },
+ {
+  "id": "gh-reopen-cloud-allowed",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "guard_merge.py:423 GH_WRITE_VERBS lacks reopen and update-branch; still true."
+ },
+ {
+  "id": "gh-rerun-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "gh-verb-hidden-forms",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "gh-write-ansi-c-quote",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "gh-write-cloud-heredoc-text",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "gh-write-cloud-input-file",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "gh-write-graphql-refused",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "guard_merge.py:433-487 field flag with no method counts as write; still refused."
+ },
+ {
+  "id": "gh-write-repo-flag-release",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "gh-write-workflow-release",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "GH_WRITE_VERBS covers only pr and issue; workflow/release still allowed."
+ },
+ {
+  "id": "L83",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "git-env-comment-cites-path-only",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/test_ci_job.py:4936 still cites hooks/git_bash.py for dropped env."
+ },
+ {
+  "id": "L84",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L85",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L86",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L87",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L88",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L548",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "git-home-plan-12-16",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "git-list-flags-misread",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L1104",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "git-write-verbs-lists-differ",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "github-plugin-mcp-400",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still observed: github plugin MCP 400 in this session."
+ },
+ {
+  "id": "github-quota-research-13-10",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ },
+ {
+  "id": "L683",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Cited code still on main (hooks/guard_*.py, question_form.py, merge.py); no fix found; keep."
+ }
+]

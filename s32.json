@@ -1,0 +1,422 @@
+[
+ {
+  "id": "owner-model-word-app-case",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "tests/guard/s43720-owner-model-word.py still has no app block case; candidate open"
+ },
+ {
+  "id": "owner-origin-not-human",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Unmeasured per its own text; hooks/override.py line 639 still skips turnOrigin not None or human"
+ },
+ {
+  "id": "owner-override-91a-offer-text",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "tests/guard/s17973-octopus-push.py lines 241-242 still say 91a approved that offer text"
+ },
+ {
+  "id": "owner-override-unbacked-lines",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L818",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L2237",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "OWNER_NAMED_MAX at precompact_handoff.py 1492; test file shows no cap-pinning case found; unmeasured"
+ },
+ {
+  "id": "L2238",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified that an empty-section case now exists; keep"
+ },
+ {
+  "id": "L2234",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/precompact_handoff.py 1494 _OWNER_HEAD still ends [ \t]*$"
+ },
+ {
+  "id": "L2233",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/precompact_handoff.py 1594 _OWNER_HEAD.search still takes first match"
+ },
+ {
+  "id": "L2235",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/precompact_handoff.py 1573 failed = is_error is True: absent is success, so still true"
+ },
+ {
+  "id": "L2232",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L2236",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/precompact_handoff.py 1618 still rstrip(\".;:,\") in _owner_entries"
+ },
+ {
+  "id": "L2239",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/own_session.py record_tags and _OWNER_HEAD both still exist"
+ },
+ {
+  "id": "page-1533-merge-tree-clean",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L787",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L1181",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L2258",
+  "verdict": "delete-dup",
+  "keeper": "hand-edited-records-page-carries",
+  "evidence": "Same gap (records page carries by shape under page subject); keeper on main, cited by page_only docstring in merge/merge.py, adds control tests"
+ },
+ {
+  "id": "page-checks-1533-reopened",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "page-closes-item-on-chat-relay",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L2262",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "page-data-one-store-retro",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "page-dejavu-ask-overlap",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L922",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L924",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L923",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L208",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "page-export-review-nits",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "page-f2-viewport-query",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "page-feedback-lane-start",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L1284",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L1283",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "page-form-any-template-step",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "page-form-cost-line",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "page-form-gap-draft-2965",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "Status log of a draft; its gap fix landed: hooks/feedback_guard.py NOT_PAGE_FORM (\"not-page-form\") line 228 and docstring line 99"
+ },
+ {
+  "id": "page-form-scope-silent-pass",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "page-form-undone-no-items",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L1409",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L1410",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L919",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L920",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L916",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L921",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L915",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L2246",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L2247",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L2245",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L1069",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "page-note-pointer-dangles",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/local_time.py line 282 still passes the handoff inbox"
+ },
+ {
+  "id": "page-one-store-wording",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "Names lines 76 and 68 of decision waiting-page-one-store; that file is not on origin/main (git ls-tree), so the wording point is moot"
+ },
+ {
+  "id": "page-only-copy-case-name-empty",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L2261",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L947",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L946",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "page-proof-comment-wrong-runs",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "merge/test_merge.py lines 13721-13722 still say plain run or --concepts"
+ },
+ {
+  "id": "L2260",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L2259",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "page-push-wording-on-ready",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "page-question-reads-main-grant",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L786",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L1260",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "page-repair-unchanged-refused",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "page-row-title-room",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L960",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L959",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L958",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L1071",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L940",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L1193",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "origin/main skills/waiting-page/page.html line 2: template title is now Cockpit, not Queue; the transitional fetch window the note names is gone"
+ },
+ {
+  "id": "L1192",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ },
+ {
+  "id": "L976",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on origin/main; kept"
+ }
+]

@@ -1,0 +1,422 @@
+[
+ {
+  "id": "test-stale-94b-and-timeout",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "grep finds 13 lines of \"pick 94b\" still in hooks on main"
+ },
+ {
+  "id": "test-stall-watch-git-env",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/test_stall_watch.py git() at ~2172 still passes no env scrub"
+ },
+ {
+  "id": "L2024",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L563",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Nov 7 sort kept; still unmeasured/no evidence of fix"
+ },
+ {
+  "id": "test-symlink-exit-mode-windows",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "test-temp-copy-install-keeps",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L1917",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/test_sim_test.sh:92 still uses claude-settings-tests; _test_temp.py:24 uses claude-settings-test-temp"
+ },
+ {
+  "id": "L1125",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Nov 7 sort kept; still unmeasured/no evidence of fix"
+ },
+ {
+  "id": "L339",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Nov 7 sort kept; still unmeasured/no evidence of fix"
+ },
+ {
+  "id": "L887",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L1426",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Nov 7 sort kept; still unmeasured/no evidence of fix"
+ },
+ {
+  "id": "L1425",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Nov 7 sort kept; still unmeasured/no evidence of fix"
+ },
+ {
+  "id": "L1427",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Nov 7 sort kept; still unmeasured/no evidence of fix"
+ },
+ {
+  "id": "L1678",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L1422",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Nov 7 sort kept; still unmeasured/no evidence of fix"
+ },
+ {
+  "id": "L1957",
+  "verdict": "delete-dup",
+  "keeper": "L2145",
+  "evidence": "L2145 is the same tests_for_main note with the extra parse-error detail; both on main docs/debts/notes.md"
+ },
+ {
+  "id": "L2145",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "tests-layout-temp-path-standin",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked"
+ },
+ {
+  "id": "L1258",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Nov 7 sort kept; still unmeasured/no evidence of fix"
+ },
+ {
+  "id": "L728",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "tfoh-gaps",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "thread-pills-to-holds",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "three-handins-wait-3269",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "three-way-apply-not-compared",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L2022",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L2023",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L1290",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Nov 7 sort kept; still unmeasured/no evidence of fix"
+ },
+ {
+  "id": "time-from-one-utility-notes",
+  "verdict": "delete-dup",
+  "keeper": "time-literal-in-four-places",
+  "evidence": "Same two items, same wording; keeper file docs/notes/time-literal-in-four-places.md exists on main"
+ },
+ {
+  "id": "time-limits-cut-run-item-586",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "time-literal-in-four-places",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L1146",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Nov 7 sort kept; still unmeasured/no evidence of fix"
+ },
+ {
+  "id": "L1150",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Nov 7 sort kept; still unmeasured/no evidence of fix"
+ },
+ {
+  "id": "L1145",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Nov 7 sort kept; still unmeasured/no evidence of fix"
+ },
+ {
+  "id": "L1147",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Nov 7 sort kept; still unmeasured/no evidence of fix"
+ },
+ {
+  "id": "time-pinned-jsx-closing-tag-mask",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L1148",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Nov 7 sort kept; still unmeasured/no evidence of fix"
+ },
+ {
+  "id": "time-pinned-marker-cr-only-files",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "time-pinned-marker-jsx-text",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "time-pinned-marker-reader-copy",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L1144",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Nov 7 sort kept; still unmeasured/no evidence of fix"
+ },
+ {
+  "id": "time-pinned-moved-line-not-new",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L1143",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Nov 7 sort kept; still unmeasured/no evidence of fix"
+ },
+ {
+  "id": "time-pinned-reindent-counts-new",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L1149",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Nov 7 sort kept; still unmeasured/no evidence of fix"
+ },
+ {
+  "id": "time-pinned-untracked-file",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L475",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Nov 7 sort kept; still unmeasured/no evidence of fix"
+ },
+ {
+  "id": "L2043",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "tmpdir-slash-tmp-any-depth",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "todo-line9-points-at-c201",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/todo.md:9 still names c201"
+ },
+ {
+  "id": "todo-two-forms-of-undo",
+  "verdict": "delete-dup",
+  "keeper": "todo-two-kinds-of-undo",
+  "evidence": "Same finding (todo.md line 20 undo count vs four reads); keeper has the PR ref; file exists on main"
+ },
+ {
+  "id": "todo-two-kinds-of-undo",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L512",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Nov 7 sort kept; still unmeasured/no evidence of fix"
+ },
+ {
+  "id": "L1291",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Nov 7 sort kept; still unmeasured/no evidence of fix"
+ },
+ {
+  "id": "tool-pins-version-read-gaps",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "touched-cap-report-guard-set",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "touched-env-export-unpinned",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "touched-guard-unreadable-exit-0",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "touched-test-copies-guard-consts",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "touched-tests-and-guard-missed",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L1804",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L1792",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L1796",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L1788",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L1787",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L1793",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L1785",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L1794",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L1784",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L1806",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ },
+ {
+  "id": "L1790",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked on main"
+ }
+]

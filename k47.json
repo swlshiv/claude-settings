@@ -1,0 +1,1 @@
+[{"id": "L28", "final": "keep", "reason": "L279 names guard_core.py REDIRECT, L28 names guard_frozen.py _shell_write_hit; different code site, L28 is not covered by L279. Unverified as same."}]

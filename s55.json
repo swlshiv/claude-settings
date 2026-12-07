@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L547",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "undo-root-commit-reads-no-files",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L343",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "unexported-var-heredoc-write",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L684",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "unknown-extensions-key",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/git_reads.py _CONFIG_NOT_BY_FILE names only worktreeconfig and refstorage; unknown keys still pass."
+ },
+ {
+  "id": "unknown-pin-mutant-row",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Row still in the literal table of hooks/mutate_guard.py (l.2347-2349); split debt mutate-guard-split open."
+ },
+ {
+  "id": "unknown-pin-push-warn-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "unknown-pin-remedy-typo",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "unknown-pin-remedy-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L344",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "unknown-source-fallback-no-test",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L345",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "unpinned-load-in-other-suites",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L1060",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "unread-list-followups",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L1684",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "small_base_move/UnreadText not found in merge/merge.py on main; code moved or renamed, behaviour not re-read."
+ },
+ {
+  "id": "unread-row-repeats-every-stop",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "unreadable-store-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "unshallow-2406-gaps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "unsourced-line-no-time",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "unstarted-code-need-bare-symbol",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "unstarted-code-need-split",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "unstarted-file-alarms-misses",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "unstarted-joined-wait-passes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "unstarted-phrase-and-suffix-gaps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "unstarted-plugin-builder",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "guard-remedy-not-to-owner.md l.67 still says only \"applies when the turn ran a builder\"."
+ },
+ {
+  "id": "unstarted-pr-wait-no-word-passes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "unstarted-problem-called-twice",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/report_guard.py:3627-3628 and 4389-4390 still call unstarted_problem twice."
+ },
+ {
+  "id": "unstarted-review-wait-refused",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "unstarted-stoplist-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L346",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "update-ref-held-branch",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "usage-brake-unmeasured-source",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/decisions/usage-brake.md l.51 reads session.measure, l.81 says $.session.usage(); still differ."
+ },
+ {
+  "id": "variable-text-cost-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L1529",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L1285",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "verdict-drops-dry-merge-line",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "bin/verdict READY_LITERAL_KEPT (l.23-27) still omits READY_DRY_FMT, which hooks/guard_merge.py _ready_stood_shas reads."
+ },
+ {
+  "id": "verdict-hides-owed-lines",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "verdict-log-create-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lane-touched-tests.yml:295 still has the line; no test names it."
+ },
+ {
+  "id": "L1445",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L375",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L1287",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "verdict-node-indent-false-alarm",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L1640",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L1641",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "verdict-prune-reused-temp-log",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "verdict-pytest-error-reads-pass",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "bin/verdict PY_FAILED (l.45) matches only N failed; error-only summary still reads PASS."
+ },
+ {
+  "id": "verdict-ready-forms-are-a-copy",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "bin/verdict READY_LITERAL_KEPT and READY_FIELD_LINES are still hand-typed copies; READY_DRY_FMT still absent."
+ },
+ {
+  "id": "verdict-record-nowindow-sentence",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/guard.py on main has no _nowindow import; docs/decisions/background-check-through-verdict.md line 33 lists _nowindow.py among guard-set modules. Sentence to restore is moot."
+ },
+ {
+  "id": "L1288",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L1087",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L1088",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L1286",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "verdict-unknown-on-exit-zero",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "verdict-windows-skips-untraced",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L1671",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L1406",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "wait-common-list-comma",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "install.sh and install.ps1 on main hold no route_rows.json comment; the lists live in hooks/guard-set.txt (route_rows.json line 38, wait_common.py line 43)."
+ },
+ {
+  "id": "L1405",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L1407",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L1408",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L1489",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "wait-matcher-two-homes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L1488",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "wait_checks no longer in merge/merge.py (only test_merge.py); required_only/judge_runs now exist; mask effect not re-verified."
+ },
+ {
+  "id": "L1245",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still true; pid 12345 in tests/guard/s06590-stream.py:1183 (file moved from hooks/test_guard.py)."
+ },
+ {
+  "id": "wait-pid-test-live-pid",
+  "verdict": "delete-dup",
+  "keeper": "L1245",
+  "evidence": "Same finding as L1245 (hard-coded pid 12345 in the wait-pid kill -0 case); L1245 is fuller and is line 1245 of docs/debts/notes.md on main. Case still at tests/guard/s06590-stream.py:1183."
+ },
+ {
+  "id": "L1399",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "L1490",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not individually disproven on main; no evidence of a fix. Kept."
+ },
+ {
+  "id": "wait-until-help-rejected",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/wait_common.py split_args dies on --help as bad argument; bin/wait-until USAGE shown only in errors."
+ }
+]

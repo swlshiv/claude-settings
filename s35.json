@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L378",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "prefix-trap-only-in-notes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L1140",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L701",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L702",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L692",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L226",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "prior-work-dash-qualifier-terms",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "prior-work-gh-api-split",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "prior-work-grep-v-pattern",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "prior-work-heredoc-counts-run",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "prior-work-listing-tests-gap",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "prior-work-mcp-merged-listings",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "No-change note. Both gaps sit in docs/decisions/spawn-searches-existing-builds.md Known holes (lines 42-43); code _pr_all_listing and _mcp_pr_search match."
+ },
+ {
+  "id": "prior-work-none-paren-no-claim",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "prior-work-none-paren-words",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "prior-work-one-level-cut",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "prior-work-pr-words-whole-cmd",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "prior-work-role-key-copy",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "prior-work-text-alone-tests",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "priority-lane-drain-later",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "priority-row-form",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L1824",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L740",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L1822",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "probe-name-that-cannot-exist",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L1821",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L1819",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L1820",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "probe-py-too-complex",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L1823",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "proc-fields-oserror-reads-gone",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "proc-table-empty-on-failed-read",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L1922",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L1893",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L1921",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L227",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L894",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "prod-prefix-tripwire-substring",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "project-ops-step7-template",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "prompt-const-not-a-string",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "prose-judge-4145-flags",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "prose-judge-cases-claude-path",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L1400",
+  "verdict": "delete-dup",
+  "keeper": "L1331",
+  "evidence": "Same finding as L1331 (prose_judge refuses decisions-folder files with no Kind line; hooks/prose_judge.py:76 still so); L1331 is fuller and stays."
+ },
+ {
+  "id": "L1331",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "prose-judge-except-broad",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L2009",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "protected-cwd-in-folder-alarm",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "protected-find-exec-copy-out",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "protected-path-extras-file-whole",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "protected-path-named-misses",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "protected-path-no-mutants",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "protected-path-restore-from-head",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "protected-path-scanner-gaps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "protected-path-slash-spelling",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "protected-shell-hit-unwrapped",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L1507",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L1504",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L1510",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L1506",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L1509",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L1508",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L1511",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L1505",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L1512",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L228",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L371",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "ps-bash-form-in-subexpression",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "ps-brace-assignment-passes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L229",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ },
+ {
+  "id": "L895",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main where a symbol or file was named; still true or unmeasured."
+ }
+]

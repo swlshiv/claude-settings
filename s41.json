@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L1198",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L250",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "repo-key-lowercase-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1469",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1034",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L2203",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L934",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1221",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L935",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L933",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1663",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "git grep peer_body on origin/main: no hit in lint/report_guard.py or lint/_transcript.py; the import the note names is gone"
+ },
+ {
+  "id": "L770",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1066",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1033",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1096",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "report-guard-test-20-flake",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "report-guard-three-findings",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1092",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/report_guard.py:1974 now calls layout.is_waiting_page_url(root, url); no string compare of the URL remains"
+ },
+ {
+  "id": "L509",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1497",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "republish-after-3264",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "republish-line-page-term",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "republish-message-uses-old-term",
+  "verdict": "delete-dup",
+  "keeper": "republish-line-page-term",
+  "evidence": "same finding (merge/merge.py:7255 says waiting page); keeper is fuller, names glossary row and PAGE_LINE test"
+ },
+ {
+  "id": "required-check-skip-reads-green",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "reread-failed-fetch-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1318",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1319",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "rerun-line-tests-pin-little",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "rerun-unread-branch-is-dead",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1609",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1808",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "resolver-case-paren-restores",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1811",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1813",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1816",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1905",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1903",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1904",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1814",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1807",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1809",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1815",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1810",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1812",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "resolver-unset-f-clears",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "resource-manager-43b-quote",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L2191",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "restart-doc-nit-fourth-case",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "restart-id-window-runs-on",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1964",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "restart-notice-untested-cases",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "restart-reminder-match-loose",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1191",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "restates-misses-derived-rules",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1190",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1639",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "resume-needs-live-worktree",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "retire-cite-refused-item-600",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1682",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1681",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "retire-f821-at-2801-merge",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/debts/guard-split-f821-lint-gap.md still exists on main, so the retire is not done"
+ },
+ {
+  "id": "L2078",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L2077",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "retire-test-extras-spacing",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "retire-test-node-test-comment",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1189",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "retired-names-second-reader",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "retro-audit-2829-three-fixes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "retro-probe-branch-deleted",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "git ls-remote origin refs/heads/test/retro-delete-probe-1418: ref absent; one-time event record, nothing left to do"
+ },
+ {
+  "id": "retry-net-option-c-checks",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ }
+]

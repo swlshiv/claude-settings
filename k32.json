@@ -1,0 +1,22 @@
+[
+ {
+  "id": "L2258",
+  "final": "delete",
+  "reason": "Keeper note exists on main, names same gap (head_under_claims, page shape under page subject) and its control tests; page_is_generated exists in merge.py"
+ },
+ {
+  "id": "page-form-gap-draft-2965",
+  "final": "delete",
+  "reason": "Draft status log; fix landed: NOT_PAGE_FORM not-page-form in hooks/feedback_guard.py lines 99, 228"
+ },
+ {
+  "id": "page-one-store-wording",
+  "final": "delete",
+  "reason": "No decision page-one-store or waiting-page-one-store file on main; quoted phrases found nowhere on main except this note; moot"
+ },
+ {
+  "id": "L1193",
+  "final": "delete",
+  "reason": "Until 2026-11-24 passed; skills/waiting-page/page.html title is Cockpit, so the Queue fetch window is gone"
+ }
+]

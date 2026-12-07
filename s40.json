@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L1846",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "refusal-scope-assert-missing",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "refusal-text-read-list-narrow",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "refusal-way-out-set",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1496",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1293",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1441",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "refuter-text-placement",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1963",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1966",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1103",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "rekey-grant-lines-to-leases",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1417",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1178",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "relay-drops-fix-lines",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1413",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1411",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1412",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1414",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1943",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1941",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1942",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1737",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1848",
+  "verdict": "delete-dup",
+  "keeper": "L1737",
+  "evidence": "Same text as L1737, which stays; both lines exist in docs/debts/notes.md on main (L1737 is the earlier)."
+ },
+ {
+  "id": "L1735",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1736",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1847",
+  "verdict": "delete-dup",
+  "keeper": "L1736",
+  "evidence": "Same text as L1736, which stays; both lines exist in docs/debts/notes.md on main (L1736 is the earlier)."
+ },
+ {
+  "id": "L1523",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1522",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1911",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/guard_stream.py _merge_flag splits a token at the first \"=\", so --release-check=5 reads as the flag; CHECK_FLAGS holds --release-check."
+ },
+ {
+  "id": "L1910",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/guard_stream.py _pipeline_hit any_filter refuses a pipe into any later stage except tee/Out-File, so grep is refused (CHECK_FLAGS comment ~246)."
+ },
+ {
+  "id": "L249",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "remedy-decision-no-shared-root",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "reminder-encode-per-line",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "remote-with-slash-ledger-ref",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "remove-item-quoted-false-alarm",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "rename-mark-allow-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "rename-nested-def-decoy",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1172",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L2174",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L2224",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L969",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L967",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "repeat-judge-whole-item-only",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "repeat-margin-second-root",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "repeat-margin-uncounted-reads",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L970",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L968",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "repeat-mark-review-notes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L2175",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L2177",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "replaced-name-two-terms",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L2178",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L2176",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L2274",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L2189",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "replay-profile-parts-review",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1389",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1395",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L907",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "reply-judge-main-claim-misses",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "reply-judge-newer-words-print",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "reply-judge-ok-string-lost",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "reply-judge-top-level-import",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1394",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "reply-named-record-unmeasured",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1393",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1392",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "L1391",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ },
+ {
+  "id": "reply-unreadable-prefix-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on origin/main where the named code exists; still true or unmeasured."
+ }
+]

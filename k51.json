@@ -1,0 +1,27 @@
+[
+ {
+  "id": "start-session-lane-row",
+  "final": "delete",
+  "reason": "Decision start-session-not-pretooluse.md and hooks/start_check.py are on main; the Nov 14 lane row status is a stale relay."
+ },
+ {
+  "id": "L1863",
+  "final": "keep",
+  "reason": "Docstring still says \"It reads the stack\" at tests/guard/s33527-session-home.py:626 (session_home_stash_create_case); first pass looked in the wrong file."
+ },
+ {
+  "id": "L324",
+  "final": "keep",
+  "reason": "Comment still says import and export are not git subcommands at tests/guard/s02747-shared-tree.py:246; first pass looked in the wrong file."
+ },
+ {
+  "id": "ste-pin-pattern-copy",
+  "final": "delete",
+  "reason": "pin_pattern and LINT_PIN appear nowhere on main outside the note; pin_regex in hooks/action_pin.py is the one home; the named guard is not on main."
+ },
+ {
+  "id": "stray-branch-mailbox-repo",
+  "final": "delete",
+  "reason": "ls-remote shows no origin branch mailbox-repo-default; only archive/ copies remain."
+ }
+]

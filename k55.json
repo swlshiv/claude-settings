@@ -1,0 +1,5 @@
+[
+{"id":"verdict-record-nowindow-sentence","final":"delete","reason":"Sentence is on main (background-check-through-verdict.md line 33); nothing left to restore."},
+{"id":"wait-common-list-comma","final":"delete","reason":"No such comment in install.sh/install.ps1 on main; wait_common.py is a line in hooks/guard-set.txt, so the comma fix is moot."},
+{"id":"wait-pid-test-live-pid","final":"delete","reason":"Dup of L1245 (wait-pid-fixed-pid-flake), which exists on main with the same pid 12345 case and a fix hint; it is kept."}
+]

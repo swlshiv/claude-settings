@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L2079",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "origin/roadmap roadmap/build.py still has staged_notes_over_cap (:249); fail-open read unchanged as far as read"
+ },
+ {
+  "id": "staged-note-cap-nonstring",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "origin/roadmap roadmap/build.py:105 still does (d.get(\"note\") or \"\").split(): non-string crashes"
+ },
+ {
+  "id": "staged-note-cap-test-gaps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "cap code lives on origin/roadmap; test gaps unmeasured"
+ },
+ {
+  "id": "staged-suite-second-name-rule",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/mutate_shared.py:401 staged_suite still spells any(required in line...) beside names_required:317"
+ },
+ {
+  "id": "L1174",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L1175",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "stale-capture-comments",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/local_time.py:327 and hooks/override.py:195 comments unchanged on main"
+ },
+ {
+  "id": "stale-cite-merge-py-1369",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/debts/notes.md:1473 windows-rest-72pct still cites merge/merge.py:1369"
+ },
+ {
+  "id": "L302",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L303",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L304",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "stale-cites-g12-g13-grant",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "page-answer-second-click now says \"then lanes\", but CLAUDE.md:14 and GLOSSARY.md:70,:73 still cite bare G12/G13"
+ },
+ {
+  "id": "L305",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L306",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L307",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L308",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L309",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L1498",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L310",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L311",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L314",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L313",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L312",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L316",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L317",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L318",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L319",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L315",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L1638",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "step value-cites-wrapped-span is todo on origin/roadmap"
+ },
+ {
+  "id": "L1637",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "step value-cites-nested-binds is todo on origin/roadmap"
+ },
+ {
+  "id": "stale-draft-joint-reads-created",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "skills/roadmap/build.py stale_draft_pull still reads created_at only"
+ },
+ {
+  "id": "stale-draft-pass-never-closes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "stale-draft-rest-beside-budget",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "skills/roadmap/build.py open_pulls_rest still has its own page loop"
+ },
+ {
+  "id": "stale-draft-rest-future-updated",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "skills/roadmap/build.py draft_table: future updated_at gives negative age, reads fresh; unchanged"
+ },
+ {
+  "id": "stale-drafts-reader-before-wired",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "SESSION_SOURCES now exists, but err or type(err).__name__ remains at build.py:1527,1563"
+ },
+ {
+  "id": "stale-drafts-reads-live-steps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L1962",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "stale-install-built-bc0b812",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "stale-install-git-bash-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/stale_install.py:289 text; no test names it on main"
+ },
+ {
+  "id": "stale-install-lock-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/stale_install.py:342 lock_held_by_other; no test names it on main"
+ },
+ {
+  "id": "stale-install-pin-import",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/stale_install.py:72 import still has no ImportError fallback"
+ },
+ {
+  "id": "stale-merge-ref-ready-red",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "stale-none-comments",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": ".github/workflows/checks.yml:4003 still says requiredChecks \"none\""
+ },
+ {
+  "id": "L1424",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "stale-pages-write-unchecked",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "skills/waiting-page/stale_pages.py --write (:959) still does not re-check its output"
+ },
+ {
+  "id": "stale-pin-exit-3-pick",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "stale-reinstall-old-installer",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L516",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "stale-session-role-prose-skips",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "part 1 fixed (phrase gone) but parts 2 and 3 not checked; keep"
+ },
+ {
+  "id": "L888",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L791",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "keeper of dup L801; still unmeasured"
+ },
+ {
+  "id": "L801",
+  "verdict": "delete-dup",
+  "keeper": "L791",
+  "evidence": "Identical text to L791; keep L791 (exists on main notes.md line 791)."
+ },
+ {
+  "id": "L1499",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L1483",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L1482",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L1642",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L1647",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L1643",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/stale_cites.py CODE_CLAIM verbs still limited to read/write/print/call/refuse/count/run/check"
+ },
+ {
+  "id": "L1644",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L1645",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L1652",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L1646",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L1654",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L1653",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L1649",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L1648",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L1651",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L1650",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L295",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ },
+ {
+  "id": "L2197",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no evidence of a fix on main; keep"
+ }
+]

@@ -1,0 +1,422 @@
+[
+ {
+  "id": "pinned-tools-worktree-docstrings",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "pipe-record-pwsh-gap",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "piped-shell-scope",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "pipx-found-on-windows-path",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "pipx-test-needs-host-tool",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L1151",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "placeless-none-pin-open",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "placement-pr-word",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L211",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L212",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L213",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L214",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L215",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L400",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L216",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L217",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L218",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L219",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L527",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "plain-merge-forms-span",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "plain-prose-lint-exit-zero",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "plan-2974-items-658-659",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "plan-step-cites-notes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L1167",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L1289",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L629",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L630",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L631",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L1924",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L1925",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L1923",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "git grep \"extra trees\" on origin/main matches only docs/debts/notes.md; the stale comment in hooks/test_guard.py is gone."
+ },
+ {
+  "id": "pointer-budget-40-no-source",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "pointer-checkout-false-alarms",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L220",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "hooks/guard_pointer.py header line 37 names checkout --detach handling; not traced whether the false alarm remains."
+ },
+ {
+  "id": "L222",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "tests/guard/s04769-pointer-edit.py lines 16-17 now say frozen-path judges those only for the config-dir spelling or when the pointer is the live pin or main mirror."
+ },
+ {
+  "id": "pointer-edit-hit-silent-skip",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L221",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "pointer-edit-remedy-order",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L223",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "pointer-windows-5s-pin-flake",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L578",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L660",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L661",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L659",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L1058",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L224",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "posix-wrapper-skip-worktree",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "pr-2737-cites-items",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "pr-3309-rewrites-rules",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "pr-3330-no-record-by-choice",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "pr-3724-closed-superseded",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "pr-backlog-lane",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "pr-body-powershell-session",
+  "verdict": "delete-dup",
+  "keeper": "pr-body-ps-vars-unmeasured",
+  "evidence": "Same unmeasured PowerShell variable-persistence question; pr-body-ps-vars-unmeasured also names its lane."
+ },
+ {
+  "id": "pr-body-ps-vars-unmeasured",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L1168",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L225",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L1330",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "docs/decisions/merge-practices.md M4 \"Read every page of a PR's file list, or read git\" cites banchi #1042 and this note; the rule is recorded on main."
+ },
+ {
+  "id": "pr-lane-from-cs-step-tag",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "pr-proof-accepts-mixed-cite",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L2188",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L2057",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "pr1561-leftovers-may-be-dead",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "pre-main-time-uncounted",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L2193",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L1268",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L377",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L380",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L376",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "precompact-late-nudge-25k",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ },
+ {
+  "id": "L379",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still open or unmeasured; no fix found on main."
+ }
+]

@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L682",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L681",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "glossary-docstring-wrong-fixture",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "lint/test_check_glossary.py test_a_stamp_call_in_an_mjs_file_passes_by_the_real_glossary: docstring and fixture (actions/probe_call.mjs) now agree"
+ },
+ {
+  "id": "glossary-group-word-repo-flag",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "glossary-held-model-names",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "glossary-lane-start",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "glossary-lease-terms-missing",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "glossary-marker-lines-skipped",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "glossary-no-odd-marker-case",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "glossary-no-ruled-store-row",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "glossary-old-role-word",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "glossary-old-word-drift",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L741",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "glossary-verified-field-line",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "glossfirstuse-refusal-untested",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L89",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1376",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": ".claude/CLAUDE.md line 16 'Acts the cloud refuses' grant now cites Cockpit item 219 a and pick a; the edit landed"
+ },
+ {
+  "id": "L1377",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": ".claude/CLAUDE.md line 16 grant carries pick a (17:55 CST); the edit the note waited on landed"
+ },
+ {
+  "id": "L1053",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1051",
+  "verdict": "delete-dup",
+  "keeper": "L1061",
+  "evidence": "identical text on notes.md line 1061, which also names Fix step:notes-reverify-flags; L1061 stays"
+ },
+ {
+  "id": "L1061",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1054",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "grant-scope-lane-start",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1056",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1049",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L450",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1249",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "gripe-loop-no-year-left-open",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "guard-2321-mutants",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L90",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L91",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L92",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "guard-beat-file-time-windows",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "guard-beat-suite-ci-time",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L93",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L942",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "guard-cull-picks-11-22",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L403",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "guard-docstring-rule-order",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L94",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "guard-env-return-named-anchor",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "guard-escape-homes-texts",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "guard-escape-lane-changed",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L81",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "guard-family-run-731s-cause",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L555",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L95",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "guard-frozen-names-home",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "guard-gettempdir-still-tested",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "hooks/guard.py now holds one tempfile.gettempdir() call (line 1432); the three cited lines no longer exist, point moot"
+ },
+ {
+  "id": "guard-gh-auth-token-no-rule",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L96",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L97",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L98",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1728",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "guard-inputs-scan-repo-joins",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "guard-inputs-trace-dir-opens",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "guard-install-id-prose",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "install.sh:291 STAMP_PLACEHOLDER stamps the whole commented line '# INSTALL_ID = \"uninstalled\"'; guard.py prose no longer matches"
+ },
+ {
+  "id": "L99",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "guard-loader-tamper-roots-edge",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L104",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "lint/guard_log_report.py all_rules() rewritten; lint/test_guard_log_report.py:1256 runs --all-rules"
+ },
+ {
+  "id": "L1062",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "lint/test_guard_log_report.py BRAKE_WINDOW uses --between; guard_log_report.py:254 requires offsets, bans naive times"
+ },
+ {
+  "id": "L100",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L101",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L402",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L102",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "guard-log-rule-shift",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L103",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1540",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L105",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L106",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "not shown fixed on main; still true or unmeasured"
+ }
+]

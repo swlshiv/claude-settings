@@ -1,0 +1,37 @@
+[
+ {
+  "id": "L2124",
+  "final": "delete",
+  "reason": "Decision builders-cannot-edit-tests Known limits states the criss-cross first-base limit; the note only asked for documentation."
+ },
+ {
+  "id": "merge-main-stack-alarm-copy",
+  "final": "delete",
+  "reason": "Text equals keeper merge-main-into-stack-pick on main after the prefix; keeper is kept."
+ },
+ {
+  "id": "L892",
+  "final": "delete",
+  "reason": "stall-watch decision says the beat goes to STALL_WATCH_BEAT, so a stdout redirect hides only the scan line; merge/test_merge_beat.py exists."
+ },
+ {
+  "id": "L2122",
+  "final": "delete",
+  "reason": "builders-cannot-edit-tests Roles section records pytest.ini config refused unless one parent whole; note only flagged owner notice."
+ },
+ {
+  "id": "merge-reviewed-read-timeout",
+  "final": "delete",
+  "reason": "Same incident as keeper merge-reviewed-30-min-limit, which is fuller and kept."
+ },
+ {
+  "id": "L802",
+  "final": "delete",
+  "reason": "Text identical to L792 on main, which adds Fix and Until and is kept."
+ },
+ {
+  "id": "L803",
+  "final": "delete",
+  "reason": "Text identical to L793 on main, which adds Fix and Until and is kept."
+ }
+]

@@ -1,0 +1,2 @@
+[{"id":"prior-work-mcp-merged-listings","final":"delete","reason":"No-change note; Known holes in spawn-searches-existing-builds.md carry both gaps; _mcp_pr_search (state all only) and _pr_all_listing match on main."},
+{"id":"L1400","final":"delete","reason":"Same finding as L1331, which is fuller and stays; prose_judge.is_prose still matches any decisions folder, so same fact."}]

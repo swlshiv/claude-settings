@@ -1,0 +1,2 @@
+[{"id":"idle-lanes-merge-by-hand","final":"delete","reason":"merge/merge.py:7275 calls idle_lanes_after_merge after each merge onto the default branch; the runner now gets the list without a hand run."},
+{"id":"L153","final":"delete","reason":"Cite install.sh:482 appears on main only in this note; no doc carries it, rule unchanged, Until 2026-11-21 has passed."}]

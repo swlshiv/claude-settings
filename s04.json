@@ -1,0 +1,422 @@
+[
+ {
+  "id": "buckets-read-checkout-caps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1421",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1169",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L521",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L526",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "build-dirs-setup-system-tmp",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1217",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L523",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "build-keep-reread-no-mutant",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "build-keep-scan-before-rename",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1954",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "build-null-order",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "builder-bash-page-questions",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1161",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1332",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L25",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1275",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "builder-md-cites-layout-path",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "builder-md-design-record-term",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1569",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "builder-module-write-gap",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L26",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L27",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "builder-shell-write-slips-guard",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1706",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "builder-stale-staged-test",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "builder-test-edit-sed-words",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1155",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L982",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L988",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L986",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L984",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L394",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L980",
+  "verdict": "delete-dup",
+  "keeper": "L985",
+  "evidence": "Same text as L985 (builders-own-test-commit-forgotten, hooks/guard.py own_changes); L985 carries the Fix step and stays on main."
+ },
+ {
+  "id": "L985",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L987",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L981",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L979",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L395",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L396",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L983",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "busy-fallback-no-mutant-row",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1011",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1014",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1013",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L851",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "call-judge-mutant-walk-cost",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "call-judge-no-blanket-own-row",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1037",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1292",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "cancelled-passed-jobs-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "cancelled-run-reads-replaced",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1878",
+  "verdict": "delete-dup",
+  "keeper": "L1613",
+  "evidence": "Same finding as L1613 (access to GitHub passes; CANNOT_ACTS reads act from a verb, lint/report_guard.py:2650). L1613 is fuller and stays."
+ },
+ {
+  "id": "L1613",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1581",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1597",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1586",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1579",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1592",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1596",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1578",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1618",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1599",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1598",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1577",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1589",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1881",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1575",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1616",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ },
+ {
+  "id": "L1605",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; still true or unmeasured."
+ }
+]

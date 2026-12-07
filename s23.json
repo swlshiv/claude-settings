@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L1026",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L1027",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L2220",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L1516",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "lane-lint-tip-read-unknown",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "merge/merge.py:4983 lacks_tip uses ancestor(...) is False; still true"
+ },
+ {
+  "id": "lane-lint-too-complex-fa",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "lane-lint-wake-any-os",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L619",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L621",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "lane-model-floor-reason",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "LANE_MODEL_FLOOR_REASON in hooks/guard_rule9.py; docs/debts/lane-model-recheck.md Where lists no guard file"
+ },
+ {
+  "id": "lane-mutate-cap-load",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "lane-mutate-js-only",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "lane-mutate-record-drift",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "lane-mutate-tally-copy",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "lane-mutate-trigger-gaps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "decision lanes-run-no-full-ci-job.md:52 says guard targets omitted, a debt not built"
+ },
+ {
+  "id": "L1295",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "lane-notes-3286-round3",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/guard.py:2260 ROLE_ROUND_EXACT is still (\"2\",)"
+ },
+ {
+  "id": "L455",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L1264",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L1263",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "lane-own-merge-pr3590-clause",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "settings.json Lane Own Merge entry (line 121) has no PR 3590 clause"
+ },
+ {
+  "id": "lane-row-stale-cites",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "guard_merge.py BRIEF_PLACE_REASON still says Move that line up; guard.py:500 still says lane session"
+ },
+ {
+  "id": "L1372",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "lane-skip-echo-dead",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L160",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L161",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/guard_cite.py:308 LANE_NUMBER is uppercase N, 1-3 digits; n20 passes"
+ },
+ {
+  "id": "L162",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/guard_cite.py:308 LANE_NUMBER = \bN\\d{1,3}b?\b still refuses N12"
+ },
+ {
+  "id": "L163",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L164",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L1725",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "lane-start-no-roster",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/session_start.sh roster_lines prints standing sessions with ids at start; SessionStartRosterTests in hooks/test_session_start.py; tests/guard/s43501-session-roster-at-start.py"
+ },
+ {
+  "id": "lane-start-refusal-gaps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L2129",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L2130",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L2128",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "lane-text-says-takes-no-hat",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "lane-title-untagged-start",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "lane-touched-fetch-win-bash",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L1375",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L945",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L627",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "lanes-lint-ls-tree-asks-twice",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "decision lanes-run-no-full-ci-job.md:40 still says one git ls-tree of the head"
+ },
+ {
+  "id": "lanes-no-ci-job-ls-tree-cost",
+  "verdict": "delete-dup",
+  "keeper": "lanes-lint-ls-tree-asks-twice",
+  "evidence": "Same stale cost line (docs/decisions/lanes-run-no-full-ci-job.md:40 still says one ls-tree); keeper exists on main and names both calls"
+ },
+ {
+  "id": "L1048",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "late-merge-after-pause-reverts",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L165",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "later-line-weak-assert",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L1200",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L1908",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L1907",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L1909",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L1985",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L1353",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L1486",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L761",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L624",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "layout-error-escapes-claims",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L1097",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/layout.py _origin_slug imports git_reads on first use, outside try"
+ },
+ {
+  "id": "L679",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "layout-read-non-utf8",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/layout.py _read catches OSError only; UnicodeDecodeError still escapes"
+ },
+ {
+  "id": "L1756",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/layout.py _read catches OSError only; UnicodeDecodeError still escapes"
+ },
+ {
+  "id": "layout-read-non-utf8-dup",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L911",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L910",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L762",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L991",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "lease-ctrl-break-no-console",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "lease-docstring-files",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "L989",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ },
+ {
+  "id": "lease-host-is-hostname",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix found on main; unmeasured or still true"
+ }
+]

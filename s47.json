@@ -1,0 +1,422 @@
+[
+{
+"id": "shard-tests-keep-60s-caps",
+"verdict": "keep",
+"keeper": "",
+"evidence": "merge/test_merge.py:11628 and :11658 still timeout=60 on main"
+},
+{
+"id": "L1660",
+"verdict": "keep",
+"keeper": "",
+"evidence": "checks.yml :2904/:2967 still say provisional 60 min cap, unmeasured"
+},
+{
+"id": "shared-allow-fetch-grep-gaps",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L658",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L657",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "shared-names-case-w-scope",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L656",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L1446",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "shared-tree-prune-no-verdict",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L1387",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L1388",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "shared-tree-throwaway-refused",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L274",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L1142",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L1141",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L1105",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "shell-tools-two-homes",
+"verdict": "keep",
+"keeper": "",
+"evidence": "SHELL_TOOLS still declared in guard_core.py:67 and precompact_handoff.py:1053"
+},
+{
+"id": "L30",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L275",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L276",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L277",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L278",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L279",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L280",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L281",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L469",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L282",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L28",
+"verdict": "delete-dup",
+"keeper": "L279",
+"evidence": "Same >| redirect gap as L279 (guard_core.py REDIRECT); L279 is the fuller note"
+},
+{
+"id": "L29",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L755",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L754",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L753",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "shoot-truncates-body-scroller",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "sighting-nine-guard-exempt",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "sighting-ten-ci-job-caps",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "sigkill-leaks-stderr-temp",
+"verdict": "keep",
+"keeper": "",
+"evidence": "session_start.sh:228 mktemp, :258 rm, only a TERM trap at :72"
+},
+{
+"id": "silent-undo-design-line-16",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "silent-undo-fixture-sha-pin",
+"verdict": "keep",
+"keeper": "",
+"evidence": "test_check_silent_undo.py:1377 ALLPASS still pins a 40-hex commit"
+},
+{
+"id": "L541",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L381",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "silent-undo-line-separators",
+"verdict": "keep",
+"keeper": "",
+"evidence": "check_silent_undo.py counts() uses splitlines (:119), changed() splits on newline (:399)"
+},
+{
+"id": "L1866",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "silent-undo-moved-stale-prose",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L1867",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L479",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L1865",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L1267",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "silent-undo-record-cost-gap",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "silent-undo-restore-cost",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "silent-undo-restore-edges",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "silent-undo-restore-undocumented",
+"verdict": "keep",
+"keeper": "",
+"evidence": "module docstring and silent-undo-check-design.md carry no later-restore sentence"
+},
+{
+"id": "silent-undo-restore-untested",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "silent-undo-rewrap-reads-drop",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "silent-undo-routes-18-37",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "silent-undo-sibling-fallback",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "silent-undo-strict-before-push",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "silent-undo-substring-docstring",
+"verdict": "keep",
+"keeper": "",
+"evidence": "test_check_silent_undo.py:1943 OwnLineSubstring docstring still says line in text"
+},
+{
+"id": "L1266",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L382",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "silent-write-awk-sed-unread",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L1133",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L1132",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "sim-3011-guard-fix-head",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L995",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L393",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "sim-lease-ios-27-2-duo",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "sim-lease-second-device-reader",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L994",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "L501",
+"verdict": "keep",
+"keeper": "",
+"evidence": "Not shown fixed on main; unmeasured or still true"
+},
+{
+"id": "sim-scan-hooks-prefix-untested",
+"verdict": "keep",
+"keeper": "",
+"evidence": "test_ci_scope.py:3110 DataFileReads still builds the name from parts"
+}
+]

@@ -1,0 +1,6 @@
+[
+{"id":"L1663","final":"delete","reason":"peer_body absent from lint/ on main; _turn_acts has no inline import; only top-level _transcript import at report_guard.py:194 remains."},
+{"id":"L1092","final":"delete","reason":"report_guard.py:1974 calls layout.is_waiting_page_url; lint/layout.py:304 defines it, test_layout covers /code/artifact form; no URL string compare found."},
+{"id":"republish-message-uses-old-term","final":"delete","reason":"Keeper republish-line-page-term exists on main, same finding (merge.py:7255 'waiting page'), fuller, and is not deleted in s41."},
+{"id":"retro-probe-branch-deleted","final":"delete","reason":"ls-remote for test/retro-delete-probe-1418 returns nothing; one-time event record with no open action."}
+]

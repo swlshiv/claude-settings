@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L1116",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "ready-row-red-main-refuses",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "ready-rule-audit-os-proof",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "ready-test-root-scope",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L1452",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L2015",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L2017",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L2018",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L2020",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L844",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L2016",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L863",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L2019",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L1305",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L242",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "rebuild-lane-cites-code",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Event log or claim not checkable on main from code read; no evidence of a fix. Keep."
+ },
+ {
+  "id": "rebuild-lane-provenance",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Event log or claim not checkable on main from code read; no evidence of a fix. Keep."
+ },
+ {
+  "id": "rebuild-lane-spawn-model",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Event log or claim not checkable on main from code read; no evidence of a fix. Keep."
+ },
+ {
+  "id": "L243",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L2301",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "recommended-list-update-multi",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Event log or claim not checkable on main from code read; no evidence of a fix. Keep."
+ },
+ {
+  "id": "L2228",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "Text \"recommended option goes with your next Send\" is gone from skills/waiting-page/page.html and tests/page.test.mjs (git grep -i \"option goes\" finds none)."
+ },
+ {
+  "id": "L1478",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "skills/waiting-page/page.html reconcile (l.2274) removes only children not in want and reinserts in order; no card is detached, no attach concept left."
+ },
+ {
+  "id": "record-before-fix-2559",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Event log or claim not checkable on main from code read; no evidence of a fix. Keep."
+ },
+ {
+  "id": "record-branch-fork-name",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Event log or claim not checkable on main from code read; no evidence of a fix. Keep."
+ },
+ {
+  "id": "L843",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "record-check-amend-force-push",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Event log or claim not checkable on main from code read; no evidence of a fix. Keep."
+ },
+ {
+  "id": "record-fix-push-lane-1962",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Event log or claim not checkable on main from code read; no evidence of a fix. Keep."
+ },
+ {
+  "id": "record-model-from-report",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Event log or claim not checkable on main from code read; no evidence of a fix. Keep."
+ },
+ {
+  "id": "L1460",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "record-post-pipe-long-wait",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "record-tool-current-head-only",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Event log or claim not checkable on main from code read; no evidence of a fix. Keep."
+ },
+ {
+  "id": "record-tool-unreadable-job",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Event log or claim not checkable on main from code read; no evidence of a fix. Keep."
+ },
+ {
+  "id": "records-git-mv-rename-unjudged",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "records-gitignore-comment-stale",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "records-gitignore-reinclude",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "records-gitignore-test-gaps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "records-index-dates-dropped",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Event log or claim not checkable on main from code read; no evidence of a fix. Keep."
+ },
+ {
+  "id": "records-index-lines-uncited",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Event log or claim not checkable on main from code read; no evidence of a fix. Keep."
+ },
+ {
+  "id": "records-lane-refused-create",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Event log or claim not checkable on main from code read; no evidence of a fix. Keep."
+ },
+ {
+  "id": "L1885",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L1884",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L244",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L2025",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "origin/main docs/records.md has no row for finished-agent-shells-keep-tree (git grep empty); only this note names it."
+ },
+ {
+  "id": "L1916",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L245",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "records-page-first-parent-case",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Event log or claim not checkable on main from code read; no evidence of a fix. Keep."
+ },
+ {
+  "id": "L508",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L246",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "records-page-hit-comment",
+  "verdict": "delete-dup",
+  "keeper": "records-gitignore-comment-stale",
+  "evidence": "Same finding as records-gitignore-comment-stale (fuller, has Harm); hooks/guard_merge.py l.989 comment still says \"Any read that fails is no hit\"."
+ },
+ {
+  "id": "L1883",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L247",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L1915",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "records-skip-extra-cond-inert",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Event log or claim not checkable on main from code read; no evidence of a fix. Keep."
+ },
+ {
+  "id": "L248",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "records-stage-form-add-u-read",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "recovered-guard-style-clash",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L951",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L952",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L950",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L949",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "red-base-lint-lift-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "red-beside-skips-cancelled-line",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L1993",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L2155",
+  "verdict": "delete-dup",
+  "keeper": "L1993",
+  "evidence": "Same text as L1993 (docs/debts/notes.md l.1993 exists on main, stays); base_state try/except around breaking_line still turns red into unknown."
+ },
+ {
+  "id": "L1992",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "merge/merge.py base_state builds one breaking_line segment per red run (judgment.order); red_base has no broke/first_red; no cross-group suppression remains."
+ },
+ {
+  "id": "L2154",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "merge/merge.py base_state builds one breaking_line segment per red run (judgment.order); red_base has no broke/first_red; no cross-group suppression remains."
+ },
+ {
+  "id": "L1994",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Named code or file still on origin/main and behaves as the note says (read in this batch)."
+ },
+ {
+  "id": "L2156",
+  "verdict": "delete-dup",
+  "keeper": "L1994",
+  "evidence": "Same text as L1994 (l.1994 exists on main, stays); clear_rule.breaking_run still steps over cancelled runs."
+ },
+ {
+  "id": "L1995",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Event log or claim not checkable on main from code read; no evidence of a fix. Keep."
+ }
+]

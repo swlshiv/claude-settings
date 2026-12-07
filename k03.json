@@ -1,0 +1,42 @@
+[
+ {
+  "id": "beat-file-over-ci-cap-under-load",
+  "final": "delete",
+  "reason": "checks.yml step has timeout-minutes 8 with 10 measured runs 188-306 s; CI cap and CI time both addressed"
+ },
+ {
+  "id": "brace-expand-recursion",
+  "final": "delete",
+  "reason": "no _brace_expand anywhere in repo code on main; only the note names it"
+ },
+ {
+  "id": "brake-cloud-pick-14-48",
+  "final": "delete",
+  "reason": "guard_load_brake.py reads meminfo on cloud and skips running agents; machine-load-brake lines 15 and 23 record it"
+ },
+ {
+  "id": "brake-takes-linux-memory-read",
+  "final": "delete",
+  "reason": "guard_load_brake.py:134 reads /proc/meminfo, cloud disk read from /; decision machine-load-brake lines 14-15"
+ },
+ {
+  "id": "brief-path-one-home",
+  "final": "delete",
+  "reason": "brief_path_of absent; guard_merge and guard_kill call own_session.agent_transcript_path"
+ },
+ {
+  "id": "brief-pin-test-change-sentence",
+  "final": "keep",
+  "reason": "sentence still on main (decision builders-cannot-edit-tests line 63, agents/builder.md); no case pins it; original home not shown moved"
+ },
+ {
+  "id": "brief-scope-glob-stem",
+  "final": "delete",
+  "reason": "no brief-scope check or brief-scope-diff anywhere on main outside notes; check absent"
+ },
+ {
+  "id": "brief-scope-no-mutant",
+  "final": "delete",
+  "reason": "no brief-scope-diff guard on main outside notes; a mutant for it is moot"
+ }
+]

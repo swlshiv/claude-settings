@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L975",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "L1367",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "L2304",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "export-false-collections-doc",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/layout.py (moved) docstring ~L340 now says export false \"needs no collections\"; code L395-410 accepts them via \"collections\" in item; text no longer contradicts."
+ },
+ {
+  "id": "export-merge-escape-doc",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "L2303",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "export-overturn-path-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "export-rebuild-depth-cap",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "export_page.py:535 json.load still has no depth cap or recursion handling."
+ },
+ {
+  "id": "export-ruling-false-delete-text",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "export-ruling-flag-churn",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "L1347",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "export-scan-fa-left",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "export-scan-limit-1",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "export-scan-limit-10",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "export-scan-limit-11",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "export-scan-limit-12",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "export-scan-limit-13",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "export-scan-limit-2",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "export-scan-limit-3",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "export-scan-limit-5",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "export-scan-limit-7",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "export-scan-limit-8",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "export-scan-limit-9",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "L1238",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "L1348",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "export-scan-split-random-pass",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "export-scan-step-note-examples",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Folds into step notes-fix-page; unmeasured whether scan still false-alarms."
+ },
+ {
+  "id": "L1346",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "L1237",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "extensionless-script-exit-2",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "fable-lift-side-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "fable-offer-names-target",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "tests/guard/s43720-owner-model-word.py:179 still says guard.py; constant is in hooks/override.py:181."
+ },
+ {
+  "id": "facts-fact-word-false-alarm",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "facts-label-plus-bullet",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/compliance_probes.py:1695 FACTS_LABEL mark set [-*_>#] still has no +."
+ },
+ {
+  "id": "facts-live-read-unproven",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "fail-closed-main-means-branch",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/decisions/guard-hooks-fail-closed.md:8 still says \"as main does\"."
+ },
+ {
+  "id": "L1035",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "fail-says-two-merge-bases",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "L1439",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "L1440",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "failed-open-case-no-prefix",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "failed-read-skips-windows",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "failed-read-test-no-exit-code",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "failed-read-test-parallel-flake",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "L1438",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "L1306",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "fake-gh-never-checks-method",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "test_ci_wake.py:2419 case exists; fake gh method check in test_stall_watch_stop.py not verified."
+ },
+ {
+  "id": "fake-state-hides-classifier",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "family-hit-lift-skips-rest",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "fan-code-decisions-notes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "fan-code-guard-2-notes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "fan-code-guard-3-report",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "fan-code-lint-1-notes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "fan-code-unmapped-notes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "fan-code-workflows-nits",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Decision no longer has the dup summary or Retire line, but #2875 Cost-text nit unchecked."
+ },
+ {
+  "id": "fan-prose-decisions-notes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "GLOSSARY.md has no \"queue\" entry; repaired_merges.py docstring not fixed."
+ },
+ {
+  "id": "fan-prose-page",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "fan-prose-unmapped-1-split",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "fan-prose-unmapped-3-asks",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "fan-prose-unmapped-4-final",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "fast-checks-skip-count-varies",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "fb-2056-mailbox-waits-3261",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "PR 3261 merged (af2c312c20) so part 2 wait is moot, but owner-held inbox edit (item 818) status not checkable."
+ },
+ {
+  "id": "L80",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "L391",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "feedback-counts-differ",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "L1778",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "L1980",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "feedback-guard-after-compact",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "L763",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still stated; no contrary evidence found on main (unmeasured or known limit)."
+ },
+ {
+  "id": "feedback-guard-reasons-label",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/feedback_guard.py:1993 \"Reasons:\" present; no test grep hit."
+ }
+]

@@ -1,0 +1,17 @@
+[
+ {
+  "id": "queue-test-edits-fail-windows",
+  "final": "delete",
+  "reason": "main test_compile_queue_cpu.py:156 skipUnless now lists win32; no skipIf; header and docstring say Windows. Refute failed."
+ },
+ {
+  "id": "L240",
+  "final": "delete",
+  "reason": "merge.py Lock.extend_for (1061) extends expiry before each rate wait; retry_net before_wait wired at 1201, 6997; bounded by LOCK_MAX_HOLD."
+ },
+ {
+  "id": "ready-mark-test-cites-note",
+  "final": "delete",
+  "reason": "s43724-ready-mcp-mark.py:542 now says the note ready-mark-pass-matched-by-sha; note file exists on main."
+ }
+]

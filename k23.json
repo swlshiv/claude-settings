@@ -1,0 +1,12 @@
+[
+ {
+  "id": "lane-start-no-roster",
+  "final": "keep",
+  "reason": "Incident happened after the roster PR merged; no evidence a lane now gets the roster or why it was missed. Tests cover the hook only. Unverified."
+ },
+ {
+  "id": "lanes-no-ci-job-ls-tree-cost",
+  "final": "delete",
+  "reason": "Keeper lanes-lint-ls-tree-asks-twice exists on main, not deleted, same facts (two ls-tree calls, stale line 40). Verified in merge.py claim and decision."
+ }
+]

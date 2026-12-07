@@ -1,0 +1,422 @@
+[
+ {
+  "id": "closed-by-notice-scans-result",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "closed-note-ledger-clause-all",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "feedback_guard.py:728-731 _closed_reason always adds the ledger sentence"
+ },
+ {
+  "id": "L1055",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "closes-debt-folder-renames",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "cloud-allow-literal-hat-names",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "cloud-bin-rc-shell-mismatch",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "cloud-bin-rc-symlink-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L1679",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L1990",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L729",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "install.sh:465-468 mirrorSha write failure path still logs a WARN"
+ },
+ {
+  "id": "L731",
+  "verdict": "delete-dup",
+  "keeper": "L729",
+  "evidence": "L729 holds the same mirrorSha-write failure and the current install.sh:468 wording; L731 text is older"
+ },
+ {
+  "id": "L733",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L671",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "install.sh:1399 still runs python3 -m pip install --user pipx"
+ },
+ {
+  "id": "L1368",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L1303",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L856",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L1302",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "cloud-setup-suite-mac-fails",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L855",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L857",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L1988",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L1304",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L734",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "install.sh:493 sweeps only claude-settings.clone.*"
+ },
+ {
+  "id": "L730",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "install.sh:624-625 curl -fsSL has no --max-time"
+ },
+ {
+  "id": "L1340",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "install.sh:1505 maps 143|137 to 124"
+ },
+ {
+  "id": "L41",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L470",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "code-check-5361-comment-false",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "merge.py line 5361 now holds prose-judge code; whether another comment is false was not checked"
+ },
+ {
+  "id": "code-check-exclude-fork-point",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "code-check-exclude-unchecked",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "code-check-mutant-unpinned",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "execute probe at code_check.py:412-415 exists on main; whether a test pins it not checked"
+ },
+ {
+  "id": "code-check-name-repr-twice",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "code-check-name-substring-hide",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "code_check.py:418-419 still uses program in text"
+ },
+ {
+  "id": "code-check-name-windows-only",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "code-check-precommit-rename",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "code-check-ready-pin-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/test_cheap_lints.py:904-920 still assert only \"ruff==\""
+ },
+ {
+  "id": "code-check-unknown-main-noise",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "collections-page-accepted",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "colon-less-push-extra-git-read",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "combined-pr-review-log-rule",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L846",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L694",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L695",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "keeper for L809; hooks/question_form.py item_hit takes str_replace"
+ },
+ {
+  "id": "L809",
+  "verdict": "delete-dup",
+  "keeper": "L695",
+  "evidence": "L695 states same str_replace gap with file ref hooks/question_form.py item_hit; both on main"
+ },
+ {
+  "id": "L693",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L813",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L847",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L812",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L810",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L811",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L814",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "comment-narration-id8-alarm",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L2243",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "commit-claim-matches-diff-2",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "common-dir-read-twin",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/guard_checkout.py:456 and hooks/git_reads.py:252 both still exist"
+ },
+ {
+  "id": "L2170",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "reread_check.py main():1134 computes audit_flag in the try before the mode branch; flag-write gap remains"
+ },
+ {
+  "id": "L2172",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/mutate_guard.py maps audit to GUARD_UNDER_TEST (:107); no READ_CHECK_UNDER_TEST wiring"
+ },
+ {
+  "id": "L2171",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L2169",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/reread_check.py audit_pending (332-346) reads no row; audit_spawn:368 returns False when AUDIT_ROW is None, so a missing row allows"
+ },
+ {
+  "id": "compile-queue-host-hash-fallback",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "compile-queue-waited-latency",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "compile-queue-win-one-slot",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "compile-slot-after-sim-boot",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "L2100",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "skills/compliance-check/SKILL.md line 46 still says each retired word the child uses"
+ },
+ {
+  "id": "concept-records-bold-rulings",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "concept-spawn-ruling-quotes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "concepts-merging-retired-ruling",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/concepts/merging.md lines 12 and 118 still list own-923-c-ready-lanes-bring-main-in; no store file on main"
+ },
+ {
+  "id": "concepts-third-exit-unlisted",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "config-include-not-read",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ },
+ {
+  "id": "config-reparsed-per-checkout",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; no evidence it is fixed"
+ }
+]

@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L1666",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "joined-r-repo-no-mutant",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "joint-pass-held-reviewlog",
+  "verdict": "unsure",
+  "keeper": null,
+  "evidence": "Handoff chatter; could not confirm on main that it is moot."
+ },
+ {
+  "id": "L1574",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "js-hit-comment-writes",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "judge-brace-not-json-error",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "judge-calls-raise-uncounted",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "judge-item8-regex-gaps",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "judge-line-raise-path",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "judge-misread-writes-hold",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "judge-replay-2737-handed",
+  "verdict": "unsure",
+  "keeper": null,
+  "evidence": "Handoff chatter; could not confirm on main that it is moot."
+ },
+ {
+  "id": "judge-replay-items-664-666",
+  "verdict": "unsure",
+  "keeper": null,
+  "evidence": "Handoff chatter; could not confirm on main that it is moot."
+ },
+ {
+  "id": "judge-timeout-served-2910",
+  "verdict": "unsure",
+  "keeper": null,
+  "evidence": "Handoff chatter; could not confirm on main that it is moot."
+ },
+ {
+  "id": "judge-timeout-shares-log",
+  "verdict": "unsure",
+  "keeper": null,
+  "evidence": "Handoff chatter; could not confirm on main that it is moot."
+ },
+ {
+  "id": "judge-unchecked-not-law",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L157",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "junction-case-fakes-is-link",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "junction-clear-py39-unrun",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "junction-f1-mutant-no-red-run",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "junction-mutants-windows-only",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L1765",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L1762",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L1763",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L2134",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L158",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "kept-name-row-overstates-scope",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "kill-commit-overclaims-mutants",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L159",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "kill-heredoc-false-alarm",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L861",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "kill-job-leaves-group-members",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "kill-pin-nits",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "kill-reap-exit-paths-read",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "kill-reap-proc-refuse-untested",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "kill-reap-run-folder-left",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "kill-reap-windows-untested",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L909",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L620",
+  "verdict": "delete-dup",
+  "keeper": "L622",
+  "evidence": "L622 same slug and finding, fuller (adds read cites); exists at docs/debts/notes.md line 622 on main."
+ },
+ {
+  "id": "L622",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L623",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L1364",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "kind-location-unknown-reads-fm",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L1430",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L1431",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "label-words-keep-markup",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "landed-dirs-if-reassign-unseen",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "landed-pulls-14-day-drop",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "landed-reach-check-gaps",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "lane-and-dropped-count-untested",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "lane-archived-2940-handed",
+  "verdict": "unsure",
+  "keeper": null,
+  "evidence": "Handoff chatter; could not confirm on main that it is moot."
+ },
+ {
+  "id": "L1366",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L1072",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "lint/report_guard.py ~2237: agent-origin rows dropped via agent_id or agent tool_use_id, so no allow ask for a refused agent call."
+ },
+ {
+  "id": "lane-default-checks-rulings",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L900",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L1173",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "docs/decisions/auto-mode-owner-acts.md: \"Own Branch Lease Push\" allow entry covers --force-with-lease --force-if-includes on own lane branch (PR 2350)."
+ },
+ {
+  "id": "L1282",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "docs/decisions/auto-mode-owner-acts.md: \"Own Branch Lease Push\" entry allows the exact refused form, which is the fix this note asks for."
+ },
+ {
+  "id": "L1350",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L1024",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L1969",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "lane-lint-foreground-no-case",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "lane-lint-guessed-pr",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L1025",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L2219",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "lane-lint-main-push-no-rollup",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L2218",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L1970",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "L1971",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "lane-lint-passed-red-tests",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "lane-lint-push-owner-unchecked",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Checked symbol or claim on main; still present or unmeasured."
+ },
+ {
+  "id": "lane-lint-restart-20-40",
+  "verdict": "unsure",
+  "keeper": null,
+  "evidence": "Handoff chatter; could not confirm on main that it is moot."
+ }
+]

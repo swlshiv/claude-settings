@@ -1,0 +1,422 @@
+[
+ {
+  "id": "mrml-head-is-newest-run",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not confirm fix or defect in bounded reads; keep"
+ },
+ {
+  "id": "mrml-noise-and-get",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not confirm fix or defect in bounded reads; keep"
+ },
+ {
+  "id": "msg-path-not-checked-vs-main",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "mtmc-dash-docstring",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "mtmc-future-header",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "mtmc-limit-unit",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "mtmc-offset-two-homes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "mtmc-sendmessage-unjudged",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not confirm fix or defect in bounded reads; keep"
+ },
+ {
+  "id": "multi-line-source-count-form",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "multi-name-lease-dead-pid",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "L1229",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "L2044",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "L997",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "L283",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "L998",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/mutate_guard.py lay_out ~5669-5677 copies lint/_transcript.py into tree_<name>/lint for ruling and decision mutants"
+ },
+ {
+  "id": "L372",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "mutants-on-draft-cost",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "mutate-anchor-cites-old-name",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/mutate_guard.py:3403-3404 comment now cites _own_role_proved first and _own_proved_tags for the tags path"
+ },
+ {
+  "id": "L1744",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "mutate-ci-merge-row-literal",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not confirm fix or defect in bounded reads; keep"
+ },
+ {
+  "id": "L2223",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not confirm fix or defect in bounded reads; keep"
+ },
+ {
+  "id": "mutate-crash-reads-missing",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not confirm fix or defect in bounded reads; keep"
+ },
+ {
+  "id": "mutate-deps-folders-leak",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "mutate-env-function-families",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "mutate-env-utility-families",
+  "verdict": "delete-dup",
+  "keeper": "mutate-env-function-families",
+  "evidence": "same finding: guard_env row omits families it calls; keeper (on main) is fuller, cites #2430. Row still ex env/git-env at mutate_guard.py:4216"
+ },
+ {
+  "id": "mutate-guard-branch-comment",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "L1747",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "mutate-guard-one-mutant-switch",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/mutate_guard.py main(): MUTATE_ONLY=<label> runs that one mutation (comment ~5907, filter ~5909)"
+ },
+ {
+  "id": "L2221",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not confirm fix or defect in bounded reads; keep"
+ },
+ {
+  "id": "L1170",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "L1171",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "mutate-merge-substring-anchor",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not confirm fix or defect in bounded reads; keep"
+ },
+ {
+  "id": "mutate-only-top-level-ignored",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/mutate_guard.py main() reads os.environ MUTATE_ONLY and filters MUTATIONS to that label (~5909)"
+ },
+ {
+  "id": "mutate-predicate-nowindow",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "mutate-run-hang-stop-unmeasured",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "L2114",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not confirm fix or defect in bounded reads; keep"
+ },
+ {
+  "id": "L1657",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not confirm fix or defect in bounded reads; keep"
+ },
+ {
+  "id": "mutate-shared-no-windows-job",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "L2222",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not confirm fix or defect in bounded reads; keep"
+ },
+ {
+  "id": "L1973",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not confirm fix or defect in bounded reads; keep"
+ },
+ {
+  "id": "L194",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "mutate-walk-suites-copy",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "WALK_SUITES is gone from main; hooks/test_mutate_ci.py:382 has walk_suites() function, no hard-coded copy"
+ },
+ {
+  "id": "mutate-wsl-no-suite",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "mutation-budget-600-measure",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "mutation-lint-unknown-unliftable",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not confirm fix or defect in bounded reads; keep"
+ },
+ {
+  "id": "L1419",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "n32-clock-word-in-comments",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "n32-override-reader-silent",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/override.py:346-351 _refusal_rows prints one stderr line when _log_reader() raises"
+ },
+ {
+  "id": "n32-scratchpad-owner-posix",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "n32-triage-hold-cost-line",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "names-check-sibling-line-match",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "names-edit-row-without-suite",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "names-guard-rows-unknown-measure",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "names-test-indent-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "L800",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not confirm fix or defect in bounded reads; keep"
+ },
+ {
+  "id": "L1550",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not confirm fix or defect in bounded reads; keep"
+ },
+ {
+  "id": "narration-see-opener-history",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "narrow-breaks-not-on-main",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not confirm fix or defect in bounded reads; keep"
+ },
+ {
+  "id": "narrow-ci-file-scope-refuted",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "narrow-draft-2982-handed",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not confirm fix or defect in bounded reads; keep"
+ },
+ {
+  "id": "L790",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "skills/waiting-page/page.html:113,978 now has scroll-margin-top 64px; page.test.mjs:8830 comment matches the page"
+ },
+ {
+  "id": "L195",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not confirm fix or defect in bounded reads; keep"
+ },
+ {
+  "id": "L196",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "L2257",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "Quoted clause not on main (grep absent); docs/decisions/hold-unsafe-after-round-3.md:16 and CLAUDE.md say test runs when change reaches round 3"
+ },
+ {
+  "id": "never-covers-flags-ignored",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "docs/decisions/auto-mode-owner-acts.md:205 now says Never covers --base-red-ok etc, not refuses; mode checks refuse only with --confirm"
+ },
+ {
+  "id": "never-raise-row-dropped",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on main"
+ },
+ {
+  "id": "nightly-scanner-edge-cases",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/test_no_nightly_schedule.py:250 (hash in quotes) and :255 (lone apostrophe) and :245 (quoted value) cases exist"
+ },
+ {
+  "id": "L2067",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": ".github/scripts/nightly-skip.py:59 now has except Exception covering a cut-off IncompleteRead"
+ },
+ {
+  "id": "L2062",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "nightly-skip.py:59 catches any Exception incl IncompleteRead; lint/test_nightly_skip.py live_run_skip tests the live read"
+ },
+ {
+  "id": "L1036",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "could not confirm fix or defect in bounded reads; keep"
+ }
+]

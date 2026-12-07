@@ -1,0 +1,422 @@
+[
+{
+"id": "L2031",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L1797",
+"verdict": "delete-obsolete",
+"keeper": "",
+"evidence": "docs/decisions/draft-until-reviewed.md line 33 now names *.test.mjs, *.test.js, check.mjs, the chain exit 1 and the backslash/backtick line joins"
+},
+{
+"id": "L1791",
+"verdict": "delete-obsolete",
+"keeper": "",
+"evidence": "draft-until-reviewed.md line 33: run uses the interpreter each checks.yml run line starts with (commands_windows/macos); lane-touched-tests.yml pick_cmd"
+},
+{
+"id": "L1786",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L2032",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L1805",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L2063",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L1795",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "touched-units-stale-comments",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "touches-ignores-session-config",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "touches-one-line-per-job",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "touches-rollup-cancelled-doc",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "touches-rollup-exact-name",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "trace-sensor-not-in-decide",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "track-variables-misreads",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "track-vars-quote-filter",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "trailer-id-near-miss-1",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "train-bullet-dense",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "train-bullet-three-names",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "train-members-vs-lane-prs",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "train-pre-flight-two-names",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "train-scope-all-unused",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "train-seconds-long-unmeasured",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "train-wave-plan-cited-by-path",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "transcript-blob-skip-case",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "transcript-line-term",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L1779",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "trash-clean-after-restore",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "tree-export-chain-names-windows",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "tree-switch-edge-forms",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "triage-blank-time-from-cut",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L1451",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "triage-hold-local-role-file",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "triage-push-reads-cwd-lease",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L340",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L342",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L840",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L839",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "tsc-response-file-rationale",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "two-step-confirm-pick",
+"verdict": "delete-obsolete",
+"keeper": "",
+"evidence": "merge/merge.py header line 10 and line 6133: a confirm that pushes a claim stops, run again when green; the pick is built"
+},
+{
+"id": "L1538",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L1537",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L1539",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "twob-c-flag-unpinned",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "twob-pins-other-checkout",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "twob-refusal-term",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "typed-loads-guard-core",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "typo-key-told-stable-unknown",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "unarchived-epoch-gap-3",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "unarchived-epoch-reads",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L502",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "uncited-designer-and-catalog",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "uncited-load-brake-busy-line",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "uncited-retire-decision-line-15",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "uncited-windows-rest-72pct",
+"verdict": "delete-dup",
+"keeper": "stale-cite-merge-py-1369",
+"evidence": "docs/notes/stale-cite-merge-py-1369.md on main states the same stale merge.py:1369 cite for windows-rest-72pct, with the fix"
+},
+{
+"id": "uncommitted-note-no-test",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L492",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L1423",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "undo-docs-say-every-read-shared",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "undo-docstring-overclaims-pin",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "undo-drops-regex-three-homes",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "undo-failed-probe-not-unknown",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "undo-fence-before-attribution",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "undo-hint-docstrings-stale",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L1477",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L1064",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L1065",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "undo-remedy-pins-substring",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L545",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+},
+{
+"id": "L546",
+"verdict": "keep",
+"keeper": "",
+"evidence": "still present on main or unchecked"
+}
+]

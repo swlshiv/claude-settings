@@ -1,0 +1,422 @@
+[
+{
+"id": "L2030",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L1396",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "batch95-pr-2600-no-step",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "beat-file-over-ci-cap-under-load",
+"verdict": "delete-obsolete",
+"keeper": null,
+"evidence": ".github/workflows/checks.yml:2890 test_guard_beat step now 8 min, measured 188-306 s over 10 CI runs; cap raised and CI time measured"
+},
+{
+"id": "bfls-lone-marker-exit",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "bg-check-ruling-line-stale",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L472",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L891",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "blame-only-failure-counts",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L633",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L687",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L676",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L632",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L1363",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L24",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L780",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "blob-import-fail-turns-gone",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "blocked-prompt-no-coordinator",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "board-brake-escaped-hash",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "board-brake-py-untested",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "board-brake-refusal-no-why",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "board-measure-catch-silent",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "board-safestop-no-config",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "board-spawn-types-exact-case",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "boot-check-pr-4248-gaps",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L1012",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L1160",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "brace-expand-recursion",
+"verdict": "delete-obsolete",
+"keeper": null,
+"evidence": "hooks/guard_frozen.py on origin/main has no _brace_expand or RecursionError; the named code is absent"
+},
+{
+"id": "brake-cloud-pick-14-48",
+"verdict": "delete-obsolete",
+"keeper": null,
+"evidence": "hooks/guard_load_brake.py:134,235,298 does it (cloud start reads meminfo; running agents skip); decision machine-load-brake lines 15,23 hold it"
+},
+{
+"id": "brake-takes-linux-memory-read",
+"verdict": "delete-obsolete",
+"keeper": null,
+"evidence": "hooks/guard_load_brake.py:117,134 reads /proc/meminfo on Linux and cloud; decision machine-load-brake line 15 records it"
+},
+{
+"id": "L901",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L1457",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "branch-worktree-add-own-tree",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "branch-worktree-bash-c",
+"verdict": "unsure",
+"keeper": null,
+"evidence": "could not confirm whether split_segments unwraps bash -c before rule 1b2"
+},
+{
+"id": "branch-worktree-dead-reason",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "branch-worktree-prunable-holder",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "branch-worktree-var-name",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L2141",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "brief-destructive-test-text",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L1853",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L1831",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L1827",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L1826",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L1830",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L1833",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L1852",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L1828",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L1832",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L1829",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L1854",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "brief-from-step-timeout-load",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "brief-from-step-title-vs-scope",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "brief-gaps-pr-3237",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "brief-header-names-unpinned",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L2139",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "brief-marker-sentence-dropped",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "brief-merge-route-test-author",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "brief-names-every-reader",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "brief-path-one-home",
+"verdict": "delete-obsolete",
+"keeper": null,
+"evidence": "brief_path_of appears nowhere in code on main; guard_merge/guard_kill/stall_watch all use own_session.agent_transcript_path"
+},
+{
+"id": "brief-pin-cherry-picks-word",
+"verdict": "unsure",
+"keeper": null,
+"evidence": "test_scaffold.py:342 pin uses NEVER_REWRITES regex; could not read its definition"
+},
+{
+"id": "brief-pin-test-change-sentence",
+"verdict": "delete-obsolete",
+"keeper": null,
+"evidence": "no sentence about the builder reporting a test change exists in skills/project-ops on main (grep \"test change\" empty); nothing left to pin"
+},
+{
+"id": "brief-quotes-ruling-text",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "brief-report-cap-fragment",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "brief-ruling-has-source",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L2140",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "brief-scope-glob-stem",
+"verdict": "delete-obsolete",
+"keeper": null,
+"evidence": "no brief-scope-diff in hooks, lint, skills or decisions on main (only the two notes name it); the named check is absent"
+},
+{
+"id": "brief-scope-no-mutant",
+"verdict": "delete-obsolete",
+"keeper": null,
+"evidence": "hooks/mutate_guard.py on main has no brief-scope-diff; the guard it names is absent, so a mutant is moot"
+},
+{
+"id": "L2137",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "L2136",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+},
+{
+"id": "browser-spawn-reader-limits",
+"verdict": "keep",
+"keeper": null,
+"evidence": "still true or unmeasured; code or record named still on main"
+}
+]

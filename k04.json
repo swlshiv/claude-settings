@@ -1,0 +1,12 @@
+[
+ {
+  "id": "L980",
+  "final": "delete",
+  "reason": "L985 on main has same finding and text, plus a Fix step; L985 stays (keep)."
+ },
+ {
+  "id": "L1878",
+  "final": "delete",
+  "reason": "L1613 on main covers same CANNOT_ACTS verb gap in full, with the cause; L1613 stays (keep)."
+ }
+]

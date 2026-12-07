@@ -1,0 +1,37 @@
+[
+ {
+  "id": "L1676",
+  "final": "delete",
+  "reason": "No typeset/declare void code in skills/plain-english-map/scripts on main; only blankShell remains. Moot."
+ },
+ {
+  "id": "L1673",
+  "final": "delete",
+  "reason": "No shell dirname/bind reader in plain-english-map scripts on main (grep dirname/bind/shell). Moot."
+ },
+ {
+  "id": "L1674",
+  "final": "delete",
+  "reason": "No shell dirname/realpath reader in plain-english-map scripts (only unrelated realpathSync in decisions.mjs). Moot."
+ },
+ {
+  "id": "L1675",
+  "final": "delete",
+  "reason": "No declare/printf -v/mapfile bind reader in fact-readers.mjs on main. Moot."
+ },
+ {
+  "id": "L1677",
+  "final": "delete",
+  "reason": "shellLoads/bindPattern absent from plain-english-map scripts on main. Comment gone."
+ },
+ {
+  "id": "margin-rows-name-no-chooser",
+  "final": "delete",
+  "reason": "hooks/limits.json: all 7 judge-margin rows have imposer owner, owner_picked true, source quotes the owner's question 109."
+ },
+ {
+  "id": "merge-basename-rule-unpinned",
+  "final": "delete",
+  "reason": "merge/test_merge.py:22593 test_a_dot_slash_shim_rule_is_a_merge_tool_rule asserts the exact case on main."
+ }
+]

@@ -1,0 +1,422 @@
+[
+{
+"id": "hang-stop-caps-text-stale",
+"verdict": "keep",
+"keeper": null,
+"evidence": "hang-stop.md still says 3 or 5 min; checks.yml:2890 has timeout-minutes 8"
+},
+{
+"id": "hang-stop-internals-untested",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hang-stop-kill-after-term",
+"verdict": "keep",
+"keeper": null,
+"evidence": "bin/verdict hang_stop finally still kills tree after TERM"
+},
+{
+"id": "hang-stop-poll-loop",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hang-stop-scope-hang-order",
+"verdict": "keep",
+"keeper": null,
+"evidence": "hang-stop.md Scope line still orders the mutate HANG sentence as the note says"
+},
+{
+"id": "hang-stop-term-race",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hang-stop-test-pin-line-cite",
+"verdict": "keep",
+"keeper": null,
+"evidence": "hang-stop.md still cites about line 1443; pin now near 1641 in lint/test_checks_step_scope.py"
+},
+{
+"id": "hang-wrap-bare-exit-124",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hang-wrap-empty-skip-unpinned",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "harness-copies-lack-limits-json",
+"verdict": "keep",
+"keeper": null,
+"evidence": "guard_tree now copies data files, but tests/guard/s00442-misc.py copy_guard_family still copies modules only"
+},
+{
+"id": "L1298",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hat-lease-glossary-name",
+"verdict": "keep",
+"keeper": null,
+"evidence": "hooks/guard_merge.py still says hat lease (lines 2183, 3000)"
+},
+{
+"id": "hat-tests-no-record-tag",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L1739",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "head-check-unknown-marks-ready",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "head-config-default-path-warning",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "head-ignore-unnamed-rerun-loops",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L1741",
+"verdict": "keep",
+"keeper": null,
+"evidence": "merge/merge.py HEAD_MOVED still says A new yes from the owner is needed"
+},
+{
+"id": "head-ok-accepts-bare-ref",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L795",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Keeper for L805; head_read/classify note still present in merge/merge.py"
+},
+{
+"id": "L805",
+"verdict": "delete-dup",
+"keeper": "L795",
+"evidence": "Same text as L795 on main docs/debts/notes.md; L795 carries Fix and Until and stays"
+},
+{
+"id": "head-rows-no-getattr-guard",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "heal-and-repair-one-act",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Note says kept as is; names still differ"
+},
+{
+"id": "L860",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "heavy-lock-dead-pid",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "heavy-lock-tmpdir-split",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L125",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L1208",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L1712",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L1711",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L126",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "heredoc-python-remove-test",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hold-missed-before-close",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hold-negation-misfires",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hold-notice-skips-keep-waiting",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hold-on-batch-only-picks",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L127",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hold-read-step-cannot-go-red",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L2256",
+"verdict": "keep",
+"keeper": null,
+"evidence": "hold-unsafe-after-round-3.md still has the Guard or check no phrase (line 33)"
+},
+{
+"id": "hold-unsafe-net-sentence-uncited",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "holder-ended-ps-exit-misread",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L858",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "holder-start-needs-ps-lstart",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "holders-exit-one-reads-clear",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L128",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L899",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "home-rule-anchor-counts",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L417",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L1629",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L864",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L1960",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L1269",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hook-cap-stop-reason-unjudged",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hook-catalog-strip-drops-blanks",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hook-reload-measure",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hook-started-fallback-full",
+"verdict": "keep",
+"keeper": null,
+"evidence": "report_guard.py:3823 and feedback_guard.py:1576 still fall back to monotonic now"
+},
+{
+"id": "L615",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hook-text-emit-no-caller",
+"verdict": "keep",
+"keeper": null,
+"evidence": "emit in hooks/hook_text.py is called only by hooks/test_hook_text.py"
+},
+{
+"id": "hook-text-import-fail-silent",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hook-write-skips-sha-record",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hooks-lag-shallow-count",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L2074",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L2075",
+"verdict": "keep",
+"keeper": null,
+"evidence": "lint/compliance_probes.py:15 still says hooks <child root>"
+},
+{
+"id": "hooks-stamp-held-by-any-folder",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hooks-stamp-local-untested",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hooks-stamp-parent-head",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hotspots-both-sides-none",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "hotspots-headline-pr-merges",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "L1279",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+},
+{
+"id": "iceberg-prose-rules",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Checked on main: still present or unmeasured"
+}
+]

@@ -1,0 +1,422 @@
+[
+{
+"id": "L932",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L723",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L724",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "option-letter-ruling-id",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "opus-grant-end-2h-drafts",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "opus-grant-expires-stale-text",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "opus-grant-false-alarm",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "opus-grant-timing-cut-by-words",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1320",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1321",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1322",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1323",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1335",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1336",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1337",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1390",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "order-words-test-proxy",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L943",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1111",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L664",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L663",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1730",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "other-checkout-grep-pattern",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L665",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L978",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "other-checkout-own-worktree-cd",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1825",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1185",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1187",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1186",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "outbox-cross-repo-unread",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "outboxes-zero-of-13-findings",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L204",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1519",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1520",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1521",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1630",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "override-guard-record-untested",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "override-incident-pr-no-name",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "override-lift-silent-model-cap",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L205",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "override-reason-reads-log-twice",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L206",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "override-route-2850-2928",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1518",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1112",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L207",
+"verdict": "keep",
+"keeper": null,
+"evidence": "hooks/guard.py:3844 still calls guard_core.set_override_veto unwrapped."
+},
+{
+"id": "owed-line-stale-skill-text",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1979",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "own-id-nits-pr-4029",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L610",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L609",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L612",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L611",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1428",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1450",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L941",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "own-session-no-blob-skip",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1317",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "own-session-tags-replay",
+"verdict": "unsure",
+"keeper": null,
+"evidence": "Could not confirm own_session.py replay logic after refactor; keep."
+},
+{
+"id": "owner-accepted-706-707",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "owner-inever-saw-stylisms",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L721",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L718",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L720",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L722",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L719",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L1492",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L817",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+},
+{
+"id": "L816",
+"verdict": "keep",
+"keeper": null,
+"evidence": "Named symbol/path still on origin/main, or unmeasured; no fix found."
+}
+]

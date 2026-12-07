@@ -1,0 +1,27 @@
+[
+ {
+  "id": "guard-merge-year1-split",
+  "final": "keep",
+  "reason": "Renamed, not fixed: header_time_hit in guard_merge.py:4249 still does central_hhmm(now).split()[1]; except omits IndexError, so the crash stands."
+ },
+ {
+  "id": "guard-stream-bare-wait-pid",
+  "final": "delete",
+  "reason": "All three wait-pid remedies in hooks/guard_stream.py (85, 1404, 2045) print PID [--timeout SECS]; no bare form remains."
+ },
+ {
+  "id": "guard-tables-notes-2801",
+  "final": "keep",
+  "reason": "Test files gone from main, but LOG_CHECKS family now set per label in hooks/test_guard.py; no proof the two named gaps are moot."
+ },
+ {
+  "id": "guards-concept-page-proof",
+  "final": "delete",
+  "reason": "docs/concepts/guards.md:216 records the owner's refusal of a size budget and growth check, citing guard-split-by-family; page built and carries it."
+ },
+ {
+  "id": "L1067",
+  "final": "delete",
+  "reason": "reread_check.py main(): --post-compact returns early when from_agent(payload) (agent_id or subagents transcript), so an agent compaction sets no flag."
+ }
+]

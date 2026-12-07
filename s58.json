@@ -1,0 +1,50 @@
+[
+ {
+  "id": "wt-strand-override-unpinned",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "s32594-worktree-home.py has xcl_override_stranded_case (override lifts stranded cwd write); unclear if PR 1921 note means that. Keep."
+ },
+ {
+  "id": "L354",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "xargs rm < tests path: hooks/guard_argv.py:67 says xargs is never exempt as reader; behaviour still present. Rare; Until 2026-11-23 passed."
+ },
+ {
+  "id": "xcdd-install-test-gaps",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "PR 4054 install step gaps not checked; no test file found naming xcdd on main. Keep."
+ },
+ {
+  "id": "year-after-crosses-newline",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/check_ledger.py:377 YEAR_AFTER still r\",?\\s+(\\d{4})\b\"; \\s matches newline."
+ },
+ {
+  "id": "L1226",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "bin/ci-job:461 RUNNER_UNSET still holds ZIZMOR_PATHS; no ZIZMOR_PATHS case under tests/ on main."
+ },
+ {
+  "id": "L1227",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "actions/zizmor/action.yml:9 still says separated by spaces; run.sh:3,7 splits spaces or newlines."
+ },
+ {
+  "id": "zizmor-rates-stable-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Records a zizmor rating and a decision pin; no fix on main to verify; unmeasured."
+ },
+ {
+  "id": "L1228",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "actions/ste-lint/test_action.py:11-12 still says compared on run.sh; bin/ste-changed:63 compares action.yml and run.sh."
+ }
+]

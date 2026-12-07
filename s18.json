@@ -1,0 +1,422 @@
+[
+ {
+  "id": "guard-merge-dead-while",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "guard_merge.py now has the while at 113 inside a for loop; lines moved; could not tell if still dead."
+ },
+ {
+  "id": "L1936",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "mutate_guard.py:4226 row for guard_merge.py is [merge, dispatch-pr-head]; no push-delete."
+ },
+ {
+  "id": "guard-merge-three-low-notes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "guard-merge-year1-split",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "stamp_hit is gone from hooks/guard_merge.py; hooks/local_time.py central_hhmm now never raises (returns \"\" on error), so no IndexError."
+ },
+ {
+  "id": "L544",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L107",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "guard-outcome-claims-unchecked",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L82",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L1458",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "guard-paths-agents-force-push",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L4",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L826",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "guard-proof-no-base-compare",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "guard-py-browser-family-row",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "mutate_guard.py:4269 row for hooks/guard.py still lacks browser-keychain."
+ },
+ {
+  "id": "guard-py-exempt-pick-failed",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L2275",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L108",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L109",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "guard-sed-in-python-string",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "guard-shards-one-sample",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L110",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L1817",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "guard-split-early-hit-sentence",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "guard-split-by-family.md still says a rule 'defines early_hit(call)'; guard_core docstring still lacks early_hit."
+ },
+ {
+  "id": "L111",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L112",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "guard-stream-bare-wait-pid",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/guard_stream.py lines 85, 1404, 2045 on main all print `bin/wait-pid PID [--timeout SECS]`; no bare form left."
+ },
+ {
+  "id": "L113",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L5",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "guard-tables-notes-2801",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/test_guard_tables.py and lint/test_guard_joined_f821.py no longer exist on main; both points name gone code."
+ },
+ {
+  "id": "L468",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L114",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "guard-tree-json-copy-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "test_mutate_shared.py still pins only limits.json for the guard_tree copy."
+ },
+ {
+  "id": "guard-trigger-deleted-no-shards",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L115",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/rule_mechanisms.json has no rows for merge-checks, draft-pr, pointer-head."
+ },
+ {
+  "id": "L116",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "guard-yes-by-path",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "guards-concept-page-proof",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "docs/concepts/guards.md exists and line 216 carries the owner's refusal of a size budget and growth check (guard-split-by-family)."
+ },
+ {
+  "id": "guardset-doc-names-one-job",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/check_guardset_lists.py:17 and test_check_guardset_lists.py:7 still say only checks-install-checkout runs it."
+ },
+ {
+  "id": "guardset-lists-crlf-fail-all",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "main .gitattributes still forces LF only for bin/, githooks/, *.sh, impeccable; no global eol rule yet."
+ },
+ {
+  "id": "guardset9-dead-route-rows-copy",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/guard-set.txt:38 route_rows.json and test_install_src.sh:4994 sidecar pair still present."
+ },
+ {
+  "id": "L118",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L119",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L384",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L383",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "haiku-round1-cull-branches",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "haiku-round1-merge-skip-lint",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L120",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "hand-edited-records-page-carries",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "hand-made-worktree-sighting-2",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L1493",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L1680",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "handback-blocked-bypass-mode",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "handback-refusal-is-harness",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "handoff-flag-write-silent",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "handoff-fused-repo-name",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "handoff-guard-any-md",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "guard_handoff.py session_handoff_path judges any dot-free X.md in handoffs/."
+ },
+ {
+  "id": "handoff-guard-cost-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "handoff-guard-dotted-id",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "guard_handoff.py session_handoff_path still returns '' when the stem has a dot."
+ },
+ {
+  "id": "handoff-host-case-insensitive",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "handoff-host-mutants-alive",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "handoff-other-owner-bare-name",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L121",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L122",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "handoff-repo-pair-overkeep",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "handoff-required-over-limit",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "handoff-too-big-bash-redirect",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L1067",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/reread_check.py docstring + payload.get('agent_id') checks: an agent's compaction sets nothing, so the main session is not refused."
+ },
+ {
+  "id": "L1068",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "not re-verified; no evidence it is fixed"
+ },
+ {
+  "id": "L123",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "ci_wake tests cover 2>&1 but none for re''ady; unverified."
+ },
+ {
+  "id": "hang-install-detail-prefix",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "bin/ci-job:1287 still sets that prefix; the note is a sighting, not shown fixed."
+ }
+]

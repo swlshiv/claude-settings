@@ -1,0 +1,1 @@
+[{"id":"L517","final":"keep","reason":"Code has no posix check at Stop, but no Windows run or test shows the Stop check reports an open shell there; note says it needs a Windows run. Unmeasured."}]

@@ -1,0 +1,422 @@
+[
+ {
+  "id": "ps-missing-test-passes-on-poll",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "hooks/test_guard_beat.py:1065 test still asserts ended or reasons, ended is holder.poll(); holder_ended /proc branch unchanged"
+ },
+ {
+  "id": "ps-pipe-at-line-end",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "hooks/question_form.py PS_BASH_FORMS pipe arm uses [ \\t]*, so a line-end pipe is still unseen"
+ },
+ {
+  "id": "L230",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "hooks/guard_frozen.py _straight exists; the frozen-path half needs a Windows run, unmeasured"
+ },
+ {
+  "id": "ps-read-debt-leftover-line",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "docs/debts/ps-read-with-bash-quotes.md still ends What with the leftover sentence; Retire does not name that form"
+ },
+ {
+  "id": "ps-read-debt-where-dq-text",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Where line still lists _dq_end, _read_word only; _dq_text exists in guard_frozen.py:516"
+ },
+ {
+  "id": "L231",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "hooks/guard_env.py _substitutions has no { } branch; needs Windows run"
+ },
+ {
+  "id": "ps-scriptblock-path-refused",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "question_form.py PS_BASH_FORMS NAME= arm: lookahead covers a letter after '{ ' only, class takes . and /; unchanged"
+ },
+ {
+  "id": "ps-unix-tools-outside-list",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "PS_BASH_FORMS tool list unchanged (head..less); PS_BASH_CONTINUATION unchanged"
+ },
+ {
+  "id": "ps-win-reused-ppid-extra",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "hooks/test_mutate_replay.py live_pids nt branch still returns proc_table rows with no parent-age check"
+ },
+ {
+  "id": "L925",
+  "verdict": "delete-dup",
+  "keeper": "L926",
+  "evidence": "L926 is the fuller line of the same finding (adds owner file deleted in copy-to-link swap); same decision copy-mode-overwrites-no-backup"
+ },
+ {
+  "id": "L926",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "install.ps1 Install-Dir copy mode prunes in place; decision copy-mode-overwrites-no-backup governs (docs/concepts/install-stable.md)"
+ },
+ {
+  "id": "pull-files-two-homes",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "merge/merge.py Host.pull_files (1518) is still a plain pages read; pr_files (1731) holds the 3000 cap"
+ },
+ {
+  "id": "L232",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "janitor/sweep.py purge_tombstones row_key still puts e.get('commit') in a tuple added to a set"
+ },
+ {
+  "id": "L233",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "sweep.py print_purge_report counts by decision action; confirm total still counts kept refs"
+ },
+ {
+  "id": "L234",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "sweep.py purge: held.returncode==1 with stderr text is an error, ref and row stay"
+ },
+ {
+  "id": "L505",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "sweep.py purge keeps the ref on tip only; no content snapshot; untested"
+ },
+ {
+  "id": "L235",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "sweep.py purge_tombstones only acts on log rows; a ref with no row is never dropped"
+ },
+ {
+  "id": "L236",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "sweep.py row_key calls os.path.realpath per row; unchanged"
+ },
+ {
+  "id": "L458",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "needs Windows mapped drives, other git versions, old Python; unmeasured"
+ },
+ {
+  "id": "L237",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "sweep.py unexpired set built once before the loop; unchanged"
+ },
+ {
+  "id": "L1544",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "guard_push_delete.py push_ask_hit: auto setting read only for simple/'' mode; upstream/tracking mode gives dest None so silent"
+ },
+ {
+  "id": "push-delete-main-wrong-reason",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "push_verdict returns 'ask' for a delete; guard.py maps it to PUSH_ASK_REASON (forced push wording)"
+ },
+ {
+  "id": "L1751",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "_push_goes_to_network reads config with no repo; --git-dir forms still unread; unchanged"
+ },
+ {
+  "id": "L1752",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "decision plain-push-asks.md still cites note push-main-quoted-substitution; PUSH_QUOTED blanks it"
+ },
+ {
+  "id": "L1750",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "_push_goes_to_network reads one pushurl-or-url; no insteadOf read"
+ },
+ {
+  "id": "push-runs-query-unpinned",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "lint/test_push_skip.py still builds FakeGitHub with ignore_query=('event','branch') at 1282/1291/1303; no direct filter assertion found"
+ },
+ {
+  "id": "L2165",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "no lint or test file on main reads skills/ci-hygiene/snippets.md; unpinned"
+ },
+ {
+  "id": "push-skip-handoff-16-05",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "handover; the lane work landed (push-skip.py, decision), but its open low findings could not all be checked"
+ },
+ {
+  "id": "L2072",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "ci-scope.sh arm the note rests on may be gone (see L2163); unresolved"
+ },
+ {
+  "id": "L2162",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "clear_rule.py empty_without_evidence still treats push-skip success plus scope skipped as evidence; path unchanged"
+ },
+ {
+  "id": "L2070",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "clear_rule.py clears: behaviour unchanged; availability cost not re-measured"
+ },
+ {
+  "id": "push-skip-null-run-attempt",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "lint/test_push_skip.py: run_attempt set only to 1 or 2, never null"
+ },
+ {
+  "id": "L2066",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "no test pins that a ready batch-* PR runs every push step; unverified"
+ },
+ {
+  "id": "push-skip-reason-line",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "lint/test_push_skip.py test_a_red_run_below_an_unfinished_run_gives_no_base now assertIn 'push run 2' and 'failure' in the printed text"
+ },
+ {
+  "id": "L2212",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "push-skip.py still reads workflow file twice and has name != ROLLUP guard; lows not re-verified one by one"
+ },
+ {
+  "id": "L2163",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "stale-text claims partly verified (no-merge-onto-red-main.md 'batch head only' not found); others not checked"
+ },
+ {
+  "id": "L1543",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "docs/decisions/plain-push-asks.md: push-stray-branch allowed since 2026-11-23; hooks/guard.py push_ask_hit stray case allowed, no stray ask or ref read"
+ },
+ {
+  "id": "L1748",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "docs/decisions/plain-push-asks.md: push-stray-branch allowed since 2026-11-23; hooks/guard.py push_ask_hit stray case allowed, no stray ask or ref read"
+ },
+ {
+  "id": "L1818",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "docs/decisions/plain-push-asks.md: push-stray-branch allowed since 2026-11-23; hooks/guard.py push_ask_hit stray case allowed, no stray ask or ref read"
+ },
+ {
+  "id": "L1749",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "docs/decisions/plain-push-asks.md: push-stray-branch allowed since 2026-11-23; hooks/guard.py push_ask_hit stray case allowed, no stray ask or ref read"
+ },
+ {
+  "id": "push-stuck-docstring-narrates",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "push_stuck_compare_case no longer exists anywhere on main (git grep finds only this note)"
+ },
+ {
+  "id": "push-test-unproven-base",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "lint/test_ci_scope.py has proven= arg but the short-run push mutant case is not shown pinned; unmeasured"
+ },
+ {
+  "id": "push-variable-dest-unrefused",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "guard_push_delete.py _push_dest returns target as written; HEAD:$BRANCH stays literal"
+ },
+ {
+  "id": "L1760",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "stricter-not-a-hole claim not re-run; rare"
+ },
+ {
+  "id": "L1724",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "hooks/guard_push_delete.py push_ask_hit returns 'agent' (rule push-agent-branch) for an agent-named current branch, incl. -u origin HEAD; decision plain-push-asks"
+ },
+ {
+  "id": "pushed-head-wait-own-bound",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "merge/merge.py:1287 PUSHED_HEAD_WAIT_MINUTES = 5 still its own bound; no ruling found"
+ },
+ {
+  "id": "pushownref-fixture-built-twice",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "tests/guard/s00442-misc.py make_repo(PUSHOWNREF) still at lines 2040 and 2334 in two builders"
+ },
+ {
+  "id": "put-lf-bytes-branch-no-caller",
+  "verdict": "delete-obsolete",
+  "keeper": null,
+  "evidence": "merge/test_merge.py:28345 and 28355 pass .encode() bytes via generated_commit to put_lf (28252); line 12435 also returns bytes"
+ },
+ {
+  "id": "L939",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "docs/decisions/one-browser-setup-no-apt.md still cites libicudata.so.74 from a report"
+ },
+ {
+  "id": "L937",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "actions/playwright-setup/pin.sh still reads ${OS_RELEASE:-/etc/os-release}"
+ },
+ {
+  "id": "L936",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "pin.sh still sources os-release under set -euo pipefail with 2>/dev/null"
+ },
+ {
+  "id": "L938",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "test_action.py has no no-ID case and no no-warning check for Ubuntu"
+ },
+ {
+  "id": "L1135",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "guard_push_delete.py RM_PARENT_RAW has no $(pwd) form; _pwd_as_dot covers parsed tokens only"
+ },
+ {
+  "id": "L238",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "hooks/guard_core.py forms not re-run; Windows-only obscure; unmeasured"
+ },
+ {
+  "id": "python-floor-cache-limits",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "lint/check_python_floor.py still replaces a folder holding pyvenv.cfg or .ok; limits unchanged"
+ },
+ {
+  "id": "python-floor-limits",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "lint/check_python_floor.py docstring still lists the vermin gaps; not every limit re-run"
+ },
+ {
+  "id": "L1297",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "skills/plain-english-map/scripts/lib/source-text.mjs blankPython states the f-string quote limit"
+ },
+ {
+  "id": "qform-wrapper-flags-deferred",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "plan note of a deferred lane; no landing found on main"
+ },
+ {
+  "id": "qmax-prose-lint-fail-safe",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "ste-lint run.sh now exits non-zero on unknown, but the note is about q_max's run.sh and restates still drops headings and code spans"
+ },
+ {
+  "id": "L1162",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "cause of select exit 1 still unread; mutate_shared.py _select_suites only prints the exit code"
+ },
+ {
+  "id": "L580",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "settings.json still has the call_judge hook for AskUserQuestion; effect unmeasured"
+ },
+ {
+  "id": "L838",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "lint/report_guard.py LABEL_RE:323 still skips a bold Departs from line"
+ },
+ {
+  "id": "L917",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "question_form.py OWNER_ACT: 'approval note' still refused (only a state verb after approval clears it)"
+ },
+ {
+  "id": "question-form-fixture-old-name",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "hooks/test_question_form.py:2102 and 2141 still use 'gate'"
+ },
+ {
+  "id": "L797",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "question_form.py checks the order of the three form lines only; unchanged"
+ },
+ {
+  "id": "L807",
+  "verdict": "delete-dup",
+  "keeper": "L797",
+  "evidence": "L797 holds the same finding with the Fix and Until fields"
+ },
+ {
+  "id": "question-form-import-fails-open",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "still true; keeper of L799"
+ },
+ {
+  "id": "L799",
+  "verdict": "delete-dup",
+  "keeper": "question-form-import-fails-open",
+  "evidence": "docs/notes/question-form-import-fails-open.md is fuller (adds precompact_handoff load refusal, Seen)"
+ },
+ {
+  "id": "L918",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "OWNER_ACT merge lookahead accepts a hyphen after merge; 'merge-queue' still refused"
+ },
+ {
+  "id": "question-form-none-refusal",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "question_form.py NO_CHANGE still matches 'none' inside a quoted literal on the change side; unchanged"
+ }
+]

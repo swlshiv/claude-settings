@@ -1,0 +1,422 @@
+[
+ {
+  "id": "746b-not-waiting-on-3152",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L1338",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L1339",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L1789",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L1872",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "heading; its 4 follow-up lines are still under it in docs/debts/notes.md"
+ },
+ {
+  "id": "L2",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L2195",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "heading; its notes are still under it"
+ },
+ {
+  "id": "L2267",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "heading; its notes are still under it"
+ },
+ {
+  "id": "L355",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L356",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L357",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L6",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/guard_wsl.py:68 excludes only '*?', _PATH l.21 admits brackets; still true"
+ },
+ {
+  "id": "L673",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/repo_colour.py _uncommented exists; untested claim stands"
+ },
+ {
+  "id": "L672",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/repo_colour.py _uncommented exists; untested claim stands"
+ },
+ {
+  "id": "acfs-bare-name-scope",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "acfs-lockfile-refused",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "acfs-merge-route-untested",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "acfs-pointer-macos-scratch",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L1661",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/_transcript.py last_incoming_index docstring (l.379) now says an ack starts no turn and a later message does; no contradiction"
+ },
+ {
+  "id": "L1662",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "peer_body no longer exists in lint/_transcript.py on main; the frame fallback it named is gone"
+ },
+ {
+  "id": "action-ref-repeats-pin-ref",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "action-skip-counts-as-pass",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L2010",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "skills/project-ops/scripts/protect.py:29 says 5 is unconfirmed against a live ruleset"
+ },
+ {
+  "id": "L1513",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "merge/merge.py:3236 after_merge still uses subprocess.run directly"
+ },
+ {
+  "id": "L7",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L8",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L9",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "agent-commit-scope-windows-paths",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L1358",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L1359",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "janitor/agent_end_reap.py:181 DROPS_MAX_BYTES rotation still there"
+ },
+ {
+  "id": "L1355",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "janitor/agent_end_reap.py:87 LOG_WAIT_SECONDS=30 still there"
+ },
+ {
+  "id": "L1357",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L1356",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L1354",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "janitor/agent_end_reap.py:86 MAX_LOG_LINES=200 still there"
+ },
+ {
+  "id": "agent-end-read-lane",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L495",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L2021",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "agent-path-stale-flag-or",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "agent-path-tags-join",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "agent-pin-reader-gaps",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L10",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/agent_brief.py:77 READ_ONLY now holds Plan and claude-code-guide"
+ },
+ {
+  "id": "agent-prompt-hook-stale-wording",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/rule_mechanisms.json:378 and lanes-start-in-tool-worktrees.md:26 still say Agent prompt hook"
+ },
+ {
+  "id": "agent-red-run-replace-barred",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "agent-rewrite-resets-ranges",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "agent-row-picks-755-756",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L1709",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "agent-scratch-rule-edges",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L1231",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/report_guard.py:2237-2260 drops rows with agent_id, so an agent's refused call no longer demands an owner ask"
+ },
+ {
+  "id": "agent-worktree-refused",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "agents-html-comments-unmeasured",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L1562",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/guard_merge.py:3217,3245,3622 still hold literal tool names"
+ },
+ {
+  "id": "L1560",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/shared_names.py REMOTE_OUTWARD_TOOLS still a hand list; test pins the set, not new tools"
+ },
+ {
+  "id": "L1561",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "tests/guard/s29526-agent-remote-tools.py has no override case"
+ },
+ {
+  "id": "agents-stall-mid-call",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L1378",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "alarm-window-shorter-in-flight",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L1664",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "PR 1472 alias code absent on main: no tsconfig-paths.mjs, import-reader.mjs (66 lines) has no alias or tsconfig code, T11 gone from tested-by.test.mjs"
+ },
+ {
+  "id": "L1719",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "PR 1472 alias code absent on main: no tsconfig-paths.mjs, import-reader.mjs (66 lines) has no alias or tsconfig code, T11 gone from tested-by.test.mjs"
+ },
+ {
+  "id": "L1718",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "PR 1472 alias code absent on main: no tsconfig-paths.mjs, import-reader.mjs (66 lines) has no alias or tsconfig code, T11 gone from tested-by.test.mjs"
+ },
+ {
+  "id": "L11",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L1717",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "PR 1472 alias code absent on main: no tsconfig-paths.mjs, import-reader.mjs (66 lines) has no alias or tsconfig code, T11 gone from tested-by.test.mjs"
+ },
+ {
+  "id": "L2291",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L2292",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L2288",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L2289",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L2290",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L2287",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/compliance_probes.py:508 paragraph_rows still uses text.splitlines()"
+ },
+ {
+  "id": "L524",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L1277",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ },
+ {
+  "id": "L1270",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "not checked against main; keep"
+ }
+]

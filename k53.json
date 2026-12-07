@@ -1,0 +1,3 @@
+[{"id":"L1957","final":"delete","reason":"L2145 on main carries the same finding plus parse-error detail, same PR 2635 and decision."},
+{"id":"time-from-one-utility-notes","final":"delete","reason":"Keeper time-literal-in-four-places on main has both items with the same facts."},
+{"id":"todo-two-forms-of-undo","final":"delete","reason":"Keeper todo-two-kinds-of-undo on main has the same todo.md line 20 finding, plus the PR ref."}]

@@ -1,0 +1,422 @@
+[
+ {
+  "id": "stall-fourth-incident",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "stall-job-tree-windows-table",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L553",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L296",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L1352",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L297",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "stall-marker-write-ignored",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L467",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L476",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L543",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "stall-paren-sleep-reads-zero",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "stall-pause-mutants-survive",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "stall-pause-widens-whole-job",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "stall-proc-table-one-ps-comment",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "stall-raw-isabs-caller",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L1351",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L556",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L520",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "stall-watch-bare-import",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L2142",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "stall-watch-empty-tools-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "stall-watch-import-fallback",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "stall-watch-labels-as-merge",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L519",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L2208",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L518",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "stall-watch-summary-early-end",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "stall-watch-timing-flaky",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L517",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/stall_watch.py:99 says the Stop hook has no posix check; Windows stall support exists (windows-shell-job-keeper, stall_watch.py:779)."
+ },
+ {
+  "id": "L298",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L1449",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L1502",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "stamp-11-54-allowed-live",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "stamp-12-25-ahead-clock",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L498",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L299",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "stamp-docstring-handoff",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Could not confirm on main."
+ },
+ {
+  "id": "L300",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L301",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L320",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L1868",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L1526",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "stamp-other-reads-as-writes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L321",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "stamp-quoted-gt-write",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L2144",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Could not confirm on main."
+ },
+ {
+  "id": "stamp-refusal-three-fixes",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Could not confirm on main."
+ },
+ {
+  "id": "L481",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "stamp-teardown-after-cap",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "stamp-write-forms-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "standin-allow-pins-missing",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "standin-count-holds-restores",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "standin-count-per-call",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "standin-mock-forms-uncounted",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "standin-other-module-silent",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "standin-skip-reason-differs",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "standin-union-ignores-reach",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L852",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L854",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "standing-mirror-fetch-unread",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "start-audit-step-grant-unread",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "start-blank-prompt-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L2299",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L2298",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L551",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "start-hook-bak-wording",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "start-results-branch-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "start-same-prompt-wording",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ },
+ {
+  "id": "L2186",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Could not confirm on main."
+ },
+ {
+  "id": "L2185",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on origin/main; unmeasured or still true."
+ }
+]

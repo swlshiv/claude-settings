@@ -1,0 +1,42 @@
+[
+ {
+  "id": "review-comments-no-caller",
+  "final": "delete",
+  "reason": "Host.review_comments has callers on main at merge/merge.py lines 9348 and 9903; the claim is false."
+ },
+ {
+  "id": "review-log-reversal-cite",
+  "final": "keep",
+  "reason": "Could not find the claimed reversal. Line 71 of the decision predates the note and cites docs-only-prs-skip-review. Unverified, so keep."
+ },
+ {
+  "id": "reviewer-md-pins-haiku",
+  "final": "delete",
+  "reason": "agents/reviewer.md line 89 sets round 1 on haiku and rounds 2-3 and fix checks on sonnet per spawn; guard.py model floor enforces it."
+ },
+ {
+  "id": "reviewer-md-round3-r9",
+  "final": "delete",
+  "reason": "agents/reviewer.md has one round-3 mention (line 89): done at first pass, round 3 only after a round 2 FAIL. R9 text landed."
+ },
+ {
+  "id": "L1559",
+  "final": "delete",
+  "reason": "Same finding as L1563 (kept, fuller); guard rule agent-no-remote-tools exists in hooks/guard.py line 265."
+ },
+ {
+  "id": "L252",
+  "final": "delete",
+  "reason": "L409 (kept) lists the same bypass forms plus env -i and no-rc shell, with decision rm-path-wrapper; bin/rm exists."
+ },
+ {
+  "id": "L254",
+  "final": "delete",
+  "reason": "L412 (kept) carries the same macOS rm dir -rf and GNU --rec facts with decision rm-path-wrapper."
+ },
+ {
+  "id": "L255",
+  "final": "delete",
+  "reason": "L411 (kept) is the same glob note with decision rm-path-wrapper."
+ }
+]

@@ -1,0 +1,22 @@
+[
+ {
+  "id": "L620",
+  "final": "delete",
+  "reason": "L622 on main (notes.md line 622) is same slug and finding with read cites; carries every fact of L620 and is not deleted."
+ },
+ {
+  "id": "L1072",
+  "final": "delete",
+  "reason": "lint/report_guard.py pending_refusals skips rows with agent_id or an agent tool_use_id (from_agent), so a test-author refusal raises no allow ask."
+ },
+ {
+  "id": "L1173",
+  "final": "delete",
+  "reason": "auto-mode-owner-acts.md and settings.json autoMode.allow hold Own Branch Lease Push, allowing the exact --force-with-lease --force-if-includes form to own lane branch."
+ },
+ {
+  "id": "L1282",
+  "final": "delete",
+  "reason": "Same entry allows the refused form for a session own pushed lane branch, the first fix the note names; settings.json lines 117-118 read."
+ }
+]

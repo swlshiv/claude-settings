@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L1801",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L1767",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L1634",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L1803",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L1768",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L1800",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L1636",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L2065",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L1633",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L1798",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L1635",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L1766",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L1769",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L1632",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-done-failed-read-twice",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-hygiene-gh-pr-ready-cloud",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-hygiene-ready-first-stale",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L2167",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L1232",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-hygiene-step4-group-stale",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L2112",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-job-bound-comment-stale",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-job-caps-stale-line-cite",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-job-code-check-base-only",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-job-cr-no-posix-case",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L872",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L1202",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-job-foreign-job-two-lines",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-job-hang-reads-log-fail",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L869",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L1386",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L871",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L868",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L1480",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L870",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-job-review-nits",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-job-selector-limit-env-nits",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L639",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L1479",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L2113",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-linux-safety-holes-r62-part3",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-linux-windows-r63-open",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-mac-reopened-3005",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-mac-safety-holes-r62-part3",
+  "verdict": "delete-dup",
+  "keeper": "ci-linux-safety-holes-r62-part3",
+  "evidence": "Text identical to docs/notes/ci-linux-safety-holes-r62-part3.md, which stays."
+ },
+ {
+  "id": "ci-monitor-fixture-closed",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L449",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-scope-comment-omits-lease",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-scope-comment-only-stderr",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L124",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L798",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L808",
+  "verdict": "delete-dup",
+  "keeper": "L798",
+  "evidence": "Same sentence as L798 (which also carries Fix and Until); L798 stays on main (docs/debts/notes.md)."
+ },
+ {
+  "id": "L420",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L425",
+  "verdict": "delete-dup",
+  "keeper": "L420",
+  "evidence": "Same finding as L420 (identical claim, decision and cite); L420 stays on main (docs/debts/notes.md)."
+ },
+ {
+  "id": "L1222",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-step2-bar-ratio-unmeasured",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-steps-closed-on-proof",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "Nov 14 status relay about steps ci-merge-install-cap and test-file-in-ci; no step records for them under docs/ on main; point moot."
+ },
+ {
+  "id": "L540",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L437",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L436",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L442",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L443",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L439",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-wait-cap-read-date-stale",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-wait-cap-stale-copies",
+  "verdict": "delete-dup",
+  "keeper": "ci-wait-cap-read-date-stale",
+  "evidence": "operating-model.md:193 now carries the 55-min cap; records gist is generated; the read-date gap lives in the keeper note."
+ },
+ {
+  "id": "L440",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "ci-wait-decision-names-wakes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L435",
+  "verdict": "delete-dup",
+  "keeper": "ci-wait-closes-on-failed-merge",
+  "evidence": "docs/debts/ci-wait-closes-on-failed-merge.md on main: scan_ci_wait closes the wait on a failed merge call; same finding, fuller."
+ },
+ {
+  "id": "L431",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L441",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ },
+ {
+  "id": "L429",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Checked on main; claim still holds or unmeasured."
+ }
+]

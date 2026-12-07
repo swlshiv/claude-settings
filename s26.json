@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L1772",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "mail-utf8-proof-linux-only",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L2108",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L2107",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L2106",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L2105",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "mailaudit-four-actions-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "mailbox-2890-express",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "mailbox-all-messages-start",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "mailbox-login-needs-add-repo",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L2204",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L534",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L535",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "main-push-2875-handed",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L662",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "main-run-revert-quote-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L832",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L834",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L879",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L880",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L1463",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "map-debts-cite-path-form",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L1676",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "fact-readers.mjs on main has no declare/typeset void code (no typeset hit under skills/plain-english-map/scripts). Code moot."
+ },
+ {
+  "id": "L1673",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "skills/plain-english-map/scripts on main has no shell dirname/bind reader; fact-readers.mjs:254 and PR 1625 code absent. Point moot."
+ },
+ {
+  "id": "L1674",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "skills/plain-english-map/scripts on main has no shell dirname/realpath reader; fact-readers.mjs:254 code absent. Point moot."
+ },
+ {
+  "id": "L1300",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L1296",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L836",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L833",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L1462",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L837",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L878",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L835",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L1675",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "fact-readers.mjs on main has no shell bind reader (no typeset/printf -v/mapfile hits in scripts/); lines 263-282 gone. Point moot."
+ },
+ {
+  "id": "L1677",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "shellLoads and bindPattern absent from skills/plain-english-map/scripts on main; the comment named no longer exists."
+ },
+ {
+  "id": "L1316",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L1315",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L1314",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L1326",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L1324",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L1325",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L828",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L829",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L831",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L830",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L1301",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L1299",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L1418",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "margin-rows-name-no-chooser",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/limits.json: all 7 judge-margin rows carry imposer owner, owner_picked true, source 'owner, 00:28 CST Dec 5 2026, question 109'."
+ },
+ {
+  "id": "L971",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L175",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L1382",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L996",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "md-mention-hyphen-false-alarm",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "md-mention-misses-rule-forms",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L554",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L1494",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "members-stay-drafts-text",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L397",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "merge-401-header-dead-on-post",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "merge-active-login-except-gap",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L1194",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "merge-basename-rule-unpinned",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "merge/test_merge.py test_a_dot_slash_shim_rule_is_a_merge_tool_rule asserts is_merge_tool_rule('Bash(./bin/merge --confirm *)') true."
+ },
+ {
+  "id": "L2143",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L607",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L1373",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L176",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "L1131",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "merge-claim-is-a-ref",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ },
+ {
+  "id": "merge-class-reach-module-level",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no proof of fix"
+ }
+]

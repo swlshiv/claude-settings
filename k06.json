@@ -1,0 +1,2 @@
+[{"id":"check-tail-wording","final":"delete","reason":"guard.py:115 and rule_mechanisms.json:371 now say 'any filter'; CHECK_TAIL_REASON (guard_stream.py:668) names the hidden verdict. Both asks done."},
+{"id":"L426","final":"delete","reason":"Exact duplicate of L421, which is on main (notes.md:421), is kept, and carries Fix and Until."}]

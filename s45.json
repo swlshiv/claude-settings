@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L263",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L264",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L265",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L266",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L267",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L268",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L463",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L464",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L269",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L270",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L466",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1313",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "scm-base-ignored",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "scm-branch-target-skips",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "scm-cost-text-gaps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "scm-session-url-regex-homes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "scm-stray-edits",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "scm-tests-gaps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "scm-unshallow-once",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2064",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "scope-error-skips-suite-jobs",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1253",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1251",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1252",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2211",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "scope-test-linux-by-name",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "scope-windows-control-any",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L644",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "scpr-fragment-pass-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "scpr-powershell-undocumented",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "scratch-heredoc-js-refused",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "scratch-probe-cleanup",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2094",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2093",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2095",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2092",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2082",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2091",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2090",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2083",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2086",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2096",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2097",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2087",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2088",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2085",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2089",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2084",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "scratchpad-folder-skip-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2098",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L2081",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1701",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "scratchpad-owner-cp-mv-dest",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1697",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1699",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1700",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1696",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1698",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1704",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "scratchpad-owner-safety-hole",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "docs/decisions/scratchpad-owner.md on main has no \"safety hole\" text; the overstated wording is gone"
+ },
+ {
+  "id": "L1702",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1705",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1703",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1695",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "scratchpad-owner-zero-claim",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L862",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L1958",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/guard_scratchpad_owner.py scratchpad_folder_hit (called at hooks/guard.py:4224) refuses an agent rm of a folder holding another agent file"
+ },
+ {
+  "id": "L2146",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/guard_scratchpad_owner.py scratchpad_folder_hit and scratchpad_folder_writer (guard_shared_tree.py:744) now read folders; the per-file gap is closed"
+ },
+ {
+  "id": "L781",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; still true or unmeasured"
+ },
+ {
+  "id": "L579",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "Step scratch-rm-other-agent built: scratchpad_folder_hit in hooks/guard_scratchpad_owner.py refuses same-session agent rm/overwrite/run; docs/decisions/scratchpad-owner.md"
+ }
+]

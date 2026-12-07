@@ -1,0 +1,4 @@
+[
+{"id":"all-jobs-red-nightly-skip","final":"delete","reason":"checks.yml on main: scope has !cancelled() and nightly-skip.outputs.skip != 'true'; comment says empty off schedule reads as not-skip. Option a is live."},
+{"id":"answered-no-status-gap","final":"keep","reason":"stale_pages.py main lines ~731/734 still test status == \"open\"; docs line 64 lists an item with no status as never named. Gap stands (only line 727 uses != closed)."}
+]

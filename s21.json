@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L149",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "install.ps1:592 still pipes Get-ChildItem to Copy-Item -Recurse -Force; needs Windows run, unmeasured"
+ },
+ {
+  "id": "L150",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "step:install-skill-fail-exit still named in notes.md:150; install.ps1 Resolve-Failures:1008 exists; not re-run"
+ },
+ {
+  "id": "L151",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "L152",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "install-no-gap.test.ps1:782 skillfail1 case exists; no recover-on-retry case seen"
+ },
+ {
+  "id": "L1983",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "install.sh:263 pin_off_main and callers :280,:375 still exist; race not measured"
+ },
+ {
+  "id": "L385",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "L928",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "L1959",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "install.sh:106-110 ut_roots still unquoted-split in for loop"
+ },
+ {
+  "id": "install-win-branches-dead",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Process or review note; not verifiable as fixed on main; keep"
+ },
+ {
+  "id": "L154",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "L155",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "installer-without-check-skipped",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "hooks/session_start.sh:227 still greps marker \"main-ref-check: 1\"; claim holds"
+ },
+ {
+  "id": "interim-lint-lifts-3025",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Process or review note; not verifiable as fixed on main; keep"
+ },
+ {
+  "id": "L1180",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "refusal was correct and no effect; hooks/shared_names.py:30 lists interrupt_session; no fix needed but not provably gone"
+ },
+ {
+  "id": "L688",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "hooks/blind_brief.py:292 _order_word_between still present; unmeasured"
+ },
+ {
+  "id": "ios-dynamic-island-size-wording",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "skills/ios-apps/SKILL.md:127 still says \"Size each view in these slots to its widest value\""
+ },
+ {
+  "id": "ios-dynamic-island-tap-target",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "SKILL.md:123 44x44 rule and :124-126 island slots, no waiver stated"
+ },
+ {
+  "id": "ios-live-activities-hig-link",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "SKILL.md:126 cites Apple Live Activities page with no URL; not in :104-107 table"
+ },
+ {
+  "id": "L1901",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "lint/check_ios_mockup.py:101-126 still handles font: shorthand; not individually re-verified"
+ },
+ {
+  "id": "L1902",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "lint/check_ios_mockup.py:14,126 still cite \"skill ios-apps, Type\"; docstring unchanged"
+ },
+ {
+  "id": "L703",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "L1899",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "L743",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "L744",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "L745",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "L1900",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "L598",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "L599",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "L601",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "L602",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "L600",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "L603",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "ios-ship-timer-counts-queue-wait",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "bin/ios-ship:381 step build 1800 wraps compile-queue; wait 540 (:21)"
+ },
+ {
+  "id": "L686",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "iosx-method-repeat",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "bin/ios-ship:56 --method sets export_method with no repeat check; last wins"
+ },
+ {
+  "id": "L1078",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "isolation-metadata-refused-once",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Process or review note; not verifiable as fixed on main; keep"
+ },
+ {
+  "id": "item-212-no-time",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "skills/waiting-page/tests/page.test.mjs:2595 still cites item 212 with no time"
+ },
+ {
+  "id": "item-542-close-button-ask",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Process or review note; not verifiable as fixed on main; keep"
+ },
+ {
+  "id": "item-542-v2-no-close-button",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Process or review note; not verifiable as fixed on main; keep"
+ },
+ {
+  "id": "item-606-guard-skill-ask",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Process or review note; not verifiable as fixed on main; keep"
+ },
+ {
+  "id": "item-606-v3-rules-global",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Process or review note; not verifiable as fixed on main; keep"
+ },
+ {
+  "id": "item-671-past-ruling-miss",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Process or review note; not verifiable as fixed on main; keep"
+ },
+ {
+  "id": "item-671-settled-by-r18",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Process or review note; not verifiable as fixed on main; keep"
+ },
+ {
+  "id": "item-7-unsourced-carried-ruling",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Process or review note; not verifiable as fixed on main; keep"
+ },
+ {
+  "id": "item-703-none-of-these",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Process or review note; not verifiable as fixed on main; keep"
+ },
+ {
+  "id": "item-727-owner-none",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Process or review note; not verifiable as fixed on main; keep"
+ },
+ {
+  "id": "item-728-owner-none",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Process or review note; not verifiable as fixed on main; keep"
+ },
+ {
+  "id": "item-738-none-of-these",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Process or review note; not verifiable as fixed on main; keep"
+ },
+ {
+  "id": "item-818-mailbox-path",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Process or review note; not verifiable as fixed on main; keep"
+ },
+ {
+  "id": "item-field-rendered-missed-batch",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "hooks/guard.py:4155 item-field-rendered exists; batch coverage unmeasured"
+ },
+ {
+  "id": "item-n-page-url-check",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "hooks/question_form.py:1353 waiting_page_root any_form default False still strict"
+ },
+ {
+  "id": "item-search-stream-memory",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "main now streams (lint/search_claims.py:881) but residual long-line claim unmeasured; keep"
+ },
+ {
+  "id": "item-search-walk-twice-no-prune",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "search_claims.py:874,936 call _store_files twice; PRUNED_DIRS :756 only .git,node_modules"
+ },
+ {
+  "id": "item8-dash-opener-no-mark",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Process or review note; not verifiable as fixed on main; keep"
+ },
+ {
+  "id": "item8-mark-beats-form-opener",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Process or review note; not verifiable as fixed on main; keep"
+ },
+ {
+  "id": "item8-resend-refused-no-exit",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "hooks/question_form.py:3052 NO_RULING_NAMED_TEXT still present"
+ },
+ {
+  "id": "items-669-670-past-ruling",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Process or review note; not verifiable as fixed on main; keep"
+ },
+ {
+  "id": "janitor-comments-vs-decision",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "janitor/test_install_launchd.py:147-148 comment still says machine-wide; decision line 25 says this repo"
+ },
+ {
+  "id": "janitor-cost-counts-no-test",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "decision line 25 still has the ps/macOS ordering; partly reworded, scope tie not added"
+ },
+ {
+  "id": "janitor-cost-line-again",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "decision line 25 still says \"starts 2 git reads again\""
+ },
+ {
+  "id": "L583",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "L2048",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "test_session_end_sweep.py:884 class asserts sweeps==1, ps==0, git count; no total"
+ },
+ {
+  "id": "L2199",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "test_install_launchd.py:439 counts log folder as leftover; decision line 25 names folder via this note"
+ },
+ {
+  "id": "L156",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "No evidence of a fix found on main; not individually checked"
+ },
+ {
+  "id": "L1570",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "merge/merge.py:471 GUARD_PATHS has no janitor/; .github/workflows/checks.yml:1396 runs mutate_sweep"
+ },
+ {
+  "id": "janitor-test-getattr-env-list",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "janitor/test_session_end_sweep.py:915 still getattr(...,\"_GIT_LOCATION_ENV\",())"
+ },
+ {
+  "id": "job-cap-alarm-2920-handed",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "Process or review note; not verifiable as fixed on main; keep"
+ },
+ {
+  "id": "L587",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "merge/merge.py:3306 job_caps exists; not individually re-verified"
+ },
+ {
+  "id": "L1201",
+  "verdict": "keep",
+  "keeper": null,
+  "evidence": "lint/workflow_steps.py:29 job_workflow exists; skip-with-no-log not re-read"
+ }
+]

@@ -1,0 +1,422 @@
+[
+ {
+  "id": "no-item-form-slip-reads-past",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L2181",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "no-pipe-long-merge",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "no-row-pins-except-exception",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L197",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "nobound-copy-edit-matches-none",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L474",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "node-heredoc-assigned-var",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "node-heredoc-frozen-write-gaps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L1153",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "nondebt-push-refusal-debt-cite",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "none-body-crashes-replaced",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L772",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "none-remedy-omits-width",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L902",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L2080",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "note-cause-cites-code",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "note-rename-compare-uncapped",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "note-test-narrates-removed-read",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/test_check_silent_undo.py on main has no \"read a second time\" or \"read twice\" text (grep second time/twice: only unrelated lines 1294, 2434-2438)"
+ },
+ {
+  "id": "note-test-narrates-two-reads",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/test_check_silent_undo.py on main has no \"read a second time\" or \"read twice\" text (grep second time/twice: only unrelated lines 1294, 2434-2438)"
+ },
+ {
+  "id": "notes-953-threads-cite-stale",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L1365",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "notes-cite-2153",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "notes-repeated-keys",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "notes-routing-fan-prose-debts",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "notes-row-second-name",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "notes-text-fixes-2205",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L1783",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "notification-markup-edge-cases",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L1731",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L1733",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L1732",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "nowindow-docstring-share-console",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "nowindow-run-text-drops-stderr",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "nowindow-stdin-inherits",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L1188",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "nulc-gaps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "octopus-prose-cites-unbacked",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L199",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L200",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "octopus-push-rule-constants",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L201",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "octopus-push-timeout-fail-open",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L202",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L1106",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L198",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "offline-guard-allows-stamps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "old-origin-nonwriter-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "old-origin-rule-undocumented",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L2265",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "ompr-remotes-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "ompr-subshell-push",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L1631",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "one-home-check-stays-one-pr",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L515",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L203",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "only-a-hang-docs-overclaim",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L769",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L771",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L735",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L2109",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "option-a-may-not-close-ci",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L2073",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L1241",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L1242",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L1243",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L1239",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L1240",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L2227",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ },
+ {
+  "id": "L727",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main; no fix found"
+ }
+]

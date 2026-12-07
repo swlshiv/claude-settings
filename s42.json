@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L2282",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L2278",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L2281",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L2280",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L2279",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "revert-remedy-push-refused",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1248",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "review-comments-no-caller",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "merge/merge.py: Host.review_comments called at lines 9348 and 9903 on origin/main, so it has a production caller"
+ },
+ {
+  "id": "L1090",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "review-family-3185-handed",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "review-log-after-head-move",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "review-log-after-push",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "review-log-check-gaps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "review-log-cost-body-file",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "review-log-needs-git-cwd",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "review-log-notes-2542",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "review-log-post-check",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "review-log-reversal-cite",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "docs/decisions/pr-review-record.md has no \"posts nothing\" or reversal text on main (grep empty), so the uncited reversal is gone"
+ },
+ {
+  "id": "review-log-stop-guard-lint-fa",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "review-model-from-agent-record",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1870",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1723",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1851",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1380",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "review-state-name-stale",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L2272",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1850",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1849",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1687",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1685",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1686",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "reviewer-md-pins-haiku",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "agents/reviewer.md line 89: orchestrator spawns round 1 on haiku (the pin) and rounds 2-3 on Sonnet, setting model on the spawn call"
+ },
+ {
+  "id": "L341",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "reviewer-md-round3-r9",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "agents/reviewer.md Rounds paragraph: done at the first round that passes, guard or check change too; round 3 only after round 2 FAIL (R9 text landed)"
+ },
+ {
+  "id": "L784",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1565",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1554",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1557",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1559",
+  "verdict": "delete-dup",
+  "keeper": "L1563",
+  "evidence": "Same slug and same 2026-11-07 15:42 measurement as L1563, which also covers Workflow agent() with no agentType; guard rule agent-no-remote-tools exists in hooks/guard.py"
+ },
+ {
+  "id": "L1563",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1553",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1558",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1555",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1564",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1556",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L251",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L726",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L725",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "rewrite-keeps-read-mark-no-case",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1177",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1176",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1038",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1040",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1039",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1041",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "rg-cost-tests-set-count",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "rg-flat-reuse-symlink",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "rg-gh-target-joined-r",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "rg-lazy-sites-no-stamp-case",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "rg-read-cap-margin",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L576",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "rm-prompt-docstring-exit-zero",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "rm-prompt-test-case-wording",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L252",
+  "verdict": "delete-dup",
+  "keeper": "L409",
+  "evidence": "Same slug as L409, which names the decision rm-path-wrapper and lists more bypass forms; bin/rm exists on main"
+ },
+ {
+  "id": "L409",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L253",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L254",
+  "verdict": "delete-dup",
+  "keeper": "L412",
+  "evidence": "Same finding as L412 rm-shim-flag-reading (macOS rm dir -rf, GNU --rec), fuller and with decision"
+ },
+ {
+  "id": "L412",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L255",
+  "verdict": "delete-dup",
+  "keeper": "L411",
+  "evidence": "Same slug as L411, which carries decision rm-path-wrapper"
+ },
+ {
+  "id": "L411",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ }
+]

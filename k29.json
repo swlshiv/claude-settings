@@ -1,0 +1,67 @@
+[
+ {
+  "id": "L998",
+  "final": "delete",
+  "reason": "ruling and decision mutant trees copy lint/_transcript.py into tree_*/lint (mutate_guard.py ~5670-5678)"
+ },
+ {
+  "id": "mutate-anchor-cites-old-name",
+  "final": "delete",
+  "reason": "comment at mutate_guard.py:3402-3403 cites _own_role_proved first; both functions exist in guard_merge.py"
+ },
+ {
+  "id": "mutate-env-utility-families",
+  "final": "delete",
+  "reason": "keeper docs/notes/mutate-env-function-families.md on main, same finding, fuller (cites #2430), kept"
+ },
+ {
+  "id": "mutate-guard-one-mutant-switch",
+  "final": "delete",
+  "reason": "mutate_guard.py main() reads MUTATE_ONLY=<label> and runs that one mutation, error if none (5907-5914)"
+ },
+ {
+  "id": "mutate-only-top-level-ignored",
+  "final": "delete",
+  "reason": "main() reads os.environ MUTATE_ONLY and filters MUTATIONS by label (5909-5911)"
+ },
+ {
+  "id": "mutate-walk-suites-copy",
+  "final": "delete",
+  "reason": "WALK_SUITES grep finds only the note itself; test_mutate_ci.py uses walk_suites() function, no hard-coded copy"
+ },
+ {
+  "id": "n32-override-reader-silent",
+  "final": "delete",
+  "reason": "hooks/override.py _refusal_rows now prints one stderr line when _log_reader() raises"
+ },
+ {
+  "id": "L790",
+  "final": "delete",
+  "reason": "page.html has scroll-margin-top 64px on card/tier/bundle; page.test.mjs 8825-8829 comments match; stillAfterTap checks gap"
+ },
+ {
+  "id": "L2257",
+  "final": "delete",
+  "reason": "quoted clause absent on main; CLAUDE.md roles-review-cap-three and hold-unsafe-after-round-3 say test runs only when change reaches round 3"
+ },
+ {
+  "id": "never-covers-flags-ignored",
+  "final": "delete",
+  "reason": "auto-mode-owner-acts.md:205 Never covers sentence no longer says refused; says mode checks refuse only with --confirm"
+ },
+ {
+  "id": "nightly-scanner-edge-cases",
+  "final": "keep",
+  "reason": "new tests (lines 250,255) cover on_block, not the named concurrency_block, block_value, tokens; no # or lone quote case for those"
+ },
+ {
+  "id": "L2067",
+  "final": "delete",
+  "reason": "nightly-skip.py:59 except Exception covers cut-off IncompleteRead"
+ },
+ {
+  "id": "L2062",
+  "final": "delete",
+  "reason": "nightly-skip.py:59 catches Exception; test_nightly_skip.py live_run_skip tests IncompleteRead on runs and push reads (542,555)"
+ }
+]

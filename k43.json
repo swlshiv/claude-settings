@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L256",
+  "final": "delete",
+  "reason": "L413 on main is fuller (adds parent) and is kept"
+ },
+ {
+  "id": "L257",
+  "final": "delete",
+  "reason": "L410 same finding; install.ps1:912 confirms; L410 kept"
+ },
+ {
+  "id": "roadmap-threads-missing-count",
+  "final": "delete",
+  "reason": "unknown-pill note carries same finding and PR 2534; kept"
+ },
+ {
+  "id": "L705",
+  "final": "delete",
+  "reason": "L711 same text plus Fix and Step; kept"
+ },
+ {
+  "id": "L768",
+  "final": "delete",
+  "reason": "role-handoff.md says Watch: none only with Open items: none"
+ },
+ {
+  "id": "roster-guard-silent-no-layout",
+  "final": "delete",
+  "reason": "roster-except-silent carries same finding; kept"
+ },
+ {
+  "id": "L2147",
+  "final": "delete",
+  "reason": "standing-merge-grant.md:64 and reviewer.md:89 now say a pass ends review"
+ },
+ {
+  "id": "round-two-skip-misread",
+  "final": "delete",
+  "reason": "premise gone: reviewer.md:89 and pr-review-record: first passing round ends review"
+ },
+ {
+  "id": "round2-fail-next-step-pick",
+  "final": "delete",
+  "reason": "CLAUDE.md roles-review-cap-three carries the small-fix/new-lane wording"
+ },
+ {
+  "id": "round2-fail-who-answered",
+  "final": "delete",
+  "reason": "history log; rule text lives in CLAUDE.md roles-review-cap-three"
+ },
+ {
+  "id": "rounds-step-split-13-33",
+  "final": "delete",
+  "reason": "PR 2888 and 3269 both merged to main; both lanes done"
+ },
+ {
+  "id": "rounds-step-waits-3144",
+  "final": "keep",
+  "reason": "2888 merged, but PR 3144 head 16dba8c11 is not on main (only batch-133/134); its fate unverified"
+ }
+]

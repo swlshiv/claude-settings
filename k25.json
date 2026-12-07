@@ -1,0 +1,2 @@
+[{"id":"load-and-leases-r43-unbacked","final":"delete","reason":"No r43 in load-and-leases.md or roadmap rulings on main; fix commits 45a431272d and 3a5e010e4b exist and are on main."},
+{"id":"L1770","final":"delete","reason":"session-messages.md:7 says PR 1371 merged 2026-11-08; no 'not merged' or 'not in main' text in it or in waiting-page SKILL.md."}]

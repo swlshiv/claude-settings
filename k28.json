@@ -1,0 +1,27 @@
+[
+ {
+  "id": "merge-usage-sonnet-only",
+  "final": "delete",
+  "reason": "merge.py:65 now limits sonnet to the fix check; line 66 says a first-round model below its row is flagged, not refused. Usage fixed."
+ },
+ {
+  "id": "L428",
+  "final": "delete",
+  "reason": "L423 (notes.md:423) carries the same finding plus Fix and Until; L423 is keep on main."
+ },
+ {
+  "id": "L1470",
+  "final": "delete",
+  "reason": "L1474 (notes.md:1474) is the fuller version of the same finding, keeps its decision and Until; it is keep."
+ },
+ {
+  "id": "L187",
+  "final": "delete",
+  "reason": "mod-tests.sh mod_files find includes -name check.mjs; comment says a red one fails the phase. plain-diff/check.mjs exists."
+ },
+ {
+  "id": "L186",
+  "final": "delete",
+  "reason": "checks.yml checks-rest runs on ubuntu-latest and runs mod-tests.sh (line 1520); Linux run is wired in, so the pending proof is moot."
+ }
+]

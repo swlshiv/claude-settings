@@ -1,0 +1,422 @@
+[
+{
+"id": "sim-scan-misses-built-names",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L1761",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "sim-test-110-111-127-flake",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "sim-test-bootstatus-cost-line",
+"verdict": "delete-obsolete",
+"keeper": "",
+"evidence": "bin/sim-test comments now say reuse and hold paths run bootstatus; lint/test_sim_test.sh line 70 pins it on every path (cases 118,119,92)"
+},
+{
+"id": "sim-test-check-no-retry",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L1005",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L1009",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L1007",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L1006",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L1010",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L1002",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L1008",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L1004",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "six-windows-jobs-batch-pr",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "sixth-sighting-item-685",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L613",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L284",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L285",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L286",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "skipped-line-parse-unpinned",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "slow-long-command-handed",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "slug-check-reader-row",
+"verdict": "delete-dup",
+"keeper": "slug-length-step-name",
+"evidence": "slug-length-step-name holds both items (a)+(b); file exists on main"
+},
+{
+"id": "L510",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "slug-length-step-name",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L287",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L1782",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L288",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L289",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L290",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "source-chain-dead-non-carry",
+"verdict": "delete-obsolete",
+"keeper": "",
+"evidence": "git grep origin/main finds source_chain_problem only in its own two notes; merge/merge.py no longer has it"
+},
+{
+"id": "source-chain-problem-cost",
+"verdict": "delete-obsolete",
+"keeper": "",
+"evidence": "git grep origin/main finds source_chain_problem only in its own two notes; function is gone"
+},
+{
+"id": "L291",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "span-delete-after-edit-verb",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "span-flag-prose-refused",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L1524",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L2138",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "spawn-guard-test-author-opus",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "spawn-model-any-earlier-match",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "spawn-model-env-order-unmeasured",
+"verdict": "delete-dup",
+"keeper": "spawn-model-env-read-order",
+"evidence": "Same claim; keeper docs/notes/spawn-model-env-read-order.md exists on main and cites #2307"
+},
+{
+"id": "spawn-model-env-read-order",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "spawn-model-no-window-untested",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "spawn-models-attachment-restart",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L1157",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L707",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L292",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L293",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L294",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L478",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L1668",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L1667",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L1213",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "spsm-concurrent-dup-line",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "spsm-header-drops-acts",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "spsm-mode-0755-only",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "spsm-silent-fail-closed",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "spsm-symlink-follow",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "spy-rebuilds-unbound-cross-call",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L1986",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L1999",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L2012",
+"verdict": "delete-dup",
+"keeper": "L1999",
+"evidence": "Identical text to L1999 (docs/debts/notes.md line 1999 on main)"
+},
+{
+"id": "L1998",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L2011",
+"verdict": "delete-dup",
+"keeper": "L1998",
+"evidence": "Identical text to L1998 (docs/debts/notes.md line 1998 on main)"
+},
+{
+"id": "stable-ref-startswith-untested",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L2001",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L2014",
+"verdict": "delete-dup",
+"keeper": "L2001",
+"evidence": "Identical text to L2001 (docs/debts/notes.md line 2001 on main)"
+},
+{
+"id": "L2000",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+},
+{
+"id": "L2013",
+"verdict": "delete-dup",
+"keeper": "L2000",
+"evidence": "Identical text to L2000 (docs/debts/notes.md line 2000 on main)"
+},
+{
+"id": "stack-base-merge-of-main",
+"verdict": "delete-obsolete",
+"keeper": "",
+"evidence": "git grep origin/main finds no stacked_without_base outside notes; the refusing code is gone"
+},
+{
+"id": "stack-lane-retired-18-10",
+"verdict": "delete-dup",
+"keeper": "stack-lane-retired-push-skip",
+"evidence": "Identical text; docs/notes/stack-lane-retired-push-skip.md exists on main"
+},
+{
+"id": "stack-lane-retired-push-skip",
+"verdict": "keep",
+"keeper": "",
+"evidence": ""
+}
+]

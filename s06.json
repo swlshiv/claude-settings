@@ -1,0 +1,422 @@
+[
+ {
+  "id": "case-times-run-py-stdin",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "run_py at lint/test_case_times.py:547 still passes no stdin"
+ },
+ {
+  "id": "case-trailer-loop-names",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "casetmp1-name-and-remedy",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "caseTmp1 note still on main; not re-measured"
+ },
+ {
+  "id": "L549",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L2202",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L38",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "catalog-session-start-tmpdir",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no TMPDIR mention in docs/catalog.md on main"
+ },
+ {
+  "id": "catalog-unverified-no-marker",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "no unverified marker in docs/catalog.md on main"
+ },
+ {
+  "id": "L1089",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L908",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1045",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1044",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1046",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "cd-missing-clone-init-unrefused",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "cd-oldpwd-pwd-assigned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1197",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1206",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1196",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "cdvar-command-text-redundant",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "cdvar-glob-cd-stays",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "cdvar-stale-847-reason",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/test_dir_before_segment.py:97 still skips citing step 847; whether 847 landed unmeasured"
+ },
+ {
+  "id": "cdvar-track-variables-perf",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "chain-glossary-unread-row",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "GLOSSARY.md has no review-chain entry on main"
+ },
+ {
+  "id": "chain-with-and-not-semicolon",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1420",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L766",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L2226",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "question_form.py:1724 _chat_short_form still uses isalnum boundary"
+ },
+ {
+  "id": "check-allow-empty-silent",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "export_page.py:1218 only validates names; no refusal of --allow-empty with --check"
+ },
+ {
+  "id": "L1465",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L774",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L773",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1043",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "check-staged-copy-carried",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "check-tail-filter-false-alarms",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1548",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1547",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L2184",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "guard_stream.py:674 CHECK_TAIL_REASON says lane lint in every refusal"
+ },
+ {
+  "id": "check-tail-scope",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1549",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "check-tail-wording",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/guard.py:115 and lint/rule_mechanisms.json:371 now say \"any filter\"; \"tail or head\" gone; CHECK_TAIL_REASON (guard_stream.py:668) names lost verdict"
+ },
+ {
+  "id": "L1467",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "check-timeout-case-tag-extended",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "check-timeout-help-heredoc-gap",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "tests/guard/s06591-check-timeout.py:136 heredoc pins are command-first only"
+ },
+ {
+  "id": "L2183",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L2182",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L732",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1136",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1708",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "checkout-refusal-reads-abspath",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "export_page.py:983 in_checkout still uses abspath"
+ },
+ {
+  "id": "checks-hooks-lint-prose",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L678",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "child-branch-protection-set",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "child-case-allow-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "child-file-case-duplicate",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1464",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "child-record-branches-set",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L2213",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1869",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "children-sillage-line",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/children.txt:7 reads frag-head-beta; rename unmeasured"
+ },
+ {
+  "id": "L1081",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1082",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1083",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1084",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L421",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Still allowed; cost unmeasured; keeper of L426"
+ },
+ {
+  "id": "L426",
+  "verdict": "delete-dup",
+  "keeper": "L421",
+  "evidence": "Same finding as L421 (fuller: has Fix and Until); both lines read on origin/main docs/debts/notes.md"
+ },
+ {
+  "id": "L1085",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "ci-checkout-cut-prose-uncited",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1086",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1799",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ },
+ {
+  "id": "L1802",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured; not shown fixed on main"
+ }
+]

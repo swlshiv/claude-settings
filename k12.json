@@ -1,0 +1,27 @@
+[
+ {
+  "id": "docs-with-text-phrase-gone",
+  "final": "delete",
+  "reason": "Note says no change needed; its F9 claim holds (records.md 332 and concept lines carry no such phrase). Other main hits are unrelated texts."
+ },
+ {
+  "id": "L1442",
+  "final": "delete",
+  "reason": "Step landed 2026-11-06 (eff26da3d9), operating-model.md has the Done-check line, cutoff set Nov 8; the window concern is past."
+ },
+ {
+  "id": "draft-merge-voids-lane-lint",
+  "final": "delete",
+  "reason": "merge.py claim_only: kinds or [], page_only/page_is_generated branch runs before the kinds test; test_merge.py kinds=[] cases pin it."
+ },
+ {
+  "id": "L806",
+  "final": "delete",
+  "reason": "Same finding as L796 (which stays, keep verdict, fuller with Fix and Until lines); both on main notes.md."
+ },
+ {
+  "id": "drive-rule-shell-tools-check",
+  "final": "keep",
+  "reason": "Drive-rule stack and SHELL_COMMAND_TOOLS are on no main file; they sit in unmerged lane-sim-hold-path-3. Not shown moot, so keep."
+ }
+]

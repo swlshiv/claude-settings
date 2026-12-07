@@ -1,0 +1,5 @@
+[
+{"id":"L731","final":"delete","reason":"L729 on main (kept in s09) holds the same mirrorSha-write failure with current install.sh:468 WARN wording and the later-refresh behavior."},
+{"id":"L809","final":"delete","reason":"L695 on main (kept) states the same str_replace gap in command-in-item, cites hooks/question_form.py item_hit, same decision act-in-place."},
+{"id":"L2169","final":"delete","reason":"reread_check.py audit_pending reads no AUDIT_ROW; audit_spawn returns False when AUDIT_ROW is None (line 368), so a missing row allows. Fix is in place."}
+]

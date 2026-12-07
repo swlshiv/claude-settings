@@ -1,0 +1,22 @@
+[
+ {
+  "id": "L1797",
+  "final": "delete",
+  "reason": "draft-until-reviewed.md names *.test.mjs, *.test.js, check.mjs, the chain exit 1 and the backslash/backtick line joins; read on main."
+ },
+ {
+  "id": "L1791",
+  "final": "delete",
+  "reason": "Decision names commands_windows/macos (interpreter of each checks.yml run line); lane-touched-tests.yml pick_cmd takes $2 per file. Fix landed."
+ },
+ {
+  "id": "two-step-confirm-pick",
+  "final": "delete",
+  "reason": "merge.py header: a claim-pushing confirm stops, rerun when green; no wait under the lock. Both named records exist. Pick is built."
+ },
+ {
+  "id": "uncited-windows-rest-72pct",
+  "final": "delete",
+  "reason": "Keeper stale-cite-merge-py-1369 on main states the same stale merge.py:1369 cite and the real location; entry still at notes.md:1473."
+ }
+]

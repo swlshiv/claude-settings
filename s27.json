@@ -1,0 +1,422 @@
+[
+ {
+  "id": "merge-cloud-path-comment",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-combined-edit-reads-body",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L503",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L1871",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L1195",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-confirm-python-bin-form",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-copy-step7-names-step",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-copy-step7-unknown",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L2124",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "docs/decisions/builders-cannot-edit-tests.md line 28 \"Known limits\" now records the criss-cross first-base limit; the note only asked that it be documented."
+ },
+ {
+  "id": "merge-decision-omits-reread",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-default-branch-reads",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L2126",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L1199",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L1740",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-drops-trailer-stale",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-dup-call-false-lost",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L1203",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L1906",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-flag-cwd-not-checkout",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-flags-stall-watch-gaps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-gh-flag-comment",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L1738",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L1250",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-guard-limits-gaps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L177",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L178",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L179",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L1742",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L180",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-head-var-denied",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L181",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L1102",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L2125",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L1205",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-ledger-temp-root-comment",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L1138",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L456",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-main-into-2748-pick",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-main-into-stack-pick",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-main-stack-alarm-copy",
+  "verdict": "delete-dup",
+  "keeper": "merge-main-into-stack-pick",
+  "evidence": "Same pick text as docs/notes/merge-main-into-stack-pick.md after the prefix; that file stays on main."
+ },
+ {
+  "id": "merge-matcher-tools-copy",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L182",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L496",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L1101",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L2123",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L373",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L183",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-options-readonly-comment",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-path-draft-3014",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-practices-pr-uncited",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L1683",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L608",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L892",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "docs/decisions/stall-watch.md lines 66-75: the merge tool beats to a beat file, so a stdout redirect hides only the scan line; merge/test_merge_beat.py exists."
+ },
+ {
+  "id": "L853",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L1515",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L2122",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "docs/decisions/builders-cannot-edit-tests.md line 52 now states pytest.ini test config is refused unless one parent whole; the owner-notice point is recorded."
+ },
+ {
+  "id": "L1204",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-reads-ci-job-stdout",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-ready-load-no-cap",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-resolve-drops-lines",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L606",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L604",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-reviewed-30-min-limit",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-reviewed-misses-ruling",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "merge-reviewed-read-timeout",
+  "verdict": "delete-dup",
+  "keeper": "merge-reviewed-30-min-limit",
+  "evidence": "Same incident (one merge --reviewed read hit the 30 min limit); docs/notes/merge-reviewed-30-min-limit.md has the fuller record."
+ },
+ {
+  "id": "L792",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L802",
+  "verdict": "delete-dup",
+  "keeper": "L792",
+  "evidence": "Identical text to L792 (debts/notes.md line 792 on main), which carries the Fix and Until fields and stays."
+ },
+ {
+  "id": "L793",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ },
+ {
+  "id": "L803",
+  "verdict": "delete-dup",
+  "keeper": "L793",
+  "evidence": "Identical text to L793 (docs/debts/notes.md line 793 on main), which carries the Fix and Until fields and stays."
+ },
+ {
+  "id": "L749",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Re-read code/decision on main (merge/, hooks/guard*.py, docs/decisions); the described gap or text still present, or unmeasured."
+ }
+]

@@ -1,0 +1,27 @@
+[
+ {
+  "id": "L430",
+  "final": "delete",
+  "reason": "stall_watch.py emits undo for --undo and update_pull_request draft true; the loop at ~1813 closes the wait; docstring line 102 says so."
+ },
+ {
+  "id": "L444",
+  "final": "delete",
+  "reason": "L424 on main carries identical facts plus Fix and Until. Not deleted in this batch. Other batches must not delete L424."
+ },
+ {
+  "id": "L427",
+  "final": "delete",
+  "reason": "L422 on main carries identical facts plus Fix and Until. Not deleted in this batch. Other batches must not delete L422."
+ },
+ {
+  "id": "classifier-merge-reviewed",
+  "final": "delete",
+  "reason": "settings.json line 119 entry Merge Tool Read Checks allows merge --reviewed, --lane-lint and --review-record, the fix it awaited."
+ },
+ {
+  "id": "classifier-refuses-merge-check",
+  "final": "delete",
+  "reason": "Same entry at settings.json line 119 covers all three flags. Fix landed."
+ }
+]

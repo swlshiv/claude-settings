@@ -1,0 +1,42 @@
+[
+ {
+  "id": "copy-mode-doc-stale-pyc",
+  "final": "delete",
+  "reason": "Decision line 11 on main states the hash leaves out __pycache__ and *.pyc; verified."
+ },
+ {
+  "id": "L1628",
+  "final": "delete",
+  "reason": "No CORRECTION_STEP on main; stalled test imports RG.CORRECTION_TAIL, one home; verified by grep."
+ },
+ {
+  "id": "L2038",
+  "final": "delete",
+  "reason": "check_cost_pins read_paragraph: a backtick run opens a span, next run of same length closes it; verified."
+ },
+ {
+  "id": "L2037",
+  "final": "delete",
+  "reason": "check_cost_pins abbreviation() makes e.g. and i.e. end no sentence; docstring and code verified."
+ },
+ {
+  "id": "L2039",
+  "final": "delete",
+  "reason": "HEADING needs #{1,6}\\s+\\S, so a wrapped #1850 line is no heading; verified."
+ },
+ {
+  "id": "L2035",
+  "final": "delete",
+  "reason": "TEST_NAME on main includes .*Tests.swift and .spec.(js|ts...); verified."
+ },
+ {
+  "id": "cross-repo-question-reason",
+  "final": "keep",
+  "reason": "guard.py:4166 still prints generic PAGE_REASONS text; cross_repo_hit's specific reason goes only to the log as matched. Unfixed."
+ },
+ {
+  "id": "L1753",
+  "final": "delete",
+  "reason": "layout.py GITHUB allows (?::\\d+)? and git_reads.origin_slug keeps path of ssh://host:22/o/n; verified."
+ }
+]

@@ -1,0 +1,22 @@
+[
+ {
+  "id": "scratchpad-owner-safety-hole",
+  "final": "delete",
+  "reason": "Decision on main has no word hole; the overstated sentence is gone."
+ },
+ {
+  "id": "L1958",
+  "final": "delete",
+  "reason": "guard_scratchpad_owner.scratchpad_folder_hit (guard.py:4224) refuses rm of a folder with another agent record; decision scratchpad-owner states it."
+ },
+ {
+  "id": "L2146",
+  "final": "delete",
+  "reason": "Decision says records are per file but rm/mv of a folder is refused via scratchpad_folder_hit/scratchpad_folder_writer; gap closed."
+ },
+ {
+  "id": "L579",
+  "final": "delete",
+  "reason": "Same-session run, overwrite, rm and mv refusals are built (scratchpad_folder_hit, scratchpad_owner_write); decision scratchpad-owner holds the facts."
+ }
+]

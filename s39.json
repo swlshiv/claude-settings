@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L2157",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1997",
+  "verdict": "delete-dup",
+  "keeper": "L2159",
+  "evidence": "Identical text to L2159, same slug; judged runs still drop first attempts (clear_rule.judge)."
+ },
+ {
+  "id": "L2159",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "red-fix-earlier-notes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "red-job-not-in-glossary",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "red-line-revert-read-cut",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L2071",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L2173",
+  "verdict": "delete-dup",
+  "keeper": "L2179",
+  "evidence": "Superseded by L2179: checks.yml now has a daily schedule trigger, so \"nightly dropped\" no longer holds."
+ },
+ {
+  "id": "L2179",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "red-run-add-copies-links",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1835",
+  "verdict": "debt",
+  "keeper": "",
+  "evidence": "_add_shape still counts -u as whole-tree and _commit_test_adds reads untracked files (hooks/guard_merge.py:1041,1784); git add -u is normal work."
+ },
+ {
+  "id": "L1837",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L668",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1127",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "check_red_run.commits() reads via git log, no rev-parse --quiet; git() raises Unknown with git stderr (lint/check_red_run.py:105,137)."
+ },
+ {
+  "id": "L1840",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1836",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1834",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L670",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L2297",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L2295",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L2294",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "red-run-copy-lacks-git",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1842",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L2296",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L667",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1838",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1124",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "agents/test-author.md:21: a pin of existing behaviour uses the real Red-run form via bin/red-run --replace on a main sha, not none."
+ },
+ {
+  "id": "L1841",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1128",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "red-run-marker-forms",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/check_red_run.py holds no list-marker or mutant-line parsing now; record has no Limits that stay section."
+ },
+ {
+  "id": "L1126",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "red-run-no-git-tests-for",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "red-run-none-body-only",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "red-run-playwright-as-crash",
+  "verdict": "delete-dup",
+  "keeper": "red-run-tap-as-crash",
+  "evidence": "Same cause as red-run-tap-as-crash: bin/red-run:126,132 always use CLASSIFIERS[\"fail_line\"]; the tap note is fuller."
+ },
+ {
+  "id": "L669",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1122",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "red-run-record-cite",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "docs/decisions/red-run-trailer-on-test-commits.md has no item 1a nor the 457071b62 cite (grep on main)."
+ },
+ {
+  "id": "L1404",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L666",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1123",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1843",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1655",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "Copy-into-red-checkout flow is gone: agents/test-author.md:33 says bin/red-run --add puts the file at its path in a copy outside the repo."
+ },
+ {
+  "id": "L1839",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "red-run-strip-wording",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/check_red_run.py holds no list-marker strip code or docstring now (grep \"both ends\": none)."
+ },
+ {
+  "id": "L1525",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "Old-file-over-new swap in a worktree is gone: agents/test-author.md:33 uses bin/red-run copy; new tests stay in own worktree."
+ },
+ {
+  "id": "red-run-tap-as-crash",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "red-run-term",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1656",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "Trailer now names bin/red-run --add <test path> (agents/test-author.md:21,33); no renamed test_x_red.py copy exists."
+ },
+ {
+  "id": "red-run-unpushed-trailer",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L2252",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1996",
+  "verdict": "delete-dup",
+  "keeper": "L2158",
+  "evidence": "Identical text to L2158, same slug."
+ },
+ {
+  "id": "L2158",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1991",
+  "verdict": "delete-dup",
+  "keeper": "L2153",
+  "evidence": "Identical text to L2153, same slug."
+ },
+ {
+  "id": "L2153",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1207",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1278",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L591",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L593",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L590",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L592",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1495",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1934",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "refusal-cites-older-record",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1755",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1220",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "refusal-misquoted-no-override",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1487",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1219",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1844",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ },
+ {
+  "id": "L1845",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Code or file the note names still on main; not shown fixed."
+ }
+]

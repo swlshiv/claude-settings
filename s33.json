@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L977",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "L1890",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/guard_paths.py:462 still refuses builder continue-on-error under a test step; checkers' gap unchanged, no incident."
+ },
+ {
+  "id": "page-test-no-origin",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "skills/waiting-page/tests/merged_page.py still adds no origin remote; roadmap built_index.py:45 does."
+ },
+ {
+  "id": "page-test-wait-refused",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "L850",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "splice.py title_span still takes last markup title outside svg, as the note says."
+ },
+ {
+  "id": "L1070",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "No `unstood` in skills/waiting-page/page.html on main (only this note and a design mockup); the draft flag it names is gone."
+ },
+ {
+  "id": "page-update-ranked-false",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "L948",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "skills/waiting-page/page.html WHY_NOID now reads \"The page's writer has not prepared this line yet. Paste your answer in chat instead.\"; copy was reworded."
+ },
+ {
+  "id": "L785",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "page-writer-caller-not-built",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/report_guard.py _is_page_writer still called at :1948 with transcript path only."
+ },
+ {
+  "id": "L1042",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "L1416",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "L1415",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "L1398",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "pass-144edb866-missed-handins",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "pass-or-fix-verifier-is-done",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "past-ruling-248-undated",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "past-ruling-ack-folds-in",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "past-ruling-hook-item-662",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "past-ruling-noshare-uncounted",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/question_form.py _records_to_send still drops no-share records before _fit with no count."
+ },
+ {
+  "id": "past-ruling-only-rulings",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "L1528",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "past-ruling-relay-test-pin",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "past-ruling-skips-new-steps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "past-ruling-stderr-before-fit",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "question_form.py unknown_line(unknown) is built without the _fit CUT_NOTE count; still true."
+ },
+ {
+  "id": "past-ruling-stem-misses-plurals",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "question_form.py _stem: 'statuses' -> 'statuse', 'analyses' -> 'analyse'; ses endings not handled."
+ },
+ {
+  "id": "past-ruling-timeout-2910",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "past-ruling-timeout-n1-sample",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "past-ruling-top-cuts-uncounted",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "question_form.py STEP_TOP=30 and RULED_TOP=8 cut before _fit; no count in judge text."
+ },
+ {
+  "id": "L460",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "path-reset-decision-followups",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/decisions/agent-worktree-discard-is-noted.md line 24 still uses \"deny\"."
+ },
+ {
+  "id": "pathcite-stemlines-refusal-gap",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "pcap-budget-no-override",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "pcap-missing-check-fails-open",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/guard.py page-item-design: page_check None records noted and returns None (allows); still fails open."
+ },
+ {
+  "id": "pcap-republish-hold-stale",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "L209",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "persist-step-size-edge-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "L1928",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "L1927",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "L1929",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "L1926",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "pick-check-round-1-fail",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "Lane progress note about a pick-claim check not on main (hooks/answered_claims.py reads answered|approved|ruled only); round 1 status is moot."
+ },
+ {
+  "id": "pick-claim-misses-owner-quotes",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/answered_claims.py CLAIM_WORD matches only answered|approved|ruled; no pick-claim reader on main (grep for pick claim found none)"
+ },
+ {
+  "id": "pick-claim-misses-quoted-picks",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/answered_claims.py CLAIM_WORD matches only answered|approved|ruled; no pick-claim reader on main (grep for pick claim found none)"
+ },
+ {
+  "id": "pick-claim-owner-picked-a-lane",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/answered_claims.py CLAIM_WORD matches only answered|approved|ruled; no pick-claim reader on main (grep for pick claim found none)"
+ },
+ {
+  "id": "pick-claim-quoted-word-no-item",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/answered_claims.py CLAIM_WORD matches only answered|approved|ruled; no pick-claim reader on main (grep for pick claim found none)"
+ },
+ {
+  "id": "pick-claim-underscore-key",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/answered_claims.py CLAIM_WORD matches only answered|approved|ruled; no pick-claim reader on main (grep for pick claim found none)"
+ },
+ {
+  "id": "pick-first-red-job-read",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "L634",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "pick-guard-inactive-writer",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "pick-guard-page-writer-cite",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "L635",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "picks-16-40-claude-md-22",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "CLAUDE.md line 22 still says design reviewer runs Opus; agents/builder.md still has effort: high."
+ },
+ {
+  "id": "L1468",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "pid-alive-copies-differ",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "All five pid_alive copies still exist (lease.py, _test_temp.py, merge.py, mail.py, sweep.py)."
+ },
+ {
+  "id": "pin-carry-cp-fail-old-path",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "L889",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "pin-link-fail-prints-no-line",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "L1109",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "check_agent_models.py MODEL_KEY is re.IGNORECASE; hooks/guard.py role_has_model_pin compares name .lower() and frontmatter_scalar."
+ },
+ {
+  "id": "L1108",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/check_agent_models.py main(): named files now run pin_missing/pin_row/pin_effort problems per agents/*.md; only role lists skip on argv."
+ },
+ {
+  "id": "pin-lint-reads-one-job",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/all_jobs_passed_rules.py child_problems reads only the all-jobs-passed job block."
+ },
+ {
+  "id": "L1110",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "L890",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "install.sh:161 says four pin-name copies and omits install.ps1, which still builds <clone>-live."
+ },
+ {
+  "id": "L1781",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "L1707",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "L210",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "pin-tests-say-red-now",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "pin-tree-moving-ref-retro",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not re-verified on main; unmeasured or no way to check here, so kept."
+ },
+ {
+  "id": "pinned-string-nonstring",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/guard_merge.py pinned_required still returns None for [\"ci\",5] or dict; merge side unread."
+ },
+ {
+  "id": "pinned-strings-ast-reader",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "tests/guard/s43740-ready-pr-push.py _ppush_pinned_strings still has its own ast walk; _merge_constant reads one string."
+ }
+]

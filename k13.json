@@ -1,0 +1,32 @@
+[
+ {
+  "id": "enable-pr-auto-merge-route",
+  "final": "delete",
+  "reason": "report_guard.py CANNOT_TOOL_ACTS and guard_merge.py MERGE_TOOLS both route mcp__github__enable_pr_auto_merge on main"
+ },
+ {
+  "id": "encoded-retry-2439-question",
+  "final": "keep",
+  "reason": "encoded-retry lane never merged to main; 18 origin/encoded-retry-* branches exist, abandonment unverified"
+ },
+ {
+  "id": "encoded-retry-empty-ruling",
+  "final": "keep",
+  "reason": "encoded-retry lane never merged to main; 18 origin/encoded-retry-* branches exist, abandonment unverified"
+ },
+ {
+  "id": "encoded-retry-not-read-forms",
+  "final": "keep",
+  "reason": "encoded-retry lane never merged to main; 18 origin/encoded-retry-* branches exist, abandonment unverified"
+ },
+ {
+  "id": "encoded-retry-refusal-note-10min",
+  "final": "keep",
+  "reason": "encoded-retry lane never merged to main; 18 origin/encoded-retry-* branches exist, abandonment unverified; refusal_note.py gap not shown fixed"
+ },
+ {
+  "id": "env-guard-empty-owner-quotes",
+  "final": "delete",
+  "reason": "env-guard-escaped-quotes exists on main, carries same finding, fix and decision, and is fuller"
+ }
+]

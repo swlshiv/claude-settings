@@ -1,0 +1,52 @@
+[
+ {
+  "id": "L1070",
+  "final": "delete",
+  "reason": "unstood flag and stood pick gone from page.html on main (no \"stood\"); eff() builds no such draft."
+ },
+ {
+  "id": "L948",
+  "final": "delete",
+  "reason": "WHY_NOID in page.html line 2573 reworded; note asked for a wording change that was made differently."
+ },
+ {
+  "id": "pick-check-round-1-fail",
+  "final": "delete",
+  "reason": "Pick-claim reader/check not on main (answered_claims.py CLAIM_WORD: answered|approved|ruled; no step file or pick-claim grep hit); note moot."
+ },
+ {
+  "id": "pick-claim-misses-owner-quotes",
+  "final": "delete",
+  "reason": "Pick-claim reader/check not on main (answered_claims.py CLAIM_WORD: answered|approved|ruled; no step file or pick-claim grep hit); note moot."
+ },
+ {
+  "id": "pick-claim-misses-quoted-picks",
+  "final": "delete",
+  "reason": "Pick-claim reader/check not on main (answered_claims.py CLAIM_WORD: answered|approved|ruled; no step file or pick-claim grep hit); note moot."
+ },
+ {
+  "id": "pick-claim-owner-picked-a-lane",
+  "final": "delete",
+  "reason": "Pick-claim reader/check not on main (answered_claims.py CLAIM_WORD: answered|approved|ruled; no step file or pick-claim grep hit); note moot."
+ },
+ {
+  "id": "pick-claim-quoted-word-no-item",
+  "final": "delete",
+  "reason": "Pick-claim reader/check not on main (answered_claims.py CLAIM_WORD: answered|approved|ruled; no step file or pick-claim grep hit); note moot."
+ },
+ {
+  "id": "pick-claim-underscore-key",
+  "final": "delete",
+  "reason": "Pick-claim reader/check not on main (answered_claims.py CLAIM_WORD: answered|approved|ruled; no step file or pick-claim grep hit); note moot."
+ },
+ {
+  "id": "L1109",
+  "final": "delete",
+  "reason": "MODEL_KEY IGNORECASE; guard frontmatter_keys is case-sensitive so \"Model:\" reads as no pin and pin_missing_problem fails it; frontmatter_scalar strips quotes."
+ },
+ {
+  "id": "L1108",
+  "final": "delete",
+  "reason": "main() on named files runs pin_missing/row/effort problems for agents/*.md; only role lists skip on argv."
+ }
+]

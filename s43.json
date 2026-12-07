@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L256",
+  "verdict": "delete-dup",
+  "keeper": "L413",
+  "evidence": "same finding as L413 rm-shim-symlink-refused (bin/rm symlink refusal), which carries decision and fix text"
+ },
+ {
+  "id": "L410",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L413",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L257",
+  "verdict": "delete-dup",
+  "keeper": "L410",
+  "evidence": "same finding as L410 rm-shim-no-windows; install.ps1:912 still says bin/rm lands on no Windows half"
+ },
+ {
+  "id": "L499",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "roadmap-blank-pages-1779",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "roadmap-live-flag-shared-output",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "roadmap-one-writer-outbox",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L1447",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "roadmap-read-label-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "roadmap-ref-lane-account",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "roadmap-skill-lane-writer",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "roadmap-threads-missing-count",
+  "verdict": "delete-dup",
+  "keeper": "roadmap-threads-unknown-pill",
+  "evidence": "same finding (build.py strays=[THREADS_MISSING_WHY] counted as 1, line 868/2431); unknown-pill is fuller"
+ },
+ {
+  "id": "roadmap-threads-unknown-pill",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "roadmap-unreadable-steps-empty",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L705",
+  "verdict": "delete-dup",
+  "keeper": "L711",
+  "evidence": "same text as L711 roadmap-update-republishes-live-code, which also carries Fix and Until"
+ },
+ {
+  "id": "L711",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "role-briefs-no-failure-classes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "role-builtins-comment-stale",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L768",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "skills/project-ops/templates/role-handoff.md:47 now says Watch: none is allowed only with Open items: none, as PR 858 allows"
+ },
+ {
+  "id": "L973",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L821",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L820",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L884",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L822",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L825",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L827",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L824",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L823",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "role-subject-count-unmeasured",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "roles-bullet-4000-chars",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "roles-check-other-limits",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "roles-check-wrapped-false-alarm",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L944",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "rollup-skipped-reads-pending",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L2210",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "roster-consultant-not-recorded",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "roster-except-silent",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "roster-fifth-lane-no-triage",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "roster-guard-silent-no-layout",
+  "verdict": "delete-dup",
+  "keeper": "roster-except-silent",
+  "evidence": "same finding: hooks/guard_merge.py target_roster_hit blanket except returns None; roster-except-silent is fuller"
+ },
+ {
+  "id": "roster-term-in-child-tests",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "roster-timing-tests-no-triage",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "roster-two-lanes-no-triage",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L2255",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L2276",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L646",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L2277",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L2147",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "docs/decisions/standing-merge-grant.md:64-65 and agents/reviewer.md:89 now say a passing round ends review; no old round text left"
+ },
+ {
+  "id": "round-two-skip-misread",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "premise gone: CLAUDE.md roles-review-cap-three and pr-review-record.md:64 say a pass ends review for a guard change too"
+ },
+ {
+  "id": "round2-fail-next-step-pick",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "pick (small fix gets fix verifier, FAIL or wider diff starts new lane) is now the CLAUDE.md roles-review-cap-three text"
+ },
+ {
+  "id": "round2-fail-who-answered",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "historical Q&A log; the rule it asked about is in CLAUDE.md roles-review-cap-three on main"
+ },
+ {
+  "id": "round3-stale-rules-list",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L2270",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "rounds-step-split-13-33",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "status log; PR 3269 merge-lint-fix-no-round-3 merged and CLAUDE.md roles-review-cap-three carries the new wording"
+ },
+ {
+  "id": "rounds-step-waits-3144",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "status log; lane PR 2888 merged in batch 137 (2b9fc8be30); step wait ended"
+ },
+ {
+  "id": "L1003",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L1001",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L1000",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L1500",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L1501",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L999",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L2133",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L2135",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "L2132",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "rr-cost-test-two-starts",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "rr-drop-set-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "rr-log-date-not-topo",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "rr-merge-restamps-old",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "rr-rename-before-cutoff",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ },
+ {
+  "id": "rr-step-blob-lost-green",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main"
+ }
+]

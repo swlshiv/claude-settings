@@ -1,0 +1,2 @@
+[{"id":"section-file-no-number-skips","final":"delete","reason":"Keeper sections-unnumbered-skips-name is on main, fuller, not deleted; same facts. Skip still in lint/_guard_sections.py line 54."},
+{"id":"sendmessage-test-pr1-narration","final":"delete","reason":"Test name and 'PR 1 scope'/'in this PR' text absent from hooks/test_sendmessage_state.py and all of main (only the note names them)."}]

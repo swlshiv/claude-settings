@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L990",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "lease-push-never-other-repos",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "lease-read-before-lane-handoff",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/guard_merge.py origin/main: _own_role_proved at 3199 still runs before _lane_handoff_holds at 3211"
+ },
+ {
+  "id": "L992",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "lease-repo-dir-defaults-to-cwd",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L993",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "lease-show-triage-reads-free",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "lease-standin-windows-ci-only",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "lease-test-names-glossary",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "lease-unknown-read-says-no-hat",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "lease-unreaped-run-reads-alive",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "lease-usage-line-drops-flags",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "hooks/lease.py docstring lines 5-9 list flags; usage line 565 still differs"
+ },
+ {
+  "id": "ledger-carry-age-resets",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "ledger-draft-age-resets",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "ledger-invalid-key-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "ledger-order-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "ledger-pr-3154-close-now",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "ledger-status-test-line-stale",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "docs/decisions/pr-ledger.md:150 now names StatusWriteHeld but not ReviewTallySinceForm"
+ },
+ {
+  "id": "ledger-waits-line-edges",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "leftover-lsof-path-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "leftover-reap-not-merge-holder",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "leftover-regex-not-tied",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L972",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L2060",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "merge/merge.py MUTATE_SKIPPED at 4537 and 5081 still printed"
+ },
+ {
+  "id": "limits-leading-space-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "limits-nested-quotes-refused",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "limits-quote-pair-across-labels",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "limits-row-version-in-source",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "limits-self-pick-wording-edges",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "line-28-stale-head-only",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "line-reply-drops-date",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L1955",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "lint/rule_audit.py link_problem still reads only the cited test file text"
+ },
+ {
+  "id": "L166",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L167",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L168",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L169",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L170",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L552",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "install.sh, install.ps1, test_install_src.sh, install.test.ps1 still cite merge-reinstalls-from-main; install-refuses-linked-tree.md exists"
+ },
+ {
+  "id": "lint-bg-timeout-recur",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L1931",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L171",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "lint-covers-class-pin",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "lint-covers-env-value-unknown",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "lint-covers-silent-forms",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L2161",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "lint-fix-file-split",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L1930",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L1972",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L1977",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "lint-once-no-lane-waits-2980",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L1933",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "lint-pass-close-replaced-claim",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "merge.py lane_lint calls open_named 4942, reopen_dropped 5116; doc mention of close_replaced differs from note, unresolved"
+ },
+ {
+  "id": "L2110",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L2111",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L2115",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "lint-unknown-ok-no-comment",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L1481",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L2034",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L1932",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "linux-shard-cap-row-missing",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "linux-shard-fixtures-of-2",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "merge/test_lane_lint.py:6078 LINUX_SHARD_NAMES still \"of 2\"; touched-tests.py:833 LINUX_SHARDS=3"
+ },
+ {
+  "id": "list-lines-order-without-lines",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "list-lines-python-append-passes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "listed-real-markers-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "live-hooks-lag-folded",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "live-json-rebuild-pending",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "roadmap/live/live.json absent on main; record branch not read, cannot judge"
+ },
+ {
+  "id": "live-json-stale-batch-132",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "roadmap/live/live.json absent on main; record branch not read, cannot judge"
+ },
+ {
+  "id": "L904",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L172",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ },
+ {
+  "id": "L1545",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "No evidence of a fix on main; still true or unmeasured"
+ }
+]

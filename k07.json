@@ -1,0 +1,32 @@
+[
+ {
+  "id": "ci-mac-safety-holes-r62-part3",
+  "final": "delete",
+  "reason": "Identical text to ci-linux-safety-holes-r62-part3, which exists on main and stays."
+ },
+ {
+  "id": "L808",
+  "final": "delete",
+  "reason": "Same sentence as L798 on main, which also carries Fix and Until."
+ },
+ {
+  "id": "L425",
+  "final": "delete",
+  "reason": "Same claim as L420 on main (cap unmeasured, decision, cite); L420 stays."
+ },
+ {
+  "id": "ci-steps-closed-on-proof",
+  "final": "delete",
+  "reason": "Status relay for two steps; no step records on main name them; point moot."
+ },
+ {
+  "id": "ci-wait-cap-stale-copies",
+  "final": "delete",
+  "reason": "Template carries 55 min and test_ci_wait_cap.py checks it; records gist generated; read-date gap kept in ci-wait-cap-read-date-stale."
+ },
+ {
+  "id": "L435",
+  "final": "delete",
+  "reason": "docs/debts/ci-wait-closes-on-failed-merge.md exists on main, same finding, fuller."
+ }
+]

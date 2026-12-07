@@ -1,0 +1,8 @@
+[
+{"id":"L1381","final":"delete","reason":"L1294 (on main, kept) carries the same refusal, the remedy mismatch and the new-branch workaround; only #1240/#1237 incident detail lost."},
+{"id":"L1261","final":"keep","reason":"Keeper L1294 lacks this note's lane rule (rebase of a pushed lane branch goes to a new branch name) and its decision cite; not fully carried."},
+{"id":"L1121","final":"keep","reason":"Decision auto-mode-owner-acts:191 and docs/plans/grant-reaches-lanes.md:29 cite this note by name as the incident home; delete leaves dangling cites."},
+{"id":"L2283","final":"delete","reason":"CLAUDE.md on main has no --base-red-ok wording in git-red-main-reverts; merge.py:5915 says revert PR needs no flag. Mismatch gone."},
+{"id":"L1230","final":"delete","reason":"hooks/refusal_note.py and lint/report_guard.py (agent_id/agent_ids filter, ~2237-2270) drop agent rows, so the agent false alarm is fixed."},
+{"id":"L706","final":"delete","reason":"L712 on main (kept, verdict keep in s02) is the same finding with path and Fix/Until; skills/waiting-page/SKILL.md has the named section."}
+]

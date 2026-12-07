@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L2253",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "question-form-style-caps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "question-form-widen-by-meaning",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "question-form-widen-false-alarm",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "L2201",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "L1057",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "queue-adopt-no-creation-check",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "queue-cpu-floor-skips-alias",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "queue-cpu-meter-hides-failures",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "queue-job-no-breakaway-flag",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "queue-op-list-content-skipped",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "queue-skip-repeats-ci-test",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "queue-test-edits-fail-windows",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/test_compile_queue_cpu.py:156 skipUnless(platform in darwin, win32): the granted case now runs on Windows"
+ },
+ {
+  "id": "quick-rows-run-retired-names",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "L550",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "L239",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "r-item-579-superseded-2844",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "r2067-folds-into-1871",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "r2932-handed-round3-findings",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "r42-part2-ready-pr-tests",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "r55-express-adds-fix-verifier",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "r55-express-ci-split",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "r55-express-list-read-closed",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "r64-hold-withdrawn",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "r67-1938-restart-refused",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "L709",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "rate-limit-wait-option-a",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "L240",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "merge/merge.py extend_for (lines 6785, 6997): before_wait extends the lock before each rate wait"
+ },
+ {
+  "id": "raw-text-ansi-c-quote",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "read-ask-shows-new-answer",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "read-checks-bg-flag-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "read-checks-correction-450a",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "read-checks-drop-pinned-unruled",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "read-premise-gaps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "L2056",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "L241",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "readme-cap-holds-across-runs",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "L680",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "readme-outside-scope",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "L2150",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "L2148",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "readonly-reviewer-probe-refused",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "L2151",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "L2149",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "reads-docstring-omits-unsettled",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-bg-note-any-token",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-bg-note-confirm-text",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-checks-debt-gh-unguarded",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-gated-red-run-id-lost",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "L1115",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-lines-say-records-page",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "L2286",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "L2293",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-mark-edge-notes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-mark-exit-gap",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-mark-forms",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-mark-hash-sel-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-mark-other-file-pass",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-mark-pass-matched-by-sha",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-mark-result-text-inline",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-mark-stall-import-cost",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-mark-stall-own-try",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-mark-test-cites-note",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "tests/guard/s43724-ready-mcp-mark.py:542 now says \"the note ready-mark-pass-matched-by-sha\"; the cite is fixed"
+ },
+ {
+  "id": "ready-mark-unknown-no-deadline",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-notice-failed-status",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-notice-origin-unchecked",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-page-fmt-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-pass-skips-ste-fixture",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-read-nopass-pointer",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ },
+ {
+  "id": "ready-remedy-needs-second-hop",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still true or unmeasured on origin/main 5c8d60de20"
+ }
+]

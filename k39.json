@@ -1,0 +1,67 @@
+[
+ {
+  "id": "L1997",
+  "final": "delete",
+  "reason": "Same text as L2159, which exists on main and stays."
+ },
+ {
+  "id": "L2173",
+  "final": "delete",
+  "reason": "Its premise (no schedule trigger) is false: checks.yml:10 has schedule; L2179 restates the debt fully."
+ },
+ {
+  "id": "L1127",
+  "final": "delete",
+  "reason": "check_red_run.py has no rev-parse --quiet in commits(); git() raises Unknown with stderr (:105)."
+ },
+ {
+  "id": "L1124",
+  "final": "delete",
+  "reason": "test-author.md and red-run-trailer-on-test-commits item 3 now require the real red-run form for pins of existing behaviour."
+ },
+ {
+  "id": "red-run-marker-forms",
+  "final": "delete",
+  "reason": "check_red_run.py has no list-marker or mutant-line parsing on main; case_lines reads Case trailers only. Moot."
+ },
+ {
+  "id": "red-run-playwright-as-crash",
+  "final": "keep",
+  "reason": "Overturned: bin/red-run:126,132 still use fail_line; the Playwright classifier fact (mutate_shared.py:1080) is absent from the tap note."
+ },
+ {
+  "id": "red-run-record-cite",
+  "final": "delete",
+  "reason": "Record has no item 1a and no 457071b62 cite; only the note itself holds the string."
+ },
+ {
+  "id": "L1655",
+  "final": "delete",
+  "reason": "bin/red-run takes --add <path> (file or folder) at same path in an outside copy; the copy-into-checkout flow is gone."
+ },
+ {
+  "id": "red-run-strip-wording",
+  "final": "delete",
+  "reason": "No both-ends strip docstring or list-marker strip in check_red_run.py on main."
+ },
+ {
+  "id": "L1525",
+  "final": "delete",
+  "reason": "Swap-in-worktree flow replaced by bin/red-run copy per test-author.md; new tests stay in own worktree."
+ },
+ {
+  "id": "L1656",
+  "final": "delete",
+  "reason": "Trailer form is bin/red-run --add <path> (test-author.md); no test_x_red.py anywhere on main."
+ },
+ {
+  "id": "L1996",
+  "final": "delete",
+  "reason": "Same text as L2158, which exists on main and stays."
+ },
+ {
+  "id": "L1991",
+  "final": "delete",
+  "reason": "Same text as L2153, which exists on main and stays."
+ }
+]

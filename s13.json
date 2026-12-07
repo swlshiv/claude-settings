@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L691",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L690",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "duo-reuse-matches-substring",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "duo-take-needs-both-names",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L51",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L52",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L53",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L54",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L55",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L56",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L57",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L414",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L415",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "earlier-attempt-stricter",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "echo-amp-quoted-passes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "echo-brace-subst-job-unread",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L1436",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "enable-pr-auto-merge-route",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "lint/report_guard.py CANNOT_TOOL_ACTS maps mcp__github__enable_pr_auto_merge to pr-merge, so it is routed"
+ },
+ {
+  "id": "encoded-retry-2439-question",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "the debt holding #2439 question is gone: no encoded-retry record in docs/debts or docs/decisions on main"
+ },
+ {
+  "id": "encoded-retry-empty-ruling",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "the debt it names is gone: grep of docs/ on main finds no encoded-retry record besides the notes"
+ },
+ {
+  "id": "encoded-retry-not-read-forms",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/guard_encoded.py does not exist on main; no decision or debt in docs/ names encoded-retry; the form list is moot"
+ },
+ {
+  "id": "encoded-retry-refusal-note-10min",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/refusal_note.py on main (main, route_flag, pending_tools) holds no 10-minute or first-refusal logic; behaviour described is gone"
+ },
+ {
+  "id": "end-measure-wave1-steps-lost",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "ends-field-3335-handed",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L58",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "env-c-chain-last-wins",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "env-c-relative-double-join",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L1894",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L1897",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L1896",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L1940",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L59",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L1573",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L73",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L66",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "env-find-exec-xargs-reach",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L75",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L68",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L69",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "env-guard-docstring-glob",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "env-guard-empty-owner-quotes",
+  "verdict": "delete-dup",
+  "keeper": "env-guard-escaped-quotes",
+  "evidence": "same finding (_own_headers empty-owner fallback stops _plain_escaped_quotes); escaped-quotes is the fuller note, on main"
+ },
+ {
+  "id": "env-guard-escaped-quotes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L70",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L71",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L72",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L76",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L67",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "env-remedy-names-listing",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L60",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L65",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L61",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L62",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L63",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L64",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L77",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L459",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L74",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L454",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L577",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "equal-tree-stand-in-full-cap",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "eskf-gaps",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L78",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L1255",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L1254",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L1257",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L1256",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "expand-home-msys-home-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L79",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L489",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ },
+ {
+  "id": "L912",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "still unverified as fixed; code named still on main or point unmeasured"
+ }
+]

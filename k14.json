@@ -1,0 +1,1 @@
+[{"id":"export-false-collections-doc","final":"delete","reason":"Docstring (layout.py L340) now says export false needs no collections; code L400-408 accepts them. The contradiction the note names is gone."}]

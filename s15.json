@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L2207",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L392",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L1780",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "feedback-readback-query-ignored",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "feedback-repeat-mark-false-alarm",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L390",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L389",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L1022",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L1017",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L1019",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L1020",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L1016",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L1015",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L1023",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L1018",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L1021",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L1987",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "fg-merge-flags-by-hand",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "fg-merge-reviewed-refused",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "fg-merge-subst-refused",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "fifth-reask-step-state",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "file-mode-flags-test-file",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "filed-claim-unchecked",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "filed-no-home-folds",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L2058",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L2059",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "find-role-refusal-retro",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "finish-sigkill-no-start-check",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L542",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "first-attempt-red-gets-failed",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L651",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L1746",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L2068",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L2076",
+  "verdict": "delete-dup",
+  "keeper": "L2068",
+  "evidence": "Identical text to L2068 (docs/debts/notes.md line 2068, on main); keeper stays."
+ },
+ {
+  "id": "L1745",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "merge/merge.py on main has no \"give sonnet as MODEL\" text; refusal wording was rewritten (restart/last-resort texts ~7287, 9909)."
+ },
+ {
+  "id": "L2192",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "fix-push-before-record",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "fix-verifier-after-main-merge",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "fix-verifier-brief-merge-base",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "fix-verifier-cites-unpinned",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "fix-verifier-docs-pick-b",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "fix-verifier-draft-2903",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "fix-verifier-fail-no-record-form",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "fix-verifier-remedy-text-lane",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "Lane status; the \"only way out\" line is gone from merge/merge.py and docs/decisions/pr-review-record.md on main, so the rewrite landed."
+ },
+ {
+  "id": "fix-verifier-round-split",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "fix-verifier-round2-debts",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L1743",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "fixed-limits-census-count",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "fixed-number-accumulator-starts",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "fixed-number-copies-incomplete",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "fixed-number-env-get-default",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "fixture-suite-no-if-every-run",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L488",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "floor-check-comment-scope-wrong",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "floor-check-float-receiver-kept",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "floor-check-int-source-unbound",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L487",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "fold-groups-into-combine-g1",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L1344",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L399",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L388",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "foreign-copy-passes-roadmap",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "form-string-float-untested",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "four-letter-root-claim",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "frame-keyword-line-grant",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "frame-quote-cut-anywhere",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "free-text-rounds-2839",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "freeze-lane-set-built-half",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "fresh-lane-send-export",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ },
+ {
+  "id": "L778",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not shown fixed on main; unmeasured or still true."
+ }
+]

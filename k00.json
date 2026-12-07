@@ -1,0 +1,42 @@
+[
+ {
+  "id": "L1661",
+  "final": "delete",
+  "reason": "Docstring at lint/_transcript.py:379 now says an ack starts no turn and a later message from that sender does; consistent."
+ },
+ {
+  "id": "L1662",
+  "final": "delete",
+  "reason": "peer_body and the message-frame body fallback are absent from lint/_transcript.py on main; only notes.md names them."
+ },
+ {
+  "id": "L10",
+  "final": "keep",
+  "reason": "SCOPE in hooks/agent_brief.py has no Plan entry, so Plan still gets GENERAL, which names only reviewer and Explore. Still true."
+ },
+ {
+  "id": "L1231",
+  "final": "delete",
+  "reason": "lint/report_guard.py pending_refusals drops rows with agent_id or an agent tool_use_id, so an agent's refused call no longer blocks."
+ },
+ {
+  "id": "L1664",
+  "final": "keep",
+  "reason": "Alias code is on unmerged branch origin/map-import-alias (10 ahead of main); debt map-import-alias-unread is open. Absent from main is not obsolete."
+ },
+ {
+  "id": "L1719",
+  "final": "keep",
+  "reason": "Alias code is on unmerged branch origin/map-import-alias (10 ahead of main); debt map-import-alias-unread is open. Absent from main is not obsolete."
+ },
+ {
+  "id": "L1718",
+  "final": "keep",
+  "reason": "Alias code is on unmerged branch origin/map-import-alias (10 ahead of main); debt map-import-alias-unread is open. Absent from main is not obsolete."
+ },
+ {
+  "id": "L1717",
+  "final": "keep",
+  "reason": "Alias code is on unmerged branch origin/map-import-alias (10 ahead of main); debt map-import-alias-unread is open. Absent from main is not obsolete."
+ }
+]

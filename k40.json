@@ -1,0 +1,22 @@
+[
+ {
+  "id": "L1848",
+  "final": "delete",
+  "reason": "Verbatim dup; keeper L1737 exists on main line 1737 and is kept in this batch."
+ },
+ {
+  "id": "L1847",
+  "final": "delete",
+  "reason": "Verbatim dup; keeper L1736 exists on main line 1736 and is kept in this batch."
+ },
+ {
+  "id": "L1911",
+  "final": "delete",
+  "reason": "guard_stream.py _merge_flag splits at first = and checks MERGE_OPTIONS; CHECK_FLAGS has --release-check, so the equals form is matched."
+ },
+ {
+  "id": "L1910",
+  "final": "delete",
+  "reason": "guard_stream.py line 642 calls _pipeline_hit with any_filter=True; only file writers pass, so grep after a check flag is refused."
+ }
+]

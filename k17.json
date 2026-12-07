@@ -1,0 +1,42 @@
+[
+ {
+  "id": "glossary-docstring-wrong-fixture",
+  "final": "keep",
+  "reason": "Note filed 12-04 13:10, after the 01:30 fix; fixture still actions/probe_call.mjs, not under actions/stamp. Not shown fixed."
+ },
+ {
+  "id": "L1376",
+  "final": "delete",
+  "reason": ".claude/CLAUDE.md line 16 on main carries Cockpit item 219 a; the edit the refused agent spawn aimed at landed."
+ },
+ {
+  "id": "L1377",
+  "final": "delete",
+  "reason": "Same line 16 on main carries pick a, 17:55 CST; the waited-on edit landed."
+ },
+ {
+  "id": "L1051",
+  "final": "delete",
+  "reason": "L1061 is identical text, stays (keep in s17 and no delete row elsewhere) and adds Fix step:notes-reverify-flags."
+ },
+ {
+  "id": "guard-gettempdir-still-tested",
+  "final": "delete",
+  "reason": "Cited lines 1336/1401/7297 are gone; guard.py has one gettempdir call at 1432. Line-drift note, point moot."
+ },
+ {
+  "id": "guard-install-id-prose",
+  "final": "delete",
+  "reason": "install.sh:998 sed and lint/report_guard.py _STAMP anchor the whole line; guard.py prose at 603 starts with # guard.py, no match."
+ },
+ {
+  "id": "L104",
+  "final": "delete",
+  "reason": "all_rules() rewritten at guard_log_report.py:157; test_guard_log_report.py:1256 runs --all-rules and reads the table."
+ },
+ {
+  "id": "L1062",
+  "final": "delete",
+  "reason": "test_guard_log_report.py:934 BRAKE_WINDOW and :1447 call --between in the CLI; guard_log_report.py:254 requires UTC offset."
+ }
+]

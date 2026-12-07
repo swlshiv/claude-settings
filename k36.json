@@ -1,0 +1,57 @@
+[
+ {
+  "id": "L925",
+  "final": "delete",
+  "reason": "L926 on main is the same line plus the copy-to-link swap fact; both still on main"
+ },
+ {
+  "id": "push-skip-reason-line",
+  "final": "delete",
+  "reason": "test_push_skip.py:1391 test now assertIn 'push run 2' and 'failure' on the printed text; claim fixed"
+ },
+ {
+  "id": "L1543",
+  "final": "delete",
+  "reason": "plain-push-asks: stray push allowed; push_ask_hit docstring says remote HEAD never read; over-ask gone"
+ },
+ {
+  "id": "L1748",
+  "final": "delete",
+  "reason": "plain-push-asks: stray push allowed, so no ask and no tracking-ref read for it; refs/remotes reads left only on --all path"
+ },
+ {
+  "id": "L1818",
+  "final": "delete",
+  "reason": "stray rule's ref read is gone from push_ask_hit; the mutant it names has no code to mutate"
+ },
+ {
+  "id": "L1749",
+  "final": "delete",
+  "reason": "stray push allowed by design since 2026-11-23, so no ask is lost; the stale-ref hole is moot"
+ },
+ {
+  "id": "push-stuck-docstring-narrates",
+  "final": "delete",
+  "reason": "push_stuck_compare_case appears only in this note on main; function gone"
+ },
+ {
+  "id": "L1724",
+  "final": "delete",
+  "reason": "push_ask_hit returns 'agent' for agent-named current branch incl. -u origin HEAD; the pass-with-no-ask case is refused"
+ },
+ {
+  "id": "put-lf-bytes-branch-no-caller",
+  "final": "delete",
+  "reason": "test_merge.py generated_commit callers pass .encode() bytes to put_lf (bytes branch at 12011); section_crlf returns bytes"
+ },
+ {
+  "id": "L807",
+  "final": "delete",
+  "reason": "L797 on main is the same finding with Fix and Until fields; L797 is not a delete row"
+ },
+ {
+  "id": "L799",
+  "final": "delete",
+  "reason": "docs/notes/question-form-import-fails-open.md holds the same facts plus the precompact_handoff load refusal"
+ }
+]

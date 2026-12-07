@@ -1,0 +1,17 @@
+[
+ {
+  "id": "L2076",
+  "final": "delete",
+  "reason": "Line 2076 is byte-identical to line 2068 on main; 2068 is kept in the same batch."
+ },
+ {
+  "id": "L1745",
+  "final": "delete",
+  "reason": "merge.py:9783 now says every fix check runs on {fix_model}, so give {fix_model} as MODEL; the old bare wording is gone."
+ },
+ {
+  "id": "fix-verifier-remedy-text-lane",
+  "final": "delete",
+  "reason": "Status note; no \"only way out\" text on main; pr-review-record allows round 1 to 3 (line 55). Step name only in the note itself."
+ }
+]

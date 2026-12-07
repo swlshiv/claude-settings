@@ -1,0 +1,422 @@
+[
+ {
+  "id": "L760",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L347",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L349",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L1047",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "windows-archive-plan",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "windows-fixture-git-timeout",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L1944",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "windows-lint-m1-suites",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "windows-pipe-hold-read",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "windows-ready-mark-narrow-path",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "commit 93d8fc18c2 exists, but no usr\bin fix found in tests/guard/s43724-ready-mcp-mark.py; helper is in s16449 file."
+ },
+ {
+  "id": "L1473",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "windows-split-quotes-ruling",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "windows-test-ci-job-reds",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "windows-verdict-test-skips",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "withdrawal-missed-r18",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "wording-commit-no-assert-change",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "wording-pick-combined-pr-1542",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L742",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L2101",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L2102",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "names.index(rel) still at lint/compliance_probes.py:1408 in probe_words."
+ },
+ {
+  "id": "L2103",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "except NoBase fallback still at lint/compliance_probes.py:1389/1405."
+ },
+ {
+  "id": "L2099",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L1434",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "workflow-args-guard-notes",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L1432",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L1433",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "workflow-mixed-role-hold",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L1491",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "workflow-var-brief-refused",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L2254",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "worktree-guard-brace-false-alarm",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "worktree-home-cd-docstring",
+  "verdict": "unsure",
+  "keeper": "",
+  "evidence": "Case moved to tests/guard/s30130-rule9.py:2335; docstring now says \"on the current code\", cannot tell which phrase was stale."
+ },
+ {
+  "id": "L1333",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L2152",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L539",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "worktree-tool-dir-lane-start",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "worktrees-root-and-dead",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L783",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L765",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L764",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L775",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L776",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "wrap-filed-title-overstates",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L117",
+  "verdict": "delete-obsolete",
+  "keeper": "",
+  "evidence": "hooks/guard_core.py _RUN_LAUNCHERS has \"poetry\": \"run\", so the word after poetry run is read; COMMAND_WRAPPERS no longer the only route."
+ },
+ {
+  "id": "wrappers-docstring-clause-gone",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L704",
+  "verdict": "delete-dup",
+  "keeper": "L710",
+  "evidence": "Same finding as L710, which is fuller (adds Fix and Until); L710 exists on main docs/debts/notes.md line 710."
+ },
+ {
+  "id": "L710",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "write-run-forms-unread",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "write-run-heredoc-overwrite",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "write-run-inline-js-path",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "write-run-py2-fallback",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L1107",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L1690",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L1694",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L1542",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L1541",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L1727",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L1689",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L1692",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L1691",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L1726",
+  "verdict": "delete-dup",
+  "keeper": "L1734",
+  "evidence": "Identical text to L1734; L1734 exists on main docs/debts/notes.md line 1734 and stays."
+ },
+ {
+  "id": "L1734",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L1693",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "written-times-says-bash",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "wrong-model-round1-second-case",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L2229",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L350",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L351",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L352",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ },
+ {
+  "id": "L353",
+  "verdict": "keep",
+  "keeper": "",
+  "evidence": "Not verified fixed on main; still true or unmeasured."
+ }
+]
