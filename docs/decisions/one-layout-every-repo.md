@@ -19,7 +19,7 @@ The layout:
 - Core, every repo: `CLAUDE.md`; `AGENTS.md`, a symlink to `CLAUDE.md`; `.claude/rules/`;
   `docs/decisions/`; `docs/debts/` with `README.md` and `notes.md`; `docs/plans/`, each plan deleted
   when its work ships; `docs/specs/`, how a shipped feature works now; `docs/records.md`, generated.
-  Also `docs/todo.md`, the tasks a session catches.
+  Also `docs/todo.md`, the tasks a session catches. (Owner, 17:57 CST Dec 6 2026, relayed by the session that started the lane: he approved retiring claude-settings' todo items, which were ported to roadmap steps. The parent lane's pick, not the owner's: the file stays as an empty stub and the `todo` kind stays in the layout for repos that keep a todo file.)
 - Repos with screens add: `docs/design/` (`DESIGN.md`, `mockups/`, `reference/`); `tokens/tokens.json`;
   `shots/`, ignored by git.
 - Repos with a `map.config.json` add `docs/map/`, the plain-English map that skill plain-english-map writes.
