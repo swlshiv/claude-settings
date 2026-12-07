@@ -3677,6 +3677,21 @@ class CloseBatch(FolderCase):
             self.assertEqual(receipt.get("data"), {"read": CLOSE_NOW, "filed": CLOSE_NOW, "delivered": [earlier, send]},
                              "the send was not appended to the deliveries the receipt already held: %r" % receipt)
 
+    def test_a_close_batch_refuses_a_lone_delivered_to_or_msg_and_a_receipt_whose_delivered_is_not_a_list(self):
+        """--delivered-to and --msg go together, each with text: one alone exits 2 with an unknown line and no payload. A receipt whose
+        `delivered` is not a list exits 2 the same way, since the receipt write is a set and that record could not be carried."""
+        self.store()
+        with self.subTest(case="--delivered-to alone"):
+            self.assert_refused(self.close("--delivered-to", LANE_B), "--delivered-to")
+        with self.subTest(case="--msg alone"):
+            self.assert_refused(self.close("--msg", "m-1"), "--msg")
+        self.write_doc("receipt.json", {"read": CLOSE_EARLIER, "filed": CLOSE_EARLIER, "delivered": "m-0"}, 3)
+        bad = os.path.join(self.folder, "receipt.json")
+        with self.subTest(case="a receipt whose delivered is not a list"):
+            self.assert_refused(self.close("--receipt", bad), "delivered")
+        with self.subTest(case="a receipt whose delivered is not a list, with a send"):
+            self.assert_refused(self.close("--receipt", bad, "--delivered-to", LANE_B, "--msg", "m-1"), "delivered")
+
 
 # --awaiting: the on-demand pass over a waiting page's open threads (waiting-page SKILL.md). It reads two saved files in one
 # folder and writes none: threads.txt, the output of ArtifactComments read (one or more pages, concatenated), and report.md
