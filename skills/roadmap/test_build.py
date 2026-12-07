@@ -3099,6 +3099,12 @@ class DebtsRow(UpkeepFixture):
                               cwd=self.repo, capture_output=True, text=True).stdout.strip()
         self.assertEqual(self.row(self.build_from_main()[1], self.ROW)[1], "next: " + flag)
 
+    def test_the_row_reads_the_debt_folder_once(self):
+        self.write_debts(alpha="Seen: 2026-11-20 x1", beta="Seen: 2026-11-19 x2")
+        with mock.patch.object(build.check_record_slugs, "open_debts", wraps=build.check_record_slugs.open_debts) as reads:
+            self.assertEqual(build.debts_summary(str(self.repo)), (2, "next: beta"))
+        self.assertEqual(reads.call_count, 1, "one listing and one read per debt, as the row's cost says")
+
     def test_a_checkout_with_no_debts_reads_empty(self):
         self.assertEqual(self.row(self.build_from_main()[1], self.ROW), (0, ""))
 

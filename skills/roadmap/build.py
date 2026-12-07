@@ -2053,7 +2053,7 @@ def debts_summary(repo):
         return 1, "unknown (the checkout was not named)"
     try:
         found = check_record_slugs.open_debts(repo)
-        return len(found), ("next: " + check_record_slugs.next_debt(repo)) if found else ""
+        return len(found), ("next: " + check_record_slugs.next_debt(repo, found)) if found else ""
     except (check_record_slugs.layout.LayoutError, OSError, ValueError):
         return 1, "unknown (the debt folder could not be read)"
 
