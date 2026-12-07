@@ -219,6 +219,9 @@ body.no-ann .new-tag { display: none; }
 .steps { padding-inline-start: var(--space-6); display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--fs-4); max-width: 44rem; }
 .cmd { display: flex; gap: var(--space-2); align-items: stretch; max-width: 44rem; }
 .cmd code { flex: 1; min-width: 0; font-family: var(--font-code); font-size: var(--fs-2); background: var(--c-sunk); padding: var(--space-2) var(--space-3); border-radius: var(--radius); overflow-wrap: anywhere; display: flex; align-items: center; }
+.cmd--hidden { flex-wrap: wrap; align-items: center; }
+.cmd--hidden details { flex: 1 1 14rem; color: var(--c-muted); font-size: var(--fs-2); }
+.cmd--hidden details code { margin-block-start: var(--space-2); }
 .links { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
 .links a { color: var(--c-accent); }
 
@@ -276,7 +279,7 @@ body.no-ann .new-tag { display: none; }
 /* ---------- Concept: Line board ---------- */
 .bd { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(36rem, 100%), 1fr)); column-gap: var(--space-8); }
 .track { display: flex; flex-direction: column; gap: var(--space-2); padding-block: var(--space-3) var(--space-4); border-bottom: 1px solid var(--c-rule); min-width: 0; }
-.track.has-gate { grid-column: 1 / -1; }
+.track.has-stop { grid-column: 1 / -1; }
 .track-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
 .track-label h2 { font-size: var(--fs-4); font-weight: 700; }
 .track-label p { color: var(--c-muted); font-size: var(--fs-2); }
@@ -297,10 +300,10 @@ body.no-ann .new-tag { display: none; }
 .term-text b { font-weight: 700; }
 .term-text span { color: var(--c-muted); }
 .track--unknown .stn::before { background: none; height: 0; border-block-start: 3px dashed var(--c-faint); }
-.gate { grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5) var(--space-5) var(--space-6); border-radius: var(--radius); background: var(--c-raised); border: 1px solid var(--c-rule); border-block-start: 3px solid var(--c-accent); }
-.gate-nav { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; font-size: var(--fs-2); color: var(--c-muted); }
-.gate-nav .btn { min-height: 28px; padding: 2px var(--space-3); font-weight: 500; font-size: var(--fs-2); }
-.gate-nav .sp { margin-inline-start: auto; }
+.stop-panel { grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5) var(--space-5) var(--space-6); border-radius: var(--radius); background: var(--c-raised); border: 1px solid var(--c-rule); border-block-start: 3px solid var(--c-accent); }
+.stop-nav { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; font-size: var(--fs-2); color: var(--c-muted); }
+.stop-nav .btn { min-height: 28px; padding: 2px var(--space-3); font-weight: 500; font-size: var(--fs-2); }
+.stop-nav .sp { margin-inline-start: auto; }
 .mini-line { display: none; }
 .bd-done { padding-block: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
 .bd-done h2 { font-size: var(--fs-3); color: var(--c-muted); font-weight: 600; }
@@ -322,6 +325,7 @@ body.no-ann .new-tag { display: none; }
   .sh-when { grid-area: meta; padding-inline-start: 24px; }
   .sh-picks { grid-area: pick; justify-content: flex-end; }
   .sh-picks .chip:not(.is-rec):not(.is-on):not(.chip--keep) { display: none; }
+  .o6-nochip .sh-picks .chip.is-rec:not(.is-on) { display: none; }
   .sh-picks .chip--icon:not(.chip--keep) { display: none; }
   .tabbar { display: grid; grid-template-columns: 1fr 1fr; border-block-start: 1px solid var(--c-rule); }
   .tabbar button { border: 0; background: transparent; min-height: 52px; font-size: var(--fs-2); color: var(--c-muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
@@ -352,7 +356,7 @@ body.no-ann .new-tag { display: none; }
   .mini-line button::before { content: ""; position: absolute; inset-inline: 0; inset-block-start: 21px; height: 3px; background: var(--c-rule); z-index: 0; }
   .mini-line button > * { position: relative; z-index: 1; }
   .mini-line button[aria-current="true"] .stn-dot { box-shadow: 0 0 0 3px var(--c-accent); }
-  .gate { padding: var(--space-4) var(--space-3); border-radius: 0; border-inline: 0; }
+  .stop-panel { padding: var(--space-4) var(--space-3); border-radius: 0; border-inline: 0; }
 }
 @container app (min-width: 40.0625rem) { .back, .mini-line { display: none; } .stn-text { display: contents; } }
 
@@ -362,7 +366,7 @@ body.no-ann .new-tag { display: none; }
   .stn::before { background: CanvasText; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .gate, .sh-reader { animation: drop 160ms ease-out; }
+  .stop-panel, .sh-reader { animation: drop 160ms ease-out; }
   @keyframes drop { from { transform: translateY(-4px); } to { transform: none; } }
 }
 </style>
@@ -578,6 +582,8 @@ function parseHash() {
     open: h.get("open") || "",
     tab: h.get("tab") === "answered" ? "answered" : "open",
     ann: h.get("ann") !== "0",
+    o6: h.get("o6") === "nochip" ? "nochip" : "",
+    o10: h.get("o10") === "disclose" ? "disclose" : "",
     hide: (h.get("hide") || "").split(/[.,]/).filter(Boolean)
   };
 }
@@ -591,6 +597,8 @@ function writeHash() {
   if (P.open) h.set("open", P.open);
   if (P.tab !== "open") h.set("tab", P.tab);
   if (!P.ann) h.set("ann", "0");
+  if (P.o6) h.set("o6", P.o6);
+  if (P.o10) h.set("o10", P.o10);
   if (P.hide.length) h.set("hide", P.hide.join("."));
   history.replaceState(null, "", "#" + h.toString().replace(/%2C/g, ","));
 }
@@ -686,7 +694,10 @@ function reader(it, inPlace) {
   }
   if (it.kind === "chore") {
     h += '<ol class="steps">' + it.steps.map(s => "<li>" + esc(s) + "</li>").join("") + "</ol>";
-    h += '<div class="cmd"><code>' + esc(it.cmd) + '</code><button class="btn" data-act="copy" data-cmd="' + esc(it.cmd) + '">' + ICON_COPY + "<span>Copy</span></button></div>";
+    const copyBtn = '<button class="btn" data-act="copy" data-cmd="' + esc(it.cmd) + '">' + ICON_COPY + "<span>Copy the command</span></button>";
+    h += P.o10 === "disclose"
+      ? '<div class="cmd cmd--hidden">' + copyBtn + '<details><summary>Show the command</summary><code>' + esc(it.cmd) + "</code></details></div>"
+      : '<div class="cmd"><code>' + esc(it.cmd) + "</code>" + copyBtn + "</div>";
     h += '<div class="links">' + it.links.map(l => '<a href="#" onclick="return false">' + esc(l) + "</a>").join("") + "</div>";
     const done = cur === "done";
     h += '<div class="opt-row"><button class="btn ' + (done ? "" : "btn--main") + '" data-act="pick" data-id="' + it.id + '" data-v="done" aria-pressed="' + done + '">' + ICON_CHECK + (done ? "Marked done" : "Mark done") + "</button>" +
@@ -780,7 +791,9 @@ function renderSheet(phone) {
     if (!phone || P.tab === "answered") {
       const done = answeredItems();
       const openDone = phone || done.some(a => a.id === P.open);
-      h += '<details class="sh-done"' + (openDone ? " open" : "") + '><summary class="sh-grp-h">Answered <span class="n">' + done.length + "</span></summary>" + done.map(it => sheetRow(it, true, phone)).join("") + "</details>";
+      h += phone
+        ? '<div class="sh-done">' + done.map(it => sheetRow(it, true, phone)).join("") + "</div>"
+        : '<details class="sh-done"' + (openDone ? " open" : "") + '><summary class="sh-grp-h">Answered <span class="n">' + done.length + "</span></summary>" + done.map(it => sheetRow(it, true, phone)).join("") + "</details>";
     }
   }
   return h + "</section>" + (P.s === "failed" || P.s === "loading" ? "" : tray("sheet"));
@@ -811,10 +824,13 @@ function sheetRow(it, isAns, phone) {
 }
 
 /* ---------------- Concept: Line board ---------------- */
+/* The order of lines is taken once from the whole day, so a send never reorders the lines that stay. */
 function streamOrder(list) {
-  const names = [...new Set(list.map(i => i.stream))];
-  const weight = s => list.filter(i => i.stream === s).reduce((w, i) => w + (i.u === "blocks" ? 100 * i.pieces : i.u === "deadline" ? 10 : 1), 0);
-  return names.sort((a, b) => weight(b) - weight(a));
+  const all = ALL();
+  const weight = s => all.filter(i => i.stream === s).reduce((w, i) => w + (i.u === "blocks" ? 100 * i.pieces : i.u === "deadline" ? 10 : 1), 0);
+  const order = [...new Set(all.map(i => i.stream))].sort((a, b) => weight(b) - weight(a));
+  const present = new Set(list.map(i => i.stream));
+  return order.filter(s => present.has(s));
 }
 const U_RANK = { blocks: 0, deadline: 1, later: 2 };
 function lineItems(list, s) { return list.filter(i => i.stream === s).sort((a, b) => U_RANK[a.u] - U_RANK[b.u]); }
@@ -845,8 +861,8 @@ function renderBoard(phone) {
     }
     if (!phone || P.tab === "answered") {
       const done = answeredItems();
-      h += '<section class="bd-done"><h2>Answered</h2><ul class="done-line">' + done.map(it => '<li><button data-act="open" data-id="' + it.id + '"' + (P.open === it.id ? ' aria-current="true"' : "") + ">" + glyph(isReady(drafts[it.id]) ? "go" : "sent", it.kind === "chore", 12, isReady(drafts[it.id]) ? "Picked, not sent" : "Sent") + esc(it.title) + "</button></li>").join("") + "</ul>" +
-        (done.some(a => a.id === P.open) && !phone ? '<div class="gate">' + gateNav(byId(P.open), done) + reader(byId(P.open), true) + "</div>" : "") + "</section>";
+      h += '<section class="bd-done">' + (phone ? "" : "<h2>Answered</h2>") + '<ul class="done-line">' + done.map(it => '<li><button data-act="open" data-id="' + it.id + '"' + (P.open === it.id ? ' aria-current="true"' : "") + ">" + glyph(isReady(drafts[it.id]) ? "go" : "sent", it.kind === "chore", 12, isReady(drafts[it.id]) ? "Picked, not sent" : "Sent") + esc(it.title) + "</button></li>").join("") + "</ul>" +
+        (done.some(a => a.id === P.open) && !phone ? '<div class="stop-panel">' + stopNav(byId(P.open), done) + reader(byId(P.open), true) + "</div>" : "") + "</section>";
     }
   }
   return h + "</section>" + (P.s === "failed" || P.s === "loading" ? "" : tray("board"));
@@ -857,23 +873,23 @@ function track(s, items, first, phone) {
   const pieces = blocking.reduce((n, i) => n + i.pieces, 0);
   const label = pieces ? pieces + (pieces === 1 ? " piece" : " pieces") + " stopped" : "";
   const openHere = items.find(i => i.id === P.open);
-  let h = '<section class="track' + (openHere && !phone ? " has-gate" : "") + '" data-stream="' + esc(s) + '"><header class="track-label"><h2>' + esc(s) + "</h2>" + (label ? "<p>" + label + "</p>" : "") + "</header>";
+  let h = '<section class="track' + (openHere && !phone ? " has-stop" : "") + '" data-stream="' + esc(s) + '"><header class="track-label"><h2>' + esc(s) + "</h2>" + (label ? "<p>" + label + "</p>" : "") + "</header>";
   h += '<ol class="line' + (first && P.ann ? " new" : "") + '">' + (first && P.ann ? newTag("one line per stream") : "");
   items.forEach(it => {
     const clear = isReady(drafts[it.id]);
     h += '<li class="stn' + (clear ? " is-clear" : "") + (P.open === it.id ? " is-open" : "") + '"><button class="stn-btn" data-act="open" data-id="' + it.id + '" aria-expanded="' + (P.open === it.id) + '" title="' + esc(it.title + " " + it.problem) + '"><span class="stn-dot">' + itemGlyph(it, 18) + '</span><span class="stn-text"><span class="stn-title">' + esc(it.title) + "</span>" + (it.u === "deadline" ? '<span class="stn-due">' + esc(it.due) + "</span>" : "") + "</span></button></li>";
   });
   h += '<li class="terminus"><span class="term-bar"></span><span class="term-text">' + (works.length ? works.map(w => "<b>" + esc(w) + "</b>").join("") + "<span>" + pieces + (pieces === 1 ? " piece waits" : " pieces wait") + "</span>" : "<span>Nothing waits at the end</span>") + "</span></li></ol>";
-  if (openHere && !phone) h += '<div class="gate">' + gateNav(openHere, items) + reader(openHere, true) + "</div>";
+  if (openHere && !phone) h += '<div class="stop-panel">' + stopNav(openHere, items) + reader(openHere, true) + "</div>";
   return h + "</section>";
 }
-function gateNav(it, items) {
+function stopNav(it, items) {
   const i = items.findIndex(x => x.id === it.id);
   const prev = items[i - 1], next = items[i + 1];
-  if (items.length < 2) return '<div class="gate-nav"><span>The only stop on this line</span><button class="btn sp" data-act="close">Close</button></div>';
-  return '<div class="gate-nav"><span>Stop ' + (i + 1) + " of " + items.length + " on this line</span>" +
-    '<button class="btn" data-act="open" data-id="' + (prev ? prev.id : "") + '"' + (prev ? "" : ' disabled title="First stop on this line"') + ">Previous stop</button>" +
-    '<button class="btn" data-act="open" data-id="' + (next ? next.id : "") + '"' + (next ? "" : ' disabled title="Last stop on this line"') + ">Next stop</button>" +
+  if (items.length < 2) return '<div class="stop-nav"><span>The only stop on this line</span><button class="btn sp" data-act="close">Close</button></div>';
+  return '<div class="stop-nav"><span>Stop ' + (i + 1) + " of " + items.length + " on this line</span>" +
+    (prev ? '<button class="btn" data-act="open" data-id="' + prev.id + '">Previous stop</button>' : "") +
+    (next ? '<button class="btn" data-act="open" data-id="' + next.id + '">Next stop</button>' : "") +
     '<button class="btn sp" data-act="close">Close</button></div>';
 }
 
@@ -908,6 +924,8 @@ function mockBar() {
   h += seg("Theme", P.t, [["", "System"], ["light", "Light"], ["dark", "Dark"]], "theme");
   h += seg("Day", String(P.n), [["10", "Normal, 10"], ["30", "Busy, 30"]], "count");
   h += '<div class="mock-set"><span>State</span><select data-act="state" aria-label="State">' + STATES.map(s => '<option value="' + s[0] + '"' + (P.s === s[0] ? " selected" : "") + ">" + s[1] + "</option>").join("") + "</select></div>";
+  h += seg("Notes item 6, phone row", P.o6, [["", "Recommended chip"], ["nochip", "No chip"]], "o6");
+  h += seg("Notes item 10, chore command", P.o10, [["", "In clear"], ["disclose", "Behind a disclosure"]], "o10");
   h += '<div class="mock-set"><button class="mbtn" data-act="ann" aria-pressed="' + P.ann + '">New: labels</button></div>';
   return h;
 }
@@ -918,6 +936,7 @@ function render() {
   document.documentElement.toggleAttribute("data-theme", !!P.t);
   if (P.t) document.documentElement.setAttribute("data-theme", P.t);
   document.body.classList.toggle("no-ann", !P.ann);
+  document.body.classList.toggle("o6-nochip", P.o6 === "nochip");
   document.getElementById("stage").dataset.device = P.d;
   document.getElementById("cap").textContent = P.d === "phone" ? "Phone, 390 px wide. The brief gives no height; the frame grows with the page." : "Desktop. The brief gives no width; drawn fluid, checked at 1280 and 1440 px.";
   document.getElementById("mockbar").innerHTML = mockBar();
@@ -974,6 +993,8 @@ document.addEventListener("click", e => {
   if (act === "theme") { P.t = v; render(); return; }
   if (act === "count") { P.n = Number(v); P.open = ""; render(); return; }
   if (act === "ann") { P.ann = !P.ann; render(); return; }
+  if (act === "o6") { P.o6 = v; render(); return; }
+  if (act === "o10") { P.o10 = v; render(); return; }
 });
 document.addEventListener("change", e => { if (e.target.matches('select[data-act="state"]')) { P.s = e.target.value; P.open = ""; P.tab = "open"; seed(); render(); } });
 document.addEventListener("input", e => {

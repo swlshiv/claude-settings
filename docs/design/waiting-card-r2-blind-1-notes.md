@@ -26,6 +26,11 @@ is the default), `t` theme (`light`, `dark`; the system theme is the default), `
 | Phone, Line board, a question open | `#c=board&d=phone&open=q2&n=30` |
 | States | `s=loading`, `s=failed`, `s=unknown`, `s=empty`, `s=drafted`, `s=sent`, `s=sendfail` |
 | Dark | add `&t=dark` |
+| Item 6, the other way: no chip on phone rows | `#c=sheet&d=phone&o6=nochip` |
+| Item 10, the other way: command behind a disclosure | `#c=sheet&open=q5&o10=disclose` |
+
+Focus ids for the page writer: `concept-sheet` and `concept-board` (the screen of each concept), and
+`pick-sheet` and `pick-board` (the concept buttons in the mockup bar).
 
 Sizes: the brief gives no desktop width and no phone height. Desktop is drawn fluid and checked at 1280
 and 1440 px. Phone is drawn at 390 px wide, and its frame grows with the page.
@@ -36,7 +41,7 @@ and 1440 px. Phone is drawn at 390 px wide, and its frame grows with the page.
    wait. Each row shows the title, the one-sentence problem, the stream, what it stops or its due time,
    and the options as chips. You can pick in the row without opening it. A click opens the full question
    in place, under its row, at full width. Keys: `j` `k` move, `o` opens, `1` to `4` pick, `s` sends.
-   Gain: the most questions in one look (about 10 rows and their group headers on a 1280 by 900 screen). It answers the
+   Gain: the most questions in one look (8 rows and their group headers on a 1280 by 900 screen, above the send tray). It answers the
    "sheet look" ask directly. Loss: rows treat each question alone, so the stopped work is a column,
    not a shape. Hide it with the x beside "Sheet" in the mockup bar. Pick: keep.
 2. **Concept: Line board (the bold one).** One line per work stream, drawn like a transit line. Each
@@ -62,7 +67,8 @@ and 1440 px. Phone is drawn at 390 px wide, and its frame grows with the page.
    Gain: a known question takes one press. Loss: you can answer without reading the background. The
    other way: rows only open the question. Pick: keep the chips.
 6. **Phone rows show one chip only: the recommended pick.** Gain: one tap with one hand. Loss: it is
-   the easiest way to answer unread. The other way: no chip on phone rows. Pick: keep. **Owner grant:
+   the easiest way to answer unread. The other way: no chip on phone rows, drawn with "Notes item 6" in the
+   mockup bar. Pick: keep. **Owner grant:
    yes**, because it makes accepting a recommendation a one-tap act.
 7. **One send for many answers.** A pick is held on the screen until Send. The tray at the bottom lists
    each held pick, each with an x to remove it. Send sends them all, and the answer shows at the
@@ -79,7 +85,7 @@ and 1440 px. Phone is drawn at 390 px wide, and its frame grows with the page.
 10. **A chore's command shows in clear, with Copy.** House guidance `ux-machine-text-hidden` hides
     machine text behind a disclosure. A command to copy is the content of the chore, so hiding it costs
     a press and hides what will run. The other way: the command behind a "Show the command"
-    disclosure, with Copy outside it. Gain: you see what you will run. Loss: it departs from the house
+    disclosure, with Copy outside it, drawn with "Notes item 10" in the mockup bar. Gain: you see what you will run. Loss: it departs from the house
     guidance. Pick: show in clear. **Owner grant: yes**, because it sets how the guidance applies.
 11. **A chore's Mark done shows its minutes in the row: an empty box and "5 min".** The box fills
     with a tick once marked. Gain: the time cost is visible in the dense view. Loss: a box with minutes
@@ -104,6 +110,8 @@ and 1440 px. Phone is drawn at 390 px wide, and its frame grows with the page.
 16. **Where held picks live.** The mockup keeps them in the browser, so they survive a reload
     (`ux-keep-what-was-made`). A real screen used from two devices needs them held by the server. This
     is for the builder, not a design pick.
-17. **Line board on a wide screen sets lines two across.** An open line spans the full width, so the
+17. **Line board takes the order of its lines once, from the whole day.** A send removes the lines it
+    cleared and never reorders the lines that stay (`ux-order-holds-still`). On a wide screen it sets
+    lines two across. An open line spans the full width, so the
     line beside it moves below and leaves a gap. Gain: no other line changes order. Loss: the gap. The
     other way: fill the gap, which reorders lines while one is open. Pick: keep the gap.
