@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T11:03:32-06:00",
+  "id": "lease-follows-restarted-session",
+  "title": "A restarted session keeps the lease its earlier id held, without the owner lifting it",
+  "why": "A restart gave triage a new id, so its own lease locked it out and the owner had to lift it by hand.",
+  "source": "Triage, 11:03 CST Dec 7, from the owner's question about who had taken the lease",
+  "note": "Not started; no builder. Incident, 10:50 to 11:02 CST Dec 7: the app restarted the triage conversation under a new session id (973b9b9f became ac076a47). The triage lease stayed in the old id's name, so the roadmap-one-writer guard refused the new session's push, `lease take triage` refused too, and the owner had to run `lease lift triage` by hand. He asked who had taken the lease over; nobody had. Records and page writes waited meanwhile. PR 4466 (merged) makes a new session inherit the old session's handoff as a copy; its text names no lease. Why the app restarted is unread (the signed-in account shown to the session also changed, so an account switch is likely). Fix idea: where the handoff is inherited, or at the first refusal, let the new id take a lease its own earlier id holds, with the same proof the inherit uses; never from a different session. Harm: the owner must run a command before triage can save anything. Near: step:triage-take-registers-page-link, step:one-lease-record-leftovers."
+}
