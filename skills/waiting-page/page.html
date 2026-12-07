@@ -1420,8 +1420,12 @@ const FILTERS = [
 const openItems = () => state.items.filter((i) => !isAnswered(i));
 const filterValues = (f, list) => [...new Set(list.map(f.of))].sort((a, b) => (f.ownFirst ? (b === "") - (a === "") : (a === "") - (b === "")) || a.localeCompare(b));
 const isSet = (f) => state.filter[f.k] !== null;
+// What the filter bar and the arrival line drew above the cards stays until reload, as a repo head does (headsOn), so a Send moves no card.
+// It is recorded only once the answers are in: before that an answered item reads as open.
+const drawnAbove = new Set();
+const stays = (key, now) => { if (now && feed.answers) drawnAbove.add(key); return now || drawnAbove.has(key); };
 // A filter that would change nothing is absent: it needs two values among the open items. One that is set stays, so it can be cleared.
-const filterShown = (f, list) => filterValues(f, list).length > 1 || isSet(f);
+const filterShown = (f, list) => stays("filter " + f.k, filterValues(f, list).length > 1) || isSet(f);
 const filterOn = () => FILTERS.some(isSet);
 const matchesFilter = (it) => FILTERS.every((f) => !isSet(f) || f.of(it) === state.filter[f.k]);
 // A group never splits (as repoPlan): a member that fails the filter stays while a mate passes it.
@@ -2458,7 +2462,7 @@ function setOptions(e, opts, value) {
 }
 function filterBar() {
   const open = openItems(), fs = FILTERS.filter((f) => filterShown(f, open));
-  // With no open item only a set filter is in fs, so the bar and its Clear filters stay: the filter still hides answered items.
+  // With no open item the bar stays only for a filter drawn or set on this visit: a set one still hides answered items.
   if (!fs.length) return null;
   if (!fbar.el) {
     fbar.count = h("p", { class: "fcount", role: "status", tabindex: "-1" });
@@ -2487,13 +2491,14 @@ function filterBar() {
 }
 const CLOCK_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
 const svgEl = (markup) => { const d = document.createElement("span"); d.innerHTML = markup; return d.firstChild; };
-// One line above the tiers: the open items added after the page writer placed the list, among those the filter shows. With no placing time, or no meta record, the page cannot tell, and says so (never "0 arrived").
+// One line above the tiers: the items added after the page writer placed the list, open at load or since, among those the filter shows. With no placing time, or no meta record, the page cannot tell, and says so (never "0 arrived").
 function placedLine() {
   const placed = state.meta ? Date.parse(state.meta.placed) : NaN;
   if (isNaN(placed)) return h("p", { class: "placed unknown", id: "placed-line" }, svgEl(CLOCK_SVG), h("span", {}, "The page writer has not recorded when it placed this list, so the page cannot tell which items arrived since."));
-  const late = openItems().filter((i) => passesFilter(i) && Date.parse(i.added) > placed);
+  const late = state.items.filter((i) => passesFilter(i) && Date.parse(i.added) > placed && stays("arrived " + i.id, !isAnswered(i)));
   if (!late.length) return null;
-  const links = late.flatMap((i, n) => [n ? ", " : "", h("a", { href: "#item-" + i.id, onclick: (e) => { e.preventDefault(); jump("item-" + i.id); } }, "No. " + i.n)]);
+  // A named item can be answered by now, so its jump opens a folded Answered section first.
+  const links = late.flatMap((i, n) => [n ? ", " : "", h("a", { href: "#item-" + i.id, onclick: (e) => { e.preventDefault(); if (isSunk(i)) { state.answeredOpen = true; render(); } jump("item-" + i.id); } }, "No. " + i.n)]);
   return h("p", { class: "placed", id: "placed-line" }, svgEl(CLOCK_SVG), h("span", {}, h("b", {}, late.length + (late.length === 1 ? " item" : " items")), " arrived after the page writer placed this list at " + fmt(state.meta.placed) + ". Their place is not yet weighed against the rest: ", links, "."));
 }
 function renderList() {
