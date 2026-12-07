@@ -2,7 +2,7 @@
 
 ## Status
 
-Design, filed before any build. Owner picks open: Q3 (item 1021, where the handoff re-read rule lives), and the "Ask to place" button. Ruled: Q1, Q4, Q6, Q7, Q9 (refuse in the report guard), Q10 (rank plus reason). Q2 (age threshold) is withdrawn: age is not the test. Q5 is filed with the page writer as step `held-picture-reaches-live-page`. Nothing here is built.
+Design, filed before any build. Owner picks open: Q3 (item 1021, where the handoff re-read rule lives), (item 1021 only). Ruled: "Ask to place" (no, item 1037), Q1, Q4, Q6, Q7, Q9 (refuse in the report guard), Q10 (rank plus reason). Q2 (age threshold) is withdrawn: age is not the test. Q5 is filed with the page writer as step `held-picture-reaches-live-page`. Nothing here is built.
 
 ## The ruling
 
@@ -54,6 +54,8 @@ Q9 ruling (owner, 17:27 CST Dec 6, page item 1038 option b; Triage's record own-
 Q7 changed (owner, 18:07 CST Dec 6, typed "ok works", to option a, relayed by the waiting-page lane from its return-path plan, which holds the words): the filter bar shows "Step", reading each item's `home` (a roadmap step), and drops "Asked by" (`owner`) and "Lane" (`lane`). Reason given: `owner` names the page writer on all 9 open items and `lane` is empty on 63 of 63, so those filters show one bucket. The ruling covers the tests that expect the "Asked by" and "Lane" filters, the By session and By lane orders that my reading drops with them (unconfirmed), and the group-head tests built for them (`groupHead`, `laneShown`, the owner and lane marks). Repo stays. `concept` stays later.
 
 Group-rank row ("Ranks as a group:" in the group head; mockup page-item-placed item 5): deferred to a later slice. A group's own rank has no data home yet (`rank` and `rankWhy` on `groups/<slug>`, my pick). Until then a member that shares its group's priority says so in its own reason line. Session pick, undoable, 19:01 CST.
+
+"Ask to place" ruling (owner, 19:05 CST Dec 6, to option 8b, page item 1037): "approved". The button is not built. The guard covers new items; for an old unplaced item the owner asks the writer by hand.
 
 ## Prior-work sweep
 
