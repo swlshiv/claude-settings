@@ -1,0 +1,1 @@
+- code-check-name-windows-only: the branch of code_check.py `run_commands` that appends the launcher name runs only where FileNotFoundError has no filename, which is Windows only, so Linux CI cannot prove it; only a Windows run of lint/test_ci_job.py LintTools.test_the_code_check_with_no_pipx_is_unknown does (a reviewer's mutant turned it red). Seen: 2026-12-06 x1

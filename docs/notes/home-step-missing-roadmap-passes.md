@@ -1,0 +1,1 @@
+- home-step-missing-roadmap-passes: a roadmap that cannot be read counts as unknown and passes the home check (hooks/question_form.py _read_steps, home_step_hit), so a broken `roadmap` ref lets a prose home through. Found by the round 1 reviewer (F4). Seen: 2026-12-06 x1
