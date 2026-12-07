@@ -25,9 +25,12 @@ _TREE = {} if _nowindow is subprocess else {"tree": True}
 from shared_names import config_dir  # noqa: E402  the one home, shared with the config watch
 
 
-def _git(where: str, *args, stdin=None):
-    """One git read on `where`. `stdin` is text fed to git (a `--stdin` read); None leaves stdin alone."""
+def _git(where: str, *args, stdin=None, env=None):
+    """One git read on `where`. `stdin` is text fed to git (a `--stdin` read); None leaves stdin alone. `env` is the child's
+    environment; None inherits ours."""
     extra = dict(_TREE) if stdin is None else {"input": stdin, **_TREE}
+    if env is not None:
+        extra["env"] = env
     try:
         return _nowindow.run(
             ["git", "-C", where, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=10, **extra
@@ -62,19 +65,12 @@ def fetch_remote(where: str, remote: str, timeout: int = 10, prune: bool = False
     return False
 
 
-def ls_remote_heads(where: str, remote: str, timeout: int = 10):
+def ls_remote_heads(where: str, remote: str):
     """The branch-head shas of `remote`'s live branches (`git ls-remote --heads <remote>`), read in `where`; the clone
     need not hold them. None when the read failed or timed out, so a caller can tell an empty remote from no answer. A
-    prompt is switched off, as in `fetch_remote`."""
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
-    try:
-        done = _nowindow.run(
-            ["git", "-C", where, "ls-remote", "--heads", remote], capture_output=True, encoding="utf-8",
-            errors="replace", timeout=timeout, env=env, **_TREE,
-        )
-    except Exception:
-        return None
-    if done.returncode != 0:
+    prompt is switched off, as in `fetch_remote`. The read takes `_git`'s timeout."""
+    done = _git(where, "ls-remote", "--heads", remote, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+    if done is None or done.returncode != 0:
         return None
     return [fields[0] for fields in (line.split() for line in done.stdout.splitlines()) if len(fields) == 2]
 
