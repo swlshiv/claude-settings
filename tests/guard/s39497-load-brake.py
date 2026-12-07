@@ -683,7 +683,8 @@ if __name__ == "__main__":
 
 def lb_neutral_default_check():
     """decide() gives a start call a neutral load unless the case names one (`load`), so a case about
-    another rule never meets the host's load. A call that starts no lane runs the guard file itself."""
+    another rule never meets the host's load. A call that starts no lane runs the guard file itself. A Bash call
+    is not here: only a heavy shell command reads the CPU, and lb_neutral_shell_check holds that claim."""
     global GUARD
     folder = os.path.join(ROOT, "neutral-load")
     os.makedirs(folder, exist_ok=True)
@@ -698,11 +699,11 @@ def lb_neutral_default_check():
 
     real, GUARD = GUARD, stand_in
     try:
-        got = (judged("Agent"), judged("Agent", load=lb_reading(memory_pct=99.0)), judged("Bash"))
+        got = (judged("Agent"), judged("Agent", load=lb_reading(memory_pct=99.0)))
     finally:
         GUARD = real
-    want = ("allow", "deny", "allow")   # the Bash call meets the neutral reading too (decide runs every call under the probe)
-    return got == want, "a lane call, a lane call named busy, a Bash call: %s, want %s" % (got, want)
+    want = ("allow", "deny")
+    return got == want, "a start call, a start call named busy: %s, want %s" % (got, want)
 
 
 LB_CHECKS = []   # the checks that reach the real reader: the Windows slice runs these too
@@ -723,8 +724,9 @@ lb_add("neutral default: a lane call in another family's case meets a neutral lo
 
 
 def lb_neutral_shell_check():
-    """decide() runs a heavy shell command of another family's case under the neutral probe with the neutral reading, so a
-    host's busy CPU never refuses it (cpu_shell_hit reads the CPU). The command is captured; the guard run itself is real."""
+    """On a platform with a CPU row, decide() runs a heavy shell command of another family's case under the neutral probe with
+    the neutral reading, so a host's busy CPU never refuses it (cpu_shell_hit reads the CPU). On a platform with no row the
+    brake reads no CPU, so the command runs the guard directly. The command is captured; the guard run itself is real."""
     global _judged
     folder = os.path.join(ROOT, "neutral-load")
     os.makedirs(folder, exist_ok=True)
@@ -745,7 +747,12 @@ def lb_neutral_shell_check():
     if not captured:
         return False, "decide ran no guard call for a Bash case"
     command = captured[0]
-    if command[1:3] != ["-c", LB_PROBE]:
+    probed = command[1:3] == ["-c", LB_PROBE]
+    if cpu_limit() is None and cpu_full_limit() is None:
+        if probed:
+            return False, "a platform with no CPU row runs a heavy Bash call under the probe: %r" % command[:3]
+        return True, "no CPU row here: a heavy Bash call runs the guard directly, as the brake reads no CPU"
+    if not probed:
         return False, "a heavy Bash call of another family's case runs the guard directly, not under the neutral probe: %r" % command[:3]
     spec = json.loads(command[-1])
     if spec.get("reading") != LB_NORMAL:
