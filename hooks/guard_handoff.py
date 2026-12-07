@@ -13,7 +13,7 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        with the same text; the reorient print is none. A plan the branch does not give, and any failed
                        read, allow. An agent's spawn passes. An override lifts it. Cost: a tool-name test on any other
                        call; file reads, and at most one git start per spawn that names a pointed plan.
-                       (precompact-handoff, item 19)
+                       (precompact-handoff, item 20)
   compaction-audit     deny. After compaction, once the handoff is read, a call from the main session
                        until it spawns one agent (Agent or Task) whose brief's first non-blank line
                        starts with `Audit:`. That spawn marks the audit flag `sent` only once it has passed every
@@ -157,7 +157,7 @@ def audit_helper_hit(tool: str, tool_input, handoff: str) -> bool:
 HANDOFF_PLAN_UNREAD_REASON = (
     "Rule (handoff-plan-unread): this brief names a plan the session handoff points at, and this session has not read "
     "the plan's current text since its context was compacted. Remedy: run each command alone, with no pipe or "
-    "redirect, then repeat the call: %s. (decision precompact-handoff, item 19)"
+    "redirect, then repeat the call: %s. (decision precompact-handoff, item 20)"
 )
 
 

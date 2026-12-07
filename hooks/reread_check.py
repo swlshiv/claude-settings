@@ -4,12 +4,12 @@
 Modes:
 - --post-compact: After compaction, sets the session's flag that its handoff is not read,
   a second flag that the handoff audit (prompt step 3) is owed, and a third that a spawn naming a pointed
-  plan needs a read of it (decision precompact-handoff, item 19). An agent's compaction (`agent_id`,
+  plan needs a read of it (decision precompact-handoff, item 20). An agent's compaction (`agent_id`,
   or a transcript under a `subagents` folder) sets nothing: the agent shares its parent's session_id.
 - --pre-read: Before a Read of the session's handoff, adds the lines the Read covers to the flag
   file, and clears the flag once the ranges cover every line (decision precompact-handoff, "Every
   handoff and compaction check", rule 2). A Read of a checked-out pointed plan counts the same way
-  (item 19). Never refuses the read. A payload with `agent_id` (the hook
+  (item 20). Never refuses the read. A payload with `agent_id` (the hook
   fired inside an agent) changes nothing: only the session's own Read counts.
 - --stop: At Stop, while the session's flag that its handoff is not read is set and the
   handoff exists, refuses once per turn and names the handoff path. With that flag cleared
@@ -978,7 +978,7 @@ def rewrite_check(payload):
         return ""
 
 
-# Plan pointers (decision precompact-handoff, item 19). A plan's read file holds the {ranges, digest} that the handoff's
+# Plan pointers (decision precompact-handoff, item 20). A plan's read file holds the {ranges, digest} that the handoff's
 # re-read flag holds, so a changed plan is unread again by the same digest test.
 def plan_lines(data):
     """A plan's lines, as split_lines counts them, with CRLF read as LF so a Windows checkout of the plan matches."""
