@@ -11023,7 +11023,7 @@ test("page-tier-key: with no placing time the page says it cannot tell what arri
 
 // ---------------------------------------------------------------- lucidity: filter bar
 
-// The bar's selects are native and labelled Asked by, Lane and Repo. Each option shows its count over all open items.
+// The bar's selects are native and labelled Step and Repo. Each option shows its count over all open items.
 const filterOf = (page, label) => page.getByRole("combobox", { name: new RegExp("^" + label) });
 const optionTexts = (sel) => sel.locator("option").allTextContents();
 const countIn = (texts, name) => {
