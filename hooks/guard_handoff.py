@@ -8,12 +8,13 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
 
   handoff-plan-unread  deny. A main-session Agent or Task spawn, after a compaction, whose brief names a plan the
                        handoff points at (`plan:<slug>` or `plans/<slug>.md`) while the session has not read the plan's
-                       current text on origin/<record branch> since then (reread_check.unread_plans). A read is the
-                       reorient print, a bare `git show origin/<record branch>:plans/<slug>.md`, or Reads that cover a
-                       checked-out copy with the same text. A plan the branch does not give, and any failed read, allow.
-                       An agent's spawn passes. An override lifts it. Cost: a tool-name test on any other call; file
-                       reads, and at most one git start per spawn that names a pointed plan. (precompact-handoff, item 19)
-  compaction-audit    deny. After compaction, once the handoff is read, a call from the main session
+                       current text on origin/<record branch> since then (reread_check.unread_plans). A read is a
+                       bare `git show origin/<record branch>:plans/<slug>.md`, or Reads that cover a checked-out copy
+                       with the same text; the reorient print is none. A plan the branch does not give, and any failed
+                       read, allow. An agent's spawn passes. An override lifts it. Cost: a tool-name test on any other
+                       call; file reads, and at most one git start per spawn that names a pointed plan.
+                       (precompact-handoff, item 19)
+  compaction-audit     deny. After compaction, once the handoff is read, a call from the main session
                        until it spawns one agent (Agent or Task) whose brief's first non-blank line
                        starts with `Audit:`. That spawn marks the audit flag `sent` only once it has passed every
                        later rule (main() marks it after judge() returns, or fails open on a crash); a refused, asked or

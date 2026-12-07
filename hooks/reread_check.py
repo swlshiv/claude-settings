@@ -969,8 +969,9 @@ def rewrite_check(payload):
                 "Remedy: write the whole handoff again and keep each token, in a few words on its line. A token may go "
                 "only when the audit's DONE or STALE list names it%s, when the guard proved it done at your write (GitHub "
                 "shows its pull request merged or closed, or the owner-feedback inbox marks it closed), when it is a "
-                "`plan:` pointer whose plan the record branch no longer holds, or when it is a job that no longer runs.If none of that holds, keep the token for this one rewrite. If the size limit "
-                "leaves no room, summarize text, never drop a token. (decision precompact-handoff)"
+                "`plan:` pointer whose plan the record branch no longer holds, or when it is a job that no longer runs. "
+                "If none of that holds, keep the token for this one rewrite. If the size limit leaves no room, summarize "
+                "text, never drop a token. (decision precompact-handoff)"
                 % (len(lacking), shown, more, why_none))
     except Exception as e:
         sys.stderr.write("reread_check: rewrite check: %s\n" % e)
@@ -1073,11 +1074,11 @@ def unread_plans(payload):
 
 
 def gone_plans(tokens, cwd):
-    """The `plan:` tokens of `tokens` whose plan the record branch does not give: a rewrite may drop them. One git
-    start, and none when `tokens` holds no `plan:` token."""
+    """The `plan:` tokens of `tokens` whose plan the record branch does not hold: a rewrite may drop them. A failed git
+    read proves nothing gone, so it frees none. One git start, and none when `tokens` holds no `plan:` token."""
     slugs = [t[len("plan:"):] for t in tokens if t.startswith("plan:")]
-    texts = ph.record_plans(slugs, cwd)[1] if slugs else {}
-    return {"plan:" + slug for slug in slugs if slug not in texts}
+    ref, texts = ph.record_plans(slugs, cwd) if slugs else ("", {})
+    return {"plan:" + slug for slug in slugs if ref and slug not in texts}
 
 
 def from_agent(payload):

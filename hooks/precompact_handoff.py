@@ -556,8 +556,7 @@ def plans_flag_path(session_id):
 
 def plan_read_path(session_id, slug):
     """What the session has read of one pointed plan since its last compaction, in the re-read flag's shape
-    (reread_check.write_flag). PreCompact drops it, not PostCompact: the reorient print records a read, and the order of
-    SessionStart and PostCompact is not relied on."""
+    (reread_check.write_flag). PreCompact drops it."""
     return os.path.join(config_dir(), "state", "handoff", "%s.%s.planread" % (session_id, slug))
 
 
@@ -592,7 +591,7 @@ def plan_pointers(session_id):
 def record_plans(slugs, cwd):
     """(ref, {slug: bytes}): the text of each plans/<slug>.md that origin/<record branch> of the checkout at `cwd`
     holds, and that ref's short name. One `git cat-file --batch` start for all the slugs; it never fetches. A plan the
-    ref does not hold is left out, and so is every plan on any failure: a plan that cannot be read owes nothing.
+    ref does not hold is left out. A failed read gives ("", {}), so a caller can tell it from a plan that is not there.
     Never raises."""
     try:
         import _nowindow
@@ -603,9 +602,11 @@ def record_plans(slugs, cwd):
             return "", {}
         ref = "origin/" + layout_module().record_branch(root)
         asked = "".join("refs/remotes/%s:plans/%s.md\n" % (ref, slug) for slug in slugs)
-        out = _nowindow.run(["git", "-C", root, "cat-file", "--batch"], input=asked.encode("utf-8"),
-                            capture_output=True, timeout=5).stdout
-        found, at = {}, 0
+        done = _nowindow.run(["git", "-C", root, "cat-file", "--batch"], input=asked.encode("utf-8"),
+                             capture_output=True, timeout=5)
+        if done.returncode != 0:
+            return "", {}
+        out, found, at = done.stdout, {}, 0
         for slug in slugs:   # per object: `<oid> <type> <size>`, the bytes and a newline, or `<asked> missing`
             end = out.find(b"\n", at)
             if end < 0:
@@ -623,13 +624,12 @@ def record_plans(slugs, cwd):
 
 def plan_note(session_id, cwd):
     """The reorient lines on the handoff's plan pointers: each one's description and the plan's title line, or
-    `not found: <pointer>`. Each printed plan counts as read (reread_check.mark_plan_read). "" with no pointer, and then
-    no git starts. Never raises."""
+    `not found: <pointer>`. The print is no read of a plan: it shows a title only. "" with no pointer, and then no git
+    starts. Never raises."""
     try:
         pointed = plan_pointers(session_id)
         if not pointed:
             return ""
-        from reread_check import mark_plan_read
         texts = record_plans(list(pointed), cwd)[1]
         lines = []
         for slug, words in pointed.items():
@@ -639,7 +639,6 @@ def plan_note(session_id, cwd):
             body = [line for line in texts[slug].decode("utf-8", "replace").splitlines() if line.strip()]
             title = next((line for line in body if line.startswith("#")), body[0] if body else "")
             lines.append("plan:%s %s | title: %s" % (slug, words, title.lstrip("# ").strip()))
-            mark_plan_read(session_id, slug, texts[slug])
         note = "\nPlans the handoff points at:\n" + "\n".join(lines)
         encoding = sys.stdout.encoding or "utf-8"   # a console that cannot hold a character must not lose the message
         return note.encode(encoding, "replace").decode(encoding)
