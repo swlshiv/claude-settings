@@ -61,7 +61,8 @@ device. The repo's device list reads "unknown", so the brief's two devices gover
    - Gain: most answers take one key.
    - Loss: a tired person may rubber-stamp it.
    - Pick: default to the recommended option. The other options sit beside it at equal size.
-     Owner grant: yes.
+     The "Recommended" mark sits at the foot of its card, with its reason, so the option names
+     line up across the cards. Owner grant: yes.
 5. **Options as columns, with gain and loss on aligned rows.** On a wide screen, each option's
    +gain and −loss line up across the columns, so the eye compares by reading across. On a phone
    they stack.
@@ -86,9 +87,9 @@ device. The repo's device list reads "unknown", so the brief's two devices gover
    - Loss: one more key per item than an auto-advance.
    - Other option: move on by itself after 1.5 s. It is faster, but Undo slips away.
    - Pick: the one-key Next.
-9. **What leaves the list, and when.** In the deck, a sent item stays as a hatched segment until
-   Next. Then it leaves, and the next item takes its slot. In the map, a sent block becomes a
-   hatched gap. Nothing else moves until the person presses "Close gaps".
+9. **What leaves the list, and when.** In the deck, a sent item stays as an empty dashed segment
+   until Next. Then it leaves, and the next item takes its slot. In the map, a sent block becomes
+   an empty dashed gap, with a check and its title struck through. Nothing else moves until the person presses "Close gaps".
    - Gain: no block jumps while you work.
    - Loss: on a busy day the map holds gaps, and the gaps take space.
    - Pick: keep both.

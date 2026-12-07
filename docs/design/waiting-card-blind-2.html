@@ -190,7 +190,7 @@ button { cursor: pointer; }
 .note { display: flex; flex-direction: column; gap: var(--space-1); }
 .note textarea { width: 100%; min-height: 64px; padding: var(--space-2) var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-raised); resize: vertical; }
 .note .hint { font-weight: 400; }
-.bg summary { cursor: pointer; font-size: var(--text-s); color: var(--ink-soft); font-weight: 600; min-height: 32px; display: flex; align-items: center; }
+.bg summary { cursor: pointer; font-size: var(--text-s); color: var(--ink-soft); font-weight: 600; min-height: 32px; line-height: 32px; }
 .bg div { display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-s); color: var(--ink-soft); max-width: 46em; padding-top: var(--space-2); }
 
 .chore-time { font-size: var(--text-s); color: var(--ink-soft); }
@@ -253,7 +253,7 @@ button { cursor: pointer; }
 .seg.tier-due { background: var(--due); }
 .seg.tier-wait { background: var(--wait); opacity: .55; }
 .seg.is-cur { outline: 2px solid var(--ink); outline-offset: 2px; }
-.seg.is-sent { background: repeating-linear-gradient(135deg, var(--line-strong) 0 3px, transparent 3px 6px); border-color: var(--line-strong); opacity: 1; }
+.seg.is-sent { background: var(--surface); border: 1px dashed var(--line-strong); opacity: 1; }
 .strip-ends { display: flex; justify-content: space-between; font-size: var(--text-xs); color: var(--ink-faint); }
 .stage { flex: 1; width: 100%; max-width: 64rem; margin-inline: auto; padding: var(--space-6) var(--space-fluid-4-8) 0; }
 .stage-nav { display: flex; gap: var(--space-2); }
@@ -281,7 +281,7 @@ button { cursor: pointer; }
 .sz-s { padding: var(--space-1) var(--space-2); }
 .sz-s .tile-title { font-size: var(--text-xs); -webkit-line-clamp: 2; }
 .sz-xs { align-items: center; justify-content: center; padding: 0; }
-.tile.is-hole { background: repeating-linear-gradient(135deg, var(--surface-sunk) 0 6px, var(--surface) 6px 12px); border: 1px dashed var(--line-strong); color: var(--ink-faint); }
+.tile.is-hole { background: var(--surface); border: 1px dashed var(--line-strong); color: var(--ink-faint); }
 .tile.is-hole .tile-title { text-decoration: line-through; font-weight: 600; }
 .tile.is-hole .tile-problem, .tile.is-hole .tile-fig, .tile.is-hole .mark { display: none; }
 .tile-group { background: var(--surface-raised); border-style: dashed; }
@@ -589,11 +589,11 @@ button { cursor: pointer; }
       const opts = it.options.map((op, j) => {
         const rec = j === it.rec;
         return '<label class="opt"' + (rec ? ' id="rec-opt"' : '') + '><input type="radio" name="o-' + it.id + '" value="' + j + '"' + (k === j ? ' checked' : '') + ' data-act="pick" data-id="' + it.id + '">' +
-          '<span class="opt-top"><span class="opt-key" aria-hidden="true">' + (j + 1) + '</span><span class="opt-name">' + esc(op.name) + '</span>' + (rec ? '<span class="rec-pill">Recommended</span>' : '') + '</span>' +
+          '<span class="opt-top"><span class="opt-key" aria-hidden="true">' + (j + 1) + '</span><span class="opt-name">' + esc(op.name) + '</span></span>' +
           (op.pic ? '<span class="opt-pic">' + pic(op.pic) + '</span>' : '<span class="is-empty"></span>') +
           '<span class="gain"><b role="img" aria-label="gain">+</b><span>' + esc(op.gain) + '</span></span>' +
           '<span class="loss"><b role="img" aria-label="loss">&minus;</b><span>' + esc(op.loss) + '</span></span>' +
-          (rec ? '<span class="rec-why">' + esc(it.recWhy) + '</span>' : '<span class="is-empty"></span>') + '</label>';
+          (rec ? '<span class="rec-why"><span class="rec-pill">Recommended</span> ' + esc(it.recWhy) + '</span>' : '<span class="is-empty"></span>') + '</label>';
       }).join('');
       out.push('<fieldset class="opts" id="opts"' + (receiptFor === it.id ? ' disabled' : '') + '><legend>Choose one</legend><div class="opts-grid" style="--n:' + it.options.length + '">' + opts + '</div>' +
         '<label class="opt opt-none"><input type="radio" name="o-' + it.id + '" value="-1"' + (k === -1 ? ' checked' : '') + ' data-act="pick" data-id="' + it.id + '"><span class="opt-top"><span class="opt-key" aria-hidden="true">0</span><span class="opt-name">None of these</span></span></label></fieldset>');
