@@ -4,12 +4,14 @@
 
 The start-lane mod (`mods/start-lane`, tool `start_lane`) gives the Coordinator one tool that starts a session by calling the desktop app's `start_session` tool through `$.mcp.call`, from installed code. The Coordinator calls `start_lane` in place of `start_session` to start a lane.
 
-Owner pick, 18:1x CST Dec 6, 2026 (the minute is not on record): "Build the mod in the repo."
+- Inputs: The same as `start_session`: title, prompt, background, context, use_worktree, branch_name, source_branch, model, effort, name, permission_mode, wake_when_done. Any other key is dropped.
+- Initiation: Always `user_asked`. It is not an input, and no input can change it.
+- Result: The app's text, as it came, as a string. A refusal comes back as the app's text.
+- One call: The tool never retries on a refusal, and never retries after an error, because an error can follow a start. It never throws: a failed start returns the error text as a string.
 
-- **Inputs.** The same as `start_session`: title, prompt, background, context, use_worktree, branch_name, source_branch, model, effort, name, permission_mode, wake_when_done. Any other key is dropped.
-- **Initiation.** Always `user_asked`. It is not an input, and no input can change it.
-- **Result.** The app's text, as it came, as a string. A refusal comes back as the app's text.
-- **One call.** The tool never retries on a refusal, and never retries after an error, because an error can follow a start. It never throws: a failed start returns the error text as a string.
+## Owner pick
+
+18:1x CST Dec 6, 2026 (the minute is not on record): "Build the mod in the repo."
 
 ## Cause
 
