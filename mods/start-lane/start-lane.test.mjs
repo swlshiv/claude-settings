@@ -1,10 +1,11 @@
 // Pins for start-lane. Run: node mods/start-lane/start-lane.test.mjs  (stdlib only)
-// Seams the mod exposes (hooks/register.mjs): START_KEYS, buildStartArgs, resultText, startLane, register.
-// register is driven through its real session.start and tool.run hooks. $.mcp.call is a stand-in that records
-// each call, so no host is needed.
-// The tool.run answer is { result: <string> }, the shape ToolCallResult declares in the API types
-// (plugin-authoring types/claude-code.d.ts). Whether the desktop app accepts that shape is unmeasured.
+// Seams the mod exposes (hooks/register.mjs): START_KEYS, buildStartArgs, resultText, startLane, startLaneResult,
+// register. register is driven through its real session.start and tool.run hooks. $.mcp.call is a stand-in that
+// records each call, so no host is needed.
+// The tool.run answer is { result: <string> } for a started session and { deny: <string> } for an error, a refusal
+// or a thrown call. Whether the desktop app accepts that shape is unmeasured.
 import assert from 'node:assert/strict'
+import * as reg from './hooks/register.mjs'
 import { START_KEYS, buildStartArgs, resultText, startLane, register } from './hooks/register.mjs'
 
 const r1 = []
@@ -39,6 +40,15 @@ function hooksOf(registerFn) {
   })
   return hooks
 }
+
+// startLaneResult is read through the namespace, so a build without it fails its cases on this assert, not at link time.
+async function resultOf(call, input) {
+  assert.equal(typeof reg.startLaneResult, 'function', 'startLaneResult is not exported from hooks/register.mjs')
+  return reg.startLaneResult(call, input)
+}
+
+// The app's refusal text, as the app writes it.
+const REFUSAL = "Not started: The user is working over Remote Control, and this turn didn't begin with a message from them."
 
 // All twelve start inputs, each with a value of its own.
 const SAMPLE = {
@@ -82,6 +92,9 @@ await test('startLane: one call to ccd_session start_session, with initiation us
   assert.equal(rec.calls[0].tool, 'start_session', 'the call went to another tool')
   assert.equal(rec.calls[0].args.initiation, 'user_asked', 'the call did not carry initiation user_asked')
   assert.equal(out, 'Started local_abc', 'the app text did not come back')
+  const res = await resultOf(recorder({ content: [text('Started local_abc')], isError: false }).call, SAMPLE)
+  assert.equal(res.text, 'Started local_abc', 'startLaneResult did not give the app text')
+  assert.equal(res.isError, false, 'a started session is isError')
 })
 
 await test('startLane: a refusal comes back as the app wrote it, and the start is not retried', async () => {
@@ -90,6 +103,8 @@ await test('startLane: a refusal comes back as the app wrote it, and the start i
   const out = await startLane(rec.call, SAMPLE)
   assert.equal(rec.calls.length, 1, `calls: ${rec.calls.length}, want 1 (a refusal was retried)`)
   assert.equal(out, refusal, 'the refusal text did not come back verbatim')
+  const res = await resultOf(recorder({ content: [text(refusal)], isError: false }).call, SAMPLE)
+  assert.equal(res.isError, true, 'a "Not started:" refusal with isError false is not isError')
 })
 
 await test('startLane: an error result comes back as its text, one call', async () => {
@@ -98,6 +113,8 @@ await test('startLane: an error result comes back as its text, one call', async 
   assert.equal(typeof out, 'string', 'the answer is not a string')
   assert.equal(out, 'Session start failed: lane limit reached', 'the error text did not come back')
   assert.equal(rec.calls.length, 1, `calls: ${rec.calls.length}, want 1`)
+  const res = await resultOf(recorder({ content: [text('Session start failed: lane limit reached')], isError: true }).call, SAMPLE)
+  assert.equal(res.isError, true, 'a result the app marks isError is not isError')
 })
 
 await test('startLane: a thrown error comes back as text and never throws; one call', async () => {
@@ -110,6 +127,8 @@ await test('startLane: a thrown error comes back as text and never throws; one c
   }
   assert.equal(out, 'start_lane: the start failed: socket closed', 'the thrown error did not come back as text')
   assert.equal(rec.calls.length, 1, `calls: ${rec.calls.length}, want 1 (a thrown error was retried)`)
+  const res = await resultOf(recorder(() => { throw new Error('socket closed') }).call, SAMPLE)
+  assert.equal(res.isError, true, 'a thrown call is not isError')
 })
 
 await test('resultText: the text blocks join with a newline; other blocks are skipped', () => {
@@ -117,16 +136,37 @@ await test('resultText: the text blocks join with a newline; other blocks are sk
   assert.equal(resultText({}), '', 'a result with no content gave text')
 })
 
-await test('register: the tool.run hook is on start_lane and answers an object whose result is the app text', async () => {
-  const h = hooksOf(register)['tool.run'][0]
-  assert.equal(h.matcher.tool, 'mcp__start-lane__start_lane', 'the hook is not on start_lane')
-  const rec = recorder({ content: [text('Started local_x')], isError: false })
-  const out = await h.hook({ mcp: { call: rec.call } }, { input: { ...SAMPLE } })
-  assert.ok(out && typeof out === 'object' && !Array.isArray(out), 'the answer is not an object')
-  assert.equal(typeof out.result, 'string', 'the answer result is not a string')
-  assert.equal(out.result, 'Started local_x', 'the answer result is not the app text')
-  assert.equal(rec.calls.length, 1, `calls: ${rec.calls.length}, want 1`)
-})
+// The tool.run answer per kind of start. A started session answers { result }; an error, a refusal or a thrown call
+// answers { deny }. The first row is the started session, the green control for the other three.
+const RUN_ROWS = [
+  { name: 'register: the tool.run hook is on start_lane and answers an object whose result is the app text', want: 'result',
+    reply: { content: [text('Started local_x')], isError: false }, text: 'Started local_x' },
+  { name: 'register: the tool.run hook answers { deny } with the app text when the result is isError', want: 'deny',
+    reply: { content: [text('Session start failed: lane limit reached')], isError: true },
+    text: 'Session start failed: lane limit reached' },
+  { name: 'register: the tool.run hook answers { deny } when a "Not started:" refusal comes with isError false', want: 'deny',
+    reply: { content: [text(REFUSAL)], isError: false }, text: REFUSAL },
+  { name: 'register: the tool.run hook answers { deny } with the start-failed text when the call throws', want: 'deny',
+    reply: () => { throw new Error('socket closed') }, text: 'start_lane: the start failed: socket closed' },
+]
+
+for (const row of RUN_ROWS) {
+  await test(row.name, async () => {
+    const h = hooksOf(register)['tool.run'][0]
+    assert.equal(h.matcher.tool, 'mcp__start-lane__start_lane', 'the hook is not on start_lane')
+    const rec = recorder(row.reply)
+    const out = await h.hook({ mcp: { call: rec.call } }, { input: { ...SAMPLE } })
+    assert.ok(out && typeof out === 'object' && !Array.isArray(out), 'the answer is not an object')
+    if (row.want === 'result') {
+      assert.equal(typeof out.result, 'string', 'the answer result is not a string')
+      assert.equal(out.result, row.text, 'the answer result is not the app text')
+    } else {
+      assert.equal(typeof out.deny, 'string', 'the answer is not { deny: text }')
+      assert.equal(out.deny, row.text, 'the deny text is not the app text')
+    }
+    assert.equal(rec.calls.length, 1, `calls: ${rec.calls.length}, want 1`)
+  })
+}
 
 await test('register: the tool.run hook starts with initiation user_asked, whatever the input says', async () => {
   const h = hooksOf(register)['tool.run'][0]
