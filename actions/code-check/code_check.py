@@ -103,6 +103,9 @@ SCOPE_ABSENT_COUNT = re.compile(r"\.count\s*\(\s*\)\s*\)?\s*(?:(?:===?|<=)\s*0(?
 SCOPE_CONTROL = {"if", "for", "while", "switch", "catch", "with"}
 SCOPE_RETURN = re.compile(r"\{?\s*return\b[^;{}]*;?\s*\}?\Z")
 SCOPE_WORD = re.compile(r"[A-Za-z_$][\w$]*")
+SCOPE_EXIT = re.compile(r"(?<![\w$.])(?:return|throw)\b[^;{}]*;?\s*\}?\Z")
+SCOPE_RECEIVER = re.compile(r"([A-Za-z_$][\w$]*)\s*\.\s*(?:count|all|isVisible|isHidden)\s*\(|"
+                            r"(?<![\w$])querySelector\s*\(\s*([A-Za-z_$][\w$]*)")
 SCOPE_LITERAL = re.compile(r"""\(\s*(['"`])(.+?)\1""")
 
 
@@ -191,11 +194,26 @@ def enclosing_function(text, at):
     return 0, len(text)
 
 
+def guard_subject(src, header_at, close, header):
+    """(label, pattern) for the subject a guard probes, or ("", None). The selector literal is the subject when the header has
+    one; else the receiver of the probe (`rows` in `rows.count()`), or the variable handed to querySelector. The pattern finds
+    that subject in an assert: the exact quoted selector, or the whole variable name, never a part of a longer name."""
+    arg = SCOPE_LITERAL.search(src, header_at, close)
+    if arg:
+        return arg.group(2), re.compile(r"""(['"`])%s\1""" % re.escape(arg.group(2)))
+    named = SCOPE_RECEIVER.search(src[header_at:close])
+    word = named.group(1) or named.group(2) if named else ""
+    return word, re.compile(r"(?<![\w$])%s(?![\w$])" % re.escape(word)) if word else None
+
+
 def scope_findings(src, added, masker, assert_call):
-    """[(line, why)] for each `if` or `for` on an added line that makes an assert depend on the subject being present.
-    The guard is a probe (count, isVisible, isHidden, querySelector, all) in the header. Flagged: the body asserts and
-    nothing on the probe-false path asserts (an else branch, or the code after it), and no assert earlier in the same
-    function names the probe's selector. An early `return` on an absent probe is the same guard, reading the code after it."""
+    """[(line, why)] for each `if` (an `else if` too) or `for` on an added line that makes an assert depend on the subject
+    being present. The guard is a probe (count, isVisible, isHidden, querySelector, all) in the header. Flagged: the body
+    asserts and nothing on the probe-false path asserts, and no assert earlier in the same function names the guard's
+    subject. The probe-false path is the else branch; with no else it runs on to the code after, which counts only when the
+    body returns or throws (the either/or shape), since an assert after on another subject is no scope assert. An absent
+    form (`=== 0`, `!count`) has its body as the absent path: it is flagged when that body asserts nothing and the present
+    path does (the else branch, or the code after a bare `return`)."""
     comments = []
     text = masker(src, comments)
     starts = [m.end() for m in re.finditer(r"\n", src)]
@@ -204,7 +222,7 @@ def scope_findings(src, added, masker, assert_call):
     out = []
     for m in re.finditer(r"(?<![\w$.])(if|for)\s*\(", text):
         line = line_of(m.start())
-        if line not in added or line in marked or re.search(r"else\s*\Z", text[:m.start()]):
+        if line not in added or line in marked:
             continue
         close = match_close(text, m.end() - 1)
         header = text[m.end():close] if close > 0 else ""
@@ -219,22 +237,27 @@ def scope_findings(src, added, masker, assert_call):
             else_end = statement_end(text, end + else_at.end())
             elsepart, end = text[end + else_at.end():else_end], else_end
         else:
-            elsepart = ""
+            elsepart = None
         lo, hi = enclosing_function(text, m.start())
         lead = header.lstrip("( ")
         parity = (lead.startswith("!") and not lead.startswith("!=")) + bool(SCOPE_ABSENT_COUNT.search(header)) \
             + bool(re.search(r"\.isHidden\s*\(", header))
-        absent_form = m.group(1) == "if" and parity % 2 == 1
         after = text[end:hi]
-        if absent_form:
-            if not SCOPE_RETURN.match(body.strip()) or not assert_call.search(after):
+        if m.group(1) == "if" and parity % 2 == 1:
+            if assert_call.search(body):
                 continue
-        elif not assert_call.search(body) or assert_call.search(elsepart) or assert_call.search(after):
-            continue
-        arg = SCOPE_LITERAL.search(src, m.end(), close)
-        key = arg.group(2) if arg else (SCOPE_WORD.findall(header)[:1] or [""])[0]
-        if key and any(key in src[a.start():match_close(text, a.end() - 1) + 1]
-                       for a in assert_call.finditer(text, lo, m.start()) if match_close(text, a.end() - 1) > 0):
+            if elsepart is None:
+                if not SCOPE_RETURN.match(body.strip()) or not assert_call.search(after):
+                    continue
+            elif not assert_call.search(elsepart):
+                continue
+        else:
+            either_or = m.group(1) == "if" and SCOPE_EXIT.search(body.strip()) and assert_call.search(after)
+            if not assert_call.search(body) or (elsepart and assert_call.search(elsepart)) or either_or:
+                continue
+        key, named = guard_subject(src, m.end(), close, header)
+        if named and any(named.search(src[a.start():match_close(text, a.end() - 1) + 1])
+                         for a in assert_call.finditer(text, lo, m.start()) if match_close(text, a.end() - 1) > 0):
             continue
         out.append((line, "the %s tests whether %s is there, so its assert is skipped when it is absent; assert it first "
                           "(count > 0, mustHave), or mark the line `// scope-ok: <reason>`" % (m.group(1), key or "the subject")))
