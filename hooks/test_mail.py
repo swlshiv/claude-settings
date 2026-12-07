@@ -113,6 +113,7 @@ import tracked_tree  # noqa: E402  rm_tree clears the read-only bit of git objec
 ROOT = _test_temp.run_folder()
 MAIL_CLI = os.path.join(REPO, "bin", "mail")
 MAIL_HOOK = os.path.join(REPO, "hooks", "mail.py")
+LEASE_TOOL = os.path.join(REPO, "hooks", "lease.py")  # the tool a session takes the triage lease with (decision lease)
 REFUSED = "refs/heads/mail"
 SCRUBBED = ("CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "MAILBOX_REPO", "MAILBOX_CACHE",
             "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
@@ -133,7 +134,6 @@ SLOW_REMOTE = 6
 SAME_SECOND = {"GIT_AUTHOR_DATE": "1800000000 +0000", "GIT_COMMITTER_DATE": "1800000000 +0000"}
 PINNED_STAMP = "2026-01-01T00:00:00Z"
 REAL_GIT = shutil.which("git")  # resolved before any case edits PATH: the stand-in execs this
-ORIGIN = "https://github.com/acme/widgets.git"  # the pc slug is acme-widgets
 PC_HOST = "box-one"
 PC_BASE = "pc/box-one/acme-widgets"
 # The one skip reason of every case that needs the stand-in git. Windows CreateProcess runs no extensionless file.
@@ -589,6 +589,31 @@ class MailCase(unittest.TestCase):
         return Machine(self.case, name, store.url, session, push_to=push_to, trace=trace, origin=origin,
                        stub=stub, prompt_env=prompt_env, identity=identity)
 
+    def origin(self):
+        """The repo's origin: a local bare repo at <case>/origin/acme/widgets.git, so its slug is acme-widgets and its
+        lease ref is read from a folder, never from github."""
+        path = os.path.join(self.case, "origin", "acme", "widgets.git")
+        if not os.path.isdir(path):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            git(self.case, ["init", "--bare", "-q", path], fixture_env(os.path.join(self.case, "fixture-home")))
+        return Path(path).as_posix()
+
+    def missing_origin(self):
+        """An origin whose bare repo does not exist: a lease read on it fails, so the writer check cannot be read."""
+        return Path(os.path.join(self.case, "gone", "acme", "widgets.git")).as_posix()
+
+    def lease(self, machine, *args):
+        """One run of hooks/lease.py for this machine's checkout, as its session runs it."""
+        return subprocess.run([sys.executable, LEASE_TOOL, *args, "--repo-dir", machine.checkout], env=dict(machine.env),
+                              cwd=machine.checkout, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=60)
+
+    def take_triage(self, machine, holder):
+        """`lease take triage` for `holder` on the repo's origin. The page writer is the holder of this lease (decision lease)."""
+        taken = self.lease(machine, "take", "triage", "--holder", holder)
+        self.assertEqual(taken.returncode, 0, "control: lease take triage for %s exited %d: %s"
+                         % (holder, taken.returncode, taken.stdout + taken.stderr))
+
     def body(self, marker):
         self.counter += 1
         path = os.path.join(self.case, "body-%d.md" % self.counter)
@@ -638,6 +663,10 @@ class RoundTrip(MailCase):
         self.assertEqual(sent.returncode, 0, "mail send exited %d: %s" % (sent.returncode, combined(sent)))
         landed = store.files("mail/cloud/sess-b/")
         self.assertEqual(len(landed), 1, "one send should land one message file: %r" % landed)
+        header = store.read(landed[0]).split("\n")[1]
+        self.assertEqual(header, "Reply-to: cloud/sess-a",
+                         "line 2 of the message file is not `Reply-to: <sender address>` (the header the reader's "
+                         "contract names): %r" % header)
         mid = message_id(landed[0])
         listed = listed_with(turn(receiver), mid)
         self.assertEqual(len(listed), 1, "the receiver's turn start does not list %s once: %r" % (mid, listed))
@@ -912,7 +941,7 @@ class CloudAddress(MailCase):
 class PcSessionScope(MailCase):
     def test_session_mail_reaches_only_its_session_and_repo_mail_reaches_both(self):
         store = self.store()
-        box = self.machine("pc", store, origin=ORIGIN)
+        box = self.machine("pc", store, origin=self.origin())
         store.seed(PC_BASE + "/S1", "0a1b2c3d4e91", "request", PC_BASE + "/S2", "Body marker: s1-only\n")
         store.seed(PC_BASE, "0a1b2c3d4e92", "inform", PC_BASE + "/S2", "Body marker: repo-wide\n")
         with mock.patch("socket.gethostname", return_value=PC_HOST):
@@ -928,7 +957,7 @@ class PcSessionScope(MailCase):
                          "session S2 does not list mail to the repo address: %r" % s2)
 
 
-PAGE_ADDRESS = "repo/acme-widgets"  # the host-less page address of the repo whose origin is ORIGIN
+PAGE_ADDRESS = "repo/acme-widgets"  # the host-less page address of the repo whose origin is MailCase.origin()
 
 
 def write_page_writer(checkout, session_id):
@@ -941,22 +970,23 @@ def write_page_writer(checkout, session_id):
 
 class RepoPageAddress(MailCase):
     """Mail to repo/<owner>-<repo> is listed by the page writer's sessions only: a local session at its pc address,
-    and a cloud session whose origin is the repo. The writer is the id that the extras key page-writer names. A plain
-    session in the same repo lists nothing sent there."""
+    and a cloud session whose origin is the repo. The writer is the holder of lease/triage (decision lease), read from
+    the repo's origin. The extras key page-writer does not make a session the writer. A plain session in the same
+    repo lists nothing sent there."""
 
     def test_local_writer_lists_repo_mail_and_a_plain_local_session_does_not(self):
         store = self.store()
         sender = self.machine("a", store, session="sess-a")
-        box = self.machine("pc", store, origin=ORIGIN)
-        write_page_writer(box.checkout, "sessW")
+        box = self.machine("pc", store, origin=self.origin())
+        self.take_triage(box, "sessW")
         sent = self.send(sender, PAGE_ADDRESS, "inform", "page-address-local")
         self.assertEqual(sent.returncode, 0, "control: mail send to %s exited %d: %s"
                          % (PAGE_ADDRESS, sent.returncode, combined(sent)))
         landed = store.files("mail/%s/" % PAGE_ADDRESS)
         self.assertEqual(len(landed), 1, "control: one send should land one message at %s: %r" % (PAGE_ADDRESS, landed))
         mid = message_id(landed[0])
-        self.assertEqual(layout.page_writer_key(box.checkout), "sessW",
-                         "scope: the extras file does not name sessW as the page writer")
+        self.assertIn("held by sessW", self.lease(box, "show", "triage").stdout,
+                      "scope: the triage lease does not name sessW as its holder")
         with mock.patch("socket.gethostname", return_value=PC_HOST):
             writer = turn(box, "sessW")
             plain = turn(box, "sessP")
@@ -968,19 +998,18 @@ class RepoPageAddress(MailCase):
     def test_cloud_writer_lists_repo_mail_and_a_plain_cloud_session_does_not(self):
         store = self.store()
         sender = self.machine("a", store, session="sess-a")
-        writer = self.machine("w", store, session="cse_WRITER", origin=ORIGIN)
-        plain = self.machine("p", store, session="cse_PLAIN", origin=ORIGIN)
-        # One repo, one extras key: each checkout carries it. A cloud id has the session_ form its address uses.
-        for machine in (writer, plain):
-            write_page_writer(machine.checkout, "session_WRITER")
+        writer = self.machine("w", store, session="cse_WRITER", origin=self.origin())
+        plain = self.machine("p", store, session="cse_PLAIN", origin=self.origin())
+        # One repo, one origin: both checkouts read the lease from it. The lease names the session_ form the address uses.
+        self.take_triage(writer, "session_WRITER")
         sent = self.send(sender, PAGE_ADDRESS, "inform", "page-address-cloud")
         self.assertEqual(sent.returncode, 0, "control: mail send to %s exited %d: %s"
                          % (PAGE_ADDRESS, sent.returncode, combined(sent)))
         landed = store.files("mail/%s/" % PAGE_ADDRESS)
         self.assertEqual(len(landed), 1, "control: one send should land one message at %s: %r" % (PAGE_ADDRESS, landed))
         mid = message_id(landed[0])
-        self.assertEqual(layout.page_writer_key(writer.checkout), "session_WRITER",
-                         "scope: the extras file does not name session_WRITER as the page writer")
+        self.assertIn("held by session_WRITER", self.lease(plain, "show", "triage").stdout,
+                      "scope: the triage lease, read from the plain checkout's origin, does not name session_WRITER")
         listed_by_writer = turn(writer)
         self.assertEqual(len(listed_with(listed_by_writer, mid)), 1, "the page writer's cloud session (cloud/session_WRITER) "
                          "does not list mail to %s once: %r" % (PAGE_ADDRESS, listed_by_writer))
@@ -988,11 +1017,75 @@ class RepoPageAddress(MailCase):
         self.assertEqual(listed_with(listed_by_plain, mid), [], "a plain cloud session in the repo lists mail to %s: %r"
                          % (PAGE_ADDRESS, listed_by_plain))
 
+    def test_extras_key_alone_does_not_make_a_session_the_page_writer(self):
+        store = self.store()
+        sender = self.machine("a", store, session="sess-a")
+        box = self.machine("pc", store, origin=self.origin())
+        write_page_writer(box.checkout, "sessW")  # the key names sessW; no triage lease is taken
+        sent = self.send(sender, PAGE_ADDRESS, "inform", "page-address-key-only")
+        self.assertEqual(sent.returncode, 0, "control: mail send to %s exited %d: %s"
+                         % (PAGE_ADDRESS, sent.returncode, combined(sent)))
+        landed = store.files("mail/%s/" % PAGE_ADDRESS)
+        self.assertEqual(len(landed), 1, "control: one send should land one message at %s: %r" % (PAGE_ADDRESS, landed))
+        mid = message_id(landed[0])
+        self.assertEqual(layout.page_writer_key(box.checkout), "sessW", "scope: the extras file does not name sessW")
+        self.assertIn("is free", self.lease(box, "show", "triage").stdout,
+                      "scope: a triage lease is held, so the key is not alone")
+        with mock.patch("socket.gethostname", return_value=PC_HOST):
+            writer = turn(box, "sessW")
+        self.assertEqual(listed_with(writer, mid), [], "the extras key page-writer alone makes sessW the page writer: it lists "
+                         "mail to %s with no triage lease held: %r" % (PAGE_ADDRESS, writer))
+
+    def test_unreadable_triage_lease_prints_mail_unknown_for_a_plain_repo_session(self):
+        store = self.store()
+        box = self.machine("pc", store, origin=self.missing_origin())
+        self.assertFalse(os.path.exists(self.missing_origin()), "control: the origin's bare repo should not exist")
+        with mock.patch("socket.gethostname", return_value=PC_HOST):
+            plain = turn(box, "sessP")
+        unknown = [line for line in plain if line.startswith(UNKNOWN)]
+        self.assertTrue(unknown, "a plain session whose triage lease cannot be read prints no `mail unknown: <reason>` line, "
+                        "so the unreadable writer check reads as not the writer without a word: %r" % plain)
+
+    def test_cloud_writer_whose_lease_names_the_cse_form_lists_repo_mail(self):
+        store = self.store()
+        sender = self.machine("a", store, session="sess-a")
+        writer = self.machine("w", store, session="cse_WRITER", origin=self.origin())
+        self.take_triage(writer, "cse_WRITER")  # the lease written with the cse_ id; the session is cloud/session_WRITER
+        sent = self.send(sender, PAGE_ADDRESS, "inform", "page-address-cse-lease")
+        self.assertEqual(sent.returncode, 0, "control: mail send to %s exited %d: %s"
+                         % (PAGE_ADDRESS, sent.returncode, combined(sent)))
+        landed = store.files("mail/%s/" % PAGE_ADDRESS)
+        self.assertEqual(len(landed), 1, "control: one send should land one message at %s: %r" % (PAGE_ADDRESS, landed))
+        mid = message_id(landed[0])
+        self.assertIn("held by cse_WRITER", self.lease(writer, "show", "triage").stdout,
+                      "scope: the triage lease does not name cse_WRITER as its holder")
+        listed = turn(writer)
+        self.assertEqual(len(listed_with(listed, mid)), 1, "the cloud session cloud/session_WRITER does not list mail to %s, "
+                         "though the triage lease names cse_WRITER: %r" % (PAGE_ADDRESS, listed))
+
+    def test_local_session_with_a_cse_id_is_the_writer_when_the_lease_names_the_session_form(self):
+        store = self.store()
+        sender = self.machine("a", store, session="sess-a")
+        box = self.machine("pc", store, origin=self.origin())
+        self.take_triage(box, "session_WRITER")  # the lease written with the session_ form; the local session is cse_WRITER
+        sent = self.send(sender, PAGE_ADDRESS, "inform", "page-address-session-lease")
+        self.assertEqual(sent.returncode, 0, "control: mail send to %s exited %d: %s"
+                         % (PAGE_ADDRESS, sent.returncode, combined(sent)))
+        landed = store.files("mail/%s/" % PAGE_ADDRESS)
+        self.assertEqual(len(landed), 1, "control: one send should land one message at %s: %r" % (PAGE_ADDRESS, landed))
+        mid = message_id(landed[0])
+        self.assertIn("held by session_WRITER", self.lease(box, "show", "triage").stdout,
+                      "scope: the triage lease does not name session_WRITER as its holder")
+        with mock.patch("socket.gethostname", return_value=PC_HOST):
+            writer = turn(box, "cse_WRITER")
+        self.assertEqual(len(listed_with(writer, mid)), 1, "the local session cse_WRITER does not list mail to %s, though the "
+                         "triage lease names session_WRITER: %r" % (PAGE_ADDRESS, writer))
+
 
 class PcCommands(MailCase):
     def seeded(self):
         store = self.store()
-        box = self.machine("pc", store, origin=ORIGIN)
+        box = self.machine("pc", store, origin=self.origin())
         store.seed(PC_BASE + "/S1", "0a1b2c3d4e93", "request", PC_BASE + "/S2", "Body marker: s1-commands\n")
         return store, box
 
@@ -1333,7 +1426,7 @@ class PromptEnv(MailCase):
 class LocalSessionRead(MailCase):
     def test_read_without_addr_lists_the_local_sessions_own_folder(self):
         store = self.store()
-        box = self.machine("pc", store, origin=ORIGIN)
+        box = self.machine("pc", store, origin=self.origin())
         box.env["CLAUDE_CODE_SESSION_ID"] = "sessA"
         mid = "0a1b2c3d4e98"
         store.seed(PC_BASE + "/sessA", mid, "request", PC_BASE + "/sessB", "Body marker: local-read\n")
