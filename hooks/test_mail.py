@@ -1222,8 +1222,8 @@ class CredentialHelperSkip(unittest.TestCase):
         at = skip_at(argv)
         self.assertNotEqual(at, -1, "%s on Windows with gh found did not skip the manager credential helper: its git argv is %r"
                             % (name, argv))
-        self.assertLess(at + len(GH_SKIP), argv.index("ls-remote"),
-                        "%s put the credential options after the git subcommand: %r" % (name, argv))
+        self.assertLessEqual(at + len(GH_SKIP), argv.index("ls-remote"),
+                             "%s put the credential options after the git subcommand: %r" % (name, argv))
         self.assertEqual(argv[:at] + argv[at + len(GH_SKIP):], control[0],
                          "%s on Windows with gh changed more than the credential options: %r against %r" % (name, argv, control[0]))
 
