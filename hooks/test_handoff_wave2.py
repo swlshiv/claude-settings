@@ -5226,7 +5226,7 @@ def case_plan_reorient_print_is_not_a_read():
         c.cleanup()
 
 
-def case_plan_bare_git_show_stamps_the_plan_as_read():
+def case_plan_bare_git_show_counts_as_a_read():
     """A bare `git show <ref>:<path>` is a read of the plan at that ref: the spawn that names the plan is allowed after it."""
     c = Case("plan-gitshow")
     try:
@@ -5257,7 +5257,7 @@ def case_plan_git_dash_c_show_counts_as_a_read():
         c.cleanup()
 
 
-def case_plan_piped_git_show_stamps_nothing():
+def case_plan_piped_git_show_counts_as_no_read():
     """A git show with a pipe is not a read: the spawn that names the plan stays refused after it."""
     c = Case("plan-piped")
     try:
@@ -5572,9 +5572,9 @@ def main() -> int:
     run_case(case_plan_removed_after_the_compaction_clears_the_debt)
     run_case(case_plan_read_before_a_compaction_does_not_count_after_it)
     run_case(case_plan_reorient_print_is_not_a_read)
-    run_case(case_plan_bare_git_show_stamps_the_plan_as_read)
+    run_case(case_plan_bare_git_show_counts_as_a_read)
     run_case(case_plan_git_dash_c_show_counts_as_a_read)
-    run_case(case_plan_piped_git_show_stamps_nothing)
+    run_case(case_plan_piped_git_show_counts_as_no_read)
     run_case(case_plan_pointer_dropped_by_a_rewrite_is_refused_while_the_plan_exists)
     run_case(case_plan_pointer_dropped_once_the_plan_is_gone_passes)
     run_case(case_plan_pointer_is_kept_when_the_git_read_fails)
