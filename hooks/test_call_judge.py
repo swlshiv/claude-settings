@@ -1704,8 +1704,9 @@ def case_settings_row():
         return
     entry, hook = rows[0]
     matcher = set((entry.get("matcher") or "").split("|"))
-    check("settings: its matcher is Agent, AskUserQuestion and ArtifactData",
-          matcher == {"Agent", "AskUserQuestion", "ArtifactData"}, entry.get("matcher"))
+    check("settings: its matcher is Agent, AskUserQuestion, ArtifactData and the two claude-artifacts db writes",
+          matcher == {"Agent", "AskUserQuestion", "ArtifactData", "mcp__claude-artifacts__db_write",
+                      "mcp__claude-artifacts__db_str_replace"}, entry.get("matcher"))
     # Ruling 86e: every judge hook takes the command-hook-timeout row, the app's 600 s (the spawn and question judges
     # share the one hook). The fail-closed question call inside it keeps its own 60 s, pinned by CostTests.
     row = limits.limit("command-hook-timeout")
