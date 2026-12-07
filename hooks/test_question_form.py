@@ -4256,6 +4256,143 @@ def case_stops_str_replace_on_holds_is_a_known_gap():
     page("KNOWN GAP: a str_replace that drops PR #1201 from holds passes while stops still lists it", "str_replace",
          {"collection": "items", "doc_id": DOC, "field": "holds", "old_str": STOPS_HOLDS,
           "new_str": "Lane fix-proxy waits on your word."}, None)
+# ------------------------------------------------------------------ an open item is placed (rule item-placed)
+#
+# Rule item-placed (decision lucidity-design, Placement; the Q1, Q6 and Q10 rulings). An open item needs its own `rank` and
+# a non-blank `rankWhy`. `group` and `alone` are optional. A closed item and an arbiter ruling are never asked to be placed.
+# A `set` is judged only when its `added` is after a cutoff set at merge, so a rebuild or merge of old items passes. An
+# `update` is judged by the fields it carries, as stops_hit judges one: a rank with no reason is refused, and so is an update
+# that deletes rank or rankWhy, since only those two place an item (Q10). A delete of group or alone passes. The shared case file skills/waiting-page/tests/placement_cases.json is the one
+# rule for this guard and the page's placementProblem; each of its rows is judged here as the page item it stands for.
+#
+# The clock: guard.py refuses an `added` more than a minute ahead of the clock, a rule of its own. Each case here pins
+# LOCAL_TIME_NOW (local_time.clock reads it), so that rule stays out and only item-placed can refuse. The cutoff's value is
+# not read: PLACED_OLD is before any cutoff set at merge, and PLACED_NEW is after one.
+
+PLACED_RULE = "item-placed"
+PLACED_NOW = "2030-01-01T12:00:00+00:00"  # the synthetic clock, LOCAL_TIME_NOW
+PLACED_OLD = "2026-11-01T09:00:00-06:00"  # added before the design, so before any cutoff set at merge
+PLACED_NEW = "2029-12-31T09:00:00-06:00"  # added after any cutoff set at merge, and still before PLACED_NOW
+PLACED_KEYS = ("status", "arbiter", "rank", "rankWhy", "group", "alone")
+PLACEMENT_CASES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "skills", "waiting-page", "tests", "placement_cases.json")
+
+
+def placed_item(added=PLACED_NEW, **placement):
+    """Item 92 in the form, with `added` set. The page item's own placement fields are left out, and the placement
+    given here is set in their place, so each case sets exactly the fields it means."""
+    item = page_item(added=added)
+    for key in PLACED_KEYS:
+        item.pop(key, None)
+    item.update(placement)
+    return item
+
+
+def placed(name, op, data, want, doc_id=DOC):
+    """One item write judged by item_hit and by the guard, on the synthetic clock. `want` as page(): None passes,
+    or (PLACED_RULE, fragment) refuses."""
+    with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": PLACED_NOW}):
+        page(name, op, entry_of(data, doc_id=doc_id), want)
+
+
+def case_item_placed_refuses_an_unplaced_new_set():
+    """A new open item with no rank is refused. So is a rank with no rankWhy, or with a blank one. Each refusal names the part missing."""
+    placed("item-placed: a new open item with no rank", "set", placed_item(status="open"), (PLACED_RULE, "rank"))
+    placed("item-placed: a new open rank with no rankWhy", "set", placed_item(status="open", rank=3), (PLACED_RULE, "rankWhy"))
+    placed("item-placed: a new open rank with a blank rankWhy", "set", placed_item(status="open", rank=3, rankWhy="  "),
+           (PLACED_RULE, "rankWhy"))
+
+
+def case_item_placed_passes_a_placed_new_set():
+    """Controls: an open item with its own rank and a reason passes, with no group, with a group whose priority its reason
+    shares, and as alone with no group."""
+    placed("item-placed: a rank and a reason, no group", "set", placed_item(status="open", rank=1, rankWhy="Blocks the release."), None)
+    placed("item-placed: a rank and a reason that shares its group's priority", "set",
+           placed_item(status="open", group="release", rank=2, rankWhy="Shares the release group's priority."), None)
+    placed("item-placed: alone, with a rank and a reason", "set",
+           placed_item(status="open", alone=True, rank=1, rankWhy="Blocks the release."), None)
+
+
+def case_item_placed_passes_an_old_unplaced_set():
+    """Controls: a rebuild or merge sends an old item as a set. Added before the cutoff, it is not judged, so an unplaced one
+    passes, and so does one with a rank and no reason."""
+    placed("item-placed: an old unplaced item from a rebuild passes", "set", placed_item(added=PLACED_OLD, status="open"), None)
+    placed("item-placed: an old rank with no reason from a merge passes", "set", placed_item(added=PLACED_OLD, status="open", rank=2), None)
+
+
+def case_item_placed_passes_a_closed_item_and_an_arbiter_ruling():
+    """Controls: a closed item with no rank, and an arbiter ruling with no rank, are never asked to be placed."""
+    placed("item-placed: a closed item with no rank passes", "set", placed_item(status="closed"), None)
+    placed("item-placed: an arbiter ruling with no rank passes", "set", placed_item(status="closed", arbiter=True), None)
+
+
+def case_item_placed_update_judged_by_the_fields_it_carries():
+    """An update is judged by the fields it carries, as stops_hit judges one. A rank with no reason is refused. So is an update
+    that deletes rank or rankWhy: only those two place an item (Q10). A delete of group or alone passes, and so does a rank with
+    its reason, or a status alone."""
+    placed("item-placed: an update that sets rank with no rankWhy", "update", {"rank": 2}, (PLACED_RULE, "rankWhy"))
+    placed("item-placed: an update that sets rank with a blank rankWhy", "update", {"rank": 2, "rankWhy": "  "}, (PLACED_RULE, "rankWhy"))
+    placed("item-placed: an update that deletes rank", "update", {"rank": {"__delete__": True}}, (PLACED_RULE, ""))
+    placed("item-placed: an update that deletes rankWhy", "update", {"rankWhy": {"__delete__": True}}, (PLACED_RULE, ""))
+    placed("item-placed: an update that sets rank and its reason passes", "update", {"rank": 2, "rankWhy": "Blocks the release."}, None)
+    placed("item-placed: an update that deletes group passes", "update", {"group": {"__delete__": True}}, None)
+    placed("item-placed: an update that deletes alone passes", "update", {"alone": {"__delete__": True}}, None)
+    placed("item-placed: an update that carries status only passes", "update", {"status": "open"}, None)
+
+
+def case_item_placed_batch_judged_per_write():
+    """A rebuild batch of old items passes whole. A batch that holds one new unplaced item is refused, and the refusal names
+    that write, by its item id, not the placed write beside it."""
+    def batch(writes):
+        with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": PLACED_NOW}):
+            return page_batch(writes)
+
+    def write(doc_id, data):
+        return {"op": "set", "collection": "items", "doc_id": doc_id, "data": data}
+    ranked = placed_item(status="open", rank=1, rankWhy="Blocks the release.")
+    verdict("item-placed: a rebuild batch of old items passes", batch([
+        write("placed-old-open", placed_item(added=PLACED_OLD, status="open")),
+        write("placed-old-ranked", placed_item(added=PLACED_OLD, status="open", rank=1, rankWhy="Blocks the release."))]), None)
+    verdict("item-placed: a batch with a new unplaced item is refused, and names it", batch([
+        write("placed-new-good", ranked), write("placed-new-bad", placed_item(status="open"))]),
+        (PLACED_RULE, "placed-new-bad"))
+
+
+def case_item_placed_refusal_text():
+    """The refusal is item-placed, its text is in PAGE_REASONS and printed, and it names the rank and rankWhy to write. It names
+    no page URL and no repo path, the write's own target (as case_wire_reason_names_no_target checks the frozen wire)."""
+    tool_input = {"url": PAGE_URL, "action": "set", "collection": "items", "doc_id": DOC, "data": placed_item(status="open")}
+    table = getattr(question_form, "PAGE_REASONS", None) or {}
+    with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": PLACED_NOW}):
+        rule = guard.data_tool_hit(tool_input, PAGE_REPO)[0]
+        check("item-placed reason: the refusal is item-placed", rule == PLACED_RULE, "rule %r" % (rule,))
+        check("item-placed reason: item-placed has its text in PAGE_REASONS", bool(table.get(PLACED_RULE)),
+              "PAGE_REASONS has no item-placed text")
+        printed = printed_reason(tool_input)
+        check("item-placed reason: the refusal prints a reason", bool(printed), "nothing printed")
+        check("item-placed reason: it names rank and rankWhy as the remedy", "rank" in printed and "rankWhy" in printed, printed[:200])
+        check("item-placed reason: it names no page URL and no repo path", PAGE_URL not in printed and PAGE_REPO not in printed,
+              printed[:200])
+        if table.get(PLACED_RULE):
+            check("item-placed reason: the refusal prints the table text", table[PLACED_RULE] in printed, printed[:200])
+
+
+def case_item_placed_agrees_with_the_shared_case_file():
+    """Each row of placement_cases.json, the one case file that the page's placementProblem and this guard both read, is judged
+    here as a new set of the page item it stands for. A row that is not placed is refused by item-placed; a placed one passes."""
+    with open(PLACEMENT_CASES, encoding="utf-8") as f:
+        rows = json.load(f)
+    check("item-placed cases: the case file holds rows", isinstance(rows, list) and bool(rows), "placement_cases.json holds no rows")
+    for row in rows if isinstance(rows, list) else []:
+        item = row.get("item") if isinstance(row, dict) else None
+        if not isinstance(item, dict) or not item.get("id"):
+            check("item-placed cases: a row has an item with an id", False, repr(row)[:120])
+            continue
+        want = (PLACED_RULE, "") if row.get("expect") == "not placed" else None
+        placed("placement_cases.json %s (expect %s)" % (item["id"], row.get("expect")), "set",
+               placed_item(**{k: v for k, v in item.items() if k != "id"}), want, doc_id=str(item["id"]))
+
+
 # ------------------------------------------------------------------ a decision states its recommendation, why, and what waits
 #
 # Rule question-form (decision question-form, the page's card). An open decision set or update shows a
@@ -5061,6 +5198,10 @@ def main():
                  case_stops_needs_holds_and_a_list, case_stops_refusal_prints_its_table_text,
                  case_stops_update_judged_by_the_fields_it_carries, case_stops_batch_judged_per_write,
                  case_stops_str_replace_on_holds_is_a_known_gap,
+                 case_item_placed_refuses_an_unplaced_new_set, case_item_placed_passes_a_placed_new_set,
+                 case_item_placed_passes_an_old_unplaced_set, case_item_placed_passes_a_closed_item_and_an_arbiter_ruling,
+                 case_item_placed_update_judged_by_the_fields_it_carries, case_item_placed_batch_judged_per_write,
+                 case_item_placed_refusal_text, case_item_placed_agrees_with_the_shared_case_file,
                  case_git_read_makes_one_git_call_with_a_timeout, case_git_read_ends_the_whole_tree_on_timeout,
                  case_fetch_remote_makes_one_fetch_with_a_timeout, case_fetch_remote_ends_the_whole_tree_on_timeout,
                  case_git_read_on_the_fallback_passes_no_tree_key):
