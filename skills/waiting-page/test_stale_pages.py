@@ -3217,6 +3217,79 @@ class UnreadStale(FolderCase):
         self.assert_unknown(rc, out, STEP_ID)
         self.assertIn(unread_line("colour-pick", 143, "triage", EARLY), output_lines(out), "the unreadable step hid the listed answer: " + out)
 
+    # The undelivered line. A closed item keeps its answer in `lastAnswer`, and its answer leaves the answers folder, so an answered item is
+    # read from items and receipts. The step's lane must hold a delivery in the receipt, or the answer is named.
+
+    def undelivered_run(self, env):
+        """Runs the mode with `env` and returns (exit code, its answer-undelivered lines, its output)."""
+        rc, out = self.run_unread(env=env)
+        return rc, [line for line in output_lines(out) if line.startswith("answer-undelivered ")], out
+
+    def test_an_answered_item_whose_step_lane_has_no_delivery_is_named_answer_undelivered(self):
+        """A closed item with its answer in `lastAnswer` gets an answer-undelivered line that names the step's lane when its receipt holds no
+        delivery to that lane. A receipt with no delivery, no receipt at all, and a delivery to a lane's earlier address (a retried lane has a
+        new address) are each named. The answer's note is never printed."""
+        env = self.step_env({STEP_ID: lane_step(LANE_B)})
+        item = closed_routed_item("colour-pick", 143, "step " + STEP_ID)
+        with self.subTest(case="no receipt"):
+            self.clear_store()
+            self.store(items=[item])
+            rc, got, out = self.undelivered_run(env)
+            self.assertEqual((rc, got), (1, [undelivered_line("colour-pick", LANE_B)]), "an answered item with no receipt was not named: " + out)
+        with self.subTest(case="a receipt with no delivery"):
+            self.clear_store()
+            self.store(items=[item], receipts=[receipt_entry("colour-pick", read=ROUTED_READ, filed=ROUTED_READ)])
+            rc, got, out = self.undelivered_run(env)
+            self.assertEqual((rc, got), (1, [undelivered_line("colour-pick", LANE_B)]), "an answered item whose receipt holds no delivery was not named: " + out)
+        with self.subTest(case="a delivery to the lane's earlier address"):
+            self.clear_store()
+            earlier = [{"addr": LANE_A, "msg": "m-1", "at": ROUTED_READ}]
+            self.store(items=[item], receipts=[receipt_entry("colour-pick", read=ROUTED_READ, filed=ROUTED_READ, delivered=earlier)])
+            rc, got, out = self.undelivered_run(env)
+            self.assertEqual((rc, got), (1, [undelivered_line("colour-pick", LANE_B)]),
+                             "a delivery to the lane's earlier address counted as a delivery to its step's lane: " + out)
+        with self.subTest(case="a full store, every third item delivered"):
+            self.clear_store()
+            count = 120
+            items, receipts, want = [], [], []
+            for i in range(count):
+                item_id = "item-%03d" % i
+                items.append(closed_routed_item(item_id, i + 1, "step " + STEP_ID))
+                if i % 3 == 0:
+                    receipts.append(receipt_entry(item_id, read=ROUTED_READ, filed=ROUTED_READ,
+                                                  delivered=[{"addr": LANE_B, "msg": "m-%d" % i, "at": ROUTED_READ}]))
+                else:
+                    want.append(undelivered_line(item_id, LANE_B, i + 1))
+            self.store(items=items, receipts=receipts)
+            rc, got, out = self.undelivered_run(env)
+            self.assertEqual(rc, 1, "exit %d, want 1: %s" % (rc, out[:300]))
+            self.assertCountEqual(got, want, "a full store did not name each undelivered answer and no delivered one: " + out[:300])
+
+    def test_an_answered_item_delivered_to_its_step_lane_or_on_a_step_with_no_lane_is_not_named_answer_undelivered(self):
+        """A delivery to the step's lane, a step with no lane, and an open item whose answer is still unread are not named answer-undelivered.
+        Each run holds a scope item, closed with no delivery on a laned step, so the run names that item and the check is read."""
+        env = self.step_env({STEP_ID: lane_step(LANE_B), "bare-step": lane_step(None), "scope-step": lane_step(LANE_B)})
+        scope = closed_routed_item("scope-item", 144, "step scope-step")
+        scope_line = undelivered_line("scope-item", LANE_B, 144, "scope-step")
+        with self.subTest(case="delivered to the step's lane"):
+            self.clear_store()
+            delivered = [{"addr": LANE_B, "msg": "m-1", "at": ROUTED_READ}]
+            self.store(items=[closed_routed_item("colour-pick", 143, "step " + STEP_ID), scope],
+                       receipts=[receipt_entry("colour-pick", read=ROUTED_READ, filed=ROUTED_READ, delivered=delivered)])
+            rc, got, out = self.undelivered_run(env)
+            self.assertEqual(got, [scope_line], "a delivery to the step's lane was named undelivered, or the scope item was not: " + out)
+        with self.subTest(case="the step has no lane"):
+            self.clear_store()
+            self.store(items=[closed_routed_item("colour-pick", 143, "step bare-step"), scope])
+            rc, got, out = self.undelivered_run(env)
+            self.assertEqual(got, [scope_line], "an answer on a step with no lane was named undelivered, or the scope item was not: " + out)
+        with self.subTest(case="the answer is still unread"):
+            self.clear_store()
+            self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID), scope],
+                       answers=[pick_answer_entry("colour-pick", EARLY)])
+            rc, got, out = self.undelivered_run(env)
+            self.assertEqual(got, [scope_line], "an unread answer was named undelivered, or the scope item was not: " + out)
+
 # The close batch (SKILL.md, "Route and close", steps 1 and 2 as one write). The mode reads no clock: its time is `--now`.
 CLOSE_ID = "colour-pick"
 CLOSE_NOW = "2026-11-13T13:40:00Z"
