@@ -287,7 +287,9 @@ def case_gaps(root, rows, head="HEAD"):
     Judges nothing when head's check file lacks CASE_ROLLOUT, and skips a commit whose parent's check file lacks it, so a
     commit from before the marker landed is not judged (a repo copy of the check without the marker judges nothing). A revert and a commit with no valid Red-run trailer are not judged. A read git
     cannot finish (or a copy with no rule_audit or guard, or a file or archive read that fails) stops the loop with one OBSERVE line, and the
-    fails found so far stay. A cite that is absolute, leaves the tree or names a directory is one FAIL. It raises nothing."""
+    fails found so far stay. A marker read the Verified read already reported adds that one line too, but only when `rows` holds a commit
+    this read would judge apart from the marker gate (a parent, test paths, no revert, a valid Red-run trailer), so a range with no such
+    commit prints the Verified read's line alone. A cite that is absolute, leaves the tree or names a directory is one FAIL. It raises nothing."""
     fails, observes = [], []
     try:
         if not rows or not rollout_landed(root, head, CASE_ROLLOUT):
@@ -313,8 +315,10 @@ def case_gaps(root, rows, head="HEAD"):
                 if problem:
                     fails.append("check_red_run: FAIL: %s %s: Case extended %s is not in the parent tree: %s"
                                  % (sha[:7], subject, cited, problem))
-    except Reported:  # the Verified read printed this failed marker read as its one OBSERVE line
-        pass
+    except Reported as err:  # the Verified read printed this failed marker read as its one OBSERVE line; a Case read of its own adds one
+        if any(parent is not None and paths and not REVERT.search(message) and has_trailer(message)
+               for _sha, parent, _subject, message, paths in rows):
+            observes.append("check_red_run: OBSERVE: the Case trailer read could not run, so it is unknown: " + str(err))
     except (Unknown, ImportError, OSError, tarfile.TarError) as err:  # an unread Case trailer fails nothing, as with Verified
         observes.append("check_red_run: OBSERVE: the Case trailer read could not run, so it is unknown: " + str(err))
     return fails, observes
