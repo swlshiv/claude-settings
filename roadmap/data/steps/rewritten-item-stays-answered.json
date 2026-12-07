@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T11:15:50-06:00",
+  "id": "rewritten-item-stays-answered",
+  "title": "A question rewritten after the owner's note must come back to his list",
+  "why": "Three rewritten questions sat under Answered for about 21 hours, so the owner never saw the replies.",
+  "source": "Triage's own miss, found Dec 7",
+  "note": "Not started; no builder. Incident: triage rewrote three questions on Dec 6 to meet the owner's notes (two A/C and option questions, one added plan option) but wrote no reply time and left his saved note in place, so the page kept them under Answered and he never got them back; found Dec 7 about 11:12 CST, some 21 hours later, and put back by hand (a fourth, held on purpose, came back with them). Guard idea: refuse an item write that changes the text or options of an item with a saved answer and carries no new reply time; or have stale_pages.py name an open item whose text changed after its saved answer. The existing kept-answer line covers only the opposite case (a reply newer than the answer). Harm: the owner's question to triage goes unanswered while records count it as waiting on him."
+}
