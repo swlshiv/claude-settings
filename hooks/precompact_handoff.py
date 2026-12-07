@@ -424,11 +424,12 @@ def _repo_top_level(cwd):
 
 
 # The ids a rewritten handoff must keep (reread_check judges the rewrite against this set): a PR number `#N`, a
-# feedback id `fb-HHMM-N`, and a step or lane id `step:<slug>` or `lane:<slug>`. A job id is not stored: a job counts only
-# while it still runs at the check. A slug ends at the first character that is no word character or hyphen.
+# feedback id `fb-HHMM-N`, and a step, lane or plan id `step:<slug>`, `lane:<slug>` or `plan:<slug>`. A job id is not
+# stored: a job counts only while it still runs at the check. A slug ends at the first character that is no word character
+# or hyphen.
 _KEPT_PR = re.compile(r"(?<![\w&#])#\d{1,6}\b")
 _KEPT_FB = re.compile(r"\bfb-\d+(?:-\d+)+\b")
-_KEPT_ITEM = re.compile(r"(?<![\w/-])(?:step|lane):[\w-]+")
+_KEPT_ITEM = re.compile(r"(?<![\w/-])(?:step|lane|plan):[\w-]+")
 # A line that names another repository by an owner/repo pair, a URL or a github.com name (names_other_repo). A bare repo
 # name is told apart at the write, from the owner's repo list (reread_check.gather_proofs).
 _REPO_PAIR = re.compile(r"(?<![\w./-])[A-Za-z0-9_-]+/[A-Za-z0-9_-]+(?![\w/-]|\.\w)")
@@ -437,7 +438,7 @@ IDS_KEPT = 200   # most `#N` ids stored; an id past it is UNKNOWN at the write, 
 
 
 def kept_tokens(text):
-    """The `#N`, `fb-`, `step:` and `lane:` tokens `text` holds, each once, in order of first sight."""
+    """The `#N`, `fb-`, `step:`, `lane:` and `plan:` tokens `text` holds, each once, in order of first sight."""
     found = [(m.start(), m.group(0)) for rx in (_KEPT_PR, _KEPT_FB, _KEPT_ITEM) for m in rx.finditer(text)]
     return list(dict.fromkeys(tok for _, tok in sorted(found)))
 
@@ -544,6 +545,12 @@ def run_precompact(payload):
     cwd = payload.get("cwd") or os.getcwd()
     repo_top = _repo_top_level(cwd)
     ensure_handoff_dir(session_id)
+    try:
+        from reread_check import from_agent
+        if session_id and not from_agent(payload):   # an agent shares its parent's session_id
+            drop_plan_reads(session_id)
+    except Exception as e:
+        sys.stderr.write("precompact_handoff: could not drop the plan reads: %s\n" % e)
 
     ok = False
     digest_path_ = None
@@ -623,6 +630,108 @@ def checkpoint_flag_path(session_id):
     return os.path.join(config_dir(), "state", "handoff", "%s.checkpoint" % session_id)
 
 
+def plans_flag_path(session_id):
+    """The flag reread_check --post-compact sets: from now on a spawn that names a pointed plan needs a read of it.
+    Defined here so SessionEnd and sweep can drop it."""
+    return os.path.join(config_dir(), "state", "handoff", "%s.plans" % session_id)
+
+
+def plan_read_path(session_id, slug):
+    """What the session has read of one pointed plan since its last compaction, in the re-read flag's shape
+    (reread_check.write_flag). PreCompact drops it."""
+    return os.path.join(config_dir(), "state", "handoff", "%s.%s.planread" % (session_id, slug))
+
+
+def drop_plan_reads(session_id):
+    """Remove every plan_read_path file of the session."""
+    folder = os.path.dirname(plans_flag_path(session_id))
+    for name in os.listdir(folder) if os.path.isdir(folder) else []:
+        if name.startswith(session_id + ".") and name.endswith(".planread"):
+            _remove(os.path.join(folder, name))
+
+
+# A `plan:<slug>` pointer in the handoff names plans/<slug>.md on the repo's record branch.
+PLAN_ID = re.compile(r"(?<![\w/-])plan:([\w-]+)")
+
+
+def plan_pointers(session_id):
+    """{slug: description} for each `plan:<slug>` the session's handoff holds, in order of first sight. The description
+    is the words beside the pointer on its first line. {} when the handoff cannot be read."""
+    try:
+        with open(handoff_path(session_id), "r", encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return {}
+    found = {}
+    for line in text.splitlines():
+        words = " ".join(PLAN_ID.sub(" ", _LIST_MARK.sub("", line)).replace("`", " ").split())
+        for m in PLAN_ID.finditer(line):
+            found.setdefault(m.group(1), words)
+    return found
+
+
+def record_plans(slugs, cwd):
+    """(ref, {slug: bytes}): the text of each plans/<slug>.md that origin/<record branch> of the checkout at `cwd`
+    holds, and that ref's short name. One `git cat-file --batch` start for all the slugs; it never fetches. A plan the
+    ref does not hold is left out. A failed read gives ("", {}), so a caller can tell it from a plan that is not there.
+    Never raises."""
+    try:
+        import _nowindow
+        from guard_core import layout_module
+        from local_time import repo_root
+        root = repo_root(cwd or os.getcwd())
+        if not root:
+            return "", {}
+        ref = "origin/" + layout_module().record_branch(root)
+        asked = "".join("refs/remotes/%s:plans/%s.md\n" % (ref, slug) for slug in slugs)
+        done = _nowindow.run(["git", "-C", root, "cat-file", "--batch"], input=asked.encode("utf-8"),
+                             capture_output=True)
+        if done.returncode != 0:
+            return "", {}
+        out, found, at = done.stdout, {}, 0
+        for slug in slugs:   # per object: `<oid> <type> <size>`, the bytes and a newline, or `<asked> missing`
+            end = out.find(b"\n", at)
+            if end < 0:
+                break
+            head, at = out[at:end].split(), end + 1
+            if len(head) == 3 and head[2].isdigit():
+                if head[1] == b"blob":
+                    found[slug] = out[at:at + int(head[2])]
+                at += int(head[2]) + 1
+        return ref, found
+    except Exception as e:
+        sys.stderr.write("precompact_handoff: could not read the plans: %s\n" % e)
+        return "", {}
+
+
+def plan_note(session_id, cwd):
+    """The reorient lines on the handoff's plan pointers: each one's description and the plan's title line, or
+    `not found: <pointer>`, or `unknown: <pointer>` when the record branch could not be read. The print is no read of a
+    plan: it shows a title only. "" with no pointer, and then no git starts. Never raises."""
+    try:
+        pointed = plan_pointers(session_id)
+        if not pointed:
+            return ""
+        ref, texts = record_plans(list(pointed), cwd)
+        lines = []
+        for slug, words in pointed.items():
+            if not ref:
+                lines.append("unknown: plan:%s %s | the record branch could not be read" % (slug, words))
+                continue
+            if slug not in texts:
+                lines.append("not found: plan:%s" % slug)
+                continue
+            body = [line for line in texts[slug].decode("utf-8", "replace").splitlines() if line.strip()]
+            title = next((line for line in body if line.startswith("#")), body[0] if body else "")
+            lines.append("plan:%s %s | title: %s" % (slug, words, title.lstrip("# ").strip()))
+        note = "\nPlans the handoff points at:\n" + "\n".join(lines)
+        encoding = sys.stdout.encoding or "utf-8"   # a console that cannot hold a character must not lose the message
+        return note.encode(encoding, "replace").decode(encoding)
+    except Exception as e:
+        sys.stderr.write("precompact_handoff: plan pointers: %s\n" % e)
+        return ""
+
+
 def record_dir(session_id, cwd):
     """Record the session's project dir in <sid>.dir, so the fork fallback finds a session
     that never compacted. Every handoff hook that runs for a session calls this."""
@@ -650,7 +759,7 @@ def recorded_dir(session_id):
 
 def run_session_end(payload):
     """SessionEnd: record the dir for any reason. Only reason `clear` leaves a pointer to
-    the old session, and drops that session's re-read, audit, rewrite, gone and checkpoint flags."""
+    the old session, and drops that session's re-read, audit, rewrite, gone, checkpoint and plan flags."""
     session_id = payload.get("session_id", "")
     if not session_id:
         return 0
@@ -659,11 +768,12 @@ def run_session_end(payload):
     if payload.get("reason") != "clear":
         return 0
     for flag in (reread_flag_path(session_id), audit_flag_path(session_id), rewrite_flag_path(session_id),
-                 gone_path(session_id), checkpoint_flag_path(session_id)):
+                 gone_path(session_id), checkpoint_flag_path(session_id), plans_flag_path(session_id)):
         try:
             os.remove(flag)
         except OSError:
             pass
+    drop_plan_reads(session_id)
     os.makedirs(pointer_dir(), exist_ok=True)
     path = os.path.join(pointer_dir(), "%s.json" % session_id)
     tmp = path + ".tmp"
@@ -720,8 +830,8 @@ def audit_brief(session_id, transcript):
         "",
         "Reply in 40 lines or fewer, as three lists, each under its own heading line `MISSING`, `STALE` or `DONE`. "
         "One item per line, each with exactly one backticked token that names it: a PR as `#N`, a feedback id "
-        "as `fb-HHMM-N`, a step as `step:<slug>`, a lane as `lane:<slug>`, a background job or agent by its id, a "
-        "decision, rule or file by its name.",
+        "as `fb-HHMM-N`, a step as `step:<slug>`, a lane as `lane:<slug>`, a plan as `plan:<slug>`, a background job or "
+        "agent by its id, a decision, rule or file by its name.",
         "- MISSING: rulings, open PRs, running jobs and agents, questions owed, and work in the transcript that the "
         "handoff lacks.",
         "- STALE: handoff lines the transcript replaced.",
@@ -786,8 +896,8 @@ def pointers():
 
 def sweep(cwd):
     """Drop records no session can use: a malformed pointer, a pointer for this dir whose
-    session has no handoff, and a .dir, .reread, .audit, .rewrite, .gone or .checkpoint record older than STALE_AGE. Another dir's
-    pointer stays: that dir can be mid-/clear. Each failed delete is logged."""
+    session has no handoff, and a .dir, .reread, .audit, .rewrite, .gone, .checkpoint, .plans or .planread record older than
+    STALE_AGE. Another dir's pointer stays: that dir can be mid-/clear. Each failed delete is logged."""
     for path, (sid, pcwd) in pointers().items():
         if sid is None or (same_dir(pcwd, cwd) and not os.path.isfile(handoff_path(sid))):
             _remove(path)
@@ -796,7 +906,8 @@ def sweep(cwd):
     for name in os.listdir(sdir) if os.path.isdir(sdir) else []:
         base, ext = os.path.splitext(name)
         path = os.path.join(sdir, name)
-        if ext in (".dir", ".reread", ".audit", ".rewrite", ".gone", ".checkpoint") and "." not in base and os.path.isfile(path):
+        flat = ext in (".dir", ".reread", ".audit", ".rewrite", ".gone", ".checkpoint", ".plans") and "." not in base
+        if (flat or ext == ".planread") and os.path.isfile(path):
             try:
                 old = now - os.path.getmtime(path) > STALE_AGE
             except OSError:
@@ -1151,19 +1262,20 @@ def _run_reorient(payload):
     prompt = prompt_path()
     ensure_handoff_dir(session_id)
     handoff = handoff_path(session_id)
+    plans = plan_note(session_id, payload.get("cwd") or os.getcwd())
     if not state or not state.get("ok") or not state.get("digest"):
         print("Context was compacted. Follow %s before anything else. Your handoff is "
               "%s. Rewrite it whole; never append. The digest is missing: use the "
               "compaction summary and the prior handoff instead. Confirm checkout and branch before any git write. Then "
-              "continue the last task.%s%s%s"
-              % (prompt, handoff, premise_note(handoff, False), inbox_note(session_id), size_note()))
+              "continue the last task.%s%s%s%s"
+              % (prompt, handoff, premise_note(handoff, False), inbox_note(session_id), size_note(), plans))
         return 0
 
     print("Context was compacted. Follow %s before anything else. Your handoff is %s. "
           "Rewrite it whole; never append. Use the compaction summary, the digest at %s, and the prior handoff. Confirm "
-          "checkout and branch before any git write. Then continue the last task.%s%s%s"
+          "checkout and branch before any git write. Then continue the last task.%s%s%s%s"
           % (prompt, handoff, state.get("digest"), premise_note(handoff, False),
-             inbox_note(session_id), size_note()))
+             inbox_note(session_id), size_note(), plans))
     return 0
 
 
