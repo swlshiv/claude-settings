@@ -339,8 +339,8 @@ it's how the limit batches that's the problem". How many lanes start is left to 
   rounds, builder third tries, and cost from R32's audit. Known data: Haiku round 1 fails 79% of
   reviews, Sonnet 38% (R9; the share that is noise is unknown). A row moves only on a measured pass
   rate. A move above Sonnet needs the owner's grant (rule roles-sonnet-is-the-ceiling). Runs after
-  R32's audit, and folds in the todo item now on roadmap step measure-model-step-down (step c201: one lane per role on the
-  next model down) and debt lane-model-recheck (whether any lane should run Opus). Home: decision
+  R32's audit, and folds in the todo item now on roadmap step measure-model-step-down
+  and debt lane-model-recheck (whether any lane should run Opus). Home: decision
   agent-model-cap. Owner 13:52 CST Nov 11: "i'd say all three stay on opus for now until 3.7": the
   coordinator, triage and the batch runner respawn on Opus at the fresh start.
 
