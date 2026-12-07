@@ -909,6 +909,16 @@ def case_page_reject_and_accept():
     dbok = run_hook(db_write_input([{"op": "set", "path": "items/p1", "data": item}]), answer=ALLOW)
     check("page db_write: the same call the judge accepts is not denied, after one model call",
           dbok.code == 0 and dbok.out == "" and "\tdeny\t" not in dbok.log and len(dbok.calls) == 1, detail(dbok))
+    # A merge writes an item's fields as an update does, so a merge db_write reaches the model judge as an update does. The
+    # update row is the control: the same item by update is denied after one model call, so a red on merge is the op alone.
+    upd = run_hook(db_write_input([{"op": "update", "path": "items/p1", "data": item}]), answer=PAGE_FLAG)
+    check("page db_write: an update op with the item the judge rejects is denied by question-judge, after one model call",
+          upd.code == 0 and (upd.deny() or {}).get("permissionDecision") == "deny"
+          and upd.reason().startswith("question-judge: ") and len(upd.calls) == 1, detail(upd))
+    mrg = run_hook(db_write_input([{"op": "merge", "path": "items/p1", "data": item}]), answer=PAGE_FLAG)
+    check("page db_write: a merge op with the item the judge rejects is denied by question-judge, after one model call",
+          mrg.code == 0 and (mrg.deny() or {}).get("permissionDecision") == "deny"
+          and mrg.reason().startswith("question-judge: ") and len(mrg.calls) == 1, detail(mrg))
 
 
 def case_page_no_model_call():
