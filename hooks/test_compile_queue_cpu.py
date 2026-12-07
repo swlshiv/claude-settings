@@ -18,12 +18,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+import cpu_wait  # noqa: E402  the one stand-in for the CPU wait, and its Recorder (testing/cpu_wait.py)
 
 ROOT = os.path.dirname(HERE)
 QUEUE_CMD = os.path.join(ROOT, "bin", "compile-queue")
@@ -412,6 +415,71 @@ class CpuWaitTest(CompileCpuCase):
         self.assertFalse(ran, "the command ran at a darwin load per CPU of 9.0 with a readable store: the queue did not wait")
         self.assertEqual(proc.returncode, 1, "exit %s with a readable store at 9.0 per CPU, want 1: the bounded wait ends in a "
                          "timeout" % proc.returncode)
+
+
+class SharedCpuWaitTest(unittest.TestCase):
+    """The wait that the lane lint, the ready checks and the compile queue share: hooks/guard_load_brake.py wait_for_cpu, judged per
+    caller by the one table (decision machine-load-brake). Fakes stand in for the load reading, the sleep and the clock. The fake
+    clock moves only when the fake sleep is called, so no case waits on this host's load or on real time."""
+
+    def wait(self, load_at, platform="darwin", caller="lint"):
+        """Runs wait_for_cpu as `caller`, with the 5-minute load per CPU that `load_at(s)` reads at fake second s. -> (the lines
+        said, the seconds slept, the fake second the wait returned at)."""
+        import guard_load_brake
+        clock, said, slept = [0.0], [], []
+
+        def sleep(seconds):
+            slept.append(seconds)
+            clock[0] += seconds
+
+        with mock.patch.object(sys, "platform", platform), mock.patch.object(time, "monotonic", lambda: clock[0]), \
+                mock.patch.object(time, "time", lambda: clock[0]):
+            guard_load_brake.wait_for_cpu(caller, say=said.append, sleep=sleep, read=lambda: load_at(clock[0]))
+        return said, slept, clock[0]
+
+    def test_returns_at_once_when_the_cpu_is_under_the_limit(self):
+        said, slept, _ = self.wait(lambda s: 0.5)
+        self.assertEqual(slept, [], "the wait slept at 0.5 per CPU, under the darwin row's 4.0: it must return at once")
+        self.assertEqual(said, [], "the wait said a line at 0.5 per CPU, under the limit: %s" % said)
+
+    def test_waits_while_over_and_returns_once_the_load_falls(self):
+        said, slept, end = self.wait(lambda s: 4.5 if s < 60 else 3.9)
+        self.assertTrue(slept, "the wait did not sleep at 4.5 per CPU, over the darwin row's 4.0, so the return below proves nothing")
+        self.assertGreaterEqual(end, 60, "the wait returned at fake second %s, before the load fell at 60 s" % end)
+        self.assertLessEqual(end, 120, "the wait returned at fake second %s, two polls or more after the load fell at 60 s" % end)
+        self.assertEqual(len(said), 1, "the wait said %d lines when it began to wait, want one: %s" % (len(said), said))
+
+    def test_says_one_line_when_it_starts_and_one_per_five_minutes(self):
+        said, slept, _ = self.wait(lambda s: 4.5 if s < 90 else 3.9)
+        self.assertTrue(slept, "scope: the wait did not sleep at 4.5 per CPU over 90 s")
+        self.assertEqual(len(said), 1, "the wait said %d lines over 90 s of waiting, want the start line only: %s" % (len(said), said))
+        said, slept, _ = self.wait(lambda s: 4.5 if s < 320 else 3.9)
+        self.assertTrue(slept, "scope: the wait did not sleep at 4.5 per CPU over 320 s")
+        self.assertEqual(len(said), 2, "the wait said %d lines over 320 s of waiting, want the start line and the 5-minute line: %s"
+                         % (len(said), said))
+
+    def test_a_platform_with_no_row_never_waits(self):
+        said, slept, _ = self.wait(lambda s: 9.0, platform="linux")
+        self.assertEqual(slept, [], "the wait slept on linux at 9.0 per CPU: linux has no CPU row, so it judges no CPU")
+        self.assertEqual(said, [], "the wait said a line on linux at 9.0 per CPU: %s" % said)
+
+    def test_control_the_same_load_on_darwin_waits(self):
+        said, slept, _ = self.wait(lambda s: 9.0 if s < 60 else 3.9, platform="darwin")
+        self.assertTrue(slept, "the control did not wait on darwin at 9.0 per CPU, so the linux case above proves nothing")
+
+
+class CompileQueueWaitHomeTest(unittest.TestCase):
+    """The compile queue's CPU wait goes through the brake's one wait as the caller compile-queue (hooks/guard_load_brake.py
+    wait_for_cpu): the queue keeps no wait loop of its own, so a change to the limit or the wait lands in one place."""
+
+    def test_the_queue_waits_through_the_brakes_wait_as_compile_queue(self):
+        queue = load_queue_module()
+        recorder = cpu_wait.Recorder()
+        env = {"COMPILE_QUEUE_LOAD_PER_CPU": QUIET_LOAD, "COMPILE_QUEUE_PLATFORM": QUIET_PLATFORM}
+        with mock.patch.dict(os.environ, env), cpu_wait.patched(recorder):
+            queue.wait_for_cpu(1.0)
+        self.assertEqual(recorder.callers, ["compile-queue"],
+                         "the queue's CPU wait did not go through the brake's wait as compile-queue: %s" % (recorder.callers,))
 
 
 if __name__ == "__main__":
