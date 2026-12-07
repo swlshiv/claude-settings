@@ -516,6 +516,83 @@ ALSO_FAILS_ON_BASE = r"also fails on ([0-9a-f]{9})\): .+"
 BASE_NOT_READ = r"base not read: .+?\): .+"
 
 
+# THE CPU WAIT AND THE DISK FLOOR, STOOD IN (owner, 22:05 CST Dec 6 2026; decision machine-load-brake). The full run waits for the CPU as
+# the caller `lint`; `--diff` is the fast lane and waits for nothing, but refuses at a full disk (merge.refuse_full_disk) before any
+# row runs. The launcher records each wait and each pre_ready_rows call into a file, and each floor read too, so a case reads what the
+# command did without running any real check. The floor's stand-in is `clear` (it returns) or `full` (it raises a refusal).
+CHEAP_LAUNCHER = (
+    "import runpy, sys\n"
+    "from unittest import mock\n"
+    "for _p in (%r, %r, %r):\n"
+    "    sys.path.insert(0, _p)\n"
+    "import cpu_wait, guard_load_brake, merge\n"
+    "def _log(path, text):\n"
+    "    with open(path, 'a', encoding='utf-8') as f:\n"
+    "        f.write(text + '\\n')\n"
+    "class _Rec(cpu_wait.Recorder):\n"
+    "    def __call__(self, caller, *args, **kwargs):\n"
+    "        _log(%r, caller)\n"
+    "        return super().__call__(caller, *args, **kwargs)\n"
+    "def _rows(top, n, base, checks, pre, body=None):\n"
+    "    _log(%r, 'pre_ready_rows')\n"
+    "    return [('pass', c, '') for c in checks], ('pass', [], [])\n"
+    "def _floor(*args, **kwargs):\n"
+    "    _log(%r, 'refuse_full_disk')\n"
+    "    %s\n"
+    "mock.patch.object(guard_load_brake, 'wait_for_cpu', _Rec()).start()\n"
+    "mock.patch.object(merge, 'pre_ready_rows', _rows).start()\n"
+    "mock.patch.object(merge, 'refuse_full_disk', _floor).start()\n"
+    "sys.argv = sys.argv[1:]\n"
+    "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+)
+FLOOR_CLEAR = "return None"
+FLOOR_FULL = "raise merge.Stop('the disk is full: the stand-in floor')"
+
+
+class CpuWaitAndDiskFloor(unittest.TestCase):
+    """The full cheap-lints waits once for the CPU as `lint`. `--diff` waits for nothing (the fast lane) and refuses at a full disk
+    before any row runs. Each case runs bin/cheap-lints under CHEAP_LAUNCHER: its waits, its pre_ready_rows calls and its floor
+    reads are the files the launcher writes."""
+
+    def run_launched(self, args, floor):
+        """bin/cheap-lints with `args` in a fixture repo, under CHEAP_LAUNCHER with the floor `floor` (FLOOR_CLEAR or FLOOR_FULL).
+        -> (exit code, output lines, the rows calls, the waits, the floor reads)."""
+        case = new_case()
+        repo = make_fixture(case, config_text(DIFF_READY, diff=DIFF_ROWS))
+        waits, rows, floors = (os.path.join(case, name) for name in ("waits.txt", "rows.txt", "floors.txt"))
+        launcher = CHEAP_LAUNCHER % (os.path.join(ROOT, "testing"), os.path.join(ROOT, "merge"), os.path.join(ROOT, "hooks"),
+                                     waits, rows, floors, floor)
+        done = subprocess.run([sys.executable, "-c", launcher, CHEAP, *args], cwd=repo, env=git_env(case), stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, encoding="utf-8", timeout=120)
+
+        def read(path):
+            if not os.path.exists(path):
+                return []
+            with open(path, encoding="utf-8") as f:
+                return [line.strip() for line in f if line.strip()]
+        return done.returncode, done.stdout.splitlines(), read(rows), read(waits), read(floors)
+
+    def test_the_full_run_waits_once_for_the_cpu_as_lint(self):  # red on the old code: the full run makes no CPU wait
+        rc, lines, rows, waits, floors = self.run_launched(["main"], FLOOR_CLEAR)
+        self.assertEqual(waits, ["lint"], "the full cheap-lints did not wait once for the CPU as lint: %r\n%r" % (waits, lines))
+
+    def test_diff_waits_for_no_cpu(self):  # the control: the fast lane makes no CPU wait
+        rc, lines, rows, waits, floors = self.run_launched(["--diff", "main"], FLOOR_CLEAR)
+        self.assertEqual(waits, [], "cheap-lints --diff waited for the CPU: %r" % waits)
+
+    def test_diff_at_a_clear_disk_reads_the_floor_once_and_runs_its_rows(self):  # red on the old code: no floor read; the rows run
+        rc, lines, rows, waits, floors = self.run_launched(["--diff", "main"], FLOOR_CLEAR)
+        self.assertEqual(floors, ["refuse_full_disk"], "cheap-lints --diff did not read the disk floor once: %r" % floors)
+        self.assertEqual(rows, ["pre_ready_rows"], "cheap-lints --diff at a clear disk did not run its rows once: %r" % rows)
+        self.assertEqual(rc, 0, "cheap-lints --diff at a clear disk exit %d, want 0: %r" % (rc, lines))
+
+    def test_diff_at_a_full_disk_refuses_before_any_row(self):  # red on the old code: --diff reads no disk floor and runs its rows
+        rc, lines, rows, waits, floors = self.run_launched(["--diff", "main"], FLOOR_FULL)
+        self.assertEqual(rows, [], "cheap-lints --diff ran rows at a full disk: %r" % rows)
+        self.assertEqual(rc, 2, "cheap-lints --diff at a full disk exit %d, want 2 (unknown, the checkout is not read): %r" % (rc, lines))
+        self.assertTrue(any("disk" in line for line in lines), "the refusal does not name the disk: %r" % lines)
+
+
 class BaseRun(unittest.TestCase):
     """The base read of a failing check (bin/cheap-lints through merge.pre_ready_rows). A check that FAILs on the checkout runs once in a copy of
     the merge base of HEAD and origin/main. Its row then says `passes on <sha9>: this change broke it`, `also fails on <sha9>`, or `base not read: <reason>`. Every
