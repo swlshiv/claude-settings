@@ -1,0 +1,11 @@
+{
+ "id": "own-lifted-caps-on-known-hangs",
+ "at": "2026-12-04T11:46:00-06:00",
+ "title": "He thought all caps on loads whose hang can be determined were lifted",
+ "ruling": "Owner: \"who allowed this cap ? i thought we lifted all caps on loads we know how to determine have hung?\" (Dec 4 11:46 CST). Relayed by Windows in mail bbbb06458c03 (18:46 CST Dec 6); the original messages are not read by triage.",
+ "quote": "who allowed this cap ? i thought we lifted all caps on loads we know how to determine have hung?",
+ "source": "Windows mail bbbb06458c03, Dec 4 11:46 CST. Not read by triage.",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "time-limits-end-hangs-only"
+}

@@ -1,0 +1,14 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [
+    "time-limits-end-hangs-only"
+  ],
+  "status": "todo",
+  "updatedAt": "2026-12-06T18:48:17-06:00",
+  "id": "limits-json-basis-field",
+  "title": "hooks/limits.json carries a basis field (OWNER, OUTSIDER or NONE) for each limit, so the table of time limits is read, not copied",
+  "why": "Windows roles lane (mail bbbb06458c03, 18:46 CST Dec 6): the table of hand-written time limits is copied by hand; a basis per limit makes each one readable and shows which have no owner or outsider reason.",
+  "source": "Windows mail bbbb06458c03, taken 18:47 CST Dec 6.",
+  "note": "Not started; no builder. A code change; after the record in step time-limits-end-hangs-only lands. First act: read hooks/limits.json; not read by triage."
+}

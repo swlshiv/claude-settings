@@ -1,0 +1,11 @@
+{
+ "id": "own-3-hours-for-now-stale-handwritten-limit",
+ "at": "2026-12-05T18:06:00-06:00",
+ "title": "3 hours for now, kept as a stale hand-written time in the one table of hand-written time limits",
+ "ruling": "Owner: \"3 hours for now but leave this as another stale manually set hand written time in that one table we keep of all the handwritten time limits\" (Dec 5 18:06 CST, mail e2be407ca476, relayed). Relayed by Windows in mail bbbb06458c03 (18:46 CST Dec 6); the original messages are not read by triage.",
+ "quote": "3 hours for now but leave this as another stale manually set hand written time in that one table we keep of all the handwritten time limits",
+ "source": "Windows mail bbbb06458c03, Dec 5 18:06 CST, mail e2be407ca476, relayed. Not read by triage.",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "time-limits-end-hangs-only"
+}
