@@ -352,6 +352,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `test-temp-standard` | Each test run writes temp files only in its own run folder, under one temp root per repo, and removes that folder at teardown. | [`docs/decisions/test-temp-standard.md`](../docs/decisions/test-temp-standard.md) |
 | `tests-set-config` | A test file must not pop, delete or `os.environ.clear()` `CLAUDE_CONFIG_DIR` at import and leave it unset. | [`docs/decisions/tests-set-config.md`](../docs/decisions/tests-set-config.md) |
 | `the-janitor-is-one-machine-wide-sweep` | The sweep deletes a local branch that holds no unique work. | [`docs/decisions/the-janitor-is-one-machine-wide-sweep.md`](../docs/decisions/the-janitor-is-one-machine-wide-sweep.md) |
+| `time-limits-end-hangs-only` | Question: when may a run stop, or be held, on time? | [`docs/decisions/time-limits-end-hangs-only.md`](../docs/decisions/time-limits-end-hangs-only.md) |
 | `tool-pins` | Owner, 2026-11-25, typed in the consultant's chat unless said: | [`docs/decisions/tool-pins.md`](../docs/decisions/tool-pins.md) |
 | `trust-error-docs-silent` | Written 2026-11-11 22:52 CST. | [`docs/decisions/trust-error-docs-silent.md`](../docs/decisions/trust-error-docs-silent.md) |
 | `unattended-sweep-stops-proven-orphans` | **What an unattended run can stop.** A `--confirm` run, run by the SessionEnd hook or the scheduled task, can send one signal to one process. | [`docs/decisions/unattended-sweep-stops-proven-orphans.md`](../docs/decisions/unattended-sweep-stops-proven-orphans.md) |
