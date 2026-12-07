@@ -501,8 +501,19 @@ words = []
 for i, arg in enumerate(argv[:-1]):
     if arg == "--search":
         words = argv[i + 1].lower().split()
-rows = json.loads(os.environ.get("PRIOR_STUB_GH_OUT", "[]"))
+rows_n = os.environ.get("PRIOR_STUB_GH_ROWS")
+if rows_n:
+    rows = [{"number": i, "title": "Prune row %d, pr-row-%d." % (i, i), "state": "OPEN", "headRefName": "prune-row-%d" % i}
+            for i in range(1, int(rows_n) + 1)]
+else:
+    rows = json.loads(os.environ.get("PRIOR_STUB_GH_OUT", "[]"))
 rows = [row for row in rows if all(word in row["title"].lower() for word in words)]
+limit = None
+for i, arg in enumerate(argv[:-1]):
+    if arg == "--limit":
+        limit = int(argv[i + 1])
+if limit is not None:
+    rows = rows[:limit]
 sys.stdout.write(json.dumps(rows) + "\\n")
 '''
 # The git stand-in: logs its argv, refuses the network verbs, and runs every other verb with the real git (REAL_GIT).
@@ -531,9 +542,10 @@ sys.exit(subprocess.call([REAL_GIT] + args))
 REAL_GIT = shutil.which("git")  # read before a stand-in is put first on PATH
 
 
-def stub_env(gh_out="[]", gh_fail=False):
+def stub_env(gh_out="[]", gh_fail=False, gh_rows=None):
     """(env, log, folder): the environment with a gh and a git stand-in first on PATH, the calls they log to `log`, and the
-    folder they are written in (a folder of the run folder, removed by the caller's cleanup)."""
+    folder they are written in (a folder of the run folder, removed by the caller's cleanup). `gh_rows` makes gh answer that
+    many pull requests, each holding the search words, cut to its own --limit, as gh does."""
     folder = tempfile.mkdtemp(dir=RUN)
     stubs = os.path.join(folder, "stubs")
     _test_standin.write_standin(stubs, "gh", GH_SHIM)
@@ -542,6 +554,8 @@ def stub_env(gh_out="[]", gh_fail=False):
     env = dict(ENV, PATH=stubs + os.pathsep + os.environ.get("PATH", ""), PRIOR_STUB_LOG=log, PRIOR_STUB_GH_OUT=gh_out)
     if gh_fail:
         env["PRIOR_STUB_GH_FAIL"] = "1"
+    if gh_rows is not None:
+        env["PRIOR_STUB_GH_ROWS"] = str(gh_rows)
     return env, log, folder
 
 
@@ -695,6 +709,71 @@ class PriorWorkTests(unittest.TestCase):
         self.assertFalse(any(SOURCES.match(line) for line in lines), "a plain run printed a sources line: %s" % lines)
         self.assertRegex(lines[-1], r"^\d+ hits in .+ for prune$", "a plain run's last line changed: %r" % lines[-1])
         self.assertEqual(logged(self.log, "gh"), [], "a plain run called gh")
+
+    def test_prior_work_with_every_store_unreadable_goes_on_and_names_each_as_unknown(self):
+        # Catches: a run that exits 2 when no store can be read, so the branch, commit and gh sources never print and no
+        # `unknown` line names the stores. The run goes on: each unreadable store is one `unknown` line, and the sources line
+        # reads a gap. The stores are the default four and the prior ones (concept pages, glossary).
+        self.assert_tool()
+        if getattr(os, "geteuid", lambda: 1)() == 0:
+            self.skipTest("root reads a folder with no read bit, so no store can be made unreadable")
+        stores = ("docs/decisions", "docs/debts", "docs/notes", "docs/todo.md", "docs/concepts", "GLOSSARY.md")
+        for rel in stores:
+            path = os.path.join(self.repo, rel)
+            os.chmod(path, 0)
+            self.addCleanup(os.chmod, path, 0o700)  # runs before the repo's removal, which the setUp registered first
+        code, lines, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        self.assertEqual(code, 0, "a run with every store unreadable exited %d, so the other sources did not run" % code)
+        self.assertTrue(any(BRANCH_MARKER in line for line in lines),
+                        "the branch hit did not print with every store unreadable: %s" % lines)
+        for rel in stores:
+            self.assertTrue(any(line.startswith("unknown:") and rel in line for line in lines),
+                            "no `unknown` line names the unreadable store %s: %s" % (rel, lines))
+        searched, total = self.sources_line(lines)
+        self.assertLess(searched, total, "the sources line reads %d/%d with four stores unread" % (searched, total))
+
+    def test_prior_work_reads_pull_requests_with_a_limit_of_5000(self):
+        # Catches: a pull-request read capped at 40 rows (PR_LIMIT), which drops every older pull request of a longer history.
+        self.assert_tool()
+        run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
+        limits = [int(argv[i + 1]) for argv in logged(self.log, "gh") for i, arg in enumerate(argv[:-1]) if arg == "--limit"]
+        self.assertTrue(limits, "the pull-request read passed no --limit: gh calls %r" % logged(self.log, "gh"))
+        self.assertGreaterEqual(max(limits), 5000,
+                                "the pull-request read is capped at %d rows, under the 5000 that every pull request needs" % max(limits))
+
+    def test_prior_work_counts_every_pull_request_row_the_read_returns(self):
+        # Catches: a pull-request read that keeps 40 of 45 matching rows, so the run's count misses the five after them. The
+        # count of a run with 45 rows is the count of a run with none, plus 45.
+        self.assert_tool()
+        none_env, _, none_folder = stub_env(gh_rows=0)
+        self.addCleanup(shutil.rmtree, none_folder, True)
+        rows_env, _, rows_folder = stub_env(gh_rows=45)
+        self.addCleanup(shutil.rmtree, rows_folder, True)
+        _, none_lines, _ = run_with(self.repo, none_env, "--prior-work", PRIOR_WORD)
+        _, rows_lines, _ = run_with(self.repo, rows_env, "--prior-work", PRIOR_WORD)
+        without, with_rows = hit_count(none_lines), hit_count(rows_lines)
+        self.assertEqual(with_rows - without, 45,
+                         "the run counts %d pull-request hits for 45 matching rows" % (with_rows - without))
+
+    def test_prior_work_at_the_pull_request_cap_says_unknown_capped_and_leaves_a_gap(self):
+        # Catches: a pull-request read that fills its cap and reads as complete, so the sources line reads N/N over a list cut short.
+        self.assert_tool()
+        env, _, folder = stub_env(gh_rows=5000)
+        self.addCleanup(shutil.rmtree, folder, True)
+        code, lines, _ = run_with(self.repo, env, "--prior-work", PRIOR_WORD)
+        capped = [line for line in lines
+                  if line.startswith("unknown:") and "capped" in line and re.search(r"pull request|\bPRs?\b|\bgh\b", line, re.I)]
+        self.assertTrue(capped, "a pull-request read at its 5000 cap printed no `unknown ... (capped)` line: %s" % lines[:3])
+        searched, total = self.sources_line(lines)
+        self.assertLess(searched, total, "the sources line reads %d/%d for a pull-request list cut at its cap" % (searched, total))
+
+
+def hit_count(lines):
+    """The N of a run's last line `N hits in <stores> for <words>`. Fails the case when the last line is not that line."""
+    match = LAST.match(lines[-1]) if lines else None
+    if match is None:
+        raise AssertionError("the last line is not `N hits in ...`: %r" % (lines[-1:] or [None]))
+    return int(match.group("count"))
 
 
 if __name__ == "__main__":
