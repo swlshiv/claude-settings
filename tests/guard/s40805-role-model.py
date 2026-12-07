@@ -1698,6 +1698,10 @@ PW_OUT_STOP = "sources searched: 9/9\n0 hits in docs/decisions for and"  # a run
 PW_OUT_UNKNOWN_NOTES = ("unknown: docs/notes (a file of it could not be read)\nsources searched: 8/9\n"
                         "0 hits in docs/decisions for prune stale")  # a store the run could not read
 PW_OUT_BOTH = "sources searched: 9/9\n1 hits in docs/decisions for prune merge queue"
+PW_OUT_PRUNE_MERGE = "sources searched: 9/9\n1 hits in docs/decisions for prune merge"  # a run of one root of each term
+PW_OUT_STOP_ROOT = "sources searched: 9/9\n0 hits in docs/decisions for and the prune"  # stop words and one root the brief shares
+PW_NONE_THREE = "Prior work: none found for prune stale feed, merge queue lane"  # two terms of three roots each
+PW_BUILD_STOP = "Round 1 of 3. Prune and feed the stale queue."  # a brief whose stop words are no root
 
 
 PW_LINES = {
@@ -1786,6 +1790,16 @@ PW_LINES = {
     "prune-mq-all-branch-both-run": pw_session(pw_bash("pw76", PW_PRUNE_ALL, "[]"), pw_bash("pw77", PW_OTHER_ALL, "[]"),
                                                pw_bash("pw78", PW_BRANCH_LIST, "  main"),
                                                pw_bash("pw79", "bin/item-search --prior-work prune merge queue", PW_OUT_BOTH)),
+    # The depth rule: a none for one word backs on a run of two roots of the brief, and each term of a none needs its roots.
+    "prune-all-branch-two": pw_session(pw_bash("pw82", PW_PRUNE_ALL, "[]"), pw_bash("pw83", PW_BRANCH_LIST, "  main"),
+                                       pw_bash("pw84", "bin/item-search --prior-work prune stale", PW_OUT_STALE)),
+    "prune-open-closed-two": pw_session(pw_bash("pw85", PW_PRUNE_OPEN, "[]"), pw_bash("pw86", PW_PRUNE_CLOSED, "[]"),
+                                        pw_bash("pw87", PW_BRANCH_LIST, "  main"),
+                                        pw_bash("pw88", "bin/item-search --prior-work prune stale", PW_OUT_STALE)),
+    "prune-merge-run": pw_session(pw_bash("pw89", "bin/item-search --prior-work prune merge", PW_OUT_PRUNE_MERGE)),
+    "stop-root-run": pw_session(pw_bash("pw90", "bin/item-search --prior-work and the prune", PW_OUT_STOP_ROOT)),
+    # Exists, and cannot be opened: the writer makes it unreadable after it is written.
+    "unreadable-file": pw_session(pw_bash("pw91", "bin/item-search --prior-work prune stale", PW_OUT_STALE)),
 }
 
 
@@ -1801,6 +1815,7 @@ def write_pw_transcripts():
     with open(os.path.join(agent_dir, "agent-a1.jsonl"), "w", encoding="utf-8") as handle:
         handle.write("\n".join(pw_session(PW_SEARCH_LINES + PW_RUN_PRIOR)) + "\n")
     os.makedirs(pw_path("unreadable"), exist_ok=True)
+    os.chmod(pw_path("unreadable-file"), 0)  # a file that exists and cannot be opened: no read of it succeeds
 
 
 lazy_fixture([pw_path(name) for name in PW_LINES] + [pw_path("unreadable")], write_pw_transcripts)
@@ -1962,11 +1977,11 @@ add("prior-work: a builder spawn whose none found for its words is allowed when 
 # The words of a none end at a parenthesis or an em dash. A qualifier after them is no word that the searches must hold. A none
 # for one word backs nothing, with or without the qualifier: a run must share two roots with the brief, and a none needs a root
 # of each term, so a none for `prune` alone is never backed.
-add("prior-work: a builder spawn whose none found for prune, with a parenthesised qualifier, is refused when its --prior-work run shares one word with the brief, though an every-state listing and a branch search ran",
-    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch-run"),
+add("prior-work: a builder spawn whose none found for prune, with a parenthesised qualifier, is allowed when an every-state listing, a branch search and a --prior-work run of two roots ran",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch-two"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_PAREN))
-add("prior-work: a builder spawn whose none found for prune, with an em dash before its qualifier, is refused when its --prior-work run shares one word with the brief, though an every-state listing and a branch search ran",
-    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch-run"),
+add("prior-work: a builder spawn whose none found for prune, with an em dash before its qualifier, is allowed when an every-state listing, a branch search and a --prior-work run of two roots ran",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch-two"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_DASH))
 # A none's words run on past a parenthesised qualifier when a comma follows it. Each term needs its own search: a search of
 # `prune` alone does not back the second term, `merge queue`.
@@ -1979,10 +1994,10 @@ add("prior-work: a builder spawn whose none found for prune, with a second term 
 add("prior-work: a builder spawn whose none found for prune, with a parenthesised qualifier, is refused with no search in its transcript",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_PAREN))
-# Two pull-request listings, open and closed as separate calls, are every state together. A none for one word still backs
-# nothing, so the run of one word refuses it whatever the listings hold.
-add("prior-work: a builder spawn whose none found for prune is refused when the open and closed pull-request listings, a branch search and a --prior-work run of one word ran",
-    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-open-closed-run"),
+# Two pull-request listings, open and closed as separate calls, are every state together. A none for one word backs on a run
+# of two roots of the brief, so the listings and the run allow it.
+add("prior-work: a builder spawn whose none found for prune is allowed when the open and closed pull-request listings, a branch search and a --prior-work run of two roots ran",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-open-closed-two"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE))
 add("prior-work: a builder spawn whose none found for prune is refused when only the open pull-request listing and a branch search ran",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-open-branch"),
@@ -2131,6 +2146,33 @@ add("prior-work: a builder spawn whose Prior work line names a pull request is a
 add("prior-work: a builder spawn whose Prior work line names an unreadable store by its path is allowed when the run printed it unknown",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-unknown-notes"),
     **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\nPrior work: docs/notes"))
+
+
+# ---- the depth rule (decision shared-savings-every-surface, Read A): a none's every term needs its roots in the run, and the run
+# needs two roots of the brief, or every root of a brief with fewer. A stop word is no root. A transcript that exists and cannot
+# be opened backs nothing, and the spawn is allowed with a note that the transcript was unknown.
+# A one-word none backs on a run that holds its word, when the brief has one root.
+add("prior-work: a builder spawn whose none found for prune is allowed when its brief has one root and its --prior-work run holds prune",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
+    **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE))
+add("prior-work: a builder spawn whose none found for prune is refused when its brief has one root and its --prior-work run lacks prune",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-other"),
+    **role_input("builder", "sonnet", "Prune.\n" + PW_NONE_PRUNE))
+# Two terms of three roots each: a run of one root of each term shares a root with each, not two with each, so it backs nothing.
+add("prior-work: a builder spawn whose none found for two three-root terms is refused when its --prior-work run shares one root with each term",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-merge-run"),
+    **role_input("builder", "sonnet", PW_BUILD_MQ + "\n" + PW_NONE_THREE))
+# Stop words and one root of the brief: the brief needs two roots, and `and` and `the` are no root, so the run backs nothing.
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run holds stop words and one root the brief shares",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("stop-root-run"),
+    **role_input("builder", "sonnet", PW_BUILD_STOP + "\n" + PW_PR))
+# A transcript that exists and cannot be opened: the spawn is allowed, and the reason notes that the transcript was unknown.
+add("prior-work: a builder spawn whose Prior work line names a pull request is allowed, with an unknown note, when its transcript cannot be opened",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unreadable-file"), carries=("unknown",),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose none found for prune, stale is allowed, with an unknown note, when its transcript cannot be opened",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unreadable-file"), carries=("unknown",),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_NONE_PRUNE_STALE))
 
 
 # ---- cost (rule outcomes-mechanize-rules): a Prior work line reads the session transcript once, to find the --prior-work run,
