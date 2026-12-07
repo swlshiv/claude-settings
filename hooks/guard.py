@@ -35,6 +35,7 @@ set_override_veto and session_home_keep):
                        `agent_id` passes. An override lifts it. A failed import of reread_check, or of its sibling precompact_handoff, refuses as guard-crash at load.
                        (precompact-handoff, item 9)
   compaction-audit     deny. Text: hooks/guard_handoff.py
+  handoff-plan-unread  deny. Text: hooks/guard_handoff.py
 
 Shell tools (Bash, PowerShell), in judge_shell order:
   builder-diff         deny. A builder commit or push whose diff holds a test path, judged
@@ -3858,6 +3859,9 @@ def judge(payload) -> None:
             transcript = payload.get("transcript_path")
             note = COMPACTION_AUDIT_TRANSCRIPT + transcript if isinstance(transcript, str) and transcript else ""
             refuse(tool, "deny", "compaction-audit", COMPACTION_AUDIT_REASON % pending + note, pending)
+    # 0, handoff-plan-unread. A spawn that names a plan the handoff points at needs a read of the plan since the
+    # compaction. Not in never_lifted: the owner may mean the spawn.
+    guard_handoff.plan_unread_judge(payload, tool)
     # 0. Each agent stays inside its own worktree.
     home_hit = worktree_home_hit(payload, tool, tool_input, cwd)
     if home_hit:
