@@ -187,7 +187,8 @@ oj("an update that carries kind decision and options with an option that has no 
 oj("an update that carries kind decision and options with a gain and a lose each is allowed", "allow",
    {"kind": "decision", "options": OJ_OPTIONS}, action="update")
 oj("an update of the status only is allowed", "allow", {"status": "closed"}, action="update")
-oj("an update of the rank only is allowed", "allow", {"rank": 3}, action="update")
+# Placed by rank plus a non-blank rankWhy (own-1036-a-placed-rank-plus-reason, 17:27 CST Dec 6).
+oj("an update of the rank and its reason is allowed", "allow", {"rank": 3, "rankWhy": "Blocks the release."}, action="update")
 
 # A closed decision asks the owner nothing. The writer's chat-answer flow (skills/waiting-page) writes a
 # decision already answered: status closed, the answer and its time in context, no form lines. An open

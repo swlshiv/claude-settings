@@ -401,7 +401,8 @@ def case_closed_stood_and_updates():
     page("an item with no form lines is refused", "set",
          entry_of(dict(ITEM92, context="No form here.")), (FORM_RULE, None))
     page("an update of the status only passes", "update", entry_of({"status": "closed"}), None)
-    page("an update of the rank only passes", "update", entry_of({"rank": 3}), None)
+    # Placed by rank plus a non-blank rankWhy (own-1036-a-placed-rank-plus-reason, 17:27 CST Dec 6).
+    page("an update of the rank and its reason passes", "update", entry_of({"rank": 3, "rankWhy": "Blocks the release."}), None)
     page("an update that carries kind decision and a title only passes", "update",
          entry_of({"kind": "decision", "title": "Let the runner merge alone?"}), None)
     page("an update that carries kind decision, status closed and a context with no form passes", "update",

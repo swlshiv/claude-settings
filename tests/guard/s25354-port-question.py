@@ -151,8 +151,9 @@ pq("an update that adds holds on a port is denied", "deny", {"port": True, "hold
    action="update")
 pq("an update that changes a status only is allowed", "allow", {"status": "closed"},
    action="update")
+# Placed by rank plus a non-blank rankWhy (own-1036-a-placed-rank-plus-reason, 17:27 CST Dec 6).
 pq("an update that carries no port fields is allowed on today's item", "allow",
-   {"rank": 3}, action="update")
+   {"rank": 3, "rankWhy": "Blocks the release."}, action="update")
 add("port question: a batch with today's item among the sets is denied", "deny", "port-question",
     tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="batch",
     writes=[{"op": "set", "collection": "answers", "doc_id": "a", "data": {"note": "x"}},
