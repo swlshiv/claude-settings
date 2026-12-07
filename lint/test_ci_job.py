@@ -103,6 +103,26 @@ ENV.pop("CI_JOB_HEAD_SHA", None)  # the lane lint's pushed head: a case sets it,
 ENV.pop("CI_JOB_NO_CACHE", None)  # the rerun cache's knob: a case sets it, and the cache cases need it absent
 ENV["XDG_CACHE_HOME"] = os.path.join(RUN_FOLDER, "xdg-cache")  # the rerun cache's store: no case writes the real ~/.cache
 ENV.pop("VERDICT_HANG_SECONDS", None)  # ci-job's 600 s default is what the hang-stop cases read: a caller's value, from a CI step, must not leak in
+# THE CPU WAIT, STOOD IN (testing/cpu_wait.py). A --lint run waits for the CPU as the caller `lint`, and a live wait reads this host's
+# load with no time cap. Every run of bin/ci-job that a case starts without its own launcher runs under WAIT_LAUNCHER: the wait
+# records its caller into the run's cpu-waits.txt and returns at once. A child process the run starts is not patched, so no step
+# runs the wait.
+TESTING_DIR = os.path.abspath(os.path.join(HERE, "..", "testing"))
+WAITS_FILE = "cpu-waits.txt"
+WAIT_LAUNCHER = (
+    "import runpy, sys\n"
+    "from unittest import mock\n"
+    "sys.path.insert(0, %r)\n"
+    "import cpu_wait, guard_load_brake\n"
+    "class _Recorder(cpu_wait.Recorder):\n"
+    "    def __call__(self, caller, *args, **kwargs):\n"
+    "        with open(%r, 'a', encoding='utf-8') as f:\n"
+    "            f.write(caller + '\\n')\n"
+    "        return super().__call__(caller, *args, **kwargs)\n"
+    "mock.patch.object(guard_load_brake, 'wait_for_cpu', _Recorder()).start()\n"
+    "sys.argv = sys.argv[1:]\n"
+    "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+)
 # Windows: a stand-in named with no extension is never run for `git` or `pipx`, since CreateProcess starts only .exe files.
 EXTENSIONLESS_STAND_IN_SKIP = "an extensionless stand-in on PATH cannot shadow git.exe or pipx.exe under CreateProcess"
 
@@ -153,12 +173,31 @@ class Job(unittest.TestCase):
     def git(self, *a):
         subprocess.run(["git", "-C", self.root, *a], check=True, env=ENV, capture_output=True)
 
+    def wait_launch(self):
+        """The launcher that stands in the CPU wait for this case's runs (WAIT_LAUNCHER). Its record, WAITS_FILE, sits in a folder of
+        its own, outside the throwaway repo, so no run's diff reads it."""
+        if not hasattr(self, "waits_path"):
+            folder = tempfile.mkdtemp(prefix="cijob_waits_", dir=RUN_FOLDER)
+            self.addCleanup(shutil.rmtree, folder, True)
+            self.waits_path = os.path.join(folder, WAITS_FILE)
+        return ("-c", WAIT_LAUNCHER % (TESTING_DIR, self.waits_path))
+
+    def waits(self):
+        """The callers the CPU wait recorded in this case's runs, in call order: [] when no wait ran."""
+        path = getattr(self, "waits_path", None)
+        if path is None or not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as f:
+            return [line.strip() for line in f if line.strip()]
+
     def job_call(self, *steps, args=(), env=None, script=CI_JOB, launch=(), job="lane", other=None, other_runner="ubuntu-latest",
                  extra=()):
         """argv and env of one run of the job: its workflow is written into the throwaway repo. launch: python's own flags
         before the script, such as `-c` with a launcher's code. job: the job the steps belong to; other: the steps of a second
         job named `other` (by default one step that exits 1), which runs on other_runner; extra: more jobs, each (name, runner,
         steps)."""
+        if not launch:  # the CPU wait is stood in for every run (WAIT_LAUNCHER); a case's own launcher names its own stand-ins
+            launch = self.wait_launch()
         path = os.path.join(self.root, "wf.yml")
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(workflow(*steps, job=job, other=other, other_runner=other_runner, extra=extra))
@@ -1392,6 +1431,30 @@ class LintFamily(Job):
         unknown = [ln for ln in lines if ln.startswith("unknown") and "merge.lintJobs" in ln]
         self.assertTrue(unknown, "a merge.lintJobs that is no list prints no unknown line that names it\n" + out)
         self.assertEqual(rc, 2, "a merge.lintJobs that is no list did not exit 2: it read the default and passed\n" + out)
+
+
+class CpuWait(LintFamily):
+    """bin/ci-job --lint waits for the CPU once, as the caller `lint` (owner, 19:01 CST Dec 6 2026, "Lint and ready checks wait on
+    CPU", and "every lint start waits: approved"; decision machine-load-brake). A --plan run and a run with no --lint do not wait.
+    A family run waits once for the whole run, not once per family job. The wait is the stand-in of WAIT_LAUNCHER."""
+
+    def test_a_lint_run_waits_once_as_lint(self):  # red on the old code: ci-job makes no CPU wait
+        rc, lines, out = self.run_job(step("probe", "true"), args=("--lint",))
+        self.assertEqual(self.waits(), ["lint"], "a --lint run did not wait once for the CPU as lint: %r\n%s" % (self.waits(), out))
+
+    def test_a_family_lint_run_waits_once_for_the_whole_run(self):  # red on the old code; the once is the whole family's, not one per job
+        self.write_merge_config({"lintJobs": ["checks", "checks-2"]})
+        rc, lines, out = self.run_job(SuiteSteps.LINT_STEP, args=("--lint",), job="checks", other=self.OTHER,
+                                      extra=(("checks-2", "ubuntu-latest", self.TWO_PASSES),))
+        self.assertEqual(self.waits(), ["lint"], "a family --lint run did not wait once for the whole run: %r\n%s" % (self.waits(), out))
+
+    def test_a_lint_plan_does_not_wait(self):  # the control: a plan starts no lint, so it waits for no CPU
+        rc, lines, out = self.run_job(step("probe", "true"), args=("--lint", "--plan"))
+        self.assertEqual(self.waits(), [], "a --lint --plan run waited for the CPU: %r" % self.waits())
+
+    def test_a_run_without_lint_does_not_wait(self):  # the control: a plain run is no lint start
+        rc, lines, out = self.run_job(step("probe", "true"))
+        self.assertEqual(self.waits(), [], "a run with no --lint waited for the CPU: %r" % self.waits())
 
 
 class OtherJobEnv(unittest.TestCase):
