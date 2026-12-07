@@ -132,7 +132,7 @@ date with no year takes the build year, or the year before if it would be in the
 not exist is skipped. When the newest claim in a note is STALE_DAYS or more days old, the entry reads
 `<step id> (<date as written>)`. The row reads the notes only, so it needs no live file.
 
-The upkeep row "rulings with no step", just before the last row, names each open ruling in the store on origin/roadmap
+The upkeep row "rulings with no step", after the status-drift row, names each open ruling in the store on origin/roadmap
 that names no step (open as lint/ruled_store.py open_entries reads it, no step as its steps_of reads it). Each entry is
 the ruling's id. An unreadable store, or no named checkout, reads one unknown entry.
 
@@ -2034,7 +2034,7 @@ def notes_summary(repo):
         return 1, "unknown (the checkout was not named)"
     try:
         expired, undated = check_record_slugs.expired_notes(repo, check_record_slugs.today())
-    except (check_record_slugs.layout.LayoutError, OSError, ValueError):  # the cause prints on stderr elsewhere
+    except (check_record_slugs.layout.LayoutError, OSError, ValueError):  # a layout fault is named by the checks that own it
         return 1, "unknown (the note folder could not be read)"
     if not expired and not undated:
         return 0, ""
