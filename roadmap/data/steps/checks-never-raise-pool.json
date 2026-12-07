@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T20:11:47-06:00",
+  "id": "checks-never-raise-pool",
+  "title": "The 'Deny checks never raise' fuzz runs over the runner's cores, so checks-hooks stops leading short PR runs",
+  "why": "Under the owner's 19:27 CST Dec 6 splits goal (CI splits next): the fuzz is 257 to 393 s of checks-hooks, the job that leads short runs, so it sets the merge wait.",
+  "source": "Windows Sim Manager mail bdd3578bd27f, 20:10 CST Dec 6 (its picks after a refuter, not owner rulings; measures not read by triage)",
+  "note": "Not started; no builder. Windows' read, not read by triage: hooks/test_checks_never_raise.py runs COUNT=1000 per check (line 89), one seeded stream per check (lines 21-22). Run it over the runner's cores with a process pool, same inputs. Measure: run 47723868093 had checks-hooks 890 s and the next job, checks-rest, 670 s. Done when checks-hooks on a short run falls below the next job, measured. Lane: win-lint-repair, after its end measure (step win-lint-repair-rest). Plan: ledger group-plans/checks-hooks-split-plan.md; its refuter (a0e125c91aaae532e) said the pool goes before the split. Unblocks step split-ci-job-checks-hooks-into (re-measure first). Related older step: guard-checks-never-raise."
+}

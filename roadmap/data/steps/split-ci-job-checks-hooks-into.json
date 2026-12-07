@@ -3,10 +3,12 @@
   "title": "Split CI job checks-hooks into smaller checks, as the guard was split (owner 16:24 Nov 26 in Roles chat: 'could there",
   "status": "todo",
   "phase": "next",
-  "blockedBy": [],
+  "blockedBy": [
+    "checks-never-raise-pool"
+  ],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-05T19:17:17-06:00",
+  "updatedAt": "2026-12-06T20:11:47-06:00",
   "why": "Split CI job checks-hooks into smaller checks, as the guard was split (owner 16:24 Nov 26 in Roles chat: 'could there be an argument to potentially have this split apart into smaller checks like how we did for the guard work?') [gate: none]",
-  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: needs plan, HIGH (the longest job sets every merge wait). PR none.",
+  "note": "Ported once from the open-work sheet. Lane: Lane worker. State: needs plan, HIGH (the longest job sets every merge wait). PR none. 20:10 CST Dec 6 (Windows mail bdd3578bd27f, its pick after a refuter, not read by triage): plan is now at ledger group-plans/checks-hooks-split-plan.md. Blocked by step checks-never-raise-pool: re-measure after it, and ship the split only if checks-hooks still leads short runs.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 23, a row with no id"
 }

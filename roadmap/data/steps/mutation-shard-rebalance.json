@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T20:11:47-06:00",
+  "id": "mutation-shard-rebalance",
+  "title": "The three mutation shard jobs tie with checks-hooks on full PR runs, so a full-run gain needs that band cut",
+  "why": "Under the owner's 19:27 CST Dec 6 splits goal: on full PR runs the longest jobs set the merge wait, and the mutation shards are among them.",
+  "source": "Windows Sim Manager mail bdd3578bd27f, 20:10 CST Dec 6 (its picks after a refuter, not owner rulings; measures not read by triage)",
+  "note": "Not started; no builder, no lane; it needs a plan first. Windows' read, not read by triage: the three mutation shard jobs tie with or beat checks-hooks on full PR runs (runs 47724929763 and 47722995934). A full-run gain needs that whole band cut: also checks-windows-rest 1779 s, checks-merge-git 1689 s and checks-windows-guard 1607 s. Related older steps: windows-guard-shard-balance (blocked), rollup-needs-all-shards (blocked), split-ci-job-checks-hooks-into. First act: a Plan agent writes the plan from the runs above after re-measuring."
+}
