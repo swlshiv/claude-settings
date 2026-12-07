@@ -2540,7 +2540,7 @@ class ParkedStale(FolderCase):
 WOKE = "2026-11-05T13:10:00Z"
 EARLY = "2026-11-05T02:40:00Z"  # long before WOKE: the incident shape, an answer that stayed unread that long
 LATER_REPLY = "2026-11-05T03:40:00Z"  # an item reply an hour after EARLY, still before WOKE
-UNREAD_LINE = re.compile(r"answer-unread \S+ \(|answer-needs-reply \S+ \(|lane-missing \S+ \(|notify-lane \S+ \(|answer-undelivered \S+ \(|unread: clean$|unknown: ")  # the mode's own line shapes
+UNREAD_LINE = re.compile(r"answer-unread \S+ \(|answer-needs-reply \S+ \(|lane-missing \S+ \(|notify-step-lane \S+ \(|notify-lane \S+ \(|answer-undelivered \S+ \(|unread: clean$|unknown: |note: ")  # the mode's own line shapes; notify-lane matches too, so a run that prints the old name reaches the rename check, not the shape check
 
 
 def good_files(meta=None):
@@ -2612,8 +2612,9 @@ def noted_answer_entry(item_id, at):
 
 
 def notify_line(addr, item_id, n=143, step=STEP_ID):
-    """The line that names the lane to notify of an answer on item `item_id`, whose home step is `step`."""
-    return "notify-lane %s (item %s, %s, step %s)" % (addr, n, item_id, step)
+    """The line --unread prints to name the step's lane to notify of an answer on item `item_id`, whose home step is `step`. Its name is notify-step-lane;
+    close-batch's notify-lane <slug> is another line, named in CloseBatch.notify_lines."""
+    return "notify-step-lane %s (item %s, %s, step %s)" % (addr, n, item_id, step)
 
 
 def undelivered_line(item_id, addr, n=143, step=STEP_ID):
@@ -2659,9 +2660,15 @@ class UnreadStale(FolderCase):
             write_text(os.path.join(folder, step_id + ".json"), text)
         return {FOUND_ENV: folder}
 
+    def assert_no_old_notify(self, out):
+        """No --unread line keeps the old name notify-lane: the step's lane line is notify-step-lane."""
+        self.assertEqual([line for line in output_lines(out) if line.startswith("notify-lane ")], [],
+                         "the --unread notify line is named notify-lane, not notify-step-lane: " + out)
+
     def assert_notify_lines(self, out, want):
         """The notify lines of a run are exactly `want`, in any order."""
-        got = [line for line in output_lines(out) if line.startswith("notify-lane ")]
+        self.assert_no_old_notify(out)
+        got = [line for line in output_lines(out) if line.startswith("notify-step-lane ")]
         self.assertCountEqual(got, want, "the notify lines are not the ones due: " + out)
 
     def run_unread(self, codes=(0, 1), env=None):
@@ -2910,7 +2917,9 @@ class UnreadStale(FolderCase):
             self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID), scope],
                        answers=[pick_answer_entry("colour-pick", EARLY), scope_answer])
             rc, out = self.run_unread()
-            self.assertEqual((rc, output_lines(out)), (1, [plain_line, scope_plain]), "the folder unset changed the plain lines: " + out)
+            # The one `note:` line that the unset folder adds is judged by its own case; here the plain lines are what is compared.
+            plain = [line for line in output_lines(out) if not line.startswith("note: ")]
+            self.assertEqual((rc, plain), (1, [plain_line, scope_plain]), "the folder unset changed the plain lines: " + out)
             rc, out = self.run_unread(env=self.step_env({STEP_ID: lane_step(LANE_B), "scope-step": lane_step(LANE_B)}))
             self.assert_notify_lines(out, [notify_line(LANE_B, "colour-pick"), notify_line(LANE_B, "scope-pick", 144, "scope-step")])
         with self.subTest(case="the item is on another repo"):
@@ -3189,6 +3198,7 @@ class UnreadStale(FolderCase):
                        answers=[noted_answer_entry("colour-pick", EARLY)])
             rc, out = self.run_unread(env=self.step_env({STEP_ID: lane_step(LANE_B)}))
             self.assertEqual(rc, 1, "exit %d, want 1: %s" % (rc, out))
+            self.assert_no_old_notify(out)
             self.assertCountEqual(output_lines(out), [unread_line("colour-pick", 143, "triage", EARLY), notify_line(LANE_B, "colour-pick")],
                                   "the answer on a laned step did not name its lane beside its plain line: " + out)
             self.assertNotIn(NOTE, out, "the run printed the answer's note: " + out)
@@ -3223,6 +3233,63 @@ class UnreadStale(FolderCase):
         rc, out = self.run_unread(codes=(2,), env=self.step_env({}, raw={STEP_ID: "{ not json"}))
         self.assert_unknown(rc, out, STEP_ID)
         self.assertIn(unread_line("colour-pick", 143, "triage", EARLY), output_lines(out), "the unreadable step hid the listed answer: " + out)
+
+    def note_lines(self, out):
+        """The run's `note:` lines, in order."""
+        return [line for line in output_lines(out) if line.startswith("note:")]
+
+    def test_with_the_step_folder_unset_a_step_home_answer_newer_than_the_cutoff_or_unread_gets_one_note_line(self):
+        """With ROADMAP_STEPS_FOLDER unset, no step lane is checked. An answered item newer than DELIVERY_CUTOFF, or an unread answer, whose
+        home is a step gets one `note:` line that says so and names the variable, however many there are. The exit code is the one the run
+        gives without the note. Each silent control holds a scope line, so the run read the store, and prints no note."""
+        with self.subTest(case="an item answered after the cutoff"):
+            self.clear_store()
+            self.store(items=[closed_routed_item("colour-pick", 143, "step " + STEP_ID)])
+            rc, out = self.run_unread(codes=(0,))
+            notes = self.note_lines(out)
+            self.assertEqual(len(notes), 1, "an answer after the cutoff on a step home printed %d note lines, want 1: %s" % (len(notes), out))
+            self.assertIn(FOUND_ENV, notes[0], "the note does not name %s: %s" % (FOUND_ENV, notes[0]))
+            self.assertTrue("step lane" in notes[0] and "checked" in notes[0], "the note does not say no step lane was checked: " + notes[0])
+        with self.subTest(case="an unread answer"):
+            self.clear_store()
+            self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID)],
+                       answers=[pick_answer_entry("colour-pick", EARLY)])
+            rc, out = self.run_unread(codes=(1,))
+            notes = self.note_lines(out)
+            self.assertEqual(len(notes), 1, "an unread answer on a step home printed %d note lines, want 1: %s" % (len(notes), out))
+            self.assertIn(unread_line("colour-pick", 143, "triage", EARLY), output_lines(out), "the note hid the unread answer's line: " + out)
+        with self.subTest(case="a full store of step homes"):
+            self.clear_store()
+            items = [closed_routed_item("item-%03d" % i, i + 1, "step step-%03d" % i) for i in range(120)]
+            self.store(items=items)
+            rc, out = self.run_unread(codes=(0,))
+            notes = self.note_lines(out)
+            self.assertEqual(len(notes), 1, "120 answers on step homes printed %d note lines, want one for the run: %s" % (len(notes), out[:300]))
+        scope = item_entry("scope-pick", "open", n=144, owner="triage")
+        scope_answer = pick_answer_entry("scope-pick", EARLY)
+        for label, item in (
+                ("an answer at the cutoff", item_entry("boundary-item", "closed", n=143, owner="triage", home="step " + STEP_ID,
+                                                       lastAnswer={"choice": "a", "note": "", "at": CUTOFF})),
+                ("an answer on a decision home", item_entry("colour-pick", "closed", n=143, owner="triage", home="decision colour-decision",
+                                                            lastAnswer={"choice": "a", "note": "", "at": LATE}))):
+            with self.subTest(case="silent: " + label):
+                self.clear_store()
+                self.store(items=[item, scope], answers=[scope_answer])
+                rc, out = self.run_unread(codes=(1,))
+                self.assertIn(unread_line("scope-pick", 144, "triage", EARLY), output_lines(out), "the scope line is missing, so the run read nothing: " + out)
+                self.assertEqual(self.note_lines(out), [], "%s printed a note: %s" % (label, out))
+        with self.subTest(case="silent: an answer read back"):
+            self.clear_store()
+            self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID), scope],
+                       answers=[pick_answer_entry("colour-pick", EARLY), scope_answer], receipts=[receipt_entry("colour-pick", read=SENT)])
+            rc, out = self.run_unread(codes=(1,))
+            self.assertIn(unread_line("scope-pick", 144, "triage", EARLY), output_lines(out), "the scope line is missing, so the run read nothing: " + out)
+            self.assertEqual(self.note_lines(out), [], "an answer read back printed a note: " + out)
+        with self.subTest(case="silent: the folder set"):
+            self.clear_store()
+            self.store(items=[closed_routed_item("colour-pick", 143, "step " + STEP_ID)])
+            rc, out = self.run_unread(codes=(1,), env=self.step_env({STEP_ID: lane_step(LANE_B)}))
+            self.assertEqual(self.note_lines(out), [], "the folder set, and the run printed a note: " + out)
 
     # The undelivered line. A closed item keeps its answer in `lastAnswer`, and its answer leaves the answers folder, so an answered item is
     # read from items and receipts. The step's lane must hold a delivery in the receipt, or the answer is named.
