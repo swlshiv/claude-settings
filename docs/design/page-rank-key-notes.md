@@ -1,6 +1,6 @@
 # Waiting page tier key and placing time, lucidity slice 2: design notes
 
-Mockup: `docs/design/page-rank-key.html`. Screen: `skills/waiting-page/page.html` at 943055b329: `TIER_KEY`, `tierKey`, `repoFirst` and `renderList`. Decision: `lucidity-design`, design point 4. This work absorbs the roadmap step that says the key names the writer's order only when the group holds a ranked item (now folded into this record).
+Mockup: `docs/design/page-rank-key.html`. Screen: `skills/waiting-page/page.html` at 943055b329: `TIER_KEY`, `tierKey`, `repoFirst` and `renderList`. Decision: `lucidity-design`, design point 4. This work absorbs the roadmap step that says the key names triage's order only when the tier holds a ranked item (folded into `lucidity-design`).
 Deep links: `#s=arrived|current|currentline|never|rail|today`, `&w=all|390|800|1280`, `&t=light|dark`, `&lab=off`, `&hide=currentline,rail`.
 Sizes: 390, 800 and 1280. `layout.py devices` prints `unknown`, so these are page.html's own bands. Themes: light and dark. Tokens: page.html's `:root` block, word for word.
 
