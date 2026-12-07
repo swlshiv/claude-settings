@@ -155,6 +155,21 @@ def kind_of(text):
     return None
 
 
+BLIND_TAG_LINE = re.compile(r"^blind\s*:\**\s*\S", re.I)
+
+
+def is_blind(text):
+    """True when the brief's first non-blank line tags it blind: `Designer kind: blind` for a designer, or `Blind: <reason>`
+    for any other agent. A tag on a later line does not count (rule spawn-searches-existing-builds, the blind tag)."""
+    if not isinstance(text, str):
+        return False
+    for line in text.splitlines():
+        if line.strip():
+            line = LEADING_MARKS.sub("", line)
+            return bool(BLIND_KIND_ONLY.match(line) or BLIND_TAG_LINE.match(line))
+    return False
+
+
 def sections(text):
     """(header lines, {heading: body}, extras, repeated headings). The header is every line before
     the first heading. An extra is (code, text): a heading the template lacks, or a line outside every
