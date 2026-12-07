@@ -8,7 +8,9 @@ repo. "Upstream" holds the real bin/merge and merge/launch.py plus a marker merg
 suite proves the code in this repo, and a mutant of either file goes red.
 """
 from pathlib import Path
+import importlib.util
 import os, shutil, signal, subprocess, sys, tempfile, unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "testing"))
@@ -59,6 +61,50 @@ LOCK_STUB = ("import os, subprocess, sys\n"
              "    return 0\n"
              "if __name__ == '__main__':\n"
              "    sys.exit(main(sys.argv[1:]))\n")
+
+# A stub merge.py for a case that imports it or runs it as a script: main(argv) prints argv and returns 7. The script block refuses
+# with exit 3, so a run that starts the file as a script fails with the named cause on stderr.
+GATE_STUB = ("import sys\n"
+             "def main(argv):\n"
+             "    print('MAIN %r' % (argv,))\n"
+             "    return 7\n"
+             "if __name__ == '__main__':\n"
+             "    sys.stderr.write('merge.py started as a script\\n')\n"
+             "    sys.exit(3)\n")
+# A merge.py that a run must not import: it sits in the folder the run starts in, and its main returns 9.
+DECOY_STUB = ("import sys\n"
+              "def main(argv):\n"
+              "    print('DECOY')\n"
+              "    return 9\n"
+              "if __name__ == '__main__':\n"
+              "    sys.exit(main(sys.argv[1:]))\n")
+# Runs launch.run(tree, args) in its own process, so the exit code and the output of the child it starts are visible.
+RUN_DRIVER = ("import sys\n"
+              "sys.path.insert(0, sys.argv[1])\n"
+              "import launch\n"
+              "sys.exit(launch.run(sys.argv[2], sys.argv[3:]))\n")
+# Args for the pass-through cases: a space, an empty string, a long flag, and a dash-led word the interpreter must not take.
+ARGS = ["a b", "", "--confirm", "-c"]
+
+def scratch(prefix):
+    """A new folder in this run's folder (test-temp-standard, lint/_test_temp.py)."""
+    return os.path.realpath(tempfile.mkdtemp(prefix=prefix, dir=_test_temp.run_folder()))
+
+def load_launch():
+    """merge/launch.py loaded by path. The merge folder stays off sys.path, where its merge.py would shadow the tool."""
+    spec = importlib.util.spec_from_file_location("launch_under_test", os.path.join(ROOT, "merge", "launch.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+class FakeChild:
+    """What subprocess.Popen returns for a child that has already exited with 0."""
+    pid = 0
+    returncode = None
+
+    def wait(self):
+        self.returncode = 0
+        return 0
 
 def worktrees(listing):
     """{real path: lock reason, or None when the tree is not locked} from `git worktree list --porcelain`."""
@@ -457,6 +503,55 @@ class Launch(unittest.TestCase):
         self.assertEqual(len(fresh), 1, "scope: one fresh tree must be registered while the run is up:\n" + listing)
         reason = worktrees(listing)[fresh[0]]
         self.assertEqual(reason, "merge tool, pid %s" % launcher, "the fresh tree must be locked with the launcher's pid, got %r" % reason)
+
+    # ---- the child a run starts is imported, not run as a script ----------------------------
+    def test_dev_child_is_imported_not_run_as_a_script(self):
+        # --dev runs the checkout's own merge.py through run. The script block refuses, so only an import reaches main.
+        put(os.path.join(self.co, "merge", "merge.py"), GATE_STUB)
+        rc, out, err = self.merge("--dev", "x")
+        self.assertEqual((rc, out.strip()), (7, "MAIN ['x']"), err)
+
+    def test_stable_child_is_imported_not_run_as_a_script(self):
+        # The fresh tree at origin's stable runs through the same run, as an import: the script block refuses.
+        self.release("v2", body=GATE_STUB)
+        self.assertEqual(sh(self.bare, "git", "rev-parse", "refs/heads/stable", env=self.env), self.head(self.work), "FIXTURE stable is not at the GATE commit")
+        rc, out, err = self.merge("x")
+        self.assertEqual((rc, out.strip()), (7, "MAIN ['x']"), err)
+
+
+class RunCommand(unittest.TestCase):
+    """What launch.run starts for a tree: read from the command it builds, or from a driver process that shows the exit code."""
+
+    def test_child_is_python_c_with_the_args_after_it(self):
+        launch = load_launch()
+        tree = os.path.join(scratch("run-command-"), "tree")
+        started = []
+
+        def fake_popen(argv, *a, **kw):
+            started.append(list(argv))
+            return FakeChild()
+
+        with mock.patch.object(subprocess, "Popen", fake_popen):
+            launch.run(tree, ARGS)
+        self.assertEqual(len(started), 1, "run must start one child, got %r" % started)
+        argv = started[0]
+        self.assertNotIn(os.path.join(tree, "merge", "merge.py"), argv, "run starts merge.py as a script: %r" % argv)
+        self.assertEqual(argv[:2], [sys.executable, "-c"], "run must start the child with python -c: %r" % argv)
+        self.assertEqual(argv[3:], ARGS, "run must pass the args after the -c code unchanged: %r" % argv)
+
+    def test_args_and_exit_code_come_back_from_main(self):
+        # The child must import merge.py from the tree. The folder it starts in holds a decoy with its own main, which must not run.
+        tree = scratch("run-tree-")
+        os.makedirs(os.path.join(tree, "merge"))
+        put(os.path.join(tree, "merge", "merge.py"), GATE_STUB)
+        decoy = scratch("run-decoy-")
+        put(os.path.join(decoy, "merge.py"), DECOY_STUB)
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONSAFEPATH")}  # both change what a child imports
+        r = subprocess.run([sys.executable, "-c", RUN_DRIVER, os.path.join(ROOT, "merge"), tree, *ARGS],
+                           cwd=decoy, env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 7, "run must return main's exit code, got %d:\n%s" % (r.returncode, r.stderr))
+        self.assertEqual(r.stdout, "MAIN %r\n" % (ARGS,), "run must pass the args to main unchanged:\n" + r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
