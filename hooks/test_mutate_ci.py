@@ -2811,8 +2811,9 @@ class TestsForSectionScanTests(unittest.TestCase):
 
 
 class GuardSearchClaimRowTests(unittest.TestCase):
-    """The GUARD_MODULE_FAMILIES row of hooks/guard_search_claim.py. The module holds two rules, the send-time Sheet check and
-    the gripe check, so its mutants meet both families. No git call here: the case runs in a copy that has no .git."""
+    """The GUARD_MODULE_FAMILIES row of hooks/guard_search_claim.py. The module holds three rules, the send-time Sheet check, the
+    gripe check and the case-new-searched commit check, so its mutants meet all three families. No git call here: the case
+    runs in a copy that has no .git."""
 
     def test_guard_search_claim_mutants_meet_the_gripe_family(self):
         row = guard_table().get("hooks/guard_search_claim.py")
@@ -2824,6 +2825,11 @@ class GuardSearchClaimRowTests(unittest.TestCase):
         row = guard_table().get("hooks/guard_search_claim.py") or []
         self.assertIn("search-claim-matches-search", row,
                       "the row %s names no send-time family, so a mutant of the send check meets no family line" % (row,))
+
+    def test_guard_search_claim_mutants_meet_the_case_new_family(self):
+        row = guard_table().get("hooks/guard_search_claim.py") or []
+        self.assertIn("case-new-searched", row,
+                      "the row %s names no case-new family, so a mutant of the Case: new check meets no family line" % (row,))
 
 
 # The class-level reach of a test file. Its one home is hooks/mutate_guard.py, beside suites_for_paths: the function
