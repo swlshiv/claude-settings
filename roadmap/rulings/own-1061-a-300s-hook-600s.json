@@ -1,0 +1,11 @@
+{
+  "id": "own-1061-a-300s-hook-600s",
+  "at": "2026-12-07T17:47:42-06:00",
+  "title": "Stale-install refresh: a 300 s limit with a 600 s hook time-out (option a of page item 1061)",
+  "ruling": "Owner, typed in the triage chat at 17:47 CST Dec 7, on page item 1061 (the Windows consultant's question Q123): approved option a, a 300 s limit for the stale-install refresh with a 600 s hook time-out. PR 4511 sets exactly this and adds the table row stale-install-run-seconds. The real installer duration stays unmeasured. Home: step stale-install-bound.",
+  "quote": "\"approved for 1061\" (his message quoted '1061 (300 s with a 600 s hook).')",
+  "source": "Owner, 17:47 CST Dec 7, typed in the triage session's chat.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "stale-install-bound"
+}

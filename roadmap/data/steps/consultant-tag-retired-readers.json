@@ -3,10 +3,10 @@
   "phase": "next",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-07T17:38:06-06:00",
+  "updatedAt": "2026-12-07T17:47:24-06:00",
   "id": "consultant-tag-retired-readers",
   "title": "The consultant role is a lease; code that still reads a consultant tag is retired",
   "why": "The owner retired tags, so a reader keyed on the consultant tag misses the real consultant.",
   "source": "Windows Sim Manager mail ff2a940139e9, 14:48 CST Dec 7, relaying the owner's 14:39 CST words (ruling own-tags-retired-leases-only)",
-  "note": "Not started. Owner (relayed 14:39 CST Dec 7): tags are retired, a cloud concept; only leases remain; the Windows session is the consultant (ruling own-consultant-windows-takes-role). Read Dec 7: lint/report_guard.py:1832 still reads CONSULTANT_TAG (hooks/shared_names.py:137) to tell a consultant session from a lane; hooks/guard_merge.py STANDING_HOLDERS already reads leases. Build: make the report guard read the consultant lease, then drop CONSULTANT_TAG. The Windows session also said the note consultant-tag-unrecorded is stale; no file holds that name (searched roadmap and docs), so ask it where the note lives. The CLAUDE.md standing-sessions row changes only by PR. Near: step consultant-tag-owner-facing (done)."
+  "note": "Not started. Owner (relayed 14:39 CST Dec 7): tags are retired, a cloud concept; only leases remain; the Windows session is the consultant (ruling own-consultant-windows-takes-role). Read Dec 7: lint/report_guard.py:1832 still reads CONSULTANT_TAG (hooks/shared_names.py:137) to tell a consultant session from a lane; hooks/guard_merge.py STANDING_HOLDERS already reads leases. Build: make the report guard read the consultant lease, then drop CONSULTANT_TAG. The Windows session also said the note consultant-tag-unrecorded is stale; no file holds that name (searched roadmap and docs), so ask it where the note lives. The CLAUDE.md standing-sessions row changes only by PR. Near: step consultant-tag-owner-facing (done). Owner, chat 17:47 CST Dec 7 (his words to me, hedged, not a pick): he told Windows it is the consultant for now, that tagging is deprecated, and that he is 'pretty sure' the role is sometimes a lease and other times a name only. Read Dec 7: hooks/lease.py:64 STANDING_HATS holds a consultant lease hat, so a lease can exist; whether every consultant holds one is unchecked. The builder first reads who holds the consultant lease (lease.py show consultant) before the report guard stops reading the tag; a consultant with no lease must not be treated as a lane."
 }
