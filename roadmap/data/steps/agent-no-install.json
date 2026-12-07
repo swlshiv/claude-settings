@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T17:38:06-06:00",
+  "id": "agent-no-install",
+  "title": "Agents install nothing under AppData from Bash",
+  "why": "An install under AppData from an agent run breaks the packaged-app rule on this machine.",
+  "source": "OFCI capitalization session via consultant mail 85570a3cd698, 15:57 CST Dec 7 (peer relay, not an owner grant)",
+  "note": "Not started; no builder. Relayed: agents install nothing under AppData from Bash, per ~/.claude/rules/this-machine-msix-appdata.md. Searched Dec 7 17:3x CST: no existing step by slug on appdata or msix. First act of the builder: read the guards for an AppData write check before adding one (rule building-one-home-per-capability). Page item 1040 (packaged-app-rule-wide) asks the owner whether that Windows rule moves to every machine; build only the Windows part until he picks. Peer relay only: no owner ruling."
+}

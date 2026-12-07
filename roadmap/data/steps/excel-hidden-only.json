@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T17:38:06-06:00",
+  "id": "excel-hidden-only",
+  "title": "A hook refuses an Excel start that would show a window, and clipboard use that does not save and restore the clipboard",
+  "why": "An agent that starts Excel visible or uses the clipboard unguarded disturbs the owner's screen and copy buffer.",
+  "source": "OFCI capitalization session via consultant mail 85570a3cd698, 15:57 CST Dec 7 (peer relay, not an owner grant)",
+  "note": "Not started; no builder. Relayed from the OFCI capitalization session (repo ssemwal-cdc/ofci_capitalization, local_6799bc34-24ff-48f6-b721-61be03c80562). Wanted: a hook refuses an Excel start where Visible is not False or the window is off-screen, and refuses CopyPicture or clipboard use that does not save and restore the clipboard first. The repo-local check is merged (ofci_capitalization#219, 726a321); this step makes it a shared guard. A guard needs an incident: the OFCI session names it in its mail; read it before building. Peer relay only: no owner ruling."
+}

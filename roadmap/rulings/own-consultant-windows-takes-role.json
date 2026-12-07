@@ -1,0 +1,11 @@
+{
+  "id": "own-consultant-windows-takes-role",
+  "at": "2026-12-07T17:38:06-06:00",
+  "title": "The Windows session is the consultant",
+  "ruling": "Owner, typed in the Windows Sim Manager's chat at 14:37 CST Dec 7 (relayed, mail ff2a940139e9): relabel the Windows session consultant and take over that role. No other consultant exists. The CLAUDE.md standing-sessions row changes only by PR.",
+  "quote": "\"relabel your sessoin consultant and take over that role\" (as quoted by the relayer)",
+  "source": "Owner, 14:37 CST Dec 7, typed in the Windows Sim Manager's chat; relayed by the Windows Sim Manager.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "consultant-tag-retired-readers"
+}

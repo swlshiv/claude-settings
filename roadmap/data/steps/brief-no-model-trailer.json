@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T17:38:06-06:00",
+  "id": "brief-no-model-trailer",
+  "title": "Briefs name no model in commit trailers",
+  "why": "Briefs told agents to sign with an Opus trailer while the cap runs Sonnet, so commit trailers named the wrong model.",
+  "source": "OFCI capitalization session via consultant mail 85570a3cd698, 15:57 CST Dec 7 (peer relay, not an owner grant)",
+  "note": "Not started; no builder. Relayed: a brief told agents to sign commits with an Opus trailer (commit c6f6ffb) while the cap runs Sonnet. Wanted: briefs name no model in a commit trailer; the harness attribution line carries the model. Near: step commit-trailer-model, step commit-trailer-own-session-id (read both first; fold this in if one covers it). Peer relay only: no owner ruling."
+}

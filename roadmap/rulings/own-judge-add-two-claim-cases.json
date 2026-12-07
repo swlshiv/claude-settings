@@ -1,0 +1,11 @@
+{
+  "id": "own-judge-add-two-claim-cases",
+  "at": "2026-12-07T17:38:06-06:00",
+  "title": "Add the two unchecked-claim cases to the claim judge",
+  "ruling": "Owner, typed in the Windows Sim Manager's chat at 14:31 CST Dec 7 (relayed, mail b257e25539ef): add the two cases (a Case line said to say nothing true; GCM said to have no stored login) to the judge. Home: step report-claim-from-unchecked-premise; the cases are in its note.",
+  "quote": "\"add this to the judge too please\"",
+  "source": "Owner, 14:31 CST Dec 7, typed in the Windows Sim Manager's chat; relayed by the Windows Sim Manager.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "report-claim-from-unchecked-premise"
+}
