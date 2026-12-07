@@ -7334,6 +7334,8 @@ REVIEW_MODEL = r"[A-Za-z0-9][A-Za-z0-9._-]*"
 REVIEW_ROUND_LINE = rf"Round (\d+): ({'|'.join(REVIEW_ROLES)}), ({REVIEW_MODEL}), ({'|'.join(REVIEW_VERDICTS)})"  # the one form of a Round line, read by parse_review and unparsed_cause
 REVIEW_LAST_ROUND = 3  # rule roles-review-cap-three: at most three rounds. The cap no review row may pass (the guard's REVIEW_POLICY_CAP; this file does not load the guard at import). A change's own last round is its review row's.
 REVIEW_GRANT = r"item \d+ [a-z], owner, \d{4}-\d{2}-\d{2} \d{2}:\d{2} (?:CST|CDT)"  # the owner's grant of one round past REVIEW_LAST_ROUND
+REVIEW_GRANT_RULING = r"own-(\d+)-[a-z]+"  # the other form of a grant's cite: an open ruling of the pull request (grant_pr binds the number, ruling_cite_unproven reads the store)
+REVIEW_GRANTED_FLOOR = "haiku"  # the lowest model a granted round past REVIEW_LAST_ROUND may run beside its row's (ruling own-1043-haiku-fine-round-4-three-fresh-rounds)
 REVIEW_SHA = r"[0-9a-f]{40}"
 REVIEW_ACCEPT_TIME = r"\d{4}-\d{2}-\d{2} \d{2}:\d{2} (?:CST|CDT)"  # the time on an Owner accepted line
 REVIEW_FIX_VERDICTS = REVIEW_VERDICTS[:2]  # a fix verifier is PASS or FAIL, never PARTIAL (decision hold-unsafe-after-round-3)
@@ -7341,13 +7343,17 @@ REVIEW_FIX_ROW = "fix verifier"  # the round cell of a fix verifier's row in the
 
 def review_round_model(n, guard=False):
     """-> the model word a reviewer's round `n` (a number, or REVIEW_FIX_ROW) runs: the model record's round row, read through the guard's
-    reader (hooks/guard.py role_round_table), else the guard's fallback. A round past REVIEW_LAST_ROUND reads the last round's row.
+    reader (hooks/guard.py role_round_table), else the guard's fallback. A round past REVIEW_LAST_ROUND reads its own row when the record holds
+    one (the guard reads the same row for a `Round N of 3` brief), else the last round's row.
     `guard` (a guard or check change) makes the first round read the `1 guard` row, the only round whose row differs by kind.
     Reads the record once per call; the guard is imported here for the reason guard_hits gives."""
     import guard as hook_guard
     rounds = hook_guard.role_round_table(hook_guard.pointer_checkout())
     kind = "guard" if guard and n == 1 else "other"
-    return hook_guard.role_round_model(rounds, REVIEW_ROLES[0], str(min(n, REVIEW_LAST_ROUND)) if isinstance(n, int) else n, kind)
+    if not isinstance(n, int):
+        return hook_guard.role_round_model(rounds, REVIEW_ROLES[0], n, kind)
+    return (hook_guard.role_round_model(rounds, REVIEW_ROLES[0], str(n), kind)
+            or hook_guard.role_round_model(rounds, REVIEW_ROLES[0], str(min(n, REVIEW_LAST_ROUND)), kind))
 
 def review_policy(kind, guard):
     """-> (owed, last, net) for a change of this kind and Guard or check: the model record's review row, read through the guard's reader
@@ -7381,9 +7387,15 @@ def grant_valid(cite):
     return bool(re.fullmatch(REVIEW_GRANT, cite, re.ASCII)) and time_real(cite)
 
 def grant_pr(text):
-    """-> (pr, cite) of a Grant text `#<pr>, <cite>` whose cite grant_valid accepts, or None. The PR binds the grant to one pull request."""
+    """-> (pr, cite) of a Grant text `#<pr>, <cite>` whose cite is one grant_valid accepts, or an own-<pr>-<letters> ruling id with the same pr, or
+    None. The PR binds the grant to one pull request. Whether the ruling id names an open ruling is a read of the store (ruling_cite_unproven), not of the text."""
     m = re.fullmatch(r"#(\d+), (.*)", text, re.ASCII)
-    return (int(m.group(1)), m.group(2)) if m and grant_valid(m.group(2)) else None
+    if not m:
+        return None
+    ruling = re.fullmatch(REVIEW_GRANT_RULING, m.group(2), re.ASCII)
+    if ruling:
+        return (int(m.group(1)), m.group(2)) if int(ruling.group(1)) == int(m.group(1)) else None
+    return (int(m.group(1)), m.group(2)) if grant_valid(m.group(2)) else None
 
 def review_body(n, head, kind, guard, rounds, net, fix=None, grant=None, accepted=None):
     """-> the record text, one field per line, in the order of the form. `rounds` is a list of (number, role, model, verdict). `fix` is None or the
@@ -7802,15 +7814,19 @@ def restart_remedies(h, n, last, head):
     return unknown + " ".join(steps + ["A new branch with a new PR is the last resort."])
 
 def ruling_unproven(h, rec):
-    """-> "" when the record's Owner accepted line cites a ruling that holds, else one line on why it does not, so the caller keeps the hold. The
-    id must be `own-<N>-<letters>` with N the record's own pull request, so a ruling of another pull request or a bare slug lifts nothing. The
-    ruling is an entry of the one store reader (ruled_store) at this checkout's origin/roadmap: its own id is the cited id, its status is open,
+    """-> "" when the record's Owner accepted line cites a ruling that holds, else one line on why it does not, so the caller keeps the hold. See
+    ruling_cite_unproven, which reads it."""
+    return ruling_cite_unproven(h.cwd, rec["n"], rec["accepted"][0])
+
+def ruling_cite_unproven(cwd, n, rid):
+    """-> "" when `rid`, a ruling cited by pull request `n` (an Owner accepted line, or a grant), holds, else one line on why it does not. The
+    id must be `own-<N>-<letters>` with N the pull request's own number, so a ruling of another pull request or a bare slug lifts nothing. The
+    ruling is an entry of the one store reader (ruled_store) at the checkout `cwd`'s origin/roadmap: its own id is the cited id, its status is open,
     check_entry flags nothing and it is not unchecked. Cost: the reader's two git starts (ls-tree, cat-file --batch), no fetch: it reads the copy
     this checkout last fetched."""
-    rid = rec["accepted"][0]
-    if not re.fullmatch(rf"own-{rec['n']}-[a-z]+", rid):
-        return f"ruling {rid} is not named own-{rec['n']}-<letters>, for this pull request"
-    entries, state = ruled_store.read_store(h.cwd or ".")
+    if not re.fullmatch(rf"own-{n}-[a-z]+", rid):
+        return f"ruling {rid} is not named own-{n}-<letters>, for this pull request"
+    entries, state = ruled_store.read_store(cwd or ".")
     if state != "ok":
         return f"the ruling store at origin/roadmap is {state} in this checkout (fetch origin roadmap, then run again)"
     entry = next((e for e in entries if e.get("id") == rid), None)
@@ -9073,7 +9089,7 @@ def round_arg(text):
 def grant_arg(text):
     """argparse type of --grant TEXT -> the text, when grant_pr accepts it."""
     if not grant_pr(text):
-        raise argparse.ArgumentTypeError(f"{text!r} is not `#PR, item N x, owner, YYYY-MM-DD HH:MM CST|CDT`, with x one lowercase letter")
+        raise argparse.ArgumentTypeError(f"{text!r} is not `#PR, item N x, owner, YYYY-MM-DD HH:MM CST|CDT`, with x one lowercase letter, or `#PR, own-PR-letters`, a ruling of that pull request")
     return text
 
 def accepted_arg(text):
@@ -9743,6 +9759,10 @@ def main(argv, host=None, lock=None, hosts=None):
             p.error("--kind docs-only means no guard or check, so --guard must be no")
         if a.grant and grant_pr(a.grant)[0] != int(a.pr):
             p.error("--grant: the PR in the grant must be the pull request number")
+        if a.grant and re.fullmatch(REVIEW_GRANT_RULING, grant_pr(a.grant)[1], re.ASCII):  # a ruling cite must name an open, checked ruling of this pull request
+            said = ruling_cite_unproven(a.repo_dir, int(a.pr), grant_pr(a.grant)[1])
+            if said:
+                p.error(f"--grant: {said}")
         if a.fix_check and a.fix_check[0] == a.head:
             p.error("--fix-check: the reviewed head must differ from --head, or the fix diff is empty")
         # The reviewer row (decision agent-model-cap): every fix check runs Sonnet, and every reviewer round after the first runs its row's model,
@@ -9754,7 +9774,7 @@ def main(argv, host=None, lock=None, hosts=None):
         for n, role, model, _verdict in a.round:  # parse_review below refuses any fourth round with no --grant
             if role == REVIEW_ROLES[0] and n >= 2:
                 want = review_round_model(n)
-                if want not in model.lower():
+                if want not in model.lower() and not (n > REVIEW_LAST_ROUND and REVIEW_GRANTED_FLOOR in model.lower()):  # a round past the last needs a grant, which parse_review checks below
                     p.error(f"--round {n}: a reviewer's round {n} runs {want}, not {model!r}; no round runs another model (decision agent-model-cap, the round rows)")
             elif role == REVIEW_ROLES[0] and n == 1:  # the first round is flagged, not refused: the lane may not know its reviewer's model
                 import guard as hook_guard
