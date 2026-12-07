@@ -1,3 +1,13 @@
+## Coordinator's picks after this plan (00:10 CST Dec 7)
+
+Not owner words. The Coordinator picked these; they can be undone. Refuter a205130aa58a85314 checked them. Where they differ from the plan below, they hold.
+
+1. Explore agents fall under the pointer rule. `bin/brief --role explore` already has a template. Its `--task` form must work with no roadmap step, and the resolver must keep the `Audit:` first line.
+2. Refuter: the printer joins the parts word for word and refuses any extra input. Two forms: task plus plan, and question plus options plus lean (decision plan-refuter, a pick gets a refuter).
+3. Pre-push checks: the brief names every check the change hits. The builder runs only the hit rows that need no PR body (for example the No-window spawn check). The lane keeps the full Pick 3 list. The plan's change to agent-full-lint is dropped.
+
+Start timing: no build until the owner says so. The first build act then is a probe of whether a worktree agent can read `~/.claude/briefs`.
+
 TASK BRIEF (word for word, as given to the Plan agent)
 
 Owner words (Shivam, 22:44 to 22:51 CST Dec 6, typed in the coordinator's chat): "what's the point of having templatized briefs if ure gonna waste everyone's time and money using hand written ones ... it's frankly problematic even if it gets blocked and then u correct it, bc it means u wasted tokens first hand writing it, so it needs to be mechanized/guided from an even earlier level -- how can we do that?" and "this applies to the mechanization/utilization of every type of subagents' templatized briefs". Also: "why isn't the brief of every builder more dynamic given the tests run first and the problem is already known + what ci/merge stuff it'll hit along the way?" and the guard should refuse a builder brief that "wasn't printed by bin/brief". Owner then: "look into C, but probably I lean A but I'd need info on C".
