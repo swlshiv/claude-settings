@@ -3614,6 +3614,46 @@ def case_item_stray_field_refused_from_a_record_branch_checkout():
     verdict("control: the same stray field at the page's own checkout is refused", control[0], ("item-field-rendered", "focus"))
 
 
+# ------------------------------------------------------------------ a parked line's id (rule parked-line-id)
+#
+# The page turns off Unpark and Drop on a parked line with no id (incident of 2026-11-03).
+# A write of meta/page carries the parked list. page_item_hit passes only the items collection, so such a write
+# reaches the guard only through the rule's own filter on meta/page.
+PARK_RULE = "parked-line-id"
+
+
+def meta_page_set(parked):
+    """A set of meta/page on this repo's waiting page, carrying the parked list."""
+    return {"action": "set", "collection": "meta", "doc_id": "page", "data": {"writer": "triage", "parked": parked}}
+
+
+def case_parked_line_with_no_id_is_refused_on_meta_page():
+    """A set of meta/page whose parked line has no id is refused as parked-line-id, by the filter and by the guard."""
+    write = dict(meta_page_set([{"ref": "Debt label-once-js, the label check reads script text", "note": "Look again in December."}]), url=PAGE_URL)
+    scope = call("is_waiting_page", write, PAGE_REPO) is True
+    check("scope: the meta/page write names this repo's waiting page", scope, "the page url does not name this repo's waiting page, so no page check runs")
+    if not scope:
+        return
+    verdict("page_item_hit: a meta/page set with an id-less parked line is refused as parked-line-id",
+            call("page_item_hit", write, PAGE_REPO)[0], (PARK_RULE, "no id"))
+    verdict("guard: a meta/page set with an id-less parked line is refused as parked-line-id", guard_hit("set", write), (PARK_RULE, "no id"))
+
+
+def case_parked_line_with_no_id_is_refused_in_a_batch_on_meta_page():
+    """A batch whose one write sets meta/page with an id-less parked line is refused as parked-line-id."""
+    write = meta_page_set([{"ref": "Debt label-once-js, the label check reads script text", "note": "Look again in December."}])
+    verdict("guard: a batch with an id-less parked line on meta/page is refused as parked-line-id", page_batch([write]), (PARK_RULE, "no id"))
+
+
+def case_parked_line_with_a_slug_id_passes_on_meta_page():
+    """Control: a meta/page set whose every parked line has its own slug id passes the filter and the guard."""
+    lines = [{"id": "ci-cap-raise", "ref": "Step ci-cap-raise, a 20-minute cap for one CI job", "note": "Wait until the mutation job is split."},
+             {"id": "rail-filed-count", "ref": "D41, a count of filed answers on the rail", "note": "Wait for a month of use first."}]
+    write = dict(meta_page_set(lines), url=PAGE_URL)
+    verdict("control: page_item_hit passes a meta/page set whose lines all have a slug id", call("page_item_hit", write, PAGE_REPO)[0], None)
+    verdict("control: the guard passes it too", guard_hit("set", meta_page_set(lines)), None)
+
+
 # ------------------------------------------------------------------ a decision on another repo is checked with that repo
 #
 # Rule question-checked-with-repo (CROSS_REPO_RULE). An open decision or task set that names a `repo` other than the
@@ -5063,7 +5103,10 @@ def main():
                  case_stops_str_replace_on_holds_is_a_known_gap,
                  case_git_read_makes_one_git_call_with_a_timeout, case_git_read_ends_the_whole_tree_on_timeout,
                  case_fetch_remote_makes_one_fetch_with_a_timeout, case_fetch_remote_ends_the_whole_tree_on_timeout,
-                 case_git_read_on_the_fallback_passes_no_tree_key):
+                 case_git_read_on_the_fallback_passes_no_tree_key,
+                 case_parked_line_with_no_id_is_refused_on_meta_page,
+                 case_parked_line_with_no_id_is_refused_in_a_batch_on_meta_page,
+                 case_parked_line_with_a_slug_id_passes_on_meta_page):
         try:
             case()
         except Exception as exc:
