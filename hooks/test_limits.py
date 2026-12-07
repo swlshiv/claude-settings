@@ -316,6 +316,7 @@ MAIN_KINDS = {
     "ready-hook-cleanup": "outside-measured",
     "ready-mark-head-read": "outside-measured",
     "review-rounds": "owner-ruling",
+    "stale-install-run-seconds": "owner-ruling",
     "transcript-cleanup-days": "outside-doc",
     "windows-cmdline-chars": "outside-doc",
 }

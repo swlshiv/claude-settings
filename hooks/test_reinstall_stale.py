@@ -35,7 +35,8 @@ THE SEAM. Each fixture is a bare origin, a seed that pushes to it, and a source 
 all under the run folder. HOME and CLAUDE_CONFIG_DIR point into the run folder, so the real ~/.claude is
 never read. A PATH shim on `git` logs each call's argv and then runs the real git. A stub installer logs
 each run, fetches origin as the real installer does, and writes the record when told. The cases read the
-hook's stdout, its exit code, the shim log and the stub log. They import nothing from the hook.
+hook's stdout, its exit code, the shim log and the stub log. They import nothing from the hook into this process;
+the install-bound case starts a child that imports it to read the default bound.
 
 The controls at the end (class Harness) pass on any tree. They prove the fixture and the shim work, so a
 red elsewhere belongs to the hook.
@@ -56,10 +57,13 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO, "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import limits  # noqa: E402  the one reader of hooks/limits.json (hooks/limits.py); HERE is on the path when run as a script
 
 ROOT = _test_temp.run_folder()
 HOOK = os.path.join(HERE, "stale_install.py")
 SETTINGS = os.path.join(REPO, "settings.json")
+INSTALL_ROW = "stale-install-run-seconds"  # the row the installer's bound reads (hooks/stale_install.py install_timeout)
+OVERRIDE_ENV = "CLAUDE_SETTINGS_REINSTALL_TIMEOUT"
 REAL_GIT = shutil.which("git") or "git"
 RECORD = ".claude-settings-install.json"
 SEEN_NAME = ".claude-settings-refresh-seen"
@@ -1882,6 +1886,35 @@ class PosixOnlyStop(unittest.TestCase):
                          "the stop path raised instead of stopping the installer: %r" % run.lines)
         self.assertEqual(run.lines, [PREFIX + "reinstall failed (timed out after 1 s)"],
                          "want the timeout line; stderr: %s" % run.tail())
+
+
+class InstallBound(unittest.TestCase):
+    """The installer's time bound with no env override: the hook's own default, which is the row in hooks/limits.json."""
+
+    def bound(self, env_extra=None, drop=()):
+        """The bound the hook reads: a child process imports the hook and prints install_timeout(), so this process
+        imports nothing from the hook."""
+        env = dict(os.environ)
+        for key in drop:
+            env.pop(key, None)
+        env.update(env_extra or {})
+        done = subprocess.run([sys.executable, "-c", "import stale_install; print(stale_install.install_timeout())"],
+                              cwd=HERE, env=env, capture_output=True, text=True, timeout=HOOK_GUARD)
+        self.assertEqual(done.returncode, 0, "scope: the hook did not import to read its bound: %s"
+                         % done.stderr.strip()[-200:])
+        return float(done.stdout.strip())
+
+    def test_install_bound_with_no_override_is_the_stale_install_row(self):
+        ids = [row["id"] for row in limits.rows()]
+        self.assertIn(INSTALL_ROW, ids, "scope: hooks/limits.json has no %s row for the installer's bound" % INSTALL_ROW)
+        want = float(limits.limit(INSTALL_ROW))
+        got = self.bound(drop=(OVERRIDE_ENV,))
+        self.assertEqual(got, want, "the installer's bound with no override is %r s, not the %s row's %r s"
+                         % (got, INSTALL_ROW, want))
+
+    def test_control_the_override_still_sets_the_bound(self):
+        self.assertEqual(self.bound(env_extra={OVERRIDE_ENV: "7"}), 7.0,
+                         "the override %s=7 does not set the installer's bound to 7 s" % OVERRIDE_ENV)
 
 
 class HookFile(unittest.TestCase):
