@@ -227,8 +227,8 @@ any, bumps them is set per repo.
     starts no macOS job (a job-level `github.event_name != 'push'`, since a step-level skip still starts
     the runner). Slow legs run daily (owner item 880, 11:53 CST Nov 15). A push runs the Linux fast jobs
     only. The Windows and mutation jobs run in the one daily scheduled run, a pull request and a
-    manual run. The `checks.yml` macOS jobs run on a manual run, and on a daily that runs, never on a pull request or a push (owner,
-    01:33 CST Nov 16: "turn off all mac runs for now"). The lane-touched-tests workflow (a separate file, not `checks.yml`) runs on a draft pull request only, with one leg for each of Windows, macOS and Linux that the touched tests list names. `all-jobs-passed` does not need them. The daily skips (the `nightly-skip` job) only when main has not moved since the last green daily; a failed read runs everything. `scope` waits on that job,
+    manual run. The `checks.yml` macOS jobs run on a manual run, and on a daily that runs, never on a pull request or a push (each macOS job's `if:`
+    names the event). The lane-touched-tests workflow (a separate file, not `checks.yml`) runs on a draft pull request only, with one leg for each of Windows, macOS and Linux that the touched tests list names. `all-jobs-passed` does not need them. The daily skips (the `nightly-skip` job) only when main has not moved since the last green daily; a failed read runs everything. `scope` waits on that job,
     so nothing is cancelled.
 18. **Profile before you refactor test setup.** Compare setup time to test-body time. If the saving is
     under 20%, stop.
