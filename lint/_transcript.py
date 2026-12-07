@@ -10,13 +10,16 @@ transcript and its `content` blocks. last_reply returns the text of the last ass
 import json
 import os
 import re
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
+from shared_names import CLAUDE_ARTIFACTS_DB  # noqa: E402  the one home of the claude-artifacts db tool prefix (hooks/shared_names.py)
 
 SEND_TOOLS = ("mcp__claude-code-remote__send_message", "mcp__ccd_session_mgmt__send_message", "SendMessage")
 # A desktop send's tool result ends with "(delivery: <state>; message_id: ...)". The state is delivered, queued or undelivered.
 DESKTOP_DELIVERY = "(delivery: "
 DESKTOP_DELIVERED = DESKTOP_DELIVERY + "delivered;"  # the state that means the message reached its session
 DESKTOP_QUEUED = DESKTOP_DELIVERY + "queued;"  # the state that means its session holds the message and has not run it
-CLAUDE_ARTIFACTS_DB = "mcp__claude-artifacts__db_"  # the claude-artifacts page db tools; the verb is the tool name's tail, never an input action
 # The tool-name prefixes of the page db tools, for `name.startswith(ARTIFACT_DATA)`. read_artifact is no db tool, so it never matches.
 ARTIFACT_DATA = ("ArtifactData", "mcp__ArtifactData", CLAUDE_ARTIFACTS_DB)
 WRITE_VERBS = ("set", "update", "merge", "batch", "str_replace")

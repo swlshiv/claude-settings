@@ -506,7 +506,8 @@ def main():
         payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
         tool, args = payload.get("tool_name"), payload.get("tool_input")
         if tool not in JUDGES:  # a claude-artifacts db_write reads as the ArtifactData write it stands for
-            tool, args = _artifact_data(tool, args)
+            if isinstance(tool, str) and tool.startswith(shared_names.CLAUDE_ARTIFACTS_DB):
+                tool, args = _artifact_data(tool, args)
             if tool not in JUDGES:
                 return 0
         if not isinstance(args, dict):
