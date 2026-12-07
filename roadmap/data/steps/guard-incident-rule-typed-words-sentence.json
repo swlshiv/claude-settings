@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T19:08:02-06:00",
+  "id": "guard-incident-rule-typed-words-sentence",
+  "title": "Rule building-guard-needs-incident says when an ask counts as his typed words, not a relayed ask: one sentence in its fuller rewrite",
+  "why": "Windows Sim Manager (mail 6b0d7821387a, 19:00 CST Dec 6): PR 4468 left rule building-guard-needs-incident (9bc7b960e6) splitting his own typed words from a relayed ask, but not saying which his words are when he types them in another session's chat and a lane passes them on word for word. Read one way, nearly every owner ask that reaches a Windows lane is relayed and still needs an incident, which brings back the case he called stale.",
+  "source": "Windows mail 6b0d7821387a, taken 19:06 CST Dec 6; its read of PR 4468 and the rule, not read by triage.",
+  "note": "Not started; no builder. Proposed sentence (Windows): an ask counts as his typed words when its record names the session he typed it in and quotes it word for word; a paraphrase or a session's summary still counts as relayed. Belongs in the planned fuller rewrite of the rule (that step is not named in Windows' mail and I found none); the rule is not edited now. The P12 check's basis is his 17:59 CST Dec 6 words typed in the Mac test-authoring lane's chat (session local_82922da2), relayed by the Mac lane (mail 57afeeb38447). A rules-file edit: it needs his word. First act: read the rule and PR 4468."
+}

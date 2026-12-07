@@ -1,0 +1,11 @@
+{
+ "id": "own-1037-b-no-ask-to-place-button",
+ "at": "2026-12-06T19:08:02-06:00",
+ "title": "The Ask to place button is not built; the Not placed box stays a plain list",
+ "ruling": "Owner, 19:05 CST Dec 6, typed in the Lucidity lane's chat on page item 1037 (the lane's option 8b, do not build the button): \"approved\". Relayed by the Lucidity lane (local_0a80cf52-6db9-4c4b-a7e3-870470edd3e5); filed by the lane in decision lucidity-design (PR 4439).",
+ "quote": "approved",
+ "source": "Owner, typed in the Lucidity lane's chat 19:05 CST Dec 6, relayed by that lane (a relay that quotes his words counts as his ruling). Page item 1037.",
+ "status": "open",
+ "supersedes_none": true,
+ "lands_in": "decision lucidity-design (draft PR 4439)"
+}
