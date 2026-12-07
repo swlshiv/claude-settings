@@ -326,6 +326,7 @@ ol.steps { margin: 0; padding-left: 22px; display: grid; gap: 4px; min-width: 0;
 .fbar { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
 .fsel { display: grid; gap: 2px; flex: 1 1 10rem; min-width: 0; font-size: 13.5px; font-weight: 600; color: var(--muted); }
 .fsel select { min-height: 44px; width: 100%; padding: 0 32px 0 10px; border-radius: var(--r); border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font: 500 15px var(--body); }
+@media (max-width: 520px) { .fsel.fstep { flex-basis: 100%; } }
 .fsel.on select { border: 2.5px solid var(--acc); font-weight: 700; }
 .fcount { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; min-height: 44px; font-size: 14.5px; color: var(--muted); }
 .fcount b { color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -1413,10 +1414,11 @@ function headsOn(k, plan) {
 const stepOf = (it) => (typeof it.home === "string" ? it.home.trim() : "");
 const FILTERS = [
   { k: "step", name: "Step", of: stepOf, word: (v) => v || "No step" },
-  { k: "repo", name: "Repo", of: (it) => repoKey(it), word: (v) => v || repoLabel("") },
+  // This repo's own value ("") comes first in Repo, and last in Step, where "" is the no-step choice.
+  { k: "repo", name: "Repo", of: (it) => repoKey(it), word: (v) => repoLabel(v), ownFirst: true },
 ];
 const openItems = () => state.items.filter((i) => !isAnswered(i));
-const filterValues = (f, list) => [...new Set(list.map(f.of))].sort((a, b) => (a === "") - (b === "") || a.localeCompare(b));
+const filterValues = (f, list) => [...new Set(list.map(f.of))].sort((a, b) => (f.ownFirst ? (b === "") - (a === "") : (a === "") - (b === "")) || a.localeCompare(b));
 const isSet = (f) => state.filter[f.k] !== null;
 // A filter that would change nothing is absent: it needs two values among the open items. One that is set stays, so it can be cleared.
 const filterShown = (f, list) => filterValues(f, list).length > 1 || isSet(f);
@@ -2132,7 +2134,7 @@ function buildCard(it) {
   put(nb);
   if (fold) card.append(...foldEls(it, fold, ncmd));
   if (blocked(it)) card.querySelectorAll(".opts input, .mv, .nonebtn, .donebtn, .parkbtn, .note textarea").forEach((e) => { e.disabled = true; });
-  card.append(h("p", { class: "dest" }, "Lands in " + it.home + "." + (validT(it.added) ? " Added " + fmt(it.added) + "." : "")));
+  if (typeof it.home === "string" && it.home.trim()) card.append(h("p", { class: "dest" }, "Lands in " + it.home + "." + (validT(it.added) ? " Added " + fmt(it.added) + "." : "")));
   return card;
 }
 // Withdraw deletes the saved record of each changed answer left empty. The page cannot pin a delete to a version,
@@ -2463,7 +2465,7 @@ function filterBar() {
   }
   const selectOf = (key, name, set) => {
     let e = fbar.sels[key];
-    if (!e) { const sel = h("select", { id: "fb-" + key, onchange: () => { set(sel.value); state.cleared = false; render(); } }); e = fbar.sels[key] = { sel, el: h("label", { class: "fsel" }, h("span", {}, name), sel) }; }
+    if (!e) { const sel = h("select", { id: "fb-" + key, onchange: () => { set(sel.value); state.cleared = false; render(); } }); e = fbar.sels[key] = { sel, el: h("label", { class: "fsel" + (key === "step" ? " fstep" : "") }, h("span", {}, name), sel) }; }
     return e;
   };
   const kids = [];
@@ -2504,7 +2506,7 @@ function renderList() {
   // The sentence shows whenever no tier holds an item: a page whose only items are answered waits on nobody.
   const anyTier = TIERS.some((T) => by[T.k].length);
   if (anyTier) { const pl = placedLine(); if (pl) want.push(pl); }
-  if (filterOn() && !anyTier && openItems().length) want.push(h("div", { class: "empty", id: "empty-filter" }, h("p", { style: "margin:0 0 8px" }, "No open item matches these filters."), clearBtn("fb-clear-empty")));
+  if (filterOn() && !anyTier && openItems().length) want.push(h("div", { class: "empty", id: "empty-filter" }, h("p", { style: "margin:0" }, "No open item matches these filters. Clear filters above shows every item again.")));
   else if (!state.items.length || !anyTier) {
     want.push(h("div", { class: "empty", id: "empty-top" }, !state.loaded ? "Loading the items waiting on you…" : state.db === false ? "This view cannot reach the page's store. Paste your answers in chat instead." : "Nothing on this page waits on you. Sessions add an item here when they need your word."));
   }
