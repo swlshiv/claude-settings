@@ -462,6 +462,7 @@ class Case(object):
         self.gh_log = os.path.join(self.root, "gh.log")
         self.gh_fixture = os.path.join(self.root, "gh.json")
         self.git_log = os.path.join(self.root, "git-starts")
+        self.git_real = GIT_REAL   # a case that makes git fail sets this to a path that is not a program
 
     def dir(self, name):
         path = os.path.join(self.root, name)
@@ -471,7 +472,7 @@ class Case(object):
     def env(self):
         env = {k: v for k, v in os.environ.items() if k.upper() not in GH_ENV_DROP}   # every spelling of PATH goes
         env["PATH"] = GH_PATH
-        env["GIT_STUB_REAL"] = GIT_REAL
+        env["GIT_STUB_REAL"] = self.git_real
         env["GIT_STUB_LOG"] = self.git_log
         env["GH_REPO"] = GH_LOCAL_REPO
         env["GH_STUB_LOCAL"] = GH_LOCAL_REPO
@@ -5279,6 +5280,23 @@ def case_plan_pointer_dropped_once_the_plan_is_gone_passes():
         c.cleanup()
 
 
+def case_plan_pointer_is_kept_when_the_git_read_fails():
+    """A failed git read proves nothing gone: a rewrite that drops a plan pointer is still refused at Stop when git cannot
+    read the record branch. The case makes git fail: the stand-in's real git is a path that is not a program."""
+    c = Case("plan-drop-git-fails")
+    try:
+        put_record_plan(c.proj)
+        c.git_real = os.path.join(c.root, "no-such-git")
+        f = rewrite_flow(c, SID, (), reply=NO_LIST, full=True, baseline_text=full_handoff(work=[PLAN_LINE]),
+                         rewrite_text=full_handoff(work=[job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("with git unable to read the record branch, a rewrite that drops the plan pointer is refused at Stop",
+             rewrite_block_why(f["stop"], PLAN_POINTER))
+    finally:
+        c.cleanup()
+
+
 def case_plan_pointer_line_needs_words_beside_it():
     """A plan pointer with no words beside it is refused by handoff-item-desc at the rewrite's Write. The same line with its
     description is allowed (GREEN control, second)."""
@@ -5534,6 +5552,7 @@ def main() -> int:
     run_case(case_plan_piped_git_show_stamps_nothing)
     run_case(case_plan_pointer_dropped_by_a_rewrite_is_refused_while_the_plan_exists)
     run_case(case_plan_pointer_dropped_once_the_plan_is_gone_passes)
+    run_case(case_plan_pointer_is_kept_when_the_git_read_fails)
     run_case(case_plan_pointer_line_needs_words_beside_it)
     run_case(case_plan_spawn_starts_git_at_most_once)
     run_case(case_plain_spawn_under_plan_debt_starts_no_git)
