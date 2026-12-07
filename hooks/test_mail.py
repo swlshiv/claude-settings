@@ -980,13 +980,24 @@ class WaitAlso(MailCase):
     wait lock stays keyed on the session's first own address, so a second wait from the session starts no waiter."""
 
     def wait_as(self, machine, args, sleep=None):
-        """bin/mail's wait as this machine, in process, on a synthetic clock: time.time reads 0 and each sleep runs
-        `sleep`. Returns (exit code, printed text). argparse's own exit is read as its code, and so is Ended."""
+        """bin/mail's wait as this machine, in process, on a synthetic clock: time.time reads 0. `sleep` goes in as
+        mail.wait's own sleep parameter, so time.sleep stays real: a subprocess waits on it, and a patched one would
+        count those waits as polls. A call with no `sleep` ends at its first poll. Returns (exit code, printed text).
+        argparse's own exit is read as its code, and so is Ended."""
         out, err = io.StringIO(), io.StringIO()
         code = None
+        real_wait = cli_module().mail.wait
+
+        def ended_at_once(seconds):
+            raise Ended()
+
+        def wait_with_fake_sleep(env, addrs, **kwargs):
+            kwargs["sleep"] = sleep or ended_at_once
+            return real_wait(env, addrs, **kwargs)
+
         with mock.patch.dict(os.environ, machine.env, clear=True), mock.patch("time.time", return_value=0.0), \
-                mock.patch("time.sleep", side_effect=sleep), in_folder(machine.checkout), \
-                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                mock.patch.object(cli_module().mail, "wait", side_effect=wait_with_fake_sleep), \
+                in_folder(machine.checkout), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             try:
                 code = cli_module().main(["wait"] + list(args))
             except SystemExit as exit_:
@@ -996,14 +1007,16 @@ class WaitAlso(MailCase):
         return code, out.getvalue() + err.getvalue()
 
     def send_on_first_poll(self, sender, to, marker):
-        """The fake sleep. Its first call sends one request to `to`, so the waiter's next poll sees it. A waiter that
-        never wakes ends after WAIT_POLL_CAP polls."""
+        """The fake sleep. Its first call sends one request to `to`, so the waiter's next poll sees it, and that send must
+        exit 0. A waiter that never wakes ends after WAIT_POLL_CAP polls."""
         polls = []
 
         def sleep(seconds):
             polls.append(seconds)
             if len(polls) == 1:
-                self.send(sender, to, "request", marker)
+                sent = self.send(sender, to, "request", marker)
+                self.assertEqual(sent.returncode, 0, "the nested mail send to %s exited %d, expected 0: %s"
+                                 % (to, sent.returncode, combined(sent)))
             if len(polls) > WAIT_POLL_CAP:
                 raise Ended()
         return sleep
