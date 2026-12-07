@@ -482,6 +482,14 @@ LOAD_CPU_SHELL_REASON = ("the CPU is busy (%s) and this command is heavy (%s). W
                          "(decision machine-load-brake, a busy CPU holds a heavy shell command)")
 
 
+# A `ci-job <job>` run is the one heavy command whose remedy is not the compile queue: the web CI runs the same job, so the
+# remedy is to push and let CI run it there (owner, 22:05 CST Dec 6 2026, "every heavy command"; decision machine-load-brake).
+LOAD_CPU_CI_JOB_REASON = ("the CPU is busy (%s) and this command is heavy (%s). Push the branch and let CI run this job on the web, "
+                          "or wait for the load to drop, then retry. "
+                          "(decision machine-load-brake, a busy CPU holds a heavy shell command)")
+CPU_CI_JOB_HEAVY = "ci-job"   # the matched text cpu_heavy_hit gives for a `ci-job <job>` run (`--lint` and `--plan` are never heavy)
+
+
 def cpu_shell_hit(tool: str, tool_input) -> tuple:
     """(rule reason, matched) when this shell call runs a heavy command while the CPU is at or over the Busy limit, else ("", "").
     A platform with no CPU row, an unread load and a call that cannot be read are never refused. Never raises."""
@@ -497,7 +505,7 @@ def cpu_shell_hit(tool: str, tool_input) -> tuple:
         text = "CPU load %.1f per CPU over 5 minutes, limit %.1f" % (_load_value(reading, "load_per_cpu"), _load_value(reading, "cpu_limit"))
     except Exception:
         return "", ""
-    return LOAD_CPU_SHELL_REASON % (text, heavy), text
+    return (LOAD_CPU_CI_JOB_REASON if heavy == CPU_CI_JOB_HEAVY else LOAD_CPU_SHELL_REASON) % (text, heavy), text
 
 
 # THE AUDIT'S DISK CLEANUP (decision machine-load-brake, with precompact-handoff). The owed audit refuses every shell call
