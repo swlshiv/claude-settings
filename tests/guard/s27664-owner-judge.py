@@ -199,11 +199,12 @@ def decide(case):
         env["PATH"] = case["env_path"]
     guard_file = case.get("guard") or GUARD
     command = guard_start(guard_file)
-    if case.get("tool") in dict(LB_TOOLS).values():
-        # A start call makes the guard read the machine's load. A case about another rule must
-        # not meet this host's load, or a busy host turns it red (the load brake refuses a
-        # background lane). The lane call runs in the load-brake probe with a neutral reading, unless
-        # the case names one (`load`). Only the load-brake family sets a busy or full reading.
+    if case.get("raw") is None:
+        # Every call makes the guard read the machine's load: a start call reads memory, disk and the CPU, and a heavy
+        # shell command reads the CPU (cpu_shell_hit, owner 22:05 CST Dec 6 2026). A case about another rule must not
+        # meet this host's load, or a busy host turns it red (the load brake refuses a background lane or a test run).
+        # So every call runs in the load-brake probe with a neutral reading (CPU normal: no CPU key), unless the case
+        # names one (`load`). Only the load-brake family sets a busy, full or CPU reading.
         command = [sys.executable, "-c", LB_PROBE, guard_file, os.devnull,
                    json.dumps({"mode": "judge", "reading": case.get("load") or LB_NORMAL})]
     # A crash row this run appended to its config's guard.log is a failure, unless the case declares one (`crash=True`).

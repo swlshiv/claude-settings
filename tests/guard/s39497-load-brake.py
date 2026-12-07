@@ -701,7 +701,7 @@ def lb_neutral_default_check():
         got = (judged("Agent"), judged("Agent", load=lb_reading(memory_pct=99.0)), judged("Bash"))
     finally:
         GUARD = real
-    want = ("allow", "deny", "deny")
+    want = ("allow", "deny", "allow")   # the Bash call meets the neutral reading too (decide runs every call under the probe)
     return got == want, "a lane call, a lane call named busy, a Bash call: %s, want %s" % (got, want)
 
 
@@ -720,6 +720,41 @@ lb_add("probe control: a patch on a guard function reaches the judge", lb_probe_
 lb_add("probe control: a call to the patched read_load is counted", lb_probe_reads_check)
 lb_add("neutral default: a lane call in another family's case meets a neutral load, not the host's",
        lb_neutral_default_check)
+
+
+def lb_neutral_shell_check():
+    """decide() runs a heavy shell command of another family's case under the neutral probe with the neutral reading, so a
+    host's busy CPU never refuses it (cpu_shell_hit reads the CPU). The command is captured; the guard run itself is real."""
+    global _judged
+    folder = os.path.join(ROOT, "neutral-load")
+    os.makedirs(folder, exist_ok=True)
+    captured = []
+
+    def record(case, command, payload, env):
+        captured.append(command)
+        return real(case, command, payload, env)
+
+    real = _judged
+    case = {"raw": None, "tool": "Bash", "cwd": folder, "session": None, "env_path": None, "config": None,
+            "tool_input": {"command": "pytest -q"}}
+    _judged = record
+    try:
+        decide(case)
+    finally:
+        _judged = real
+    if not captured:
+        return False, "decide ran no guard call for a Bash case"
+    command = captured[0]
+    if command[1:3] != ["-c", LB_PROBE]:
+        return False, "a heavy Bash call of another family's case runs the guard directly, not under the neutral probe: %r" % command[:3]
+    spec = json.loads(command[-1])
+    if spec.get("reading") != LB_NORMAL:
+        return False, "the neutral probe's reading is %r, want the neutral reading %r" % (spec.get("reading"), LB_NORMAL)
+    return True, "a heavy Bash call of another family's case runs under the neutral probe with the neutral reading"
+
+
+lb_add("neutral default: a heavy shell command of another family's case runs under the neutral reading, not the host's CPU",
+       lb_neutral_shell_check)
 
 LB_MEM_BUSY = lb_names("memory", "91.7", "91", "92")
 LB_MEM_FULL = lb_names("memory", "97.2", "97")
@@ -1880,6 +1915,42 @@ LB_BUSY = lb_reading(memory_pct=91.7)                             # busy on memo
 LB_BUSY_EDIT = lb_reading(disk_free_gb=9.4, disk_total_gb=926.0)  # busy on disk: under 15 GB of 926
 LB_LONG = [line for n in range(200)                               # a 400-line transcript of other calls
            for line in (role_use("f%d" % n, "Bash", {"command": "ls"}), role_result("f%d" % n, "a.txt"))]
+
+
+# A LANE SESSION AT THE CPU LIMITS (owner, 22:05 CST Dec 6 2026). A lane session's own call is judged as the lane's own record
+# says (LB_OWN, LB_LANE above). At CPU Full its shell and file write are refused as a running agent's are, and the refusal
+# tells the lane to end its turn and send the reading to its parent. At CPU Busy its heavy shell is refused like any caller's.
+# Its light calls are not braked by the CPU.
+def lb_lane_call_check(tool, tool_input, want, fake, names=(), scope=True):
+    """lb_call_check for a lane session's own call (LB_OWN, with the lane's transcript LB_LANE) under THE FAKE HOST `fake`."""
+    def check():
+        got, reason, side = lb_run(tool, {"mode": "judge", "fake": fake}, tool_input, own_env=LB_OWN, transcript=LB_LANE)
+        if got == "error":
+            return False, reason
+        if scope and not side.get("served", {}).get("loadavg"):
+            return False, "the brake read no load average at %s, so the lane's %s is not judged" % (lb_cpu_text(fake), tool)
+        if got != want:
+            return False, "the lane's %s at %s is %s, want %s: %s" % (tool, lb_cpu_text(fake), got, want, reason[:120])
+        if want == "deny" and not LB_SHELL_RULE.search(reason):
+            return False, "the lane's %s is refused, but not by load-brake: %s" % (tool, reason[:120])
+        for pattern in names:
+            if not pattern.search(reason):
+                return False, "the lane's refusal does not match %r: %s" % (pattern.pattern[:30], reason[:120])
+        return True, "the lane's %s is %s as wanted" % (tool, got)
+    return check
+
+
+lb_add("a lane session's Bash, 10.1 per CPU (15 CPUs): full, refused, names the CPU reading and tells the lane to end its turn",
+       lb_lane_call_check("Bash", LB_LANE_BASH, "deny", LB_CPU_FULL_OVER, names=(LB_CPU_WORD,) + LB_LANE_REMEDY))
+lb_add("a lane session's Write, 10.1 per CPU (15 CPUs): full, refused, tells the lane to end its turn",
+       lb_lane_call_check("Write", {"file_path": "{cwd}/notes.txt", "content": "a"}, "deny", LB_CPU_FULL_OVER,
+                          names=(LB_CPU_WORD, LB_LANE_REMEDY[0])))
+lb_add("a lane session's Bash, 9.9 per CPU (15 CPUs): under Full, allowed",
+       lb_lane_call_check("Bash", LB_LANE_BASH, "allow", LB_CPU_FULL_UNDER))
+lb_add("a lane session's 'pytest -q', 5.1 per CPU (15 CPUs): heavy shell at Busy, refused by load-brake, names compile-queue run",
+       lb_lane_call_check("Bash", {"command": "pytest -q"}, "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE, LB_CPU_WORD)))
+lb_add("a lane session's 'pytest -q', 4.9 per CPU: under Busy, allowed",
+       lb_lane_call_check("Bash", {"command": "pytest -q"}, "allow", LB_CPU_UNDER))
 
 
 def lb_lane_direct_check(tool, tool_input, reading, names):
