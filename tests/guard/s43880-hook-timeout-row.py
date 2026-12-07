@@ -7,7 +7,8 @@
 #
 # The stale-install hook (hooks/stale_install.py) has no row in the model table, so the judge scope does not reach it. It
 # has its own check, stale_install_timeout_case, below: its timeout takes the command-hook-timeout row, and that value
-# exceeds the hook's budget, read from the module and the limits file (debt hook-budget-over-timeout).
+# exceeds the hook's budget: the stale-install-run-seconds row (300 s), up to 9 local git reads of 10 s each (decision
+# stale-install-cost, a pin with no origin ref), and TERM_GRACE (5 s): 395 s in all, read from the module and the limits file.
 #
 # Ruling 86e (owner, 01:38 CST Dec 4, 2026, "86e approved and we follow up later"): every judge hook goes to the app's 600 s.
 # The judge scope is every settings.json command hook whose (script, event) has a row in the model table, read through
@@ -116,11 +117,12 @@ FIXTURELESS_CHECKS.add(timeout_row_case)
 
 
 # The stale-install hook's budget, the cost its timeout must cover: the installer bound (row stale-install-run-seconds), then
-# up to STALE_GIT_READS local git reads of GIT_TIMEOUT each, then TERM_GRACE. The hook's comment on INSTALL_TIMEOUT names the
-# 8 reads. The three numbers are read from the limits file and from the module's own assignments, never copied.
+# up to STALE_GIT_READS local git reads of GIT_TIMEOUT each, then TERM_GRACE. The bound comes from the limits file and the
+# two times from the module's assignments. The read count is no module constant: it is the count decision stale-install-cost
+# gives for one turn, which is 8 on a trigger prompt and 9 with a pin that has no origin ref.
 STALE_INSTALL_HOOK = os.path.join(REPO, "hooks", "stale_install.py")
 STALE_INSTALL_ROW = "stale-install-run-seconds"
-STALE_GIT_READS = 8
+STALE_GIT_READS = 9  # decision stale-install-cost: 8 reads on a trigger prompt, plus 1 for a pin with no origin ref
 
 
 def stale_install_constant(path, name):
@@ -182,7 +184,7 @@ def stale_install_timeout_case():
 
 
 STALE_TIMEOUT_LABEL = ("hook-timeout: the stale_install hook takes the command-hook-timeout row, above its installer bound, "
-                       "8 git reads and TERM_GRACE")
+                       "git reads and TERM_GRACE")
 LOG_FAMILY[STALE_TIMEOUT_LABEL] = FAMILY
 LOG_CHECKS = LOG_CHECKS + ((STALE_TIMEOUT_LABEL, stale_install_timeout_case),)
 FIXTURELESS_CHECKS.add(stale_install_timeout_case)

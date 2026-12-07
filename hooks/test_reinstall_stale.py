@@ -646,10 +646,11 @@ def linked_pin(name, behind_by=0):
 
 
 def hook_copy(folder):
-    """Copies the hook under test and its helper into folder/hooks, as a checkout of this commit holds them. The copy
-    is the product code, so the link below has a real file to reach; no test file is copied."""
+    """Copies the hook under test and its helpers into folder/hooks, as a checkout of this commit holds them. The copy
+    is the product code, so the link below has a real file to reach; no test file is copied. limits.py and limits.json
+    come too: the hook reads its installer bound from the limits row when it runs (install_timeout)."""
     os.makedirs(os.path.join(folder, "hooks"), exist_ok=True)
-    for name in ("stale_install.py", "_nowindow.py", "shared_names.py"):
+    for name in ("stale_install.py", "_nowindow.py", "limits.py", "limits.json", "shared_names.py"):
         source = os.path.join(HERE, name)
         if name == "shared_names.py" and not os.path.exists(source):
             continue  # the one home of the names the pin and the guard share; copied once it is in the tree
@@ -1915,6 +1916,16 @@ class InstallBound(unittest.TestCase):
     def test_control_the_override_still_sets_the_bound(self):
         self.assertEqual(self.bound(env_extra={OVERRIDE_ENV: "7"}), 7.0,
                          "the override %s=7 does not set the installer's bound to 7 s" % OVERRIDE_ENV)
+
+    def test_bad_or_non_positive_override_falls_back_to_the_row(self):
+        ids = [row["id"] for row in limits.rows()]
+        self.assertIn(INSTALL_ROW, ids, "scope: hooks/limits.json has no %s row to fall back to" % INSTALL_ROW)
+        want = float(limits.limit(INSTALL_ROW))
+        for value in ("abc", "0", "-4"):
+            with self.subTest(override=value):
+                got = self.bound(env_extra={OVERRIDE_ENV: value})
+                self.assertEqual(got, want, "the override %s=%r gives the installer a bound of %r s, not the %s row's %r s"
+                                 % (OVERRIDE_ENV, value, got, INSTALL_ROW, want))
 
 
 class HookFile(unittest.TestCase):
