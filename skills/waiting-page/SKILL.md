@@ -75,7 +75,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     `stops` entry that `holds` does not name. It does not see a later reword of `holds` alone (debt `stops-holds-reword-gap`). Blocking sorts by the count; the card shows "stops N". A group counts each entry once across its members.
     An update that sets `stops` carries `holds` too.
   - `rank` (an integer, lower first) orders items inside a tier. Only the page's writer sets it
-    (see "The writer"). It never moves an item to another tier. In Blocking, `rank` follows `stops`. An item with no `rank` follows the
+    (see "The writer"), except that a session that reopens an item sends it in that write. It never moves an item to another tier. In Blocking, `rank` follows `stops`. An item with no `rank` follows the
     ranked items, newest first. A group sits together at its best member's `rank`. Inside a tier,
     new items come first, then seen ones, each part in that order. Inside each tier, one sub-group per repo, this repo first. Seen: the item is open, has no
     `answers/<id>`, and was `added` before the owner's last Send (the newest `answers/<id>.at` or
@@ -455,7 +455,7 @@ report (see the park branch below). A `none` answer on this path gets no new opt
 - Changed. A kept answer with no `act: "park"` and a new `at` is a new answer: the owner changed it. Route it again, relay it with the new `at`,
   and rewrite `lastAnswer`.
 - Withdrawn. The owner withdraws a routed answer in chat. The writer then reopens the item (`status` open, `closed`, `lane` and `holdsLane` dropped with
-  `{"__delete__": true}`, `added` now, a new `n`), deletes `answers/<id>` in the same `batch` call as that update, and tells the receiver the act is withdrawn. For an older open item, if a kept answer
+  `{"__delete__": true}`, `added` now, a new `n`, `rank` and `rankWhy`), deletes `answers/<id>` in the same `batch` call as that update, and tells the receiver the act is withdrawn. The guard (rule `item-placed`) refuses a reopen without `rank` and `rankWhy`. For an older open item, if a kept answer
   is gone at the owning session's re-read, the owner withdrew it: the session drops `lane` and `holdsLane` (`{"lane": {"__delete__": true}, "holdsLane": {"__delete__": true}}`), since no lane waits on the item any more. It changes nothing else, leaves the item open as unanswered, and tells the receiver.
 - Chat answer. A chat answer closes the item (decision questions-go-to-owner, and the busy-lane rule), so no page answer
   can follow. Steps 2 to 4 skip their delete, and the writer sets `lastAnswer` from it. It has no `answers/<id>`, so
@@ -515,6 +515,7 @@ While an item has `waits`, steps 2 to 4 and the busy-lane path never delete `ans
    Delete `answers/<id>` (pinned to its version) in the same `batch` call as that update, and leave the item open. Put what was not clear in the item's `reply`, not in the terminal.
 5. An `overturn` answer: the item's `owner` session reopens the ruling's item in one update to `items/<id>`:
    - `kind` `decision`, `status` `open`, `arbiter` false (the page tests `=== true`; an update merges and cannot drop a field), and `added` now.
+   - `rank` and `rankWhy` in this same update. The guard (rule `item-placed`) refuses a reopen without both.
    - A new `recommended` and `why`: its own recommendation. Never keep the arbiter's pick and why as the page's
      recommendation.
    - `context` with this line first: "The arbiter ruled <label>; you overturned it at <time>." Then a
@@ -544,7 +545,7 @@ unique in the list, else a new slug. `ref` is the item's home and title in plain
 Then it closes the item with `lastAnswer` `{act: "park", note, at}`, so the owning session sees at its wake that the item is parked and stops
 waiting, and it deletes the answer. When the item has `lane`, that close update also drops it (`{"lane": {"__delete__": true}}`): a Park
 withdraws the item, so no card says it waits on a lane. The owning session sends no second tell. It does not reopen or
-re-route the item. Unpark (an `unpark` answer on that line) reopens `items/<id>` (status `open`, `added` now, a new `n`, no `lane`, no `holdsLane`: no lane waits on it any more).
+re-route the item. Unpark (an `unpark` answer on that line) reopens `items/<id>` (status `open`, `added` now, a new `n`, no `lane`, no `holdsLane`: no lane waits on it any more). The same write sends `rank` and `rankWhy`. The guard (rule `item-placed`) refuses a reopen without both.
 In the same wake it removes the entry and deletes the answer. At each wake while `meta/page.parked` is not empty, the writer
 saves `meta/page`, `items` and `answers` to a folder and runs `stale_pages.py --parked <folder>`.
 It then finishes what that names: `parked-open <id>` is an entry to remove, and `park-answer-old <key>` is an answer to route or delete.
