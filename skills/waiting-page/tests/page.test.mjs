@@ -9249,8 +9249,8 @@ test("a card with none of lastAnswer, reply and lane draws as today, and so does
   const emptyD = mk("em-d", 3, { reply: "", lane: "", lastAnswer: null }), emptyT = { ...TASK, id: "em-t", n: 4, reply: "", lane: "", lastAnswer: null };
   const page = await open(t, { items: [plainD, plainT, emptyD, emptyT] }); if (!page) return;
   const shape = (it) => card(page, it).evaluate((c) => ({ kids: [...c.children].map((e) => e.tagName + "." + e.className), top: c.querySelector(".top").innerText.replace(/No\. \d+/, "").replace(/\s+/g, " ").trim() }));
-  // The children of a plain open card, plus the always-open note box (step note-always-open). The Recommended line (step page-recommend-and-waiting-on) is the one added child of a decision, drawn only when the decision has a valid recommendation: `recommended`, or the old `pick`, which this fixture has. A build that adds a wrapper or a row to a card with nothing to show fails here.
-  const TODAY = { decision: ["DIV.top", "H3.title", "P.ctx", "P.about", "DIV.recline", "DIV.opts", "P.ready", "DIV.alts", "DIV.note", "P.dest"], task: ["DIV.top", "H3.title", "P.ctx", "P.about", "OL.steps", "P.ready", "DIV.alts", "DIV.note", "P.dest"] };
+  // The children of a plain open card, plus the always-open note box (step note-always-open) and the Not placed box, which an open item with no rank and rankWhy draws after its title. The Recommended line (step page-recommend-and-waiting-on) is the one added child of a decision, drawn only when the decision has a valid recommendation: `recommended`, or the old `pick`, which this fixture has. A build that adds a wrapper or a row to a card with nothing to show fails here.
+  const TODAY = { decision: ["DIV.top", "H3.title", "DIV.status unplaced", "P.ctx", "P.about", "DIV.recline", "DIV.opts", "P.ready", "DIV.alts", "DIV.note", "P.dest"], task: ["DIV.top", "H3.title", "DIV.status unplaced", "P.ctx", "P.about", "OL.steps", "P.ready", "DIV.alts", "DIV.note", "P.dest"] };
   for (const [plain, empty] of [[plainD, emptyD], [plainT, emptyT]]) {
     assert.equal(await laPanel(page, plain).count() + await laPanel(page, empty).count(), 0, `${plain.id}: a panel is drawn with nothing to show`);
     assert.doesNotMatch(await card(page, plain).innerText() + await card(page, empty).innerText(), /Your last answer|Reply:|waits on lane/i);
@@ -9275,7 +9275,7 @@ for (const scheme of ["light", "dark"]) test(`a long lane slug and an unbroken r
 
 // The list of fields an item may carry is the page's own, in one JSON block, so a writer and a guard read it and the page warns by it.
 // The block is read from the loaded page, as a browser parses it.
-test("page.html carries one itemFields JSON block whose list holds reply, lastAnswer and lane and every field a fixture item has", async (t) => {
+test("page.html carries one itemFields JSON block whose list holds reply, lastAnswer, lane, rankWhy and alone and every field a fixture item has", async (t) => {
   const page = await open(t, { items: [DECISION] }); if (!page) return;
   const blocks = await page.evaluate(() => [...document.querySelectorAll("script#itemFields")].map((e) => ({ type: e.getAttribute("type"), text: e.textContent })));
   assert.equal(blocks.length, 1, 'page.html has no single <script type="application/json" id="itemFields">');
@@ -9283,7 +9283,7 @@ test("page.html carries one itemFields JSON block whose list holds reply, lastAn
   const list = JSON.parse(blocks[0].text);
   assert.ok(Array.isArray(list) && list.every((f) => typeof f === "string"), "itemFields is not a list of strings");
   assert.equal(new Set(list).size, list.length, "itemFields repeats a field");
-  for (const f of ["reply", "lastAnswer", "lane"]) assert.ok(list.includes(f), `itemFields lacks ${f}`);
+  for (const f of ["reply", "lastAnswer", "lane", "rankWhy", "alone"]) assert.ok(list.includes(f), `itemFields lacks ${f}`);
   for (const f of [...Object.keys(DECISION), ...Object.keys(TASK)]) assert.ok(list.includes(f), `itemFields lacks ${f}, a field the page reads today`);
 });
 
@@ -10933,4 +10933,418 @@ test("a ruling card's item number says it is the stable answer number, not a dat
   await need(card(page, ARBITER), "the closed arbiter item has no card");
   const title = await page.locator(`#item-${ARBITER.id} .num`).first().getAttribute("title");
   assert.match(title, N_MEANING, "the ruling's number carries no label saying what it is: " + title);
+});
+
+// ---------------------------------------------------------------- lucidity: placement
+
+// An open item is placed with its own rank and a non-blank rankWhy. The shared case file is the one rule: the page's
+// placementProblem and the write guard both read it, so one drifting from the other goes red (decision lucidity-design, Q6).
+test("page-item-placed: placementProblem agrees with the shared case file on every case", async (t) => {
+  const page = await open(t, { items: [DECISION] }); if (!page) return;
+  const cases = JSON.parse(fs.readFileSync(path.join(HERE, "placement_cases.json"), "utf8"));
+  assert.equal(await page.evaluate(() => typeof placementProblem), "function", "page.html has no placementProblem function");
+  assert.ok(cases.length && cases.every((c) => c.item && ["placed", "not placed"].includes(c.expect) && typeof c.why === "string"), "placement_cases.json holds a case with no item, no expect or no why");
+  const wrong = [];
+  for (const c of cases) {
+    const problem = await page.evaluate((it) => placementProblem(it), c.item);
+    assert.ok(Array.isArray(problem), `placementProblem returns no list of missing parts for ${c.item.id}`);
+    if ((problem.length > 0) !== (c.expect === "not placed")) wrong.push(`${c.item.id} should be ${c.expect}: ${c.why}`);
+  }
+  assert.deepEqual(wrong, [], "placementProblem disagrees with the case file");
+});
+
+// The card draws the warning for an item the page cannot place, and no warning for a placed one (the green control on the same page).
+test("page-item-placed: the card draws a Not placed warning for an item with no placement, and none for a placed one", async (t) => {
+  const UNPLACED = mk("unplaced-item", 90), PLACED = mk("placed-item", 91, { group: "release", rank: 1, rankWhy: "Blocks the release." });
+  const page = await open(t, { items: [UNPLACED, PLACED] }); if (!page) return;
+  await need(card(page, UNPLACED), `No. ${UNPLACED.n} is not drawn`);
+  assert.match(await card(page, UNPLACED).innerText(), /\bNot placed\b/, `No. ${UNPLACED.n} has no Not placed warning`);
+  assert.doesNotMatch(await card(page, PLACED).innerText(), /\bNot placed\b/, `No. ${PLACED.n} has a rank and a reason and still draws Not placed`);
+});
+
+// ---------------------------------------------------------------- lucidity: tier key and placing time
+
+// The tier key names triage's order only for a tier that holds a ranked item (design point 4). A tier with none names its own order.
+test("page-tier-key: a tier holding a ranked item names triage's order, and a tier with none does not", async (t) => {
+  const RANKED = mk("key-ranked", 92, { rank: 1, rankWhy: "Blocks the release." });
+  const DUE = mk("key-due", 93, { by: "2030-01-01T00:00:00Z" });
+  const BLOCKING = mk("key-blocking", 94, { holds: "The release waits on it." });
+  const page = await open(t, { items: [RANKED, DUE, BLOCKING] }); if (!page) return;
+  await need(page.locator("#tier-calm"), "the tier holding the ranked item is not drawn");
+  assert.match(await page.locator("#tier-calm .tsub").textContent(), /triage['’]s order/i, "the tier holding a ranked item does not name triage's order");
+  for (const k of ["due", "holds"]) {
+    await need(page.locator(`#tier-${k}`), `the ${k} tier, holding no ranked item, is not drawn`);
+    assert.doesNotMatch(await page.locator(`#tier-${k} .tsub`).textContent(), /triage['’]s order/i, `the ${k} tier holds no ranked item but names triage's order`);
+  }
+});
+
+// The lucidity cases build seven-item pages: their claim items, then FILLER (added before any placing time, so never an arrival) to seven.
+const sevenWith = (claims) => [...claims, ...FILLER.slice(0, 7 - claims.length)];
+
+// One line above the tiers counts the open items added after the page writer placed the list (design point 4).
+test("page-tier-key: the page says how many open items arrived since it placed the list, and says nothing when none did", async (t) => {
+  const OLD = mk("arr-old", 95, { added: "2026-10-26T00:00:00Z" }), NEW = mk("arr-new", 96, { added: "2026-10-28T00:00:00Z" }), NEW2 = mk("arr-new2", 98, { added: "2026-10-28T00:00:00Z" });
+  const page = await open(t, { items: sevenWith([OLD, NEW, NEW2]), meta: { placed: "2026-10-27T00:00:00Z" } }); if (!page) return;
+  await need(page.locator("#tier-calm"), "no tier is drawn");
+  assert.match(flat(await page.locator("#qView").innerText()), /\b2 (?:items? )?arrived\b/, "the page does not count the two open items added after it placed the list");
+  // One link per arrived item, each to its own item. The line's text is prose: no raw URL and no stray comma.
+  assert.deepEqual(await page.locator("#placed-line a").evaluateAll((as) => as.map((a) => a.getAttribute("href")).sort()), ["#item-" + NEW.id, "#item-" + NEW2.id].sort(), "the arrival line holds no link to each arrived item: its links print as raw text");
+  const line = flat(await page.locator("#placed-line").innerText());
+  assert.doesNotMatch(line, /http/, "the arrival line prints a raw URL where its links should be");
+  assert.doesNotMatch(line, /:\s*,|,\s*,|,\s*\./, "the arrival line has a stray comma");
+  const quiet = await open(t, { items: sevenWith([OLD]), meta: { placed: "2026-10-27T00:00:00Z" } }); if (!quiet) return;
+  await need(quiet.locator("#tier-calm"), "no tier is drawn on the quiet page");
+  assert.doesNotMatch(flat(await quiet.locator("#qView").innerText()), /arrived/i, "the page names an arrival though no open item was added after it placed the list");
+});
+
+// Under a Step filter the arrival line counts and links only the arrived items that filter shows. Scope first: unfiltered, it counts both.
+test("page-tier-key: under a Step filter the arrival line counts and links only the arrived items that filter shows", async (t) => {
+  const OLD = mk("arrf-old", 118, { home: "c1", added: "2026-10-26T00:00:00Z" }), MINE = mk("arrf-mine", 119, { home: "c1", added: "2026-10-28T00:00:00Z" }), OTHER = mk("arrf-other", 120, { home: "c2", added: "2026-10-28T00:00:00Z" });
+  const page = await open(t, { items: sevenWith([OLD, MINE, OTHER]), meta: { placed: "2026-10-27T00:00:00Z" } }); if (!page) return;
+  await need(filterOf(page, "Step"), "the page with two steps has no Step select");
+  assert.match(flat(await page.locator("#placed-line").innerText()), /\b2 items arrived\b/, "scope: the unfiltered arrival line does not count both arrived items");
+  await pickFilter(filterOf(page, "Step"), "c1");
+  await need(card(page, MINE), `No. ${MINE.n}, at step c1, is not drawn under the step c1 filter`);
+  assert.match(flat(await page.locator("#placed-line").innerText()), /\b1 items? arrived\b/, "the arrival line counts an arrived item the Step filter hides: it does not say 1 arrived under step c1");
+  assert.deepEqual(await page.locator("#placed-line a").evaluateAll((as) => as.map((a) => a.getAttribute("href"))), ["#item-" + MINE.id], "the arrival line links an arrived item the Step filter hides, or no item it shows");
+});
+
+// With no placing time the page cannot tell what arrived. It says so, and never says 0 arrived (design point 4).
+// Two rows: a meta/page record with no placing time, and no meta/page record at all. Neither may leave the line silent.
+test("page-tier-key: with no placing time the page says it cannot tell what arrived, and never says 0 arrived", async (t) => {
+  for (const [why, meta] of [["a meta/page record with no placing time", SAMPLE], ["no meta/page record at all", null]]) {
+    const page = await open(t, { items: sevenWith([mk("arr-untimed", 97)]), meta }); if (!page) return;
+    await need(page.locator("#tier-calm"), `no tier is drawn with ${why}`);
+    const text = flat(await page.locator("#qView").innerText());
+    assert.match(text, /cannot tell/i, `the page does not say it cannot tell what arrived, with ${why}`);
+    assert.doesNotMatch(text, /\b0 (?:items? )?arrived\b/i, `the page says 0 arrived with ${why}`);
+  }
+});
+
+// ---------------------------------------------------------------- lucidity: filter bar
+
+// The bar's selects are native and labelled Step and Repo. Each option shows its count over all open items.
+const filterOf = (page, label) => page.getByRole("combobox", { name: new RegExp("^" + label) });
+const optionTexts = (sel) => sel.locator("option").allTextContents();
+const countIn = (texts, name) => {
+  const hit = texts.find((x) => new RegExp("^" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + " \\(\\d+\\)$").test(x.trim()));
+  return hit ? Number(/\((\d+)\)$/.exec(hit.trim())[1]) : null;
+};
+// Picks the option whose text starts with the name, by its value, so a test does not depend on the value attribute.
+const pickFilter = async (sel, name) => {
+  const opt = sel.locator("option").filter({ hasText: new RegExp("^" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b") });
+  assert.equal(await opt.count(), 1, `the filter has no ${name} option`);
+  await sel.selectOption(await opt.evaluate((o) => o.value));
+};
+const gone = (page, it) => holds(page, (id) => !document.getElementById("item-" + id), it.id);
+// Each subhead the list draws, a lane or a repo: its name, its count and the ids of the cards under it, sorted.
+const subheads = (page) => page.evaluate(() => [...document.querySelectorAll("p.subhead")].map((p) => ({
+  name: p.querySelector(".nm")?.textContent.trim() ?? "",
+  count: Number(p.querySelector(".ct")?.textContent.trim()),
+  ids: [...p.parentElement.querySelectorAll("article.card")].map((c) => c.id).sort(),
+})));
+
+test("page-filter-bar: the bar holds Step and Repo selects and no Asked by, Lane, By session or By lane option, each option with its count over all open items, and a no-value option keeps its choice and narrows the list", async (t) => {
+  // Two sessions and two lanes stay in the fixture, so the dropped Asked by and Lane selects and their orders are drawn if the bar still holds them.
+  const F1 = mk("flt-1", 100, { owner: "sess-a", repo: "acme/alpha", home: "c1", lane: "lane-x" });
+  const F2 = mk("flt-2", 101, { owner: "sess-a", repo: "acme/beta", home: "c2", lane: "lane-y" });
+  const F3 = mk("flt-3", 102, { owner: "sess-b", repo: "acme/alpha", home: "c1", lane: "lane-x" });
+  // F4 has no step and no repo, so the No step and this repo options draw it alone.
+  const F4 = mk("flt-4", 110, { owner: "", repo: "", home: "", lane: "lane-y" });
+  const page = await open(t, { items: [F1, F2, F3, F4] }); if (!page) return;
+  const causes = [];
+  if ((await filterOf(page, "Asked by").count()) !== 0) causes.push("the bar still holds an Asked by select, which the owner ruling drops");
+  if ((await filterOf(page, "Lane").count()) !== 0) causes.push("the bar still holds a Lane select, which the owner ruling drops");
+  const dropped = await page.locator("select option").filter({ hasText: /^By (session|lane)\b/ }).allTextContents();
+  if (dropped.length) causes.push(`the bar still offers ${dropped.join(" and ")}, which the owner ruling drops: the order keeps only triage's`);
+  const step = filterOf(page, "Step"), repo = filterOf(page, "Repo");
+  if ((await step.count()) !== 1) causes.push("the bar has no Step select, which the owner ruling adds");
+  if ((await repo.count()) !== 1) causes.push("the bar has no Repo select");
+  else {
+    // A Repo option reads the page's name for its repo ("beta", as the heads say), and this repo's option comes first.
+    const repoOpts = (await optionTexts(repo)).map((x) => x.trim()).filter((x) => !x.startsWith("All ("));
+    if (repoOpts.some((x) => /^[\w.-]+\/[\w.-]+ \(/.test(x))) causes.push(`a Repo option names its repo as owner/name, not the page's name: ${repoOpts.join(", ")}`);
+    if (!/^this repo \(/.test(repoOpts[0] || "")) causes.push(`the Repo select lists "${repoOpts[0]}" first, not this repo's option`);
+    for (const [name, n] of [["alpha", 2], ["beta", 1], ["this repo", 1]]) {
+      if (countIn(repoOpts, name) !== n) causes.push(`Repo has no "${name} (${n})" option`);
+    }
+  }
+  if ((await step.count()) === 1) for (const [name, n] of [["c1", 2], ["c2", 1], ["No step", 1]]) {
+    if (countIn(await optionTexts(step), name) !== n) causes.push(`Step does not count ${n} open item(s) for ${name}`);
+  }
+  // Each row: the cards drawn (scope) first, then the count line, the option's own count and the kept choice; then All draws every item again.
+  // The alpha row is the control, a value the Repo select already keeps. The no-value rows pin that an empty value keeps its choice.
+  const ROWS = [
+    { select: "Repo", option: "alpha", draws: ["flt-1", "flt-3"] },
+    { select: "Step", option: "c1", draws: ["flt-1", "flt-3"] },
+    { select: "Step", option: "No step", draws: ["flt-4"] },
+    { select: "Repo", option: "this repo", draws: ["flt-4"] },
+  ];
+  for (const row of ROWS) {
+    const sel = filterOf(page, row.select);
+    if ((await sel.count()) !== 1) continue; // a missing select is one cause above
+    if (countIn(await optionTexts(sel), row.option) === null) { causes.push(`${row.select} has no "${row.option}" option to pick`); continue; }
+    await pickFilter(sel, row.option);
+    const view = await page.evaluate(drawnView), got = view.cards.map((c) => c.id).sort();
+    if (JSON.stringify(got) !== JSON.stringify(row.draws)) causes.push(`${row.select}: picking ${row.option} draws ${got.join(", ") || "nothing"}, not ${row.draws.join(", ")}`);
+    if (!view.bar.includes(`Showing ${row.draws.length} of 4.`)) causes.push(`${row.select}: picking ${row.option} leaves the count line at "${view.bar}", not "Showing ${row.draws.length} of 4."`);
+    const optN = countIn(await optionTexts(sel), row.option);
+    if (optN !== got.length) causes.push(`${row.select}: the ${row.option} option counts ${optN}, but the list shows ${got.length} cards`);
+    const kept = await sel.evaluate((s) => s.options[s.selectedIndex].text.trim());
+    if (!kept.startsWith(row.option + " (")) causes.push(`${row.select}: picking ${row.option} leaves the select on "${kept}", not on ${row.option}`);
+    await pickFilter(sel, "All");
+    const all = await page.evaluate(drawnView);
+    if (all.cards.length !== 4) causes.push(`${row.select}: All after ${row.option} draws ${all.cards.length} cards, not 4`);
+    if (!all.bar.includes("Showing all 4.")) causes.push(`${row.select}: All after ${row.option} leaves the count line at "${all.bar}", not "Showing all 4."`);
+  }
+  // A count is over all open items, so a second filter leaves the Repo counts where they were.
+  if ((await step.count()) === 1) {
+    await pickFilter(step, "c2");
+    if (!(await gone(page, F1))) causes.push(`No. ${F1.n} is still drawn under a c2 step filter`);
+    if (countIn(await optionTexts(repo), "alpha") !== 2) causes.push("the Repo count for alpha moved when a Step filter was set");
+  }
+  // The page names its own repo (meta repo acme/alpha): that option reads "alpha" and comes first, ahead of "beta".
+  const named = await open(t, { items: [F1, F2, F3, F4], meta: { repo: "acme/alpha" } }); if (!named) return;
+  const ownOpts = (await optionTexts(filterOf(named, "Repo"))).map((x) => x.trim()).filter((x) => !x.startsWith("All ("));
+  if (ownOpts.some((x) => /^[\w.-]+\/[\w.-]+ \(/.test(x))) causes.push(`with the page's repo named acme/alpha, a Repo option names its repo as owner/name: ${ownOpts.join(", ")}`);
+  if (!/^alpha \(3\)$/.test(ownOpts[0] || "")) causes.push(`with the page's repo named acme/alpha, the Repo select lists "${ownOpts[0]}" first, not "alpha (3)": this repo's option comes first`);
+  assert.deepEqual(causes, [], `the filter bar does not hold the owner ruling's selects, or a select's option does not keep its choice or draw its items, one line per cause:\n${causes.join("\n")}`);
+});
+
+// The Step select offers each step an open item holds, with its count over the open items. An item with no home is No step. An answered item's step is no option.
+test("page-filter-bar: the Step select lists each step an open item holds with its count, No step for an item with none, and no step of an answered item", async (t) => {
+  // The open item comes first: open() waits for the first item's card. S5 is answered, so its step c9 is no option.
+  const S1 = mk("stp-1", 120, { home: "c1", repo: "acme/alpha" }), S2 = mk("stp-2", 121, { home: "c1", repo: "acme/alpha" });
+  const S3 = mk("stp-3", 122, { home: "c2", repo: "acme/beta" }), S4 = mk("stp-4", 123, { home: "", repo: "acme/beta" });
+  const S5 = mk("stp-5", 124, { home: "c9", repo: "acme/beta" });
+  const page = await open(t, { items: [S1, S2, S3, S4, S5], answers: { [S5.id]: { item: S5.id, n: 124, at: "2026-10-26T01:00:00Z", choice: "a", note: "" } } }); if (!page) return;
+  // Control: the Repo select counts the open items in each repo, under the page's name for it.
+  assert.equal(countIn(await optionTexts(filterOf(page, "Repo")), "alpha"), 2, "control: Repo does not count 2 open items in alpha");
+  const causes = [];
+  const step = filterOf(page, "Step");
+  if ((await step.count()) !== 1) causes.push("the bar has no Step select, which the owner ruling adds");
+  else {
+    const have = (await optionTexts(step)).map((x) => x.trim());
+    for (const want of ["All (4)", "c1 (2)", "c2 (1)", "No step (1)"]) if (!have.includes(want)) causes.push(`the Step select has no option "${want}"`);
+    for (const extra of have.filter((x) => /^c9 \(/.test(x))) causes.push(`the Step select offers "${extra}", the step of an answered item: only open items count`);
+  }
+  assert.deepEqual(causes, [], `the Step select does not list the open items' steps, one line per cause:\n${causes.join("\n")}`);
+});
+
+// A group never splits under a filter: a member that matches keeps its group whole, and the other member is marked Outside your filter by its step.
+test("page-filter-bar: a filter narrows the list, and a group with one matching member shows whole, marked Outside your filter by its step", async (t) => {
+  const G1 = mk("flt-g1", 103, { home: "c1", group: "g-release", repo: "acme/alpha" });
+  const G2 = mk("flt-g2", 104, { home: "c2", group: "g-release", repo: "acme/alpha" });
+  const SOLO = mk("flt-solo", 105, { home: "c2", repo: "acme/alpha" });
+  const page = await open(t, { items: [G1, G2, SOLO] }); if (!page) return;
+  await need(filterOf(page, "Step"), "the filter bar has no Step select");
+  await pickFilter(filterOf(page, "Step"), "c1");
+  assert.equal(await gone(page, SOLO), true, `No. ${SOLO.n}, at step c2, is still drawn under a step c1 filter`);
+  await need(card(page, G1), `No. ${G1.n}, which matches, is not drawn`);
+  await need(card(page, G2), `No. ${G2.n} is split from its group, which has a match under the filter`);
+  assert.match(await card(page, G2).innerText(), /Outside your filter/, `No. ${G2.n} is not marked Outside your filter`);
+  assert.doesNotMatch(await card(page, G1).innerText(), /Outside your filter/, `No. ${G1.n} matches the filter and is marked Outside it`);
+  // The tag names the step that excluded the card, which is its own step, c2.
+  const tag = await card(page, G2).locator(".outtag").innerText();
+  assert.match(tag, /\bstep c2\b/, `the Outside your filter tag on No. ${G2.n} does not name its step, step c2: "${tag}"`);
+  // Scope first: the count bar says Showing 1 of 3. Every count below follows that matches-only number, so none counts No. 104, the group mate the filter draws as outside.
+  assert.match(flat(await page.locator("p.fcount").innerText()), /Showing 1 of 3\./, "the count bar does not say Showing 1 of 3 under a step c1 filter");
+  const heads = await subheads(page);
+  assert.equal(heads.length, 1, `the page draws ${heads.length} repo heads, not the one repo the items are in`);
+  const counts = { band: Number(await page.locator("#th-calm .ct").textContent()), rail: Number(await page.locator('#rail a.ov-head[href="#tier-calm"] .ct').textContent()), repo: heads[0].count };
+  assert.deepEqual(counts, { band: 1, rail: 1, repo: 1 }, "a count under a step c1 filter counts the group mate the filter draws as outside, not only the 1 card it shows");
+});
+
+// A filter that would change nothing is absent, not disabled. Scope first: a page whose open items differ in step and in repo draws the Step
+// and Repo filters. Only then is a page whose items share one step and one repo checked: it draws neither.
+test("page-filter-bar: a filter that would change nothing is absent: Step and Repo are drawn only when the open items differ in them", async (t) => {
+  const B1 = mk("flt-b1", 108, { home: "c1", repo: "acme/alpha" }), B2 = mk("flt-b2", 109, { home: "c2", repo: "acme/beta" });
+  const two = await open(t, { items: [B1, B2] }); if (!two) return;
+  await need(filterOf(two, "Step"), "the page whose open items hold two steps has no Step select");
+  await need(filterOf(two, "Repo"), "the page whose open items hold two repos has no Repo select");
+  const A1 = mk("flt-a1", 106, { home: "c1", repo: "acme/alpha" }), A2 = mk("flt-a2", 107, { home: "c1", repo: "acme/alpha" });
+  const page = await open(t, { items: [A1, A2] }); if (!page) return;
+  assert.equal(await filterOf(page, "Step").count(), 0, "a Step filter is drawn when every open item holds the same step");
+  assert.equal(await filterOf(page, "Repo").count(), 0, "a Repo filter is drawn on a page with one repo");
+});
+
+// Under a Step filter a group mate it excludes is marked by that filter, naming its own step, not by who asked it.
+test("page-filter-bar: under a Step filter a group mate is marked Outside your filter by its step, never asked by", async (t) => {
+  const L1 = mk("flt-l1", 113, { owner: "sess-a", group: "g-step", home: "c1" });
+  const L2 = mk("flt-l2", 114, { owner: "sess-b", group: "g-step", home: "c2" });
+  const page = await open(t, { items: sevenWith([L1, L2]) }); if (!page) return;
+  await need(filterOf(page, "Step"), "the page with two steps has no Step select");
+  await pickFilter(filterOf(page, "Step"), "c1");
+  await need(card(page, L1), `No. ${L1.n}, which matches the Step filter, is not drawn`);
+  await need(card(page, L2), `No. ${L2.n} is split from its group, which has a match under the Step filter`);
+  const tag = card(page, L2).locator(".outtag");
+  assert.equal(await tag.count(), 1, `No. ${L2.n} is not marked Outside your filter under a Step filter`);
+  const text = await tag.innerText();
+  assert.doesNotMatch(text, /asked by|lane/i, `the Outside your filter tag on No. ${L2.n} names ${JSON.stringify(text)}, not the Step filter that excluded it`);
+  assert.match(text, /\bstep c2\b/, `the Outside your filter tag on No. ${L2.n} does not name its step, step c2: ${JSON.stringify(text)}`);
+});
+
+// Under a Step filter the words "Why here:" and "Stands alone" show on the first card the list draws, once. No. 101 is first in page order; under
+// the step c2 filter No. 101 is hidden and No. 102 is first on screen.
+test("page-filter-bar: under a Step filter the Why here and Stands alone words show once, on the first card on screen", async (t) => {
+  const W101 = mk("why-101", 101, { owner: "sess-a", home: "c1", rank: 1, rankWhy: "Blocks the release.", alone: true });
+  const W102 = mk("why-102", 102, { owner: "sess-a", home: "c2", rank: 2, rankWhy: "Blocks the release.", alone: true });
+  const page = await open(t, { items: sevenWith([W101, W102]) }); if (!page) return;
+  await need(card(page, W101), `No. ${W101.n} is not drawn`);
+  await need(card(page, W102), `No. ${W102.n} is not drawn`);
+  // Which cards carry the visible words: a Why here: label, or a Stands alone that is not the screen-reader copy. The first card on screen is the first article in the list's order.
+  const carried = () => page.evaluate(() => {
+    const id = (e) => e.closest("article.card").id;
+    return {
+      first: document.querySelector("article.card").id,
+      why: [...document.querySelectorAll(".whyhere .w")].map(id),
+      alone: [...document.querySelectorAll("article.card .alone")].filter((e) => !e.querySelector(".sr")).map(id),
+    };
+  });
+  // The control, in page order: No. 101 is first and carries both words.
+  let got = await carried();
+  assert.deepEqual(got.why, [`item-${W101.id}`], `in page order, the Why here: words are not on No. ${W101.n}, the first card`);
+  assert.deepEqual(got.alone, [`item-${W101.id}`], `in page order, the Stands alone words are not on No. ${W101.n}, the first card`);
+  await need(filterOf(page, "Step"), "the page with two steps has no Step select");
+  await pickFilter(filterOf(page, "Step"), "c2");
+  // Scope first: No. 101 is hidden by the step c2 filter, so No. 102 is the first card on screen.
+  assert.equal(await gone(page, W101), true, `No. ${W101.n} is still drawn under a step c2 filter`);
+  got = await carried();
+  assert.equal(got.first, `item-${W102.id}`, `under a step c2 filter the first card on screen is not No. ${W102.n}`);
+  assert.deepEqual(got.why, [`item-${W102.id}`], `under a step c2 filter the Why here: words are not on No. ${W102.n}, the first card on screen`);
+  assert.deepEqual(got.alone, [`item-${W102.id}`], `under a step c2 filter the Stands alone words are not on No. ${W102.n}, the first card on screen`);
+});
+
+// ---------------------------------------------------------------- lucidity: group heads under an order and a filter
+
+// One mixed group: No. 150 (step c1) and No. 151 (step c2, same group). No. 152 (step c1) and No. 153 (step c2, beta) stand alone.
+const MIX_A = mk("mix-a", 150, { home: "c1", repo: "acme/alpha", group: "g-mix" });
+const MIX_B = mk("mix-b", 151, { home: "c2", repo: "acme/alpha", group: "g-mix" });
+const MIX_S = mk("mix-s", 152, { home: "c1", repo: "acme/alpha" });
+const MIX_R = mk("mix-r", 153, { home: "c2", repo: "acme/beta" });
+// The value each filter reads on an item, as the page's filters read it: no step or repo reads "".
+const FIELD = { Step: (it) => it.home || "", Repo: (it) => it.repo || "" };
+const matchesF = (it, f) => !f || FIELD[f[0]](it) === f[1];
+// A group is drawn whole when any member the filter matches is drawn: it never splits.
+const drawnF = (all, it, f) => !f || (it.group ? all.filter((x) => x.group === it.group) : [it]).some((x) => matchesF(x, f));
+// What the list draws, read in the page: each card with its head and whether the filter excludes it; each head with its count and its cards.
+const drawnView = () => {
+  const txt = (e) => (e ? e.textContent.trim() : "");
+  const cards = [...document.querySelectorAll("article.card")].map((c) => {
+    const sec = c.closest("section.subgrp"), p = sec && sec.querySelector(":scope > p.subhead");
+    return { id: c.id.slice(5), text: c.innerText.replace(/\s+/g, " ").trim(), outside: !!c.querySelector(".outtag"), headName: p ? txt(p.querySelector(".nm")) : null, headText: p ? txt(p.querySelector(".nm")) + " " + txt(p.querySelector(".ct")) : null };
+  });
+  const heads = [...document.querySelectorAll("p.subhead")].map((p) => ({ name: txt(p.querySelector(".nm")), count: Number(txt(p.querySelector(".ct"))), cards: [...p.parentElement.querySelectorAll("article.card")].map((c) => ({ outside: !!c.querySelector(".outtag") })) }));
+  const bar = document.querySelector("p.fcount");
+  return { cards, heads, bar: bar ? bar.innerText.replace(/\s+/g, " ").trim() : "" };
+};
+// The causes, one line each, that the list shows under one filter. Scope first: the cards drawn are the ones the filter and the group rule allow.
+// Then the repo heads' counts, and the count bar and its counted cards under a filter.
+async function filterCauses(page, all, f, label) {
+  if (f && (await filterOf(page, f[0]).count()) !== 1) return [`${label}: the bar has no ${f[0]} select`];
+  if (f) await pickFilter(filterOf(page, f[0]), f[2] ?? f[1]); // f[2]: the option's name, when the value is a repo's owner/name
+  const view = await page.evaluate(drawnView);
+  const want = all.filter((it) => drawnF(all, it, f)).map((it) => it.id).sort();
+  const got = view.cards.map((c) => c.id).sort();
+  if (JSON.stringify(got) !== JSON.stringify(want)) return [`${label}: the list draws ${got.join(", ") || "nothing"}, not the ${want.join(", ") || "nothing"} that the filter and the group allow`];
+  const causes = [];
+  for (const h of view.heads) {
+    const shown = h.cards.filter((c) => !c.outside).length;
+    if (h.count !== shown) causes.push(`${label}: head "${h.name} ${h.count}" counts ${h.count}, but holds ${shown} cards it shows`);
+  }
+  if (f) {
+    const N = all.filter((it) => matchesF(it, f)).length, M = all.length, counted = view.cards.filter((c) => !c.outside).length;
+    if (counted !== N) causes.push(`${label}: the list shows ${counted} counted cards, not the ${N} the filter matches`);
+    if (!view.bar.includes(`Showing ${N} of ${M}.`)) causes.push(`${label}: the count bar reads "${view.bar}", not "Showing ${N} of ${M}."`);
+  }
+  return causes;
+}
+
+// A group never splits under a Step or a Repo filter: it is drawn whole when a member the filter matches is drawn, and the member it excludes is
+// marked Outside your filter. The count bar and each head count only the cards the filter shows. The Repo rows are the control.
+test("page-filter-bar: a filter never splits a group under a Step or Repo filter, and the count bar and each head count only the cards the filter shows", async (t) => {
+  const causes = [], mixed = sevenWith([MIX_A, MIX_B, MIX_S, MIX_R]);
+  for (const f of [null, ["Repo", "acme/alpha", "alpha"], ["Repo", "acme/beta", "beta"], ["Step", "c1"], ["Step", "c2"]]) {
+    const label = f ? f.slice(0, 2).join(" ") : "no filter";
+    const page = await open(t, { items: mixed }); if (!page) return;
+    causes.push(...(await filterCauses(page, mixed, f, label)));
+  }
+  assert.deepEqual(causes, [], `a filter splits a group, or a count does not match the cards it shows, one line per cause:\n${causes.join("\n")}`);
+});
+
+// The Step select takes the full row at a phone width. Beside Repo each select gets about half of the 358 px row, too little for a 32-character
+// step and its count. The measure: the chosen option's text in the select's own font, against the room the select leaves inside its padding.
+test("page-filter-bar: at 390 px the Step select has room for a chosen 32-character step and its count in full", async (t) => {
+  const LONG = "lucidity-page-filter-bar-step-01";
+  assert.equal(LONG.length, 32, "the fixture step is not 32 characters");
+  const L1 = mk("wide-1", 130, { home: LONG, repo: "acme/alpha" }), L2 = mk("wide-2", 131, { home: "c1", repo: "acme/beta" });
+  const page = await open(t, { items: [L1, L2], viewport: { width: 390, height: 844 } }); if (!page) return;
+  await need(filterOf(page, "Step"), "the 390 px page has no Step select");
+  await pickFilter(filterOf(page, "Step"), LONG);
+  const m = await page.evaluate(() => {
+    const sel = document.getElementById("fb-step"), cs = getComputedStyle(sel), ctx = document.createElement("canvas").getContext("2d");
+    ctx.font = [cs.fontStyle, cs.fontWeight, cs.fontSize, cs.fontFamily].join(" ");
+    const text = sel.options[sel.selectedIndex].text.trim();
+    return { text, wide: ctx.measureText(text).width, room: sel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) };
+  });
+  assert.match(m.text, /\(1\)$/, `control: the chosen option does not end with its count: "${m.text}"`);
+  assert.ok(m.room >= m.wide, `at 390 px the Step select leaves ${Math.floor(m.room)} px for "${m.text}", which needs ${Math.ceil(m.wide)} px: the select does not take the full row`);
+});
+
+// With filters that match no open item the empty state drew a Clear filters button and so did the filter bar, two buttons for one action.
+// The page draws one, and it shows every item again.
+test("page-filter-bar: under filters that match no open item the page draws one Clear filters button, and it shows every item again", async (t) => {
+  const C1 = mk("clr-1", 150, { home: "c1", repo: "acme/alpha" }), C2 = mk("clr-2", 151, { home: "c2", repo: "" });
+  const page = await open(t, { items: [C1, C2] }); if (!page) return;
+  await pickFilter(filterOf(page, "Step"), "c1");
+  await pickFilter(filterOf(page, "Repo"), "this repo");
+  // Control, green on the old code: the empty state says no open item matches the filters.
+  await need(page.locator("#empty-filter"), "no empty state under a c1 step and this repo filter, which no open item matches");
+  assert.match(await page.locator("#empty-filter").innerText(), /No open item matches these filters\./, "the empty state does not say no open item matches these filters");
+  const clears = page.getByRole("button", { name: "Clear filters", exact: true });
+  const n = await clears.count();
+  assert.equal(n, 1, `the page draws ${n} Clear filters buttons under filters that match nothing, not one`);
+  await clears.first().click();
+  await need(card(page, C1), `No. ${C1.n} is not drawn once the filters are cleared`);
+  assert.match(flat(await page.locator("p.fcount").innerText()), /Showing all 2\./, "the count bar does not show all 2 after Clear filters");
+});
+
+// Answering the last open item under a Step filter emptied the bar and its Clear filters button, but the filter stayed set: the answered item
+// outside it was drawn nowhere, with no control to show it again. The outcome: every answered item is drawn, and a hidden one has a Clear filters button.
+test("page-filter-bar: under a Step filter, once the last open item is answered, every answered item is drawn or has a Clear filters button to show it", async (t) => {
+  const A = mk("ans-a", 200, { home: "c1", repo: "acme/alpha" }), B = mk("ans-b", 201, { home: "c2", repo: "acme/alpha" });
+  const page = await open(t, { items: [A, B] }); if (!page) return;
+  const clear = page.getByRole("button", { name: "Clear filters", exact: true });
+  const drawn = (it) => page.evaluate(({ id, n }) => !!document.getElementById("item-" + id) || !!document.getElementById("line-" + n), it);
+  await pickFilter(filterOf(page, "Step"), "c1");
+  await choose(page, A, "a"); await send(page);
+  await page.waitForFunction((id) => !!window.__answers()[id], A.id);
+  await pickFilter(filterOf(page, "Step"), "c2");
+  // Control, green on the old code: with B still open under the step c2 filter, the bar draws its Clear filters button.
+  assert.equal(await clear.count(), 1, "control: with B open under a step c2 filter the page draws no Clear filters button");
+  await choose(page, B, "a"); await send(page);
+  await page.waitForFunction((id) => !!window.__answers()[id], B.id);
+  await card(page, B).locator(".receipt").waitFor();
+  // Scope first: both answers are saved and B is drawn, so a missing A is the step c2 filter's doing, not a failed save.
+  assert.equal(await drawn(B), true, `No. ${B.n}, answered at step c2, is not drawn under the step c2 filter`);
+  if (!(await drawn(A))) {
+    assert.equal(await clear.count(), 1, `No. ${A.n}, answered at step c1, is hidden by the step c2 filter, and no Clear filters button is drawn to show it again`);
+    await clear.click();
+  }
+  assert.equal(await drawn(A), true, `No. ${A.n}, answered at step c1, is still not drawn after Clear filters`);
+});
+
+// An item with no home, or an empty one, draws no Lands in line. The card never reads "Lands in undefined." or "Lands in .".
+test("page-filter-bar: the Lands in line is drawn for an item with a home, and for no item without one", async (t) => {
+  const NO_HOME = { ...mk("dest-none", 160), home: undefined }, EMPTY_HOME = mk("dest-empty", 161, { home: "" });
+  const page = await open(t, { items: [DECISION, NO_HOME, EMPTY_HOME] }); if (!page) return;
+  // Control, green on the old code: an item with a home draws its line.
+  assert.match(await card(page, DECISION).locator(".dest").innerText(), /^Lands in c1\./, `control: No. ${DECISION.n} does not draw its Lands in c1 line`);
+  const causes = [];
+  for (const [it, why] of [[NO_HOME, "no home"], [EMPTY_HOME, "an empty home"]]) {
+    await need(card(page, it), `No. ${it.n} is not drawn`);
+    const line = card(page, it).locator(".dest");
+    if ((await line.count()) !== 0) causes.push(`No. ${it.n}, with ${why}, draws a Lands in line: "${(await line.innerText()).split(" Added")[0]}"`);
+  }
+  assert.deepEqual(causes, [], `an item with no home or an empty home draws a Lands in line, one line per item:\n${causes.join("\n")}`);
 });
