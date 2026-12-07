@@ -106,6 +106,7 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO, "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import layout  # noqa: E402  the extras file's path and its page-writer key (lint/layout.py, the one reader)
 sys.path.insert(0, os.path.join(REPO, "testing"))
 import tracked_tree  # noqa: E402  rm_tree clears the read-only bit of git objects (testing/tracked_tree.py)
 
@@ -925,6 +926,67 @@ class PcSessionScope(MailCase):
                          "control: session S1 does not list repo-wide mail: %r" % s1)
         self.assertEqual(len(listed_with(s2, "0a1b2c3d4e92")), 1,
                          "session S2 does not list mail to the repo address: %r" % s2)
+
+
+PAGE_ADDRESS = "repo/acme-widgets"  # the host-less page address of the repo whose origin is ORIGIN
+
+
+def write_page_writer(checkout, session_id):
+    """The repo's extras file names `session_id` as its page writer, at the path lint/layout.py reads it from."""
+    path = os.path.join(checkout, *layout.layout()["extras"].split("/"))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump({"kinds": {}, layout.PAGE_WRITER_KEY: session_id}, handle)  # the kinds object is what the reader needs
+
+
+class RepoPageAddress(MailCase):
+    """Mail to repo/<owner>-<repo> is listed by the page writer's sessions only: a local session at its pc address,
+    and a cloud session whose origin is the repo. The writer is the id that the extras key page-writer names. A plain
+    session in the same repo lists nothing sent there."""
+
+    def test_local_writer_lists_repo_mail_and_a_plain_local_session_does_not(self):
+        store = self.store()
+        sender = self.machine("a", store, session="sess-a")
+        box = self.machine("pc", store, origin=ORIGIN)
+        write_page_writer(box.checkout, "sessW")
+        sent = self.send(sender, PAGE_ADDRESS, "inform", "page-address-local")
+        self.assertEqual(sent.returncode, 0, "control: mail send to %s exited %d: %s"
+                         % (PAGE_ADDRESS, sent.returncode, combined(sent)))
+        landed = store.files("mail/%s/" % PAGE_ADDRESS)
+        self.assertEqual(len(landed), 1, "control: one send should land one message at %s: %r" % (PAGE_ADDRESS, landed))
+        mid = message_id(landed[0])
+        self.assertEqual(layout.page_writer_key(box.checkout), "sessW",
+                         "scope: the extras file does not name sessW as the page writer")
+        with mock.patch("socket.gethostname", return_value=PC_HOST):
+            writer = turn(box, "sessW")
+            plain = turn(box, "sessP")
+        self.assertEqual(len(listed_with(writer, mid)), 1, "the page writer's local session (%s/sessW) does not list mail "
+                         "to %s once: %r" % (PC_BASE, PAGE_ADDRESS, writer))
+        self.assertEqual(listed_with(plain, mid), [], "a plain local session in the repo lists mail to %s: %r"
+                         % (PAGE_ADDRESS, plain))
+
+    def test_cloud_writer_lists_repo_mail_and_a_plain_cloud_session_does_not(self):
+        store = self.store()
+        sender = self.machine("a", store, session="sess-a")
+        writer = self.machine("w", store, session="cse_WRITER", origin=ORIGIN)
+        plain = self.machine("p", store, session="cse_PLAIN", origin=ORIGIN)
+        # One repo, one extras key: each checkout carries it. A cloud id has the session_ form its address uses.
+        for machine in (writer, plain):
+            write_page_writer(machine.checkout, "session_WRITER")
+        sent = self.send(sender, PAGE_ADDRESS, "inform", "page-address-cloud")
+        self.assertEqual(sent.returncode, 0, "control: mail send to %s exited %d: %s"
+                         % (PAGE_ADDRESS, sent.returncode, combined(sent)))
+        landed = store.files("mail/%s/" % PAGE_ADDRESS)
+        self.assertEqual(len(landed), 1, "control: one send should land one message at %s: %r" % (PAGE_ADDRESS, landed))
+        mid = message_id(landed[0])
+        self.assertEqual(layout.page_writer_key(writer.checkout), "session_WRITER",
+                         "scope: the extras file does not name session_WRITER as the page writer")
+        listed_by_writer = turn(writer)
+        self.assertEqual(len(listed_with(listed_by_writer, mid)), 1, "the page writer's cloud session (cloud/session_WRITER) "
+                         "does not list mail to %s once: %r" % (PAGE_ADDRESS, listed_by_writer))
+        listed_by_plain = turn(plain)
+        self.assertEqual(listed_with(listed_by_plain, mid), [], "a plain cloud session in the repo lists mail to %s: %r"
+                         % (PAGE_ADDRESS, listed_by_plain))
 
 
 class PcCommands(MailCase):
