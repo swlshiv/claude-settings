@@ -625,10 +625,10 @@ class PriorWorkTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(TOOL), MISSING)
 
     def sources_line(self, lines):
-        """The (searched, total) of the `sources searched: N/N` line, which must be the line before the last. Fails the case
-        when the run printed no such line there."""
-        match = SOURCES.match(lines[-2]) if len(lines) >= 2 else None
-        self.assertIsNotNone(match, "the line before the last is not `sources searched: N/N`: %r" % (lines[-2:] or [None]))
+        """The (searched, total) of the `sources searched: N/N` line, which is the first line of a --prior-work run. Fails the
+        case when the run's first line is not that line."""
+        match = SOURCES.match(lines[0]) if lines else None
+        self.assertIsNotNone(match, "the first line is not `sources searched: N/N`: %r" % (lines[:1] or [None]))
         return int(match.group(1)), int(match.group(2))
 
     def test_prior_work_prints_a_hit_from_each_source(self):
@@ -641,15 +641,34 @@ class PriorWorkTests(unittest.TestCase):
                 self.assertTrue(any(marker in line for line in lines),
                                 "the --prior-work run printed no %s hit (marker %s): %s" % (source, marker, lines))
 
-    def test_prior_work_prints_the_sources_line_then_the_last_line(self):
-        # Catches: a run with no `sources searched: N/N` line just before its last line, a line that reads a gap for a run
-        # whose every source ran, or a total below the nine sources the decision names.
+    def test_prior_work_prints_the_sources_line_first_then_the_hits_then_the_last_line(self):
+        # Catches: a run that prints the sources line after its hits, or no `sources searched: N/N` line first, a line that reads
+        # a gap for a run whose every source ran, or a total below the nine sources the decision names.
         self.assert_tool()
         code, lines, _ = run_with(self.repo, self.env, "--prior-work", PRIOR_WORD)
         searched, total = self.sources_line(lines)
-        self.assertEqual(searched, total, "every source ran, so the sources line should read N/N, got %r" % lines[-2])
-        self.assertGreaterEqual(total, len(SOURCE_MARKERS), "the sources line counts fewer sources than the run names: %r" % lines[-2])
+        self.assertEqual(searched, total, "every source ran, so the sources line should read N/N, got %r" % lines[0])
+        self.assertGreaterEqual(total, len(SOURCE_MARKERS), "the sources line counts fewer sources than the run names: %r" % lines[0])
+        self.assertTrue(any(HIT.match(line) for line in lines[1:-1]), "no hit line follows the sources line: %s" % lines)
         self.assertRegex(lines[-1], r"^\d+ hits in .+ for prune$", "the last line is not the unchanged `N hits in ... for prune`")
+
+    def test_prior_work_prints_at_most_100_hit_rows_then_a_count_of_the_rest(self):
+        # Catches: a run that prints fewer than 100 hit rows, or prints them before the sources line, or names no count of the
+        # rows it did not print. A run of 150 pull requests prints 100 rows after the sources line, then `... N more` as the
+        # line before the last, where N is the rest of the count.
+        self.assert_tool()
+        env, _, folder = stub_env(gh_rows=150)
+        self.addCleanup(shutil.rmtree, folder, True)
+        code, lines, _ = run_with(self.repo, env, "--prior-work", PRIOR_WORD)
+        self.sources_line(lines)
+        more = [i for i, line in enumerate(lines) if re.match(r"^\.\.\. \d+ more$", line)]
+        self.assertTrue(more, "no `... N more` line follows the hits of a run with 150 pull-request hits: %s" % lines[:3])
+        self.assertEqual(more[0], len(lines) - 2, "the `... N more` line is not the line before the last: %r" % lines[more[0]:])
+        rows = lines[1:more[0]]
+        self.assertEqual(len(rows), 100, "the run printed %d hit rows after the sources line, not 100" % len(rows))
+        shown_more = int(re.match(r"^\.\.\. (\d+) more$", lines[more[0]]).group(1))
+        self.assertEqual(shown_more, hit_count(lines) - 100,
+                         "the `... N more` line counts %d rows, not the %d rest of the count" % (shown_more, hit_count(lines) - 100))
 
     def test_prior_work_lists_pull_requests_in_every_state(self):
         # Catches: a pull-request listing of open pull requests only: the spawn check needs every state, so the run reads all.
