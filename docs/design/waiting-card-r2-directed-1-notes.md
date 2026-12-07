@@ -71,7 +71,7 @@ Content: sample items, marked Sample on the page. Source: round 1 informed-1 (No
 
 ## 11. Density switch: Comfortable and Compact (pick), state `compact`, focus `#densitySwitch`
 
-- The sheet header holds a two-part switch. Compact drops the how row and the optional facts, folds the background to two lines with Read all still there, and tightens every row. Gain, lose, the star and its reason stay.
+- The sheet header holds a two-part switch. Compact drops the how row and every fact but Waiting on, folds the background to two lines, and tightens every row. Every row keeps "Read all background and facts", which opens the whole background and the hidden facts in place. Gain, lose, the star and its reason stay.
 - Gain: about 15% shorter at 1280; the owner picks the view per visit. Loss: one more control; a choice to remember.
 - Departs from: page.html has no density control. New control, so it adds to the spec. Owner grant: yes.
 

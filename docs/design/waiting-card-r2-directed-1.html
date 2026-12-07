@@ -497,8 +497,9 @@ function rowBlock(it, inGroup) {
   const bgFirst = `<p class="first">${esc(it.bg[0])}</p>`;
   const bgRest = it.bg.slice(1).map((x) => `<p${open ? "" : " hidden"}>${esc(x)}</p>`).join("");
   const words = it.bg.join(" ").split(/\s+/).length;
-  const readBtn = (more > 0 || (st.dense && it.bg[0].length > 180)) && !st.alts.bgall
-    ? `<button class="morebtn" type="button" aria-expanded="${open}" aria-controls="bg${it.n}">${open ? "Show less" : more > 0 ? `Read all background: ${more} more paragraph${more > 1 ? "s" : ""}, ${words} words` : "Read all background"}</button>`
+  /* In Compact the first paragraph is clamped and some facts are hidden, so every row keeps a Read all that opens both. */
+  const readBtn = (more > 0 || st.dense) && !st.alts.bgall
+    ? `<button class="morebtn" type="button" aria-expanded="${open}" aria-controls="bg${it.n} facts${it.n}">${open ? "Show less" : (more > 0 ? `Read all background: ${more} more paragraph${more > 1 ? "s" : ""}, ${words} words` : "Read all background") + (st.dense ? " and facts" : "")}</button>`
     : "";
   /* Each fact keeps one icon on every row; its words show on the first row that has it, and later rows say them to a screen reader only (ux-label-once, as page.html placeFirst does for "Why here"). */
   const fact = (k, word, text, opt) => { const first = !factShown.has(k); if (!(opt && st.dense)) factShown.add(k);
