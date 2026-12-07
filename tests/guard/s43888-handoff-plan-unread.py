@@ -1,5 +1,5 @@
 # section 43888
-# The handoff-plan-unread family (decision precompact-handoff, item 19). After a compaction, a main-session Agent or Task
+# The handoff-plan-unread family (decision precompact-handoff, item 20). After a compaction, a main-session Agent or Task
 # spawn whose brief names a plan the handoff points at is refused while the session has not read the plan's text on the
 # record branch. Each fixture: the config dir holds the handoff and the plans flag; the checkout's origin/roadmap holds the
 # plan the handoff names first, and not the second.

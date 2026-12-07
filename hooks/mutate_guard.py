@@ -3677,7 +3677,7 @@ MUTATIONS = [
     ("agent-no-mcp-tools: with no readable allow list every MCP tool is covered, so an agent's listed call is allowed",
      '    return ()\n\n\ndef mcp_allow_covers', '    return ("mcp__*",)\n\n\ndef mcp_allow_covers',
      "guard", "agent-no-mcp-tools: mcp__Claude_Browser__navigate from a designer agent is refused when settings.json has no permissions key"),
-    # ---- handoff-plan-unread (decision precompact-handoff, item 19): the refusal in guard_handoff.py. Its cases are
+    # ---- handoff-plan-unread (decision precompact-handoff, item 20): the refusal in guard_handoff.py. Its cases are
     # tests/guard/s43888-handoff-plan-unread.py, run by test_guard.py under GUARD_FAMILY=handoff-plan-unread.
     ("handoff-plan-unread: the refusal is never printed",
      '        refuse(tool, "deny", "handoff-plan-unread", HANDOFF_PLAN_UNREAD_REASON % commands, ", ".join(slugs))',
