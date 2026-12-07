@@ -54,6 +54,8 @@ GUARD_TEXT = ('import os\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n'
               'SECTION_DIR = os.path.join(HERE, "..", "tests", "guard")\n')  # the runner's shape: a folder of section files
 PRE_ROLLOUT_CHECK = "# the check file before the Verified rollout\n"  # a check file with no Verified rollout in it
 ROLLOUT_MARKER = "verified-trailer-rollout-1"  # the string a check file holds once the Verified rollout landed
+CASE_ROLLOUT_MARKER = "case-trailer-rollout-1"  # the string a check file holds once the Case trailer rollout landed
+CASE_ROLLOUT_CHECK = "# the check file once the Case rollout landed: %s\n" % CASE_ROLLOUT_MARKER  # a check file that holds it
 # Runs lint/check_red_run.py by path. A `fail` run makes the git call named by argv[2] exit 128, a read git cannot
 # finish. A `count` run counts that call's starts. A grep counts only when it names the check file: that is a Verified read.
 # A watch of `any` counts every git start, so a Case read's cost is the starts it adds.
@@ -327,15 +329,31 @@ class CheckCase(Fixture):
             self.assertClean()
 
     def test_extended_case_that_is_missing_is_flagged(self):
-        self.base()
-        rel = self.new_test_path()
-        cited = rel + "::test_missing"
-        sha = self.commit("add widget tests", {rel: TEST_TEXT}, red=GOOD, case="Case: extended " + cited)
-        rc, out = self.lint()
-        self.assertNotIn("Traceback", out, out)
-        self.assertEqual(rc, 1, "a Case trailer that names no case passed:\n" + out)
-        self.assertTrue(any(sha[:7] in line and cited in line for line in out.splitlines()),
-                        "no line names %s with the cited %s:\n%s" % (sha[:7], cited, out))
+        """A Case trailer that names no case is flagged over a parent whose check file holds the Case rollout marker.
+        The second and third rows have a HEAD that lacks the marker, so the HEAD gate answers them. The parent gate's
+        own row is in test_new_case_with_none_is_flagged."""
+        rows = ((CASE_ROLLOUT_CHECK, None, True, "a Case trailer that names no case passed"),
+                (PRE_ROLLOUT_CHECK, None, False, "a Case trailer that names no case over a parent without the Case marker was flagged"),
+                (CASE_ROLLOUT_CHECK, PRE_ROLLOUT_CHECK, False,
+                 "a Case trailer that names no case was flagged with HEAD lacking the Case marker"))
+        for parent, head, must_flag, cause in rows:
+            with self.subTest(cause=cause):
+                self.base(check_text=parent)
+                rel = self.new_test_path()
+                cited = rel + "::test_missing"
+                sha = self.commit("add widget tests", {rel: TEST_TEXT}, red=GOOD, case="Case: extended " + cited)
+                if head is not None:
+                    self.commit("drop the Case rollout", {CHECK_REL: head})
+                    self.assertNotIn(CASE_ROLLOUT_MARKER, self.git("show", "HEAD:" + CHECK_REL), "scope: HEAD lacks the Case marker")
+                rc, out = self.lint(script=MODULE)
+                self.assertNotIn("Traceback", out, out)
+                named = [line for line in out.splitlines() if "FAIL" in line and sha[:7] in line and cited in line]
+                if must_flag:
+                    self.assertEqual(rc, 1, cause + ":\n" + out)
+                    self.assertTrue(named, "no FAIL line names %s with the cited %s:\n%s" % (sha[:7], cited, out))
+                else:
+                    self.assertEqual(rc, 0, cause + ":\n" + out)
+                    self.assertEqual(named, [], cause + ":\n" + out)
         with self.subTest(case="a name no table in the parent binds, in a file that the parent holds"):
             table = "lint/test_widgets_rows.py"
             self.base({table: 'ROWS = (("alpha", "ls"),)\nfor name, cmd in ROWS:\n    add("case %s" % name, cmd, "allow")\n'})
@@ -350,19 +368,34 @@ class CheckCase(Fixture):
                             "no line names %s with the cited MISSING_ROWS:\n%s" % (sha[:7], out))
 
     def test_new_case_with_none_is_flagged(self):
-        """`Red-run: none` is refused beside a new case, and beside no Case trailer when it changes test code (not a document)."""
-        # The last row: a Markdown file under a test folder is a document, not test code, so no Case trailer is owed.
-        rows = (("Case: new: none covers widget resolution", None, TEST_TEXT, True, "a new case with Red-run none passed"),
-                (None, None, TEST_TEXT, True, "a Red-run none with no Case trailer passed"),
+        """`Red-run: none` is refused beside a new case, and beside no Case trailer when it changes test code (not a document).
+        A commit is judged only when its parent and HEAD both hold the Case rollout marker. The fifth row's HEAD lacks
+        it, so the HEAD gate answers that row. The last row's HEAD holds it, so only the parent gate can skip it."""
+        # The third row: a Markdown file under a test folder is a document, not test code, so no Case trailer is owed.
+        rows = (("Case: new: none covers widget resolution", None, TEST_TEXT, True, "a new case with Red-run none passed", None, None),
+                (None, None, TEST_TEXT, True, "a Red-run none with no Case trailer passed", None, None),
                 (None, "tests/fixture/notes.md", "# Fixture notes\n\nfixture text\n", False,
-                 "a Markdown file under a test folder with Red-run none and no Case trailer failed"))
-        for case, rel, text, must_fail, cause in rows:
-            with self.subTest(case=case, rel=rel):
-                self.base()
+                 "a Markdown file under a test folder with Red-run none and no Case trailer failed", None, None),
+                (None, None, TEST_TEXT, True,
+                 "a Red-run none with no Case trailer over a parent that holds the Case marker passed", CASE_ROLLOUT_CHECK, None),
+                (None, None, TEST_TEXT, False,
+                 "a Red-run none with no Case trailer over a parent without the Case marker failed", PRE_ROLLOUT_CHECK, None),
+                (None, None, TEST_TEXT, False,
+                 "a Red-run none with no Case trailer over a parent without the Case marker was flagged while HEAD held the marker",
+                 PRE_ROLLOUT_CHECK, CASE_ROLLOUT_CHECK))
+        for case, rel, text, must_fail, cause, parent, head in rows:
+            with self.subTest(case=case, rel=rel, cause=cause):
+                self.base(check_text=parent)
+                if parent is not None:
+                    self.assertEqual(CASE_ROLLOUT_MARKER in self.git("show", self.base_sha + ":" + CHECK_REL), parent == CASE_ROLLOUT_CHECK,
+                                     "scope: the parent's check file holds the Case marker only in the marked row")
                 rel = rel or self.new_test_path()
                 sha = self.commit("add widget tests", {rel: text},
                                   red="Red-run: none: skipped the red run", case=case)
-                rc, out = self.lint()
+                if head is not None:
+                    self.commit("land the Case rollout", {CHECK_REL: head})
+                    self.assertIn(CASE_ROLLOUT_MARKER, self.git("show", "HEAD:" + CHECK_REL), "scope: HEAD holds the Case marker")
+                rc, out = self.lint(script=MODULE)
                 self.assertNotIn("Traceback", out, out)
                 flagged = any("FAIL" in line and sha[:7] in line and "Case" in line for line in out.splitlines())
                 if must_fail:
@@ -905,7 +938,9 @@ class VerifiedCase(Fixture):
 
     def test_unread_case_read_keeps_an_earlier_fail_and_exits_one(self):
         """A Case read git cannot finish fails nothing, as the Verified read does, so the FAIL of an earlier commit
-        must still print and keep exit 1. The control is the same range with every read finishing."""
+        must still print and keep exit 1. The control is the same range with every read finishing. A commit the Case read
+        judges, under a marker read git cannot finish, adds one OBSERVE line that names the Case read, beside the Verified
+        one. Its control, with no such commit, is test_unread_verified_read_exits_zero_with_one_observe_line."""
         base = "lint/test_widgets_base.py"
         self.base({base: TEST_TEXT})
         earlier = self.commit("add widget tests", {self.new_test_path(): TEST_TEXT},
@@ -939,6 +974,18 @@ class VerifiedCase(Fixture):
                 self.assertTrue(any(("FAIL" in line or "OBSERVE" in line) and dir_sha[:7] in line for line in out.splitlines()),
                                 "no FAIL or OBSERVE line names %s with the directory cite:\n%s" % (dir_sha[:7], out))
                 self.assertEqual(rc, 1, "an earlier FAIL must keep exit 1 when a Case trailer names a directory:\n" + out)
+        # A commit the Case read judges (a parent that holds the marker, Red-run none, no Case line, a test path) under a
+        # marker read git cannot finish. The Verified read's OBSERVE stays; the Case read adds one that names it, and no FAIL.
+        self.base()
+        self.commit("add widget tests", {self.new_test_path(): TEST_TEXT}, red="Red-run: none: skipped the red run")
+        rc, out, starts = self.run_probe("grep", "fail")
+        self.assertGreaterEqual(starts, 1, "the simulated failure never reached the marker read:\n" + out)  # scope before subject
+        self.assertEqual(rc, 0, "observe mode: an unread marker must leave the exit code at 0:\n" + out)
+        self.assertFalse(any("FAIL" in line for line in out.splitlines()), "a failed marker read printed a FAIL:\n" + out)
+        verified = [line for line in out.splitlines() if "OBSERVE" in line and "the Verified line read could not run" in line]
+        self.assertEqual(len(verified), 1, "one OBSERVE line for the unread Verified read:\n" + out)
+        case = [line for line in out.splitlines() if "OBSERVE" in line and "the Case trailer read could not run" in line]
+        self.assertEqual(len(case), 1, "a failed Case read prints no OBSERVE line that names it:\n" + out)
 
     def case_read_starts(self, base_files, cited):
         """Git starts that one Case cite costs, as (control, cited). The control judges one commit that carries
