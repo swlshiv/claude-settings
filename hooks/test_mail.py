@@ -642,6 +642,13 @@ class RoundTrip(MailCase):
         self.assertEqual(len(listed), 1, "the receiver's turn start does not list %s once: %r" % (mid, listed))
         self.assertIn("request", listed[0], "the turn-start line does not give the kind: %r" % listed[0])
         self.assertIn("sess-a", listed[0], "the turn-start line does not give the sender: %r" % listed[0])
+        parsed = [m for m in MAIL_MODULE.open_messages(receiver.env, store.tip(), ["cloud/sess-b"],
+                                                       grep_bound=MAIL_MODULE.TRANSFER_BOUND,
+                                                       log_bound=MAIL_MODULE.TRANSFER_BOUND) if m["id"] == mid]
+        self.assertEqual(len(parsed), 1, "open_messages does not list %s at cloud/sess-b once: %r" % (mid, parsed))
+        self.assertEqual((parsed[0]["addr"], parsed[0]["from"], parsed[0]["kind"], parsed[0]["re"]),
+                         ("cloud/sess-b", "cloud/sess-a", "request", "-"),
+                         "the listed message's folder, sender, kind or re is not the sent one: %r" % parsed[0])
         read = run_cli(receiver, "read", mid)
         self.assertEqual(read.returncode, 0, "mail read exited %d: %s" % (read.returncode, combined(read)))
         self.assertIn("round-trip-1", read.stdout, "mail read did not show the body: %r" % read.stdout)
