@@ -8,6 +8,9 @@ Cost of a turn start: one git process (ls-remote) when the ref has not moved, an
 (ls-remote, fetch, grep, log), and files written only in the cache. The four bounds sum to 10 s, so a hung remote costs the
 prompt at most 10 s. A failure prints "mail unknown: <reason>", never "no mail".
 
+Reading the addresses (`own_addrs`) adds two small file reads, lint/layout.json and the repo's extras file, to learn whether the
+session is the page writer. No process starts and no file is written.
+
 Cost of `mail wait`: one process, one lock file, and one ls-remote per interval (30 s) while the ref has not moved. A moved
 ref adds one fetch and one grep. A wake adds one show (the subject) and the grep's age lookup, one log. Nothing else is
 written during a poll.
@@ -236,6 +239,13 @@ def push(env, commit):
     raise MailError(reason(err))
 
 
+def build_message(mid, sender, to, kind, re_id, attempt, body):
+    """The text of one message file: the header line HEADER parses, the Reply-to line, a blank line, the body. The one
+    home of that text: bin/mail send calls it, and a page's builder is held to it by a contract test."""
+    return "Msg %s from %s to %s kind %s re %s try %d\nReply-to: %s\n\n%s" % (
+        mid, sender, to, kind, re_id or "-", attempt, sender, body.rstrip("\n") + "\n")
+
+
 def host_slug():
     return re.sub(r"[^a-z0-9-]+", "-", socket.gethostname().lower()).strip("-") or "host"
 
@@ -287,18 +297,62 @@ def repo_slug(start):
     return "%s-%s" % parts if parts else None
 
 
+def repo_root(start):
+    """The folder that holds the .git entry (a folder, or the file of a worktree) found by walking up from `start`, or None."""
+    here = os.path.abspath(start)
+    while True:
+        if os.path.exists(os.path.join(here, ".git")):
+            return here
+        parent = os.path.dirname(here)
+        if parent == here:
+            return None
+        here = parent
+
+
+def is_page_writer(session_id, cwd):
+    """True when `session_id` is the id the repo's extras file names as its page writer (key page-writer, read by
+    layout.page_writer_key, the one reader). Both id forms compare as `session_X`, since a cloud env id `cse_X` is the
+    address form `session_X`. An unreadable extras file or layout reads as no: a plain session never gets the page
+    address by a fault here, and mail never fails for it."""
+    try:
+        import shared_names  # the one home of the install root; stdlib only
+        lint = os.path.join(shared_names.install_root(os.path.dirname(os.path.realpath(__file__))), "lint")
+        if lint not in sys.path:
+            sys.path.insert(0, lint)
+        import layout  # lint/layout.py, imported only for a session that has a repo address
+        root = repo_root(cwd)
+        writer = layout.page_writer_key(root) if root else None
+    except Exception:
+        return False
+    if not writer or not session_id:
+        return False
+    return re.sub(r"^cse_", "session_", writer) == re.sub(r"^cse_", "session_", session_id)
+
+
 def own_addrs(session_id, cwd, env):
     """This session's addresses, most specific first. Cloud: cloud/<id>, where the id `cse_X` is `session_X`. Local:
-    pc/<host>/<owner>-<repo>[/<session id>]."""
+    pc/<host>/<owner>-<repo>[/<session id>]. The page writer's session, local or cloud, also reads the host-less page
+    address repo/<owner>-<repo>, last, since addrs[0] is the sender address of a send. A repo-wide address that every
+    session read would wake and race them all, and a host-bearing one wakes one machine."""
     cloud = env.get("CLAUDE_CODE_REMOTE_SESSION_ID")
     if cloud:
         cloud = re.sub(r"^cse_", "session_", cloud)
-        return ["cloud/%s" % cloud] if safe(cloud) else []
-    slug = repo_slug(cwd)
-    if not slug:
-        return []
-    base = "pc/%s/%s" % (host_slug(), slug)
-    return ([base + "/" + session_id] if session_id and safe(session_id) else []) + [base]
+        if not safe(cloud):
+            return []
+        addrs = ["cloud/%s" % cloud]
+        own = cloud
+    else:
+        own = session_id
+        addrs = []
+    slug = repo_slug(cwd) if cwd else None
+    if not cloud:
+        if not slug:
+            return []
+        base = "pc/%s/%s" % (host_slug(), slug)
+        addrs = ([base + "/" + session_id] if session_id and safe(session_id) else []) + [base]
+    if slug and is_page_writer(own, cwd):
+        addrs.append("repo/%s" % slug)
+    return addrs
 
 
 def open_messages(env, tip, addrs, run=None, *, grep_bound, log_bound):
