@@ -11151,8 +11151,8 @@ test("page-filter-bar: a filter narrows the list, and a group with one matching 
   assert.match(flat(await page.locator("p.fcount").innerText()), /Showing 1 of 3\./, "the count bar does not say Showing 1 of 3 under a step c1 filter");
   const heads = await subheads(page);
   assert.equal(heads.length, 1, `the page draws ${heads.length} repo heads, not the one repo the items are in`);
-  const counts = { tier: Number(await page.locator("#th-calm .ct").textContent()), rail: Number(await page.locator('#rail a.ov-head[href="#tier-calm"] .ct').textContent()), repo: heads[0].count };
-  assert.deepEqual(counts, { tier: 1, rail: 1, repo: 1 }, "a count under a step c1 filter counts the group mate the filter draws as outside, not only the 1 card it shows");
+  const counts = { band: Number(await page.locator("#th-calm .ct").textContent()), rail: Number(await page.locator('#rail a.ov-head[href="#tier-calm"] .ct').textContent()), repo: heads[0].count };
+  assert.deepEqual(counts, { band: 1, rail: 1, repo: 1 }, "a count under a step c1 filter counts the group mate the filter draws as outside, not only the 1 card it shows");
 });
 
 // A filter that would change nothing is absent, not disabled. Scope first: a page whose open items differ in step and in repo draws the Step
