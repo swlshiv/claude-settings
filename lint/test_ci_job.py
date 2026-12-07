@@ -6450,6 +6450,15 @@ class ProgramNamed(unittest.TestCase):
     def test_the_name_matches_in_any_letter_case(self):
         self.assertTrue(program_named([r"C:\Users\x\CLAUDE.EXE"], "claude"), "CLAUDE.EXE is not claude: the match is case-sensitive")
 
+    def test_a_cmd_program_is_claude(self):
+        self.assertTrue(program_named(["claude.cmd"], "claude"), "claude.cmd is not claude")
+
+    def test_a_bat_program_is_claude(self):
+        self.assertTrue(program_named(["claude.bat"], "claude"), "claude.bat is not claude")
+
+    def test_an_upper_case_cmd_path_is_claude(self):
+        self.assertTrue(program_named([r"C:\x\claude.CMD"], "claude"), r"C:\x\claude.CMD is not claude")
+
     def test_claude_code_is_not_claude(self):
         self.assertFalse(program_named(["claude-code"], "claude"), "claude-code counts as claude")
 
