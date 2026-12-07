@@ -25,6 +25,7 @@ sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))  # append: no lint 
 import hook_catalog  # noqa: E402  the generator's concept markers and its path names (lint/hook_catalog.py, one home for the concept fixtures)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
+import _test_standin  # noqa: E402  the one home of a stand-in program and of program_named (lint/_test_standin.py)
 sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this suite imports
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
 from shards import iter_tests, select_shard as select_named_shard, shard_loader  # noqa: E402  the one shard helper (testing/shards.py)
@@ -30147,7 +30148,7 @@ class ModelStarted(BaseException):
 def is_claude_start(args):
     """True when args starts `claude`, judged by the program's base name: decision_watch._program hands a full path when claude is on PATH,
     and a bare-name match misses that start."""
-    return bool(args) and os.path.splitext(os.path.basename(str(args[0])))[0] == "claude"
+    return _test_standin.program_named(args, "claude")
 
 
 def guarded_run(args, **kwargs):
