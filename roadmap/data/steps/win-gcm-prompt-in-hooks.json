@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T13:57:41-06:00",
+  "id": "win-gcm-prompt-in-hooks",
+  "title": "Git Credential Manager tries to open a sign-in window inside Windows hooks and fails: sign in, disable it, or skip it",
+  "why": "Each git call from a hook on Windows tries a sign-in window and fails in 0.7 s with exit 128.",
+  "source": "Windows Sim Manager mail 4a25dd3f2989, 13:38 CST Dec 7 (measured 13:34 CST)",
+  "note": "Not started; waits on the owner's call (page item filed with it). Owner, chat 13:19 to 13:34 CST Dec 7: why not disable Git Credential Manager, and what relies on it. Measured 13:34 by the Windows Sim Manager: GCM is set only in Git for Windows' system gitconfig; it has no stored github.com login, so each call tries to open a sign-in window and fails in a hook (exit 128, 0.7 s). The mail-bounds PR (branch mail-bounds-10s) skips it for the mail check only. The owner has not asked to disable it globally. Options for his call: sign in once; disable it for hooks; keep it and skip it per check."
+}

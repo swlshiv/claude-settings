@@ -1,0 +1,11 @@
+{
+  "id": "own-q119-j-merge-lf-anyway",
+  "at": "2026-12-07T13:57:41-06:00",
+  "title": "Merge the LF-for-every-text-file change anyway (option j of Q119), with the PR and record saying only what LF fixes",
+  "ruling": "Owner, typed in the Windows Sim Manager's chat at 11:20 CST Dec 7 (relayed, mail 60c602637cda), on option (j) of its question Q119 ('merge it anyway, with the PR and record saying only what LF fixes, once the count lands'): approved. Q119 replaced page item 1056 after the win-lint lane measured that LF does not fix guardset cases 4, 7 and 8 (they fail in a fresh LF clone; the cause is CR on the module side of hooks/test_install_src.sh). The win-lint lane merges PR 4500 that way. This keeps the Q118 ruling (own-q118-g-lf-every-text-file-if-no-cost) and settles its open cost question. Home: step checkout-lf-all-text-files; decision shell-scripts-check-out-lf.",
+  "quote": "\"approved\"",
+  "source": "Owner, 11:20 CST Dec 7, typed in the Windows Sim Manager's chat; relayed by the Windows Sim Manager.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "checkout-lf-all-text-files"
+}

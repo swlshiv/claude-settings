@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T13:57:41-06:00",
+  "id": "time-limits-unsorted-rows",
+  "title": "Add the mail.py and stale_install.py time numbers to hooks/limits.json as owner-ruling rows",
+  "why": "Two time numbers sit outside the one table that holds the repo's limits.",
+  "source": "Windows Sim Manager mail, relayed owner words, Dec 7 11:22 to 13:38 CST",
+  "note": "Not started; no builder. Owner, 11:20 CST Dec 7, in the Windows Sim Manager's chat, on the mail.py and stale_install.py time numbers missing from hooks/limits.json: \"add those into the table?\" (relayed, mail 60c602637cda). The Windows roles lane was told to make both limits.json rows, as owner-ruling rows with generous values. Fold into the earlier limits-table step if one covers it (the mail named a step by a commit hash, 47c396dd9cd0, which triage could not resolve). Near: step:no-time-caps-one-home, step:fixed-number-limits-census, step:limits-json-basis-field."
+}

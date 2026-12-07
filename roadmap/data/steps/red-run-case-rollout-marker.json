@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T13:57:41-06:00",
+  "id": "red-run-case-rollout-marker",
+  "title": "Give the Case rule of the red-run check a rollout marker, so commits written before it are not judged",
+  "why": "A guard-split pull request fails on two commits written before the Case rule existed.",
+  "source": "Windows Sim Manager mail a108d80d39c3, 13:19 CST Dec 7 (refuter opus held with changes; not an owner ruling)",
+  "note": "Not started; lane-worker lane local_07b6e289-16e6-4440-93db-1dc3225fe3ea per the mail. lint/check_red_run.py judges a Red-run: none commit with no Case trailer on every lane, because the Case rule (3fe4f69861, 17:56 CST Dec 6) has no rollout gate; the check file long predates it, so check_landed (:302) never skips. PR 4476 fails on two commits written before the rule (34f06ce 11:51, 8f8e336 12:55 CST Dec 6). Fix: a Case rollout marker like VERIFIED_ROLLOUT (:75, rollout_landed :169-186), and rewrite docs/decisions/red-run-trailer-on-test-commits.md item 10 (:18) in place. Route a, a comment-only exemption, was refused (needs a string-aware scanner and loosens new commits). Unknown: how many other open lanes carry pre-rule Red-run: none commits. Near: step:red-run-none-new-case-refused."
+}
