@@ -1917,13 +1917,18 @@ class Stale(unittest.TestCase):
             items.append(found_item(n, "item-%d" % n, home, status=status))
             if status == "open" and n % 7 and kind in FOUND_DONE:
                 want.append(n)
-        _, lines = self.found_false_run(items, steps)
+        run, lines = self.found_false_run(items, steps)
         got = [int(m.group(1)) for m in (re.match(r"found-false: item (\d+) ", line) for line in lines) if m]
         self.assertEqual([n for n in want if n not in got], [], "open done-home items not flagged:\n" + "\n".join(lines))
         self.assertEqual([n for n in got if n not in want], [], "items flagged that are not open done-home items:\n" + "\n".join(lines))
         self.assertEqual(got, want, "the flagged items are not in item order:\n" + "\n".join(lines))
-        _, lines = self.found_false_run([], steps)
+        # Every open item whose home is `session-messages` (no step carries it) is home-not-step; the closed ones are never printed.
+        want_home = {"item-%d" % n for n in range(1, 201) if n % 7 == 0 and n % 6 != 0}
+        got_home = {m.group(1) for m in (re.search(r"\((item-\d+)\)", line) for line in home_lines(run.stdout)) if m}
+        self.assertEqual(got_home, want_home, "the open items whose home names no step are not the home-not-step set:\n" + run.stdout)
+        empty, lines = self.found_false_run([], steps)
         self.assertEqual(lines, [], "an empty store flags an item:\n" + "\n".join(lines))
+        self.assertEqual(home_lines(empty.stdout), [], "an empty store prints a home-not-step line:\n" + empty.stdout)
 
     def test_found_false_an_unreadable_step_folder_prints_one_unknown_line_and_exits_0(self):
         """ROADMAP_STEPS_FOLDER names a folder that cannot be read: a path that does not exist, and a path that is a file. The run prints
@@ -1937,6 +1942,74 @@ class Stale(unittest.TestCase):
                 _, lines = self.found_false_run(items, steps_dir=steps_dir)  # the scope: the page verdict ran with exit 0
                 self.assertEqual(len(lines), 1, "want exactly one found-false line for an unreadable folder, got %r" % lines)
                 self.assertTrue(lines[0].startswith("found-false: unknown ("), "the line is not the unknown line: " + lines[0])
+
+    # The home-not-step cases: with ROADMAP_STEPS_FOLDER set, an open decision or task whose `home` names no step of the folder is printed
+    # as `home-not-step`. Each run asserts the page verdict first (found_false_run does). A case that asserts an item is NOT flagged also
+    # flags a scope item in the same run, so a check that never runs cannot pass it.
+
+    def home_run(self, items):
+        """Runs the --items path with the step folder HOME_STEPS. Returns (the run, its home-not-step lines)."""
+        run, _ = self.found_false_run(items, HOME_STEPS)
+        return run, home_lines(run.stdout)
+
+    def assert_home_line(self, lines, item_id):
+        """Exactly one home-not-step line names item `item_id`. Returns it."""
+        hits = named_lines(lines, item_id)
+        self.assertEqual(len(hits), 1, "item %s is not flagged home-not-step; the home-not-step lines are:\n%s" % (item_id, "\n".join(lines)))
+        return hits[0]
+
+    def test_home_not_step_each_home_that_names_no_step_is_flagged(self):
+        """An open decision whose home names no step is flagged: an empty home, no home key, a missing step as `step <id>` or a bare id,
+        a step id that is only the start of a real one, prose, a decision, debt or todo id (a roadmap repo has steps only), and a mixed
+        home with no step in it. An open task with an empty home is flagged too. The missing-step item is the scope of the run."""
+        homes = [("an empty home", ""), ("no home key", None), ("a missing step", "step no-such"), ("a bare id that is no step", "no-such"),
+                 ("a step id that starts a real one", "step live"), ("prose", "see the waiting page"),
+                 ("a decision id", "decision quartz-slug"), ("a debt id", "debt quartz-debt"), ("a todo id", "todo quartz-todo"),
+                 ("a mixed home with no step", "decision quartz-slug; step no-such")]
+        items = [home_item(1, "scope", "step no-such")]
+        items += [home_item(2 + i, "subject-%d" % i, home) for i, (_, home) in enumerate(homes)]
+        items.append(home_item(40, "task-subject", "", kind="task"))
+        _, lines = self.home_run(items)
+        with self.subTest("the scope"):  # the check runs in this run and flags a missing step
+            self.assert_home_line(lines, "scope")
+        for i, (label, _) in enumerate(homes):
+            with self.subTest(label):
+                self.assert_home_line(lines, "subject-%d" % i)
+        self.assert_home_line(lines, "task-subject")
+
+    def test_home_not_step_a_home_that_names_a_step_is_never_flagged(self):
+        """A home that names a step in the folder is not flagged, in any form: `step <id>` in any case, a bare id, a folded or done
+        step, a mixed home with a real step in it, and a closed item or an arbiter ruling whose home names no step. The missing-step
+        item is the scope of the run."""
+        items = [home_item(1, "scope", "step no-such"),
+                 home_item(2, "step-form", "step live-step"),
+                 home_item(3, "capital-keyword", "Step live-step"),
+                 home_item(4, "bare-id", "live-step"),
+                 home_item(5, "folded-bare", "folded-step"),
+                 home_item(6, "done-step", "step done-step"),
+                 home_item(7, "mixed-with-decision", "decision quartz-slug; step live-step"),
+                 home_item(8, "mixed-real-second", "step no-such; live-step"),
+                 home_item(9, "closed-missing", "step no-such", status="closed"),
+                 home_item(10, "arbiter-missing", "step no-such", arbiter=True)]
+        _, lines = self.home_run(items)
+        with self.subTest("the scope"):  # the check runs in this run and flags a missing step; a failure here does not hide the controls
+            self.assert_home_line(lines, "scope")
+        for item_id in ("step-form", "capital-keyword", "bare-id", "folded-bare", "done-step", "mixed-with-decision", "mixed-real-second",
+                         "closed-missing", "arbiter-missing"):
+            with self.subTest(item_id):
+                self.assertEqual(named_lines(lines, item_id), [], "item %s is flagged home-not-step:\n%s" % (item_id, "\n".join(lines)))
+
+    def test_home_not_step_a_run_with_no_step_folder_flags_no_decision_debt_or_todo_home(self):
+        """With ROADMAP_STEPS_FOLDER unset (a repo with no roadmap), a decision, debt or todo home is not flagged. The page verdict is
+        the scope: the --items path ran with exit 0."""
+        current, _ = self.current_and_behind()
+        items = [home_item(1, "decision-home", "decision quartz-slug"), home_item(2, "debt-home", "debt quartz-debt"),
+                 home_item(3, "todo-home", "todo quartz-todo")]
+        r = self.items_run(current, self.items_folder(items), {})
+        self.assert_page_word(r, "current", 0)  # the scope: the --items path ran, and the page verdict is the exit code
+        for item_id in ("decision-home", "debt-home", "todo-home"):
+            with self.subTest(item_id):
+                self.assertEqual(named_lines(home_lines(r.stdout), item_id), [], "item %s is flagged with no step folder:\n%s" % (item_id, r.stdout))
 
 
 # Fixtures for the found-false cases. A home that names a done step is flagged, bare or as `step <id>`; a bare id may also be a decision
@@ -1965,6 +2038,29 @@ def found_step(status, step_id=None):
 def found_lines(out):
     """The found-false lines of a run's output."""
     return [line for line in out.splitlines() if line.startswith("found-false:")]
+
+
+def home_lines(out):
+    """The home-not-step lines of a run's output."""
+    return [line for line in out.splitlines() if line.startswith("home-not-step")]
+
+
+def named_lines(lines, item_id):
+    """The lines that name item `item_id` as a whole token, so `subject-1` is not in `subject-10`."""
+    return [line for line in lines if re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(item_id), line)]
+
+
+def home_item(n, item_id, home=None, kind="decision", **extra):
+    """An open item as the page holds it. `home` is set when given and left out when None."""
+    item = {"id": item_id, "n": n, "kind": kind, "status": "open", "title": "A question its record answers"}
+    if home is not None:
+        item["home"] = home
+    item.update(extra)
+    return item
+
+
+# The step folder of the home-not-step cases: one open, one done and one folded step. The file name is the step's id.
+HOME_STEPS = {"live-step": found_step("open"), "done-step": found_step("done"), "folded-step": found_step("folded")}
 
 
 # Fixtures for the --items cases: a repo, a run that ended completed/failure, and the PR that run checked.
