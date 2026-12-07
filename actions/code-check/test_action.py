@@ -1078,6 +1078,13 @@ RED_ABSENT_BODY_LOGS = src('test("rows read", async ({ page }) => {', '  if ((aw
 CLEAN_ABSENT_BODY_ASSERTS = src('test("rows or none", async ({ page }) => {', '  if ((await page.locator(".row").count()) === 0) {',
                                 '    assert.equal(await page.locator(".empty").textContent(), "none");', '  } else {',
                                 '    assert.ok((await page.locator(".row").first().textContent()).trim());', '  }', '});')
+# P7 trap, finding F8: a `//` or `/*` inside a string on the guard's line is text, so it must not hide the probe after it.
+RED_SLASHSLASH_IN_STRING = src('test("mark shows", async ({ page }) => {',
+                               '  const base = "http://localhost"; if (await page.locator(".mark").count()) {', MARK_LINE,
+                               '  }', '});')
+RED_SLASHSTAR_IN_STRING = src('test("mark shows", async ({ page }) => {',
+                              '  const glob = "src/*.mjs"; if (await page.locator(".mark").count()) {', MARK_LINE,
+                              '  }', '});')
 
 
 class ScopeBeforeSubjectCheck(unittest.TestCase):
@@ -1280,6 +1287,14 @@ class ScopeBeforeSubjectCheck(unittest.TestCase):
         self.assert_rows([
             ("absent body logs, the else asserts", RED_ABSENT_BODY_LOGS, 2),
             ("absent body asserts the empty state, the else asserts the rows", CLEAN_ABSENT_BODY_ASSERTS, None),
+        ])
+
+    @needs_npx
+    def test_comment_opener_inside_a_string_does_not_hide_a_later_probe(self):
+        """A `//` or `/*` inside a string on the guard's line is text. The probe after it on that line is still found."""
+        self.assert_rows([
+            ("a // in a string, before the probe on the same line", RED_SLASHSLASH_IN_STRING, 2),
+            ("a /* in a string, before the probe on the same line", RED_SLASHSTAR_IN_STRING, 2),
         ])
 
 
