@@ -179,7 +179,7 @@ def ensure_handoff_dir(session_id):
 SESSION_ID_RX = re.compile(r"[A-Za-z0-9_-]+")
 
 
-def strip_premise_stamps(text):
+def strip_premise_checks(text):
     """`text` with the `Checked` stamp of each premise line cut off: the line's text from its last `Checked` or
     `Re-checked` word to its end, and the space before it. A line with no stamp, and every other line, stay as they
     are. The cut is the span premise_stamps reads, so stamp_changes('', result) equals stamp_changes('', text)."""
@@ -187,7 +187,7 @@ def strip_premise_stamps(text):
     if not head:
         return text
     for _pid, _kind, line in _premise_lines(text):
-        words = list(_STAMP_WORD.finditer(line))
+        words = list(_CHECKED_WORD.finditer(line))
         at = text.find(line, head.end())
         if words and at >= 0:
             text = text[:at] + line[:words[-1].start()].rstrip(" \t") + text[at + len(line):]
@@ -197,7 +197,7 @@ def strip_premise_stamps(text):
 def inherit_handoff(old_id, new_id, now=None):
     """The one home of `handoff-inherit`: copy session `old_id`'s handoff to session `new_id`'s path, add one
     `Inherited` line to the copy naming both ids and the time, and drop the `Checked` stamp of each premise line
-    (strip_premise_stamps), so the new session's rewrite needs the read evidence an empty before-file needs. The copy
+    (strip_premise_checks), so the new session's rewrite needs the read evidence an empty before-file needs. The copy
     takes the old file's mtime; the old file is never touched (its mtime starts that session's digest span). The
     files stay separate: Claude Code's Write and Edit refuse a symlink path, and Write replaces a hard link with a
     new file, so no link lets two sessions write one handoff (docs/decisions/precompact-handoff.md, item 19).
@@ -219,7 +219,7 @@ def inherit_handoff(old_id, new_id, now=None):
         source_stat = os.stat(old)
         with open(old, "rb") as f:
             data = f.read()
-        data = strip_premise_stamps(data.decode("utf-8", "surrogateescape")).encode("utf-8", "surrogateescape")
+        data = strip_premise_checks(data.decode("utf-8", "surrogateescape")).encode("utf-8", "surrogateescape")
         line = ("Inherited %s: this handoff began as a copy of the handoff of session %s. Session %s owns "
                 "this file; session %s keeps its own.\n" % (stamp, old_id, new_id, old_id))
         data += (b"" if data.endswith(b"\n") or not data else b"\n") + line.encode("utf-8")
@@ -928,7 +928,7 @@ def handoff_premises(path):
 
 # The parts of a premise line that the checked-stamp rule reads (decision precompact-handoff, item 15). The stamp is
 # the line's text from its last `Checked` (or `Re-checked`) word to its end, so a spelling such as `Checked: x` counts.
-_STAMP_WORD = re.compile(r"\b(?:Re-?c|C)hecked\b")
+_CHECKED_WORD = re.compile(r"\b(?:Re-?c|C)hecked\b")
 _STAMP_LEAD = re.compile(r"^(?:re-?)?checked\b[ \t:]*")
 _LINE_SOURCE = re.compile(r"\bSource:[ \t]*(.*)")
 # A Source token: a URL, a path (with a slash, or a file name with an extension), a 7+ hex hash with a digit, a
@@ -968,7 +968,7 @@ def premise_stamps(text, name=None):
     `name` as in _premise_lines."""
     stamps = {}
     for pid, kind, line in _premise_lines(text if isinstance(text, str) else "", name):
-        words = list(_STAMP_WORD.finditer(line))
+        words = list(_CHECKED_WORD.finditer(line))
         at = words[-1].start() if words else len(line)
         stamp = " ".join(line[at:].lower().split()).rstrip(" .") if words else None
         source = _LINE_SOURCE.search(line[:at])
