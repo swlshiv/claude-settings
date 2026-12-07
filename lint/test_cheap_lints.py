@@ -157,12 +157,36 @@ def run_in(case, text, script, args=(), body=None):
     return run_repo(make_fixture(case, text), case, script, args, body)
 
 
+# THE CPU WAIT AND THE DISK FLOOR, STOOD IN FOR THE PLAIN RUN (testing/cpu_wait.py; merge.refuse_full_disk). The full cheap-lints waits
+# for the CPU, and a --diff run reads the disk floor. A case here checks the rows and the verdicts, not this host's load or disks, so
+# every bin/cheap-lints run of the fixture goes under this stand-in: the wait returns at once, and the floor reads clear. Only the
+# CpuWaitAndDiskFloor class (below) runs the cheap-lints launcher that records the waits and the floor reads.
+CPU_DISK_STAND_IN = (
+    "import runpy, sys\n"
+    "from unittest import mock\n"
+    "for _p in (%r, %r, %r):\n"
+    "    sys.path.insert(0, _p)\n"
+    "import cpu_wait, guard_load_brake, merge\n"
+    "mock.patch.object(guard_load_brake, 'wait_for_cpu', cpu_wait.Recorder()).start()\n"
+    "mock.patch.object(merge, 'refuse_full_disk', lambda *args, **kwargs: None).start()\n"
+    "sys.argv = sys.argv[1:]\n"
+    "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+) % (os.path.join(ROOT, "testing"), os.path.join(ROOT, "merge"), os.path.join(ROOT, "hooks"))
+
+
+def cheap_argv(script, args=()):
+    """The argv that runs `script`: bin/cheap-lints under CPU_DISK_STAND_IN, any other script as it is."""
+    if script != CHEAP:
+        return [sys.executable, script, *args]
+    return [sys.executable, "-c", CPU_DISK_STAND_IN, CHEAP, *args]
+
+
 def run_repo(repo, case, script, args=(), body=None):
     """Run `script` with `args` in the existing fixture repo `repo` of `case`. `body` as in run_in. -> (exit code, output lines)."""
     env = git_env(case)
     if body is not None:
         env["PR_BODY"] = body
-    done = subprocess.run([sys.executable, script, *args], cwd=repo, env=env, stdout=subprocess.PIPE,
+    done = subprocess.run(cheap_argv(script, args), cwd=repo, env=env, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True, encoding="utf-8", timeout=120)
     return done.returncode, done.stdout.splitlines()
 
@@ -916,7 +940,7 @@ def ready_run(case, repo, tools, pipx=None, keep_path=False):
         env["PATH"] = os.pathsep.join([shim, env.get("PATH", "")])
     elif not keep_path:
         env["PATH"] = no_pipx_dir(case)
-    done = subprocess.run([sys.executable, CHEAP, "main"], cwd=repo, env=env, stdout=subprocess.PIPE,
+    done = subprocess.run(cheap_argv(CHEAP, ["main"]), cwd=repo, env=env, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True, encoding="utf-8", timeout=300)
     return done.returncode, done.stdout.splitlines()
 

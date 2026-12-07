@@ -157,21 +157,9 @@ SUMMARY_ANY = re.compile(r"^(?:summary: )?(?:ran|would run) \d+ of \d+ steps$") 
 NOT_RUN = re.compile(r"^not run(?! locally)\b")  # a step --lint does not run: its own line, never a verdict
 
 
-class Job(unittest.TestCase):
-    NPM_OK = 'touch installed.marker\necho "$*" >> npm-calls.txt'  # an npm stub that succeeds and records its arguments
-
-    def setUp(self):
-        self.root = tempfile.mkdtemp(prefix="cijob_", dir=RUN_FOLDER)
-        self.addCleanup(shutil.rmtree, self.root, True)
-        subprocess.run(["git", "init", "-q", "-b", "main", self.root], check=True, env=ENV)
-        self.log = os.path.join(self.root, "verdict.log")
-        # Each case gets its own rerun-cache store, outside its repo so the tree key never reads it. Two cases whose throwaway repos
-        # commit in the same second have one HEAD sha, so a shared store let one case's saved pass skip the other's step.
-        self.cache = tempfile.mkdtemp(prefix="cijob_cache_", dir=RUN_FOLDER)
-        self.addCleanup(shutil.rmtree, self.cache, True)
-
-    def git(self, *a):
-        subprocess.run(["git", "-C", self.root, *a], check=True, env=ENV, capture_output=True)
+class CpuWaitRecord:
+    """The CPU wait of a case's ci-job runs, stood in (WAIT_LAUNCHER). A mixin with no test methods, so a class that takes it
+    runs only its own cases: wait_launch is the launcher the runs take, and waits is the callers the wait recorded."""
 
     def wait_launch(self):
         """The launcher that stands in the CPU wait for this case's runs (WAIT_LAUNCHER). Its record, WAITS_FILE, sits in a folder of
@@ -189,6 +177,23 @@ class Job(unittest.TestCase):
             return []
         with open(path, encoding="utf-8") as f:
             return [line.strip() for line in f if line.strip()]
+
+
+class Job(CpuWaitRecord, unittest.TestCase):
+    NPM_OK = 'touch installed.marker\necho "$*" >> npm-calls.txt'  # an npm stub that succeeds and records its arguments
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="cijob_", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, self.root, True)
+        subprocess.run(["git", "init", "-q", "-b", "main", self.root], check=True, env=ENV)
+        self.log = os.path.join(self.root, "verdict.log")
+        # Each case gets its own rerun-cache store, outside its repo so the tree key never reads it. Two cases whose throwaway repos
+        # commit in the same second have one HEAD sha, so a shared store let one case's saved pass skip the other's step.
+        self.cache = tempfile.mkdtemp(prefix="cijob_cache_", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, self.cache, True)
+
+    def git(self, *a):
+        subprocess.run(["git", "-C", self.root, *a], check=True, env=ENV, capture_output=True)
 
     def job_call(self, *steps, args=(), env=None, script=CI_JOB, launch=(), job="lane", other=None, other_runner="ubuntu-latest",
                  extra=()):
@@ -1347,7 +1352,7 @@ def merge_config_text(merge):
     return json.dumps({"merge": merge})
 
 
-class LintFamily(Job):
+class LintFamilyFixture(Job):
     """merge.lintJobs in the repo's .github/stamp.json names the lint family. A --lint plan of one family job plans the lint CI steps of
     every family job, so a lint step that checks-2 holds is planned by the checks run and no sibling pass has to drop it. With no lintJobs
     the lint steps of another job stay out of the plan, as they are today. The fixture: checks holds one plain step, other one plain step,
@@ -1386,6 +1391,10 @@ class LintFamily(Job):
         """({step name: verdict word}, output) of `checks --lint --plan` over the fixture."""
         rc, lines, out = self.run_job(self.OWN, args=("--lint", "--plan"), job="checks", other=self.OTHER, extra=self.TWO)
         return by_step(lines), out
+
+class LintFamily(LintFamilyFixture):
+    """The lint family's cases: a lint step of a family job is planned and run by the checks run (the fixture above holds the files
+    and the helpers, and no case in it is run here)."""
 
     def test_a_lint_step_of_a_family_job_is_planned_by_the_checks_run(self):
         self.write_merge_config({"lintJobs": ["checks", "checks-2"]})
@@ -1433,7 +1442,7 @@ class LintFamily(Job):
         self.assertEqual(rc, 2, "a merge.lintJobs that is no list did not exit 2: it read the default and passed\n" + out)
 
 
-class CpuWait(LintFamily):
+class CpuWait(LintFamilyFixture):
     """bin/ci-job --lint waits for the CPU once, as the caller `lint` (owner, 19:01 CST Dec 6 2026, "Lint and ready checks wait on
     CPU", and "every lint start waits: approved"; decision machine-load-brake). A --plan run and a run with no --lint do not wait.
     A family run waits once for the whole run, not once per family job. The wait is the stand-in of WAIT_LAUNCHER."""
