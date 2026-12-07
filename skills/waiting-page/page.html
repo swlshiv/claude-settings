@@ -142,7 +142,7 @@ h1, h2, h3 { text-wrap: balance; margin: 0; }
 .bundle > header p { margin: 0; font-size: 15px; max-width: 72ch; }
 .inbundle { font-weight: 600; color: var(--acc); }
 /* The lane the item waits on: the weight and colour of "goes with No. 4". It never holds the owner's answer, so it is no stake line. */
-.onlane, .onsess { font-weight: 600; color: var(--acc); min-width: 0; overflow-wrap: anywhere; }
+.onlane { font-weight: 600; color: var(--acc); min-width: 0; overflow-wrap: anywhere; }
 /* A wait on a CI run or a PR extends the lane span: same weight and accent, and its link is the one target in it. */
 .onlane.waits a { display: inline-flex; align-items: center; gap: 2px; min-height: 24px; color: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; border-radius: 4px; }
 .onlane.waits a:hover { text-decoration-thickness: 2.5px; }
@@ -327,7 +327,6 @@ ol.steps { margin: 0; padding-left: 22px; display: grid; gap: 4px; min-width: 0;
 .fsel { display: grid; gap: 2px; flex: 1 1 10rem; min-width: 0; font-size: 13.5px; font-weight: 600; color: var(--muted); }
 .fsel select { min-height: 44px; width: 100%; padding: 0 32px 0 10px; border-radius: var(--r); border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); font: 500 15px var(--body); }
 .fsel.on select { border: 2.5px solid var(--acc); font-weight: 700; }
-.fsel.order { flex: 1 1 9rem; }
 .fcount { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; min-height: 44px; font-size: 14.5px; color: var(--muted); }
 .fcount b { color: var(--ink); font-variant-numeric: tabular-nums; }
 /* A group mate the filter does not match: shown with its group, muted, with the words. */
@@ -1105,7 +1104,7 @@ button.tile:hover { background: color-mix(in srgb, var(--chip) 60%, var(--surfac
 <!-- /roadmap:data -->
 
 <script>
-const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, changing: {}, more: {}, moreReply: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, sentPanel: null, lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { owner: "", lane: "", repo: "" }, order: "page", cleared: false };
+const state = { tab: "q", items: [], rulings: [], rulingsOpen: true, answeredOpen: true, sunk: null, known: null, answers: {}, meta: null, groups: {}, receipts: {}, draft: {}, changing: {}, more: {}, moreReply: {}, unfold: {}, seen: null, sendAt: null, notice: {}, routed: {}, db: null, comments: null, loaded: false, sending: false, barNote: "", copyOffer: false, sentPanel: null, lines: [], lineOpen: {}, mark: {}, hidItems: null, showReadItems: false, filter: { step: null, repo: null }, cleared: false };
 try { state.draft = JSON.parse(localStorage.getItem("waiting.draft") || "{}"); } catch (e) {}
 const $ = (id) => document.getElementById(id);
 const NONE = "none";
@@ -1409,54 +1408,32 @@ function headsOn(k, plan) {
   if (on) headed[k] = true;
   return on || !!headed[k];
 }
-/* ---------- Filter and order: narrow the list by session, lane or repo. The state lasts one visit and is stored nowhere. ---------- */
-const ownerOf = (it) => (typeof it.owner === "string" ? it.owner.trim() : "");
+/* ---------- Filter: narrow the list by step or repo. The state lasts one visit and is stored nowhere. ---------- */
+// A filter is off at null. "" is a value: the items with no step, or this repo's own, so a no-value choice filters and keeps its choice.
+const stepOf = (it) => (typeof it.home === "string" ? it.home.trim() : "");
 const FILTERS = [
-  { k: "owner", name: "Asked by", of: ownerOf, word: (v) => v || "No session" },
-  { k: "lane", name: "Lane", of: (it) => laneOf(it), word: (v) => v || "No lane" },
+  { k: "step", name: "Step", of: stepOf, word: (v) => v || "No step" },
   { k: "repo", name: "Repo", of: (it) => repoKey(it), word: (v) => v || repoLabel("") },
 ];
-const ORDERS = [{ k: "owner", name: "By session" }, { k: "lane", name: "By lane" }];
 const openItems = () => state.items.filter((i) => !isAnswered(i));
 const filterValues = (f, list) => [...new Set(list.map(f.of))].sort((a, b) => (a === "") - (b === "") || a.localeCompare(b));
+const isSet = (f) => state.filter[f.k] !== null;
 // A filter that would change nothing is absent: it needs two values among the open items. One that is set stays, so it can be cleared.
-const filterShown = (f, list) => filterValues(f, list).length > 1 || !!state.filter[f.k];
-const filterOn = () => FILTERS.some((f) => state.filter[f.k] !== "");
-const matchesFilter = (it) => FILTERS.every((f) => state.filter[f.k] === "" || f.of(it) === state.filter[f.k]);
+const filterShown = (f, list) => filterValues(f, list).length > 1 || isSet(f);
+const filterOn = () => FILTERS.some(isSet);
+const matchesFilter = (it) => FILTERS.every((f) => !isSet(f) || f.of(it) === state.filter[f.k]);
 // A group never splits (as repoPlan): a member that fails the filter stays while a mate passes it.
 const passesFilter = (it) => !filterOn() || mates(it).some(matchesFilter);
 const outsideFilter = (it) => filterOn() && !matchesFilter(it) && passesFilter(it);
 // The open cards a head counts: with a filter on, only those it matches, as "Showing N of M" counts. An outside group mate is drawn but not counted.
 const counted = (it) => !isAnswered(it) && matchesFilter(it);
-// The words naming each filter that excluded a card, in the tag's own terms: "asked by sess-a", "lane x", "repo y".
-const outsideWhy = (it) => FILTERS.filter((f) => state.filter[f.k] !== "" && f.of(it) !== state.filter[f.k]).map((f) => f.k === "owner" ? "asked by " + (f.of(it) || "no session") : f.k === "lane" ? (f.of(it) ? "lane " + f.of(it) : "no lane") : "repo " + repoLabel(f.of(it))).join(" and ");
+// The words naming each filter that excluded a card, in the tag's own terms: "step c1", "no step", "repo y".
+const outsideWhy = (it) => FILTERS.filter((f) => isSet(f) && f.of(it) !== state.filter[f.k]).map((f) => f.k === "step" ? (f.of(it) ? "step " + f.of(it) : "no step") : "repo " + repoLabel(f.of(it))).join(" and ");
 // An item with no valid date counts as oldest, so it comes last among the new items (it is never seen, so seen items still follow it); a group sits at its newest member, as the Answered section does.
 const born = (x) => { const t = ts(K(x).added); return t === Infinity ? -Infinity : t; };
 // The order of two items that share a tier, group and age: newest added, then higher n. A decision comes before other kinds in the calm tier.
 const byMember = (a, b) => born(b) - born(a) || b.n - a.n;
 const byKind = (a, b) => (a.kind === b.kind ? 0 : a.kind === "decision" ? -1 : 1);
-// The member a group is filed under: the first in the sort order of its tier. The list's By lane and By session heads and both marks read it, so they agree on one head.
-// With a filter on (any of the three), only a member it matches can file the group, so no head names a session or lane the filter excludes. With none on, every member matches.
-const groupHead = (it) => {
-  const all = mates(it), fit = all.filter(matchesFilter);
-  return (fit.length ? fit : all).slice().sort((a, b) => (tierOf(a) === "calm" ? byKind(a, b) : 0) || byMember(a, b))[0];
-};
-// One repo run's cards in the order the list draws them under the order in force: one bucket per session or lane value, no value last. A group sits under its head's value, so it never splits.
-const orderBuckets = (items) => {
-  const mode = orderMode(); if (!mode) return [["", items]];
-  const of = FILTERS.find((f) => f.k === mode).of, at = new Map(items.map((it) => [it.id, of(groupHead(it))]));
-  return [...new Set(at.values())].sort((a, b) => (a === "") - (b === "") || a.localeCompare(b)).map((v) => [v, items.filter((it) => at.get(it.id) === v)]);
-};
-// By lane files a card under a lane head, and a group under its first member's. That head (groupHead) already names the lane of a card whose lane equals the group head's, so the card drops its mark; a member whose lane differs from its head's keeps its mark.
-// A card the Lane filter excluded says its lane in its Outside your filter tag, so its wait line does not repeat it.
-const laneInTag = (it) => outsideFilter(it) && state.filter.lane !== "" && laneOf(it) !== state.filter.lane;
-// Under By lane a card with no lane under a head that has one says so too; under any other order a card with no lane says nothing.
-const laneShown = (it) => { const l = laneOf(it); if (laneInTag(it)) return false; return orderMode() === "lane" ? laneOf(groupHead(it)) !== l : !!l; };
-// By session mirrors the lane mark: a member whose session differs from its head's says whose it is, unless its Outside your filter tag already names the Asked by filter.
-const sessionInTag = (it) => outsideFilter(it) && state.filter.owner !== "" && ownerOf(it) !== state.filter.owner;
-const sessionShown = (it) => orderMode() === "owner" && !sessionInTag(it) && ownerOf(groupHead(it)) !== ownerOf(it);
-// The order in force: "owner" or "lane" while the page has two or more of those values, else "" (page order).
-const orderMode = () => { const f = FILTERS.find((x) => x.k === state.order && ORDERS.some((o) => o.k === x.k)); return f && filterValues(f, openItems()).length > 1 ? f.k : ""; };
 // The line under a tier head that names its key. It says "This repo first" only when the tier holds this repo and another.
 const TIER_KEY = { holds: "Most stopped work first, then triage's order, then newest.", due: "Triage's order first, then nearest deadline, then newest.", calm: "Triage's order first, then decisions, then newest." };
 // "This repo first. " heads a line only when the list holds this repo and another.
@@ -2042,7 +2019,7 @@ const showsWhy = (it) => !isAnswered(it) && !placementProblem(it).length;
 const showsAlone = (it) => !isAnswered(it) && it.alone === true;
 function placeFirst(it, shows) {
   if (!shows(it)) return false;
-  const by = sorted(), first = TIERS.flatMap((T) => by.repos[T.k].flatMap((g) => orderBuckets(g.items).flatMap(([, mine]) => mine))).find(shows);
+  const by = sorted(), first = TIERS.flatMap((T) => by.repos[T.k].flatMap((g) => g.items)).find(shows);
   return !!first && first.id === it.id;
 }
 const ORDER_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4"/></svg>';
@@ -2071,9 +2048,7 @@ function buildCard(it) {
   if (outsideFilter(it)) top.append(h("span", { class: "outtag" }, "Outside your filter: " + outsideWhy(it)));
   // A lane and a wait share one span, so "waits on" is said once. The link is the wait only.
   const wt = waitsOf(it);
-  const showLane = laneShown(it) && !!laneOf(it);
-  if (sessionShown(it)) top.append(h("span", { class: "onsess" }, "asked by " + (ownerOf(it) || "no session")));
-  if (laneShown(it) && !laneOf(it)) top.append(h("span", { class: "onlane" }, "no lane"));
+  const showLane = !!laneOf(it);
   if (showLane && wt) top.append(h("span", { class: "onlane waits" }, "waits on lane " + laneOf(it) + " and ", waitLink(wt)));
   else if (wt) top.append(h("span", { class: "onlane waits" }, waitLink(wt, "waits on ")));
   else if (showLane) top.append(h("span", { class: "onlane" }, "waits on lane " + laneOf(it)));
@@ -2241,7 +2216,7 @@ function holdView(ids, back) {
 const hourBucket = () => Math.floor(Date.now() / 36e5);
 function signature(it) {
   const d = eff(it) || {};
-  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, state.more[it.id], state.moreReply[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), laneShown(it), sessionShown(it), orderMode(), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), hourBucket()]);
+  return JSON.stringify([it, tierOf(it), state.answers[it.id], state.changing[it.id], d.choice, d.done, d.act, state.more[it.id], state.moreReply[it.id], isSeen(it), isSunk(it), state.unfold[it.id], replyFirst(it), state.notice[it.id], state.receipts[it.id], mates(it).map((m) => m.n), aboutOf(it), outsideFilter(it), outsideWhy(it), showsWhy(it) && placeFirst(it, showsWhy), showsAlone(it) && placeFirst(it, showsAlone), hourBucket()]);
 }
 const copyAttrs = (to, from) => { [...to.attributes].forEach((a) => to.removeAttribute(a.name)); [...from.attributes].forEach((a) => to.setAttribute(a.name, a.value)); };
 // Replace old's children with nu's but leave each kept node ([old node, nu stand-in, optional sync]) in place: moving an iframe reloads it.
@@ -2470,9 +2445,9 @@ const shownLines = () => state.lines.filter((it) => !itemAway(it) && (!filterOn(
 // (no card moves when the meta lands). The rail waits the same way.
 const holdingForMeta = () => state.items.length > 0 && !metaSettled();
 /* ---------- The filter bar ---------- */
-// The bar's elements are kept, so a select keeps its focus across a render. Option text is "<value> (<count over all open items>)".
-const fbar = { el: null, sels: {}, order: null, count: null };
-function clearFilters() { FILTERS.forEach((f) => { state.filter[f.k] = ""; }); state.cleared = true; render(); if (fbar.count) fbar.count.focus({ preventScroll: true }); }
+// The bar's elements are kept, so a select keeps its focus across a render. Option text is "<value> (<count over all open items>)". An option's value is "=" and the filter value, so the no-value choice ("=") is distinct from All ("").
+const fbar = { el: null, sels: {}, count: null };
+function clearFilters() { FILTERS.forEach((f) => { state.filter[f.k] = null; }); state.cleared = true; render(); if (fbar.count) fbar.count.focus({ preventScroll: true }); }
 const clearBtn = (id) => h("button", { class: "btn alt", type: "button", id, onclick: clearFilters }, "Clear filters");
 function setOptions(e, opts, value) {
   const sig = JSON.stringify(opts);
@@ -2484,44 +2459,28 @@ function filterBar() {
   if (!open.length || !fs.length) return null;
   if (!fbar.el) {
     fbar.count = h("p", { class: "fcount", role: "status", tabindex: "-1" });
-    fbar.el = h("div", { class: "fbar", role: "group", "aria-label": "Filter and order the open items" });
+    fbar.el = h("div", { class: "fbar", role: "group", "aria-label": "Filter the open items" });
   }
-  const selectOf = (key, name, cls, set) => {
+  const selectOf = (key, name, set) => {
     let e = fbar.sels[key];
-    if (!e) { const sel = h("select", { id: "fb-" + key, onchange: () => { set(sel.value); state.cleared = false; render(); } }); e = fbar.sels[key] = { sel, el: h("label", { class: "fsel" + cls }, h("span", {}, name), sel) }; }
+    if (!e) { const sel = h("select", { id: "fb-" + key, onchange: () => { set(sel.value); state.cleared = false; render(); } }); e = fbar.sels[key] = { sel, el: h("label", { class: "fsel" }, h("span", {}, name), sel) }; }
     return e;
   };
   const kids = [];
   fs.forEach((f) => {
     const val = state.filter[f.k], vals = filterValues(f, open);
-    if (val && !vals.includes(val)) vals.push(val);
-    const e = selectOf(f.k, f.name, "", (v) => { state.filter[f.k] = v.slice(1); });
-    setOptions(e, [["", "All (" + open.length + ")"], ...vals.map((v) => ["=" + v, f.word(v) + " (" + open.filter((i) => f.of(i) === v).length + ")"])], val ? "=" + val : "");
-    e.el.classList.toggle("on", !!val);
+    if (val !== null && !vals.includes(val)) vals.push(val);
+    const e = selectOf(f.k, f.name, (v) => { state.filter[f.k] = v === "" ? null : v.slice(1); });
+    setOptions(e, [["", "All (" + open.length + ")"], ...vals.map((v) => ["=" + v, f.word(v) + " (" + open.filter((i) => f.of(i) === v).length + ")"])], val === null ? "" : "=" + val);
+    e.el.classList.toggle("on", val !== null);
     kids.push(e.el);
   });
-  const orders = ORDERS.filter((o) => fs.some((f) => f.k === o.k && filterValues(f, open).length > 1));
-  if (orders.length) {
-    const e = selectOf("order", "Order", " order", (v) => { state.order = v; });
-    setOptions(e, [["page", "Page order"], ...orders.map((o) => [o.k, o.name])], orderMode() || "page");
-    e.el.classList.toggle("on", !!orderMode());
-    kids.push(e.el);
-  }
   const on = filterOn();
   fbar.count.replaceChildren(...(on ? [h("span", {}, "Showing ", h("b", {}, String(open.filter(matchesFilter).length)), " of ", h("b", {}, String(open.length)), "."), clearBtn("fb-clear")]
     : [h("span", {}, state.cleared ? "Filters cleared. Showing all " : "Showing all ", h("b", {}, String(open.length)), ".")]));
   kids.push(fbar.count);
   reconcile(fbar.el, kids);
   return fbar.el;
-}
-// One head per session or lane inside a tier. Kept by tier, repo, order and value, so a re-render reuses its element.
-const orderEls = {};
-function orderEl(k, rk, mode, v, count) {
-  const key = [k, rk, mode, v].join("\u0001");
-  if (!orderEls[key]) { const id = "oh-" + Object.keys(orderEls).length; orderEls[key] = { el: h("section", { class: "subgrp", role: "group", "aria-labelledby": id }), id }; }
-  const e = orderEls[key];
-  e.head = h("p", { class: "subhead", id: e.id }, h("span", { class: "nm" }, mode === "lane" ? (v ? "Lane " + v : "No lane") : v || "No session"), h("span", { class: "ct" }, String(count)), h("span", { class: "rule", "aria-hidden": "true" }));
-  return e;
 }
 const CLOCK_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
 const svgEl = (markup) => { const d = document.createElement("span"); d.innerHTML = markup; return d.firstChild; };
@@ -2565,7 +2524,6 @@ function renderList() {
     const te = tierEl(T), body = [], plan = by.repos[T.k], heads = headsOn(T.k, plan);
     te.count.textContent = String(items.filter(counted).length);
     te.line.textContent = tierKey(T.k, plan, items.some((i) => Number.isFinite(K(i).rank)));
-    const mode = orderMode();
     plan.forEach((g) => {
       const done = new Set();
       // A run of cards. The seen divider repeats inside each run; its words show on the first one of the page.
@@ -2578,16 +2536,7 @@ function renderList() {
         });
         return out;
       };
-      let part;
-      if (!mode) part = run(g.items, T.k + "|" + g.key);
-      else {
-        // One head per session or lane (orderBuckets).
-        part = orderBuckets(g.items).map(([v, mine]) => {
-          const oe = orderEl(T.k, g.key, mode, v, mine.filter(counted).length);
-          reconcile(oe.el, [oe.head, ...run(mine, T.k + "|" + g.key + "|" + v)]);
-          return oe.el;
-        });
-      }
+      const part = run(g.items, T.k + "|" + g.key);
       if (!heads) { body.push(...part); return; }
       const sub = subEl(T.k, g, g.items.filter(counted).length);
       reconcile(sub.el, [sub.head, ...part]);
