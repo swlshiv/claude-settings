@@ -1689,6 +1689,16 @@ def prune_own_logs(folder, now=None):
         pass
 
 
+def wait_for_cpu_as_lint():
+    """The lint's wait while the CPU is over the load brake's limit (guard_load_brake.wait_for_cpu, caller `lint`; decision machine-load-brake), with no time
+    cap. Fails open: a brake that cannot load or read the load starts the run."""
+    try:
+        import guard_load_brake
+        guard_load_brake.wait_for_cpu("lint")
+    except Exception as e:
+        print("note: the CPU wait did not run (%s: %s); the lint starts now" % (type(e).__name__, " ".join(str(e).split())[:120]))
+
+
 def main(argv, sibling=False, ran_suites=None, family=None):
     """sibling: this run is the second pass over another job of the workflow that holds a picked suite (see the tail of this function); it runs
     that job's picked suite steps only, and takes no sibling of its own. ran_suites: the suite paths already run in this process, so a suite two jobs hold runs once.
@@ -1778,6 +1788,8 @@ def main(argv, sibling=False, ran_suites=None, family=None):
         if mismatch and mismatch not in PYTHON_NOTED:
             PYTHON_NOTED.add(mismatch)
             print(mismatch)
+    if lint and not dry and not sibling:  # one CPU wait for the whole run, the lint family's other jobs included (owner, 22:05 CST Dec 6 2026, "every lint start waits")
+        wait_for_cpu_as_lint()
     log = family["log"] if family else os.environ.get("VERDICT_LOG")
     if not log and not dry:
         prune_own_logs(tempfile.gettempdir())
