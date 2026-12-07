@@ -102,9 +102,10 @@ file, a file of the wrong shape (meta not an object, items or answers not a list
 A park closes its item, so a parked entry whose item is closed or missing gets at most one signal line,
 `parked-<signal> <id>` (decision lucidity-design); an entry whose item is open gets only `parked-open`:
 `parked-swallowed`, its `step` is done, dropped, done-obsolete or has no file; else `parked-undated`, it has no `at`;
-else `parked-pressing`, its step's `updatedAt` is later than `at`. Age alone gives no signal. The steps are read only
-with the env ROADMAP_STEPS_FOLDER set; unset, only `parked-undated` can print. A steps folder, step file or time that
-cannot be read prints an `unknown:` line.
+else `parked-pressing`, its step's `updatedAt` is later than `at`. Age alone gives no signal. The steps are read from
+the env ROADMAP_STEPS_FOLDER. When it is unset, or the folder holds no step file, an entry that names a step prints
+`parked-undated` with no `at`, else an `unknown:` line. A steps folder, step file or time that cannot be read prints an
+`unknown:` line.
 Cost: one python process, reads 3 files (plus the step files with ROADMAP_STEPS_FOLDER), writes none, starts no git, no timer.
 
 Unread mode, run by the writer at a comment wake, never at turn start (SKILL.md, "Read the answers").
@@ -1010,19 +1011,21 @@ def parse_utc(text):
 
 def parked_signal(entry, steps, folder):
     """(line, unknown) for one parked entry: its `parked-<signal> <id>` line, or an `unknown:` line, or ("", "").
-    `steps` is read_steps(folder, updated=True), or None when the steps were not read. A line goes stale only when
+    `steps` is read_steps(folder, updated=True), or None when no step file could be listed. A line goes stale only when
     other work swallows it, never by age."""
-    step = entry.get("step") if steps is not None else None
+    step = entry.get("step")
     step = step if isinstance(step, str) and step else None
-    found = steps.get(step) if step else None
-    if step and (found[0] in FOUND_DONE if found else not os.path.exists(os.path.join(folder, step + ".json"))):
+    found = steps.get(step) if step and steps is not None else None
+    if step and steps is not None and (found[0] in FOUND_DONE if found else not os.path.exists(os.path.join(folder, step + ".json"))):
         return "parked-swallowed %s" % entry["id"], ""
-    if step and not found:  # the file is there but gave no status
+    if step and steps is not None and not found:  # the file is there but gave no status
         return "", "unknown: the step %s of parked line %s cannot be read" % (step, entry["id"])
     if not entry.get("at"):
         return "parked-undated %s" % entry["id"], ""
     if not step:
         return "", ""
+    if steps is None:  # nothing says whether the step is done, gone or changed
+        return "", "unknown: the step %s of parked line %s cannot be read" % (step, entry["id"])
     parked_at, changed = parse_utc(entry["at"]), parse_utc(found[1])
     if parked_at is None or changed is None:
         return "", "unknown: parked line %s or its step %s has no readable time" % (entry["id"], step)
@@ -1063,6 +1066,8 @@ def parked_mode(argv):
     if folder and waiting:
         try:
             steps = read_steps(folder, updated=True)
+            if not any(name.endswith(".json") for name in os.listdir(folder)):
+                steps = None  # an empty folder says nothing about any step, so none reads as gone
         except ValueError as err:
             unknown.append("unknown: %s" % err)
     for p in waiting:
