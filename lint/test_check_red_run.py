@@ -321,15 +321,21 @@ class CheckCase(Fixture):
 
     def test_extended_case_that_is_missing_is_flagged(self):
         """A Case trailer that names no case is flagged over a parent whose check file holds the Case rollout marker.
-        A parent that predates the marker is not judged (the second row)."""
-        rows = ((CASE_ROLLOUT_CHECK, True, "a Case trailer that names no case passed"),
-                (PRE_ROLLOUT_CHECK, False, "a Case trailer that names no case over a parent without the Case marker was flagged"))
-        for parent, must_flag, cause in rows:
+        A parent that predates the marker is not judged (the second row). Nor is one when HEAD lacks the marker (the
+        third row): the head's check file decides too, as the Verified read's does."""
+        rows = ((CASE_ROLLOUT_CHECK, None, True, "a Case trailer that names no case passed"),
+                (PRE_ROLLOUT_CHECK, None, False, "a Case trailer that names no case over a parent without the Case marker was flagged"),
+                (CASE_ROLLOUT_CHECK, PRE_ROLLOUT_CHECK, False,
+                 "a Case trailer that names no case was flagged with HEAD lacking the Case marker"))
+        for parent, head, must_flag, cause in rows:
             with self.subTest(cause=cause):
                 self.base(check_text=parent)
                 rel = self.new_test_path()
                 cited = rel + "::test_missing"
                 sha = self.commit("add widget tests", {rel: TEST_TEXT}, red=GOOD, case="Case: extended " + cited)
+                if head is not None:
+                    self.commit("drop the Case rollout", {CHECK_REL: head})
+                    self.assertNotIn(CASE_ROLLOUT_MARKER, self.git("show", "HEAD:" + CHECK_REL), "scope: HEAD lacks the Case marker")
                 rc, out = self.lint(script=MODULE)
                 self.assertNotIn("Traceback", out, out)
                 named = [line for line in out.splitlines() if "FAIL" in line and sha[:7] in line and cited in line]
