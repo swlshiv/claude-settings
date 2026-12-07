@@ -2621,9 +2621,16 @@ def undelivered_line(item_id, addr, n=143, step=STEP_ID):
     return "answer-undelivered %s (item %s, step %s, lane %s)" % (item_id, n, step, addr)
 
 
+CUTOFF = "2026-12-07T09:43:00Z"  # DELIVERY_CUTOFF (stale_pages.py): an answer given at or before it is never named answer-undelivered
+AFTER_CUTOFF = "2026-12-07T09:43:01Z"  # one second past it: judged
+BEFORE_LATE = "2026-12-07T09:50:00Z"  # after the cutoff but before LATE: a send to a lane that the answer postdates
+LATE = "2026-12-07T10:00:00Z"  # an answer after the cutoff, the kind --unread judges for answer-undelivered
+SENT = "2026-12-07T10:05:00Z"  # a send or read after LATE, as a receipt written at routing or close holds it
+
+
 def closed_routed_item(item_id, n, home):
-    """A closed item whose answer is in `lastAnswer`, as --close-batch leaves it: the answer is no longer in the answers folder."""
-    return item_entry(item_id, "closed", n=n, owner="triage", home=home, lastAnswer={"choice": "a", "note": "", "at": EARLY})
+    """A closed item whose answer is in `lastAnswer` (after the cutoff), as --close-batch leaves it: the answer is no longer in the answers folder."""
+    return item_entry(item_id, "closed", n=n, owner="triage", home=home, lastAnswer={"choice": "a", "note": "", "at": LATE})
 
 
 class UnreadStale(FolderCase):
@@ -3238,13 +3245,13 @@ class UnreadStale(FolderCase):
             self.assertEqual((rc, got), (1, [undelivered_line("colour-pick", LANE_B)]), "an answered item with no receipt was not named: " + out)
         with self.subTest(case="a receipt with no delivery"):
             self.clear_store()
-            self.store(items=[item], receipts=[receipt_entry("colour-pick", read=ROUTED_READ, filed=ROUTED_READ)])
+            self.store(items=[item], receipts=[receipt_entry("colour-pick", read=SENT, filed=SENT)])
             rc, got, out = self.undelivered_run(env)
             self.assertEqual((rc, got), (1, [undelivered_line("colour-pick", LANE_B)]), "an answered item whose receipt holds no delivery was not named: " + out)
         with self.subTest(case="a delivery to the lane's earlier address"):
             self.clear_store()
-            earlier = [{"addr": LANE_A, "msg": "m-1", "at": ROUTED_READ}]
-            self.store(items=[item], receipts=[receipt_entry("colour-pick", read=ROUTED_READ, filed=ROUTED_READ, delivered=earlier)])
+            earlier = [{"addr": LANE_A, "msg": "m-1", "at": SENT}]
+            self.store(items=[item], receipts=[receipt_entry("colour-pick", read=SENT, filed=SENT, delivered=earlier)])
             rc, got, out = self.undelivered_run(env)
             self.assertEqual((rc, got), (1, [undelivered_line("colour-pick", LANE_B)]),
                              "a delivery to the lane's earlier address counted as a delivery to its step's lane: " + out)
@@ -3256,8 +3263,8 @@ class UnreadStale(FolderCase):
                 item_id = "item-%03d" % i
                 items.append(closed_routed_item(item_id, i + 1, "step " + STEP_ID))
                 if i % 3 == 0:
-                    receipts.append(receipt_entry(item_id, read=ROUTED_READ, filed=ROUTED_READ,
-                                                  delivered=[{"addr": LANE_B, "msg": "m-%d" % i, "at": ROUTED_READ}]))
+                    receipts.append(receipt_entry(item_id, read=SENT, filed=SENT,
+                                                  delivered=[{"addr": LANE_B, "msg": "m-%d" % i, "at": SENT}]))
                 else:
                     want.append(undelivered_line(item_id, LANE_B, i + 1))
             self.store(items=items, receipts=receipts)
@@ -3273,9 +3280,9 @@ class UnreadStale(FolderCase):
         scope_line = undelivered_line("scope-item", LANE_B, 144, "scope-step")
         with self.subTest(case="delivered to the step's lane"):
             self.clear_store()
-            delivered = [{"addr": LANE_B, "msg": "m-1", "at": ROUTED_READ}]
+            delivered = [{"addr": LANE_B, "msg": "m-1", "at": SENT}]
             self.store(items=[closed_routed_item("colour-pick", 143, "step " + STEP_ID), scope],
-                       receipts=[receipt_entry("colour-pick", read=ROUTED_READ, filed=ROUTED_READ, delivered=delivered)])
+                       receipts=[receipt_entry("colour-pick", read=SENT, filed=SENT, delivered=delivered)])
             rc, got, out = self.undelivered_run(env)
             self.assertEqual(got, [scope_line], "a delivery to the step's lane was named undelivered, or the scope item was not: " + out)
         with self.subTest(case="the step has no lane"):
@@ -3289,6 +3296,21 @@ class UnreadStale(FolderCase):
                        answers=[pick_answer_entry("colour-pick", EARLY)])
             rc, got, out = self.undelivered_run(env)
             self.assertEqual(got, [scope_line], "an unread answer was named undelivered, or the scope item was not: " + out)
+
+    def test_an_answer_at_the_delivery_cutoff_is_not_named_answer_undelivered(self):
+        """DELIVERY_CUTOFF: an answer given at the cutoff had no way to record a send, so it is never named. One second after the cutoff it
+        is named. Each run holds a scope answer after the cutoff, so the run names that answer and the check is read."""
+        env = self.step_env({STEP_ID: lane_step(LANE_B), "scope-step": lane_step(LANE_B)})
+        scope = closed_routed_item("scope-item", 144, "step scope-step")
+        scope_line = undelivered_line("scope-item", LANE_B, 144, "scope-step")
+        for label, at, want in (("at the cutoff", CUTOFF, []), ("one second after the cutoff", AFTER_CUTOFF, [undelivered_line("boundary-item", LANE_B)])):
+            with self.subTest(case=label):
+                self.clear_store()
+                boundary = item_entry("boundary-item", "closed", n=143, owner="triage", home="step " + STEP_ID,
+                                      lastAnswer={"choice": "a", "note": "", "at": at})
+                self.store(items=[boundary, scope])
+                rc, got, out = self.undelivered_run(env)
+                self.assertCountEqual(got, want + [scope_line], "the answer at %s was judged against the cutoff wrongly: %s" % (at, out))
 
 # The close batch (SKILL.md, "Route and close", steps 1 and 2 as one write). The mode reads no clock: its time is `--now`.
 CLOSE_ID = "colour-pick"
