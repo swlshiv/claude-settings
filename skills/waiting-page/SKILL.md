@@ -321,7 +321,7 @@ writer writes the item, and "Add an item" step 3 tells the owner where it is.
    - To build the chat question and the item from one spec, run `question_source.py`. The spec carries an `id`. An existing item carries its own non-empty `shown`, with `"existing": true`. On a look question, check that each option has its own mockup
    drawing that option's state, and that each `focus` names an element in its mockup. If a check
    fails, fix the item at once. The page refuses to send an answer to a broken item.
-   - Set `home` to the roadmap step the answer feeds: its bare step id, or `step <id>`. Where the repo has no roadmap, name the record: `decision <slug>`, `debt <slug>` or `todo <slug>`. File the step first when none fits (guard rule `item-home-step` refuses a new open decision or task whose home names no step).
+   - Set `home` to the roadmap step the answer feeds: its bare step id, or `step <id>`. Where the repo has no roadmap, name the record: `decision <slug>`, `debt <slug>` or `todo <slug>`. File the step first when none fits (guard rule `item-home-step` refuses a new open decision or task whose home names no step). On an item whose `repo` is not this page's repo, `home` names a step of that repo's roadmap, which the rule and `stale_pages.py --items` do not read, so they judge it neither way.
    - Set `repo`. When it is not this page's repo, ask that repo's triage, coordinator or owner's-computer session whether the owner has ruled, and write its session id as `checked_with` (rule `question-checked-with-repo`).
    - Before you write a decision, run the owner-judge test: can the owner judge it from what he already knows?
      An undoable choice on internals he has no stake in is not asked. Take your own pick and say it in the reply.
@@ -510,6 +510,7 @@ While an item has `waits`, steps 2 to 4 and the busy-lane path never delete `ans
    Delete `answers/<id>` (pinned to its version) in the same `batch` call as that update, and leave the item open. Put what was not clear in the item's `reply`, not in the terminal.
 5. An `overturn` answer: the page writer reopens the ruling's item in one update to `items/<id>`:
    - `kind` `decision`, `status` `open`, `arbiter` false (the page tests `=== true`; an update merges and cannot drop a field), and `added` now.
+   - `home` the roadmap step the new answer feeds (`step <id>`; file the step first when none fits), never the ruling's record id: the reopened item is a new open decision, and guard rule `item-home-step` refuses an update that carries a home naming no step.
    - A new `recommended` and `why`: its own recommendation. Never keep the arbiter's pick and why as the page's
      recommendation.
    - `context` with this line first: "The arbiter ruled <label>; you overturned it at <time>." Then a

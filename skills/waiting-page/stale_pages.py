@@ -72,7 +72,7 @@ status and the close (status closed, closed, replied, reply); the item is moot, 
 one `found-false: unknown (...)` line. The exit code stays the verdict's.
 The same env gates `home-not-step item <n> (<id>): ...`, one line per open decision or task (an arbiter ruling and a closed item never) whose `home` names no step of the
 folder: an empty or missing home, prose, a missing step, or a decision, debt or todo id; an item added before HOME_CUTOFF (hooks/question_form.py) is legacy and never flagged. A home names a step as `step <id>` (the keyword in any case) or a bare <id>, alone or as one
-part of a home split on `;` or `,` (home_names_step). The line says to file the step first. Unset, no home is flagged: a repo with no roadmap homes an item on a record.
+part of a home split on `;` or `,` (home_names_step). The line says to file the step first. An item whose `repo` is not the repo of the checkout that holds the folder (its origin, question_form._page_repo) names a step of that repo's roadmap and is judged by neither the found-false nor the home-not-step line; a checkout with no origin judges every item. Unset, no home is flagged: a repo with no roadmap homes an item on a record.
 Session-start mode, run by hooks/session_start.sh in a repo whose extras name a waiting page:
 
     python3 ~/.claude/skills/waiting-page/stale_pages.py --session-line <repo toplevel> [--main-checkout <dir>]
@@ -789,7 +789,7 @@ def home_not_step_line(item, cite):
             "(%s)" % (item.get("n", item.get("id", "?")), item.get("id", "?"), item.get("home") if isinstance(item.get("home"), str) else "", cite))
 
 
-def found_false_lines(items, steps):
+def found_false_lines(items, steps, page_repo=None):
     """The lines the --items run prints for the roadmap step folder, one per open item, in `n` order. `steps` is {step id: status} from read_steps.
     `found-false:` for an item whose `home` names a step that is done, dropped or done-obsolete: its premise is moot, so the
     writer closes it the same turn (SKILL.md, "Chat first", an item found false). `home` reads as `step <id>` (the keyword in any case) or as a bare <id>, the form
@@ -797,13 +797,17 @@ def found_false_lines(items, steps):
     a pointer to a live or folded step) is never flagged as found false.
     `home-not-step` for an open decision or task (a missing kind is a decision, an arbiter ruling is not judged) whose home names no step in `steps` (home_names_step):
     an empty or missing home, prose, or a decision, debt or todo id. An item `added` before question_form.HOME_CUTOFF is legacy and not flagged; one with no readable `added` is
-    (question_form.home_judged). The caller runs this only with the step folder set, so a repo with no roadmap is never flagged."""
+    (question_form.home_judged). The caller runs this only with the step folder set, so a repo with no roadmap is never flagged.
+    An item whose `repo` is not `page_repo` (the origin of the checkout that holds the steps) names a step of that repo's roadmap, so neither line judges it;
+    with `page_repo` None (no origin) every item is judged."""
     lines = []
     cite = found_false_cite()
     # The folder lists docs by file name ("10" before "2"), so order by `n`, which is the order the page shows; an item with no whole `n` goes last.
     ordered = sorted((i for i in items if isinstance(i, dict)), key=lambda i: (not isinstance(i.get("n"), int), i.get("n") if isinstance(i.get("n"), int) else 0))
-    from question_form import home_judged  # the one home of the cutoff test; hooks/ is on sys.path above
+    from question_form import home_judged, off_page_repo  # the one home of the cutoff test and of the repo compare; hooks/ is on sys.path above
     for item in ordered:
+        if off_page_repo(item.get("repo"), page_repo):
+            continue
         if item.get("status") != "closed" and item.get("arbiter") is not True and item.get("kind", "decision") in ("decision", "task") \
                 and home_judged(item.get("added")) and not home_names_step(item.get("home"), steps):
             lines.append(home_not_step_line(item, cite))
@@ -854,7 +858,8 @@ def single_page(argv):
                 lines.append("kept-answer: unknown (%s)" % err)
         if os.environ.get(FOUND_ENV):
             try:
-                lines += found_false_lines(named, read_steps(os.environ[FOUND_ENV]))
+                from question_form import _page_repo  # the one reader of a checkout's origin: the page's repo is the checkout that holds the steps
+                lines += found_false_lines(named, read_steps(os.environ[FOUND_ENV]), _page_repo(os.environ[FOUND_ENV]))
             except ValueError as err:
                 lines.append("found-false: unknown (%s)" % err)
         for line in lines:

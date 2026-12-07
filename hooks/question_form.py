@@ -2127,6 +2127,13 @@ CROSS_REPO_UPDATE_REASON = ("An update that carries `checked_with` and no `repo`
                             "is unseen. Send an update that carries both `repo` and `checked_with`.")
 
 
+def off_page_repo(repo, page_repo) -> bool:
+    """True when `repo` is a string that differs from the page's repo (compared in lower case) and the page's repo is known. An unknown
+    page repo, or a `repo` that is no string, is not told apart. The one comparison of an item's repo to the page's:
+    cross_repo_hit, home_step_hit and stale_pages.found_false_lines call it."""
+    return bool(page_repo) and isinstance(repo, str) and repo.lower() != page_repo.lower()
+
+
 def cross_repo_hit(op, data, page_repo, session_id=None):
     """The reason when this write of an open decision or task names no repo, a repo that is not owner/name, a repo
     off the page's own without a session-shaped `checked_with`, or a `checked_with` that is the session in its
@@ -2148,7 +2155,7 @@ def cross_repo_hit(op, data, page_repo, session_id=None):
         return "`repo` is missing. " + own
     if not (isinstance(repo, str) and REPO_NAME.fullmatch(repo) and not repo.lower().endswith(".git")):
         return "`repo` is not owner/name. " + own
-    if not page_repo or repo.lower() == page_repo.lower():
+    if not off_page_repo(repo, page_repo):
         return None
     checked = data.get("checked_with")
     if not (isinstance(checked, str) and SESSION_ID.fullmatch(checked)):
@@ -2249,7 +2256,8 @@ def home_judged(added) -> bool:
 
 def home_step_hit(op, data, cwd="") -> str:
     """The matched text when this write of an open decision or task, added after HOME_CUTOFF, has a `home` that names no step of the
-    checkout at `cwd` (a record on a repo with no roadmap), else "". Judged as the block above says. The one git read of the roadmap
+    checkout at `cwd` (a record on a repo with no roadmap), else "". An item whose `repo` is not the checkout's repo is not judged.
+    Judged as the block above says. The one git read of the roadmap
     steps starts only after every cheaper test passes."""
     if op not in ("set", "update") or not _open_decision(data, ("decision", "task")) or data.get("arbiter") is True:
         return ""
@@ -2258,7 +2266,7 @@ def home_step_hit(op, data, cwd="") -> str:
     home = data.get("home")
     home = home if isinstance(home, str) else ""
     root = _git_root_of(cwd) if cwd else None
-    if root is None:
+    if root is None or off_page_repo(data.get("repo"), _page_repo(root)):  # another repo's home names a step of that repo's roadmap
         return ""
     steps, state = _read_steps(root)
     if state == "ok":
