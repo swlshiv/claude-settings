@@ -2011,6 +2011,24 @@ class Stale(unittest.TestCase):
             with self.subTest(item_id):
                 self.assertEqual(named_lines(home_lines(r.stdout), item_id), [], "item %s is flagged with no step folder:\n%s" % (item_id, r.stdout))
 
+    def test_home_not_step_a_legacy_item_added_before_the_cutoff_is_not_flagged(self):
+        """An open item added before the cutoff (2026-12-06T23:58:00Z, hooks/question_form.py HOME_CUTOFF) is legacy: the guard never judged
+        its home, so a prose home is not flagged, in the Z form or with a -06:00 offset (2026-12-06T17:00:00-06:00 is 23:00Z, before it).
+        The scope: the same prose on an item added after the cutoff is flagged in the same run, in the Z form and with an offset."""
+        items = [home_item(1, "scope-z", "see the waiting page", added="2099-01-01T00:00:00Z"),
+                 home_item(2, "legacy-z", "see the waiting page", added="2000-01-01T00:00:00Z"),
+                 home_item(3, "legacy-offset", "see the waiting page", added="2026-12-06T17:00:00-06:00"),
+                 home_item(4, "scope-offset", "see the waiting page", added="2026-12-06T19:00:28-06:00")]
+        _, lines = self.home_run(items)
+        with self.subTest("the scope"):  # the check runs in this run and flags a new prose home
+            self.assert_home_line(lines, "scope-z")
+        for item_id in ("legacy-z", "legacy-offset"):
+            with self.subTest(item_id):
+                self.assertEqual(named_lines(lines, item_id), [], "item %s is added before the cutoff and is flagged home-not-step:\n%s"
+                                 % (item_id, "\n".join(lines)))
+        with self.subTest("the scope, offset form"):
+            self.assert_home_line(lines, "scope-offset")
+
 
 # Fixtures for the found-false cases. A home that names a done step is flagged, bare or as `step <id>`; a bare id may also be a decision
 # or debt id, so its line says to leave the item open then. FOUND_DONE are the step statuses that make an item's premise moot;
