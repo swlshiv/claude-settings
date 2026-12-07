@@ -1649,6 +1649,42 @@ def case_handoff_inherit_refuses_equal_ids():
         c.cleanup()
 
 
+def case_handoff_inherit_copy_drops_checked_stamps():
+    """The copy carries no old `Checked` stamp (decision precompact-handoff, item 19; review F1). The
+    guard judges a Write against the file on disk as its `before` (hooks/guard_handoff.py). A copy that
+    keeps the old stamps lets a rewrite that keeps the same dates pass with no read, where an empty
+    before-file needs P2 and P3. Seam: precompact_handoff.stamp_changes, with the premises name read
+    from the repo's own prompt file."""
+    mod = under_test()
+    names = mod._marker_names(os.path.join(REPO_ROOT, "hooks", "precompact_handoff_prompt.md"))
+    name = mod.premises_section(names)
+    baseline = [pid for pid, _tokens in mod.stamp_changes("", HANDOFF_WITH_PREMISES, name)]
+    check("copy stamps: the scope is the stamped premises: the prompt's premises name is read, and an "
+          "empty before-file needs exactly P2 and P3",
+          bool(name) and baseline == ["P2", "P3"], "name=%r baseline=%r" % (name, baseline))
+    if not (name and baseline == ["P2", "P3"]):
+        return
+    c = Case("inhstamp", extra_env={"LOCAL_TIME_NOW": INHERIT_NOW})
+    try:
+        old_id, new_id = "sess-stamp-old", "sess-stamp-new"
+        put_bytes(handoff_file(c, old_id), HANDOFF_WITH_PREMISES.encode("utf-8"))
+        proc = inherit_cli(c, [old_id, new_id])
+        why = "rc=%r stderr=%r" % (proc.returncode, (proc.stderr or "")[-200:])
+        check("copy stamps: handoff-inherit copies the stamped handoff with exit 0",
+              proc.returncode == 0, why)
+        copy = read_bytes(handoff_file(c, new_id)) or b""
+        # The guard's `before` is the copy as it stands on disk. The rewrite keeps the old dates.
+        got = [pid for pid, _tokens in mod.stamp_changes(copy.decode("utf-8", "replace"),
+                                                         HANDOFF_WITH_PREMISES, name)]
+        check("copy stamps: a rewrite of the copy that keeps its Checked dates needs the reads an "
+              "empty before-file needs (P2, P3): the copy holds no old stamp",
+              got == baseline,
+              "rewrite needs %r, empty before-file needs %r: the copy carries the old stamps"
+              % (got, baseline))
+    finally:
+        c.cleanup()
+
+
 def case_nudge_points_at_step4():
     Case.nudge_path = lambda self: os.path.join(
         self.cfg, "state", "handoff", "%s.nudge.json" % self.session_id)
@@ -4132,6 +4168,7 @@ def main() -> int:
     case_handoff_inherit_refuses_a_missing_old_handoff()
     case_handoff_inherit_refuses_a_bad_id()
     case_handoff_inherit_refuses_equal_ids()
+    case_handoff_inherit_copy_drops_checked_stamps()
     case_nudge_points_at_step4()
     case_premise_kinds_one_home()
     case_premise_strength_comes_from_kinds()
