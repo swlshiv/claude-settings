@@ -1,0 +1,758 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waiting card concepts</title>
+<style>
+/* Tokens. House step: 4 px. Radius: 8 px. Colours by role, light and dark. */
+:root {
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px;
+  --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px;
+  --space-fluid-4-8: clamp(var(--space-4), 2.5cqi + 4px, var(--space-8));
+  --radius: 8px;
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-read: ui-serif, "New York", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-code: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --type-1: 0.8125rem; --type-2: 0.875rem; --type-3: 1rem; --type-4: 1.125rem;
+  --type-5: 1.375rem; --type-6: 1.75rem;
+
+  --surface: #f4f5f7; --surface-raised: #ffffff; --surface-sunk: #e9ecf0;
+  --text: #161b22; --text-muted: #525b67; --line: #d3d8df; --line-strong: #9aa3ae;
+  --accent: #0b6a70; --accent-text: #ffffff; --accent-soft: #dcefee;
+  --tier-block: #b0123d; --tier-block-soft: #fbe6ec;
+  --tier-due: #875600; --tier-due-soft: #fbf0db;
+  --tier-wait: #5f6875; --tier-wait-soft: #eceef1;
+  --gain: #1c7442; --loss: #8f3b2e;
+  --banner-bg: #2b2f36; --banner-text: #ffffff;
+  --mark: #6a4fb3;
+  --focus-ring: #1b5fd1;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --surface: #111418; --surface-raised: #1a1e24; --surface-sunk: #0b0d10;
+    --text: #e7eaee; --text-muted: #a5aeb9; --line: #2e343d; --line-strong: #59616c;
+    --accent: #55c6cb; --accent-text: #05282a; --accent-soft: #123a3c;
+    --tier-block: #ff7299; --tier-block-soft: #3a1621;
+    --tier-due: #e9b650; --tier-due-soft: #35290f;
+    --tier-wait: #9ba5b2; --tier-wait-soft: #22272e;
+    --gain: #74d59d; --loss: #f0a08f;
+    --banner-bg: #e7eaee; --banner-text: #111418;
+    --mark: #b9a2ff;
+    --focus-ring: #7fb0ff;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --surface: #111418; --surface-raised: #1a1e24; --surface-sunk: #0b0d10;
+  --text: #e7eaee; --text-muted: #a5aeb9; --line: #2e343d; --line-strong: #59616c;
+  --accent: #55c6cb; --accent-text: #05282a; --accent-soft: #123a3c;
+  --tier-block: #ff7299; --tier-block-soft: #3a1621;
+  --tier-due: #e9b650; --tier-due-soft: #35290f;
+  --tier-wait: #9ba5b2; --tier-wait-soft: #22272e;
+  --gain: #74d59d; --loss: #f0a08f;
+  --banner-bg: #e7eaee; --banner-text: #111418;
+  --mark: #b9a2ff;
+  --focus-ring: #7fb0ff;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--surface); color: var(--text); font-family: var(--font-ui); font-size: var(--type-3); line-height: 1.5; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+h1, h2, h3, p, ul, ol, figure { margin: 0; }
+ul, ol { padding-inline-start: var(--space-5); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Layout primitives (layout.md). */
+.stack { display: flex; flex-direction: column; gap: var(--space-3); }
+.stack-tight { display: flex; flex-direction: column; gap: var(--space-1); }
+.stack-loose { display: flex; flex-direction: column; gap: var(--space-6); }
+.cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+/* Mockup frame: not part of the product. */
+.mock { display: flex; flex-direction: column; gap: 0; }
+.sample { background: var(--banner-bg); color: var(--banner-text); padding: var(--space-2) var(--space-4); font-size: var(--type-2); }
+.mock-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-4); background: var(--surface-sunk); border-bottom: 1px solid var(--line); font-size: var(--type-1); }
+.mock-ctl .who { color: var(--text-muted); }
+.mock-ctl .seg { display: flex; gap: var(--space-1); align-items: center; }
+.mock-ctl button, .mock-ctl select { border: 1px solid var(--line); background: var(--surface-raised); border-radius: var(--radius); padding: var(--space-1) var(--space-2); min-height: 32px; }
+.mock-ctl button[aria-pressed="true"] { background: var(--text); color: var(--surface); border-color: var(--text); }
+.mock-ctl .hide-btn { border-style: dashed; }
+.mock-ctl .tabset { display: flex; gap: var(--space-1); align-items: center; }
+.mock-ctl .tabwrap { display: flex; gap: 0; }
+.mock-ctl .tabwrap > button:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
+.mock-ctl .tabwrap > button:last-child { border-start-start-radius: 0; border-end-start-radius: 0; border-inline-start: 0; }
+
+.stage-host { display: flex; justify-content: center; padding: 0; }
+.stage { container: stage / inline-size; width: 100%; min-height: calc(100svh - 84px); position: relative; }
+.stage.phone .spine { max-height: none; }
+.stage.phone { width: 390px; height: calc(100dvh - 120px); min-height: 0; overflow: auto; margin-block: var(--space-4); border: 1px solid var(--line-strong); border-radius: 24px; background: var(--surface); }
+
+/* "New:" labels for the owner. Dashed, toggled from the frame. */
+.labels-on .newmark { outline: 1.5px dashed var(--mark); outline-offset: 3px; position: relative; }
+.labels-on .spine.newmark, .labels-on .actbar.newmark, .labels-on .sendbar.newmark { position: sticky; }
+.labels-on .spine.newmark::after { inset-block-start: auto; inset-block-end: 4px; }
+.labels-on .newmark::after { content: "New: " attr(data-new); position: absolute; inset-block-start: -10px; inset-inline-end: 8px; background: var(--surface-raised); color: var(--mark); border: 1.5px dashed var(--mark); border-radius: var(--radius); font: 600 0.6875rem/1.4 var(--font-ui); padding: 0 var(--space-1); pointer-events: none; z-index: 2; }
+
+/* Tier glyphs: shape and colour, never colour alone. */
+.gl { display: inline-block; flex: none; width: 10px; height: 10px; }
+.gl-block { background: var(--tier-block); border-radius: 2px; }
+.gl-due { background: var(--tier-due); transform: rotate(45deg) scale(.85); }
+.gl-wait { border: 2px solid var(--tier-wait); border-radius: 50%; }
+.c-block { color: var(--tier-block); }
+.c-due { color: var(--tier-due); }
+.c-wait { color: var(--tier-wait); }
+
+.btn { border: 1px solid var(--line-strong); background: var(--surface-raised); border-radius: var(--radius); padding: var(--space-2) var(--space-4); min-height: 44px; font-weight: 500; }
+.btn-primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+.btn-quiet { border-color: transparent; background: transparent; color: var(--text-muted); }
+.kbd { font: 500 var(--type-1)/1 var(--font-ui); border: 1px solid currentColor; border-radius: 4px; padding: 2px var(--space-1); opacity: .75; }
+
+/* Shared reading blocks. */
+.q-title { font-family: var(--font-read); font-weight: 600; font-size: var(--type-6); line-height: 1.2; letter-spacing: -0.005em; text-wrap: balance; }
+.problem { font-family: var(--font-read); font-size: var(--type-4); line-height: 1.55; max-width: 38em; }
+.minor { font-size: var(--type-2); font-weight: 600; color: var(--text-muted); }
+.facts ul { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--type-3); }
+.changes { font-size: var(--type-3); color: var(--text); }
+.thread { border-inline-start: 3px solid var(--line-strong); padding-inline-start: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--type-2); }
+.thread .who-line { font-weight: 600; color: var(--text-muted); }
+details > summary { cursor: pointer; color: var(--text-muted); font-size: var(--type-2); font-weight: 600; min-height: 32px; display: flex; align-items: center; }
+details .bg { font-size: var(--type-2); color: var(--text-muted); max-width: 40em; padding-block-start: var(--space-2); }
+textarea.note { width: 100%; min-height: 72px; resize: vertical; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-raised); padding: var(--space-2) var(--space-3); font-size: var(--type-2); }
+.pic { width: 100%; height: auto; color: var(--text-muted); background: var(--surface-sunk); border-radius: 4px; }
+.cmd { display: flex; gap: var(--space-2); align-items: stretch; }
+.cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font: var(--type-2)/1.5 var(--font-code); background: var(--surface-sunk); border-radius: var(--radius); padding: var(--space-2) var(--space-3); display: flex; align-items: center; }
+.steps { display: flex; flex-direction: column; gap: var(--space-2); }
+.links { list-style: none; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--type-2); }
+a { color: var(--accent); }
+
+/* State panels: loading, failed, empty. */
+.state { max-width: 32rem; margin: var(--space-12) auto; padding: var(--space-6); display: flex; flex-direction: column; gap: var(--space-4); align-items: flex-start; }
+.state p { font-size: var(--type-4); }
+.skel { background: var(--surface-sunk); border-radius: var(--radius); }
+.code-out { font: var(--type-1)/1.5 var(--font-code); background: var(--surface-sunk); padding: var(--space-2); border-radius: var(--radius); white-space: pre-wrap; }
+
+/* ============ Concept: Focus ============ */
+.focus { display: grid; grid-template-columns: 18rem minmax(0, 1fr); min-height: inherit; }
+.spine { border-inline-end: 1px solid var(--line); background: var(--surface-sunk); padding: var(--space-4) var(--space-3); display: flex; flex-direction: column; gap: var(--space-5); position: sticky; top: 0; align-self: start; max-height: 100svh; overflow-y: auto; }
+.tier { display: flex; flex-direction: column; gap: var(--space-1); }
+.tier-h { display: flex; align-items: center; gap: var(--space-2); font-size: var(--type-1); font-weight: 700; padding-inline: var(--space-2); }
+.tier-h .n { margin-inline-start: auto; color: var(--text-muted); font-weight: 500; }
+.sp-item { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2); align-items: baseline; text-align: start; border: 0; background: none; border-radius: var(--radius); padding: var(--space-2); font-size: var(--type-2); line-height: 1.35; width: 100%; }
+.sp-item:hover { background: var(--surface-raised); }
+.sp-item[aria-current="true"] { background: var(--surface-raised); box-shadow: inset 3px 0 0 var(--accent); font-weight: 600; }
+.sp-item .w { font-size: var(--type-1); color: var(--text-muted); font-weight: 500; }
+.sp-item.picked .t::after { content: " \2713"; color: var(--accent); }
+.sp-more { border: 0; background: none; color: var(--text-muted); font-size: var(--type-1); text-align: start; padding: var(--space-1) var(--space-2); }
+.sp-foot { border-top: 1px solid var(--line); padding-top: var(--space-3); }
+.pane { min-width: 0; display: flex; flex-direction: column; }
+.pane-body { flex: 1; padding: var(--space-fluid-4-8); padding-block-end: var(--space-8); max-width: 48rem; width: 100%; }
+.stake { display: flex; align-items: center; gap: var(--space-2); font-size: var(--type-2); font-weight: 600; padding: var(--space-1) var(--space-3); border-radius: var(--radius); width: fit-content; }
+.stake.t-block { background: var(--tier-block-soft); color: var(--tier-block); }
+.stake.t-due { background: var(--tier-due-soft); color: var(--tier-due); }
+.stake.t-wait { background: var(--tier-wait-soft); color: var(--tier-wait); }
+.opts { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.opt-head { display: grid; grid-template-columns: minmax(12rem, 16rem) 1fr 1fr; gap: var(--space-2) var(--space-4); align-items: start; font-size: var(--type-1); color: var(--text-muted); font-weight: 600; padding-inline: var(--space-4); }
+.opt { position: relative; display: grid; grid-template-columns: minmax(12rem, 16rem) 1fr 1fr; align-items: start; gap: var(--space-2) var(--space-4); border: 1.5px solid var(--line); border-radius: var(--radius); background: var(--surface-raised); padding: var(--space-3) var(--space-4); cursor: pointer; }
+.opt input { position: absolute; opacity: 0; pointer-events: none; }
+.opt:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.opt .on { display: flex; align-items: center; gap: var(--space-2); font-weight: 650; font-size: var(--type-3); }
+.opt .on .k { margin-inline-start: auto; }
+.opt .radio { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line-strong); flex: none; display: grid; place-items: center; }
+.opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.opt:has(input:checked) .radio { border-color: var(--accent); }
+.opt:has(input:checked) .radio::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.opt.rec { border-color: var(--accent); border-style: dashed; }
+.opt.rec:has(input:checked) { border-style: solid; }
+.rec-tag { position: absolute; inset-block-start: -10px; inset-inline-start: var(--space-3); background: var(--accent); color: var(--accent-text); font-size: var(--type-1); font-weight: 600; padding: 0 var(--space-2); border-radius: 4px; }
+.gl-line { display: grid; grid-template-columns: 1rem 1fr; gap: var(--space-1); font-size: var(--type-2); line-height: 1.4; }
+.gl-line .s { font-weight: 700; text-align: center; }
+.gl-line.gain .s { color: var(--gain); }
+.gl-line.loss .s { color: var(--loss); }
+.opt-none { grid-template-columns: 1fr; padding-block: var(--space-2); border-style: dashed; }
+.opt .pic { grid-column: 2 / -1; max-width: 16rem; }
+.why { font-size: var(--type-2); color: var(--text-muted); }
+.why b { color: var(--text); }
+.actbar { position: sticky; bottom: 0; z-index: 5; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(6px); border-top: 1px solid var(--line); padding: var(--space-3) var(--space-fluid-4-8); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.actbar .msg { font-size: var(--type-2); flex: 1 1 14rem; min-height: 1.5em; color: var(--text-muted); }
+.actbar .msg b { color: var(--text); }
+.actbar .pos { font-size: var(--type-1); color: var(--text-muted); }
+.ladder { display: none; }
+.sheet { position: fixed; inset: 0; z-index: 30; background: rgb(0 0 0 / .4); display: flex; align-items: flex-end; }
+.sheet .panel { background: var(--surface-sunk); width: 100%; max-height: 80%; overflow-y: auto; border-radius: 16px 16px 0 0; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-4); }
+.answered-list { display: flex; flex-direction: column; gap: var(--space-2); max-width: 44rem; }
+.ans-row { display: grid; grid-template-columns: 1fr auto; gap: var(--space-1) var(--space-3); align-items: center; padding: var(--space-3); background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius); }
+.ans-row .t { font-family: var(--font-read); font-weight: 600; }
+.ans-row .p { font-size: var(--type-2); color: var(--text-muted); grid-column: 1; }
+.ans-row .btn { grid-row: 1 / span 2; grid-column: 2; }
+
+@container stage (max-width: 40rem) {
+  .focus { display: flex; flex-direction: column; }
+  .focus .spine { display: none; }
+  .ladder { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); background: var(--surface-sunk); position: sticky; top: 0; z-index: 6; }
+  .ticks { display: flex; flex-wrap: wrap; gap: 3px; flex: 1; align-items: center; min-width: 0; }
+  .ticks .gl { width: 8px; height: 8px; }
+  .ticks .gl.cur { width: 12px; height: 12px; outline: 2px solid var(--text); outline-offset: 1px; }
+  .ladder .btn { min-height: 40px; padding: var(--space-1) var(--space-3); font-size: var(--type-2); }
+  .q-title { font-size: var(--type-5); }
+  .problem { font-size: var(--type-3); }
+  .actbar { padding: var(--space-3) var(--space-4); }
+  .actbar .msg { flex-basis: 100%; order: -1; }
+  .actbar .btn-primary { flex: 1; min-height: 52px; }
+  .actbar .kbd, .opt .k { display: none; }
+  .opt, .opt-head { grid-template-columns: 1fr; }
+  .opt-head { display: none; }
+  .opt .pic { grid-column: 1; }
+}
+
+/* ============ Concept: Ballot ============ */
+.ballot { display: flex; flex-direction: column; min-height: inherit; }
+.b-wrap { max-width: 64rem; width: 100%; margin-inline: auto; padding: var(--space-fluid-4-8); padding-block-end: var(--space-8); display: flex; flex-direction: column; gap: var(--space-8); }
+.b-head { display: flex; flex-direction: column; gap: var(--space-2); }
+.b-head .summary { font-family: var(--font-read); font-size: var(--type-6); font-weight: 600; line-height: 1.2; }
+.b-head .legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); font-size: var(--type-1); color: var(--text-muted); }
+.b-head .legend span { display: inline-flex; align-items: center; gap: var(--space-1); }
+.b-sec { display: flex; flex-direction: column; gap: var(--space-2); }
+.b-sec > .tier-h { padding-inline: 0; font-size: var(--type-2); }
+.row { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: var(--space-4); padding: var(--space-4); background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: inset 4px 0 0 transparent; }
+.row:focus-visible { outline: 2px solid var(--focus-ring); }
+.row.marked { box-shadow: inset 4px 0 0 var(--accent); }
+.gutter { display: flex; flex-direction: column; gap: var(--space-1); padding-block-start: var(--space-1); }
+.bar { height: 10px; border-radius: 2px; background: var(--tier-block); min-width: 6px; }
+.bar.unknown { background: none; width: 100%; border: 2px dashed var(--tier-block); }
+.gnum { font-size: var(--type-2); font-weight: 700; display: flex; align-items: center; gap: var(--space-1); }
+.gnum .sub { font-weight: 500; color: var(--text-muted); font-size: var(--type-1); }
+.r-main { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.r-title { font-family: var(--font-read); font-size: var(--type-4); font-weight: 600; line-height: 1.3; }
+.r-problem { font-size: var(--type-2); color: var(--text-muted); max-width: 46em; }
+.chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.chip { display: inline-flex; align-items: center; gap: var(--space-2); border: 1.5px solid var(--line); background: var(--surface); border-radius: 999px; padding: var(--space-1) var(--space-3); min-height: 36px; font-size: var(--type-2); }
+.chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.chip[aria-checked="true"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+.chip[aria-checked="true"] .dot { background: var(--accent-text); }
+.chip.none { border-style: dashed; }
+.r-tools { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; }
+.linkbtn { border: 0; background: none; padding: var(--space-1) 0; color: var(--accent); font-size: var(--type-2); font-weight: 600; min-height: 32px; }
+.expand { display: flex; flex-direction: column; gap: var(--space-4); border-top: 1px solid var(--line); padding-top: var(--space-4); margin-top: var(--space-1); }
+.tradeoffs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: var(--space-3); }
+.tradeoffs .to { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); border-radius: var(--radius); background: var(--surface); }
+.tradeoffs .to b { font-size: var(--type-2); }
+.more-btn { align-self: flex-start; }
+.answered-sec summary { font-size: var(--type-2); }
+.sendbar { position: sticky; bottom: 0; z-index: 5; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(6px); border-top: 1px solid var(--line); }
+.sendbar-in { max-width: 64rem; margin-inline: auto; padding: var(--space-3) var(--space-fluid-4-8); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.sendbar .msg { flex: 1 1 16rem; font-size: var(--type-2); color: var(--text-muted); }
+.sendbar .msg b { color: var(--text); }
+.copied { font-size: var(--type-1); color: var(--gain); font-weight: 600; }
+
+@container stage (max-width: 40rem) {
+  .row { grid-template-columns: 1fr; gap: var(--space-3); padding: var(--space-3); }
+  .gutter { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); padding: 0; }
+  .gutter:not(:has(.bar)) { display: flex; }
+  .b-head .summary { font-size: var(--type-5); }
+  .b-head .legend .wide-only { display: none; }
+  .chip { min-height: 44px; }
+  .sendbar-in { padding: var(--space-3) var(--space-4); }
+  .sendbar .msg { flex-basis: 100%; }
+  .sendbar .btn-primary { flex: 1; min-height: 52px; }
+  .sendbar .kbd, .kb-only { display: none; }
+}
+
+@media (forced-colors: active) {
+  .opt:has(input:checked), .chip[aria-checked="true"] { border: 3px solid Highlight; }
+  .row.marked { border-inline-start: 4px solid Highlight; }
+  .sp-item[aria-current="true"] { border: 2px solid Highlight; }
+}
+</style>
+</head>
+<body>
+<noscript><p style="padding:16px">This mockup draws its screens with script. Turn on JavaScript to see the two concepts, Focus and Ballot. The notes file beside it describes both in words.</p></noscript>
+
+<header class="mock" aria-label="Mockup controls">
+  <div class="sample" role="note"><strong>Sample.</strong> No name, figure, date or command on this page is real.</div>
+  <div class="mock-ctl">
+    <span class="who">Designer kind: blind. Designer: waiting-card-blind-1.</span>
+    <div class="tabset" id="tabs" role="group" aria-label="Concept"></div>
+    <label class="seg">State
+      <select id="state-sel">
+        <option value="open">Normal day (9 open)</option>
+        <option value="busy">Busy day (30 open)</option>
+        <option value="answered">Answered, looking back</option>
+        <option value="empty">Nothing open</option>
+        <option value="loading">Loading</option>
+        <option value="error">Failed to load</option>
+      </select>
+    </label>
+    <div class="seg" role="group" aria-label="Device">
+      <button data-dev="desktop" type="button">Desktop</button>
+      <button data-dev="phone" type="button">Phone 390</button>
+    </div>
+    <button id="theme-btn" type="button">Theme</button>
+    <button id="labels-btn" type="button" aria-pressed="true">New labels</button>
+  </div>
+</header>
+
+<div class="stage-host"><div class="stage" id="stage"></div></div>
+
+<script>
+"use strict";
+/* ---------- Sample data. Every figure is a sample. ---------- */
+const TIERS = {
+  block: { name: "Blocks work", g: "gl-block", c: "c-block", t: "t-block" },
+  due:   { name: "Has a deadline", g: "gl-due", c: "c-due", t: "t-due" },
+  wait:  { name: "Can wait", g: "gl-wait", c: "c-wait", t: "t-wait" },
+};
+const BASE = [
+  { id: "retry", kind: "q", tier: "block", pieces: 5, lane: "Payments retry",
+    title: "How often should a failed card payment retry?",
+    problem: "When a card is declined the app stops after one try, and some of those people would have paid on a second try.",
+    facts: ["About one decline in ten clears on a later try.", "The card network allows at most four retries a month per card.", "Support gets an email each time a payment fails for good."],
+    changes: "Your pick sets how often the app charges a declined card, and when it emails the person.",
+    options: [
+      { k: "once", n: "Keep one try", g: "Nothing changes for support or the card network.", l: "Payments that would clear later stay lost." },
+      { k: "three", n: "Three tries over two days", g: "Recovers most payments that clear later.", l: "A person may see three declines on a statement." },
+      { k: "codes", n: "Retry only on soft declines", g: "No pointless retries on closed or stolen cards.", l: "A list of decline codes to keep current; one more day of work." } ],
+    rec: "codes", why: "it gets back most of the money and never retries a card that cannot clear.",
+    background: "Declines come in two kinds. A soft decline, such as a busy bank, often clears within a day. A hard decline, such as a closed card, never clears. The app treats both the same today." },
+  { id: "signup", kind: "q", tier: "block", pieces: 3, lane: "Sign-up screen", pics: true,
+    title: "Which sign-up layout ships?",
+    problem: "Two layouts tested equally well, and the screen cannot be finished until one is picked.",
+    facts: ["Both layouts passed the same test with eight people.", "The two-step layout needs one more screen to build."],
+    changes: "Your pick sets the layout the sign-up screen is built in.",
+    options: [
+      { k: "one", n: "One page", g: "Everything in one view; quickest to build.", l: "Reads long on a phone.", pic: "one" },
+      { k: "two", n: "Two short steps", g: "Short steps that read easily on a phone.", l: "One more screen to build and test.", pic: "two" } ],
+    rec: "two", why: "most sign-ups come from phones, where short steps read more easily.",
+    background: "The test asked people to sign up and then find the settings page. Both layouts had the same finish time." },
+  { id: "index", kind: "q", tier: "block", pieces: null, lane: "Search",
+    title: "Rebuild the search index tonight or at the weekend?",
+    problem: "Search shows old results until the index is rebuilt, and a rebuild slows search for about an hour.",
+    facts: ["Weekend traffic is about a third of weekday traffic.", "The last rebuild took 50 minutes."],
+    changes: "Your pick sets the hour when search runs slow.",
+    thread: { mine: "Can it run in parts, so search never slows?", reply: "Not this time. A rebuild in parts needs a new index format; that is now a separate piece of work." },
+    options: [
+      { k: "tonight", n: "Tonight at 23:00", g: "Fresh results by tomorrow.", l: "Slow search during a busy evening hour." },
+      { k: "weekend", n: "Saturday at 06:00", g: "Slow hour falls when few people search.", l: "Old results for three more days." },
+      { k: "watch", n: "Tonight, only if traffic is low", g: "Fresh results soon, with a safety check.", l: "May slip to the weekend anyway." } ],
+    rec: "watch", why: "it tries for fresh results and backs off on a busy night.",
+    background: "The index holds a copy of every page in a form that search reads fast. Pages changed since the last rebuild show their old text." },
+  { id: "cert", kind: "chore", tier: "block", pieces: 2, lane: "Mobile release",
+    title: "Renew the app-store signing certificate",
+    problem: "Only your account can renew it, and the next release cannot be signed until it is renewed.",
+    minutes: 10,
+    steps: ["Sign in to the developer account.", "Open Certificates and press Renew on the distribution certificate.", "Download the new file, then run the command below.", "Mark this done."],
+    cmd: "release-tool cert import ~/Downloads/distribution.cer",
+    links: ["Developer account: certificates", "How the build uses the certificate"] },
+  { id: "export", kind: "q", tier: "due", dueDays: 3, due: "Fri", lane: "Reports",
+    title: "Keep the old export format one more month?",
+    problem: "Two customers still use the old file format, and it switches off on Friday unless you say otherwise.",
+    facts: ["Two customers downloaded the old format last week."],
+    changes: "Your pick sets whether the old format runs until next month.",
+    options: [
+      { k: "keep", n: "Keep it one month", g: "Those customers get time to move.", l: "One more month of two formats to test." },
+      { k: "drop", n: "Switch it off Friday", g: "One format to test from Friday.", l: "Two customers may need help moving." } ],
+    rec: "keep", why: "the cost is small, and it avoids a support call on a Friday.",
+    background: "The new format adds columns the old one lacks. A customer's script that reads the old format breaks on the new one." },
+  { id: "dns", kind: "chore", tier: "due", dueDays: 5, due: "Dec 12", lane: "Website",
+    title: "Approve the DNS record for the new domain",
+    problem: "The domain host emails only you, and the new address goes live only after you approve the record.",
+    minutes: 5,
+    steps: ["Open the approval email from the domain host.", "Press Approve, then run the command below to check the record.", "Mark this done."],
+    cmd: "dig +short TXT _verify.example.test",
+    links: ["Domain host: pending approvals"] },
+  { id: "rename", kind: "q", tier: "wait", age: 6, lane: "Menus",
+    title: "Rename “Projects” to “Workspaces” in the menus?",
+    problem: "Some people read “Projects” as a paid feature. The change touches the menus only.",
+    facts: ["Three support messages this month asked whether Projects cost extra."],
+    changes: "Your pick sets the menu word that every person sees.",
+    options: [
+      { k: "yes", n: "Rename it", g: "Clears up the paid-feature mix-up.", l: "People who know the old word look twice." },
+      { k: "no", n: "Keep “Projects”", g: "Nothing to relearn.", l: "The mix-up stays." },
+      { k: "new", n: "Rename for new accounts only", g: "No one relearns.", l: "Two words for one thing in support." } ],
+    rec: "yes", why: "the mix-up costs support time, and the word is easy to relearn." },
+  { id: "browser", kind: "q", tier: "wait", age: 4, lane: "Web app",
+    title: "Drop support for the oldest browser version?",
+    problem: "One old browser needs its own fixes on each screen, and few people still use it.",
+    facts: ["Under one visit in a hundred uses it.", "Each new screen takes about half a day of fixes for it."],
+    changes: "Your pick sets which browsers each new screen is tested on.",
+    options: [
+      { k: "now", n: "Drop it now", g: "Half a day saved on each screen from today.", l: "Those few people see a notice to update." },
+      { k: "later", n: "Drop it in three months", g: "Time to warn those people first.", l: "Three more months of fixes." },
+      { k: "fixes", n: "Keep it, no new features", g: "Nobody is cut off.", l: "Two kinds of screen to keep apart." },
+      { k: "keep", n: "Keep it fully", g: "Nothing changes.", l: "The half day per screen stays." } ],
+    rec: "later", why: "it saves the work and gives fair warning." },
+  { id: "digest", kind: "q", tier: "wait", age: 2, lane: "Email",
+    title: "Weekly summary email: on or off for new people?",
+    problem: "New accounts get no summary email today, and a test showed people who get it come back more often.",
+    facts: ["In the test, people with the email came back one more day a week."],
+    changes: "Your pick sets the starting choice for new accounts.",
+    options: [
+      { k: "on", n: "On by default", g: "More people come back.", l: "Some will see it as spam." },
+      { k: "off", n: "Off, offered once", g: "No email nobody asked for.", l: "Fewer people turn it on." } ],
+    rec: "off", why: "asking once keeps trust, and the gain from the test was small." },
+];
+const ANSWERED_BASE = [
+  { id: "theme", kind: "q", tier: "wait", title: "Should dark mode follow the system setting?", picked: "Follow the system", when: "Dec 4" },
+  { id: "trial", kind: "q", tier: "due", title: "Trial length: 14 or 30 days?", picked: "14 days", when: "Dec 3" },
+  { id: "keys", kind: "chore", tier: "block", title: "Rotate the shared test key", picked: "Done", when: "Dec 3" },
+];
+const FILL_LANES = ["Billing", "Onboarding", "Search", "Uploads", "Admin", "Mobile", "Reports", "Alerts", "Imports", "Help centre"];
+const FILL_Q = ["Keep the beta flag on for one more week?", "Show prices with tax included?", "Allow sign-in with a one-time code?", "Move the help button into the menu?", "Limit uploads to 50 MB?", "Send alerts by text as well as email?", "Archive inactive accounts after a year?", "Let admins export the audit list?", "Default the date filter to this month?", "Hide the old dashboard from new people?", "Ask for a reason when someone cancels?", "Split the settings page in two?", "Retry failed imports at night?", "Show the changelog inside the app?", "Round totals to whole units?", "Keep the free plan's project limit at three?", "Turn on spell check in notes?", "Show a progress bar on long uploads?", "Allow guests to comment?", "Sort the inbox by newest first?", "Add a second contact to each account?"];
+function busyItems() {
+  const out = BASE.slice();
+  FILL_Q.forEach((title, i) => {
+    const tier = i < 4 ? "block" : i < 9 ? "due" : "wait";
+    const o = { id: "f" + i, kind: "q", tier, lane: FILL_LANES[i % FILL_LANES.length], title,
+      problem: "A sample question to fill a busy day; it has the same parts as the others.",
+      facts: ["Sample fact."], changes: "Your pick sets this one setting.",
+      options: [{ k: "yes", n: "Yes", g: "Sample gain.", l: "Sample cost." }, { k: "no", n: "No", g: "Sample gain.", l: "Sample cost." }],
+      rec: "yes", why: "sample reason." };
+    if (tier === "block") o.pieces = 1 + (i % 3);
+    if (tier === "due") { o.dueDays = 2 + i; o.due = "Dec " + (9 + i); }
+    if (tier === "wait") o.age = 30 - i;
+    out.push(o);
+  });
+  return out;
+}
+/* Priority: blocking first by work stopped (unknown counts after known ones, never as zero),
+   then deadlines soonest first, then the rest oldest first. Sorted once; a send only removes. */
+function rank(a, b) {
+  const order = { block: 0, due: 1, wait: 2 };
+  if (order[a.tier] !== order[b.tier]) return order[a.tier] - order[b.tier];
+  if (a.tier === "block") return (b.pieces ?? -1) - (a.pieces ?? -1);
+  if (a.tier === "due") return a.dueDays - b.dueDays;
+  return (b.age || 0) - (a.age || 0);
+}
+
+/* ---------- State ---------- */
+const KEY = "waiting-card-blind-1";
+function load() { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { return null; } }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) { /* no storage: the page still works */ } }
+const D = Object.assign({ picks: {}, notes: {}, sent: {}, hidden: [] }, load() || {});
+const S = { c: "focus", s: "open", t: "", d: "desktop", i: "", labels: true, sheet: false, open: {}, waitAll: false, msg: "", msgB: "", copied: "" };
+
+function readLink() {
+  const p = new URLSearchParams((location.search.slice(1) + "&" + location.hash.slice(1)).replace(/^&|&$/g, ""));
+  for (const k of ["c", "s", "t", "d", "i"]) if (p.get(k)) S[k] = p.get(k);
+  if (p.get("labels") === "off") S.labels = false;
+}
+function writeLink() {
+  const p = new URLSearchParams();
+  p.set("c", S.c); if (S.s !== "open") p.set("s", S.s); if (S.t) p.set("t", S.t);
+  if (S.d !== "desktop") p.set("d", S.d); if (S.i && S.c === "focus") p.set("i", S.i);
+  try { history.replaceState(null, "", "#" + p.toString()); } catch (e) {}
+}
+function items() { return (S.s === "busy" ? busyItems() : BASE).slice().sort(rank); }
+function openItems() { return items().filter(x => !D.sent[x.id]); }
+function answered() {
+  const all = items();
+  const fresh = Object.keys(D.sent).map(id => { const it = all.find(x => x.id === id); return it && { id, kind: it.kind, tier: it.tier, title: it.title, picked: D.sent[id].picked, when: "Just now", live: true }; }).filter(Boolean);
+  return fresh.concat(ANSWERED_BASE);
+}
+const esc = s => String(s ?? "").replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+const glyph = (tier, extra = "") => `<span class="gl ${TIERS[tier].g} ${extra}" aria-hidden="true"></span>`;
+function stakeWords(it) {
+  if (it.tier === "block") return it.pieces == null
+    ? `${esc(it.lane)} work stays stopped until you answer. How many pieces could not be read.`
+    : `${it.pieces} ${it.pieces === 1 ? "piece" : "pieces"} of ${esc(it.lane)} work stay stopped until you answer.`;
+  if (it.tier === "due") return `Needed by ${esc(it.due)} for ${esc(it.lane)}, ${it.dueDays} days from today.`;
+  return `Nothing is stopped. ${esc(it.lane)} asked ${it.age} ${it.age === 1 ? "day" : "days"} ago.`;
+}
+function pic(kind) {
+  const one = `<rect x="34" y="8" width="52" height="64" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/>${[18, 28, 38, 48].map(y => `<rect x="40" y="${y}" width="40" height="5" rx="1" fill="currentColor" opacity=".55"/>`).join("")}<rect x="40" y="58" width="40" height="8" rx="2" fill="currentColor"/>`;
+  const two = `<rect x="10" y="14" width="40" height="52" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="16" y="26" width="28" height="5" rx="1" fill="currentColor" opacity=".55"/><rect x="16" y="36" width="28" height="5" rx="1" fill="currentColor" opacity=".55"/><rect x="16" y="52" width="28" height="8" rx="2" fill="currentColor"/><path d="M55 40h10m-4-4 4 4-4 4" stroke="currentColor" fill="none" stroke-width="1.5"/><rect x="70" y="14" width="40" height="52" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="76" y="26" width="28" height="5" rx="1" fill="currentColor" opacity=".55"/><rect x="76" y="52" width="28" height="8" rx="2" fill="currentColor"/>`;
+  return `<svg class="pic" viewBox="0 0 120 80" role="img" aria-label="${kind === "one" ? "Sketch: one page with four fields" : "Sketch: two screens, two fields then one"}">${kind === "one" ? one : two}</svg>`;
+}
+function glLines(o) {
+  return `<span class="gl-line gain"><span class="s" aria-label="Gain">+</span><span>${esc(o.g)}</span></span><span class="gl-line loss"><span class="s" aria-label="Cost">−</span><span>${esc(o.l)}</span></span>`;
+}
+function threadHtml(it) {
+  if (!it.thread) return "";
+  return `<div class="thread"><div><span class="who-line">Your earlier note:</span> ${esc(it.thread.mine)}</div><div><span class="who-line">Reply:</span> ${esc(it.thread.reply)}</div></div>`;
+}
+function noteHtml(it) {
+  return `<label class="stack-tight"><span class="minor">Note with your answer (optional)</span><textarea class="note" data-note="${it.id}" placeholder="Anything the lane should know">${esc(D.notes[it.id] || "")}</textarea></label>`;
+}
+function choreBody(it) {
+  return `<div class="stack"><ol class="steps">${it.steps.map(s => `<li>${esc(s)}</li>`).join("")}</ol>
+    <div class="cmd"><code>${esc(it.cmd)}</code><button class="btn" type="button" data-copy="${it.id}">Copy</button></div>
+    ${S.copied === it.id ? `<span class="copied" role="status">Copied</span>` : ""}
+    <ul class="links">${it.links.map(l => `<li><a href="#" onclick="return false">${esc(l)}</a></li>`).join("")}</ul></div>`;
+}
+function statePanel() {
+  if (S.s === "loading") return `<div class="state" aria-busy="true"><p>Loading what waits for you…</p><div class="skel" style="width:100%;height:28px"></div><div class="skel" style="width:80%;height:16px"></div><div class="skel" style="width:90%;height:120px"></div></div>`;
+  if (S.s === "error") return `<div class="state" role="alert"><p>The list of open questions could not be loaded. Notes you typed are kept on this device.</p><button class="btn btn-primary" type="button" data-act="retry">Try again</button><details><summary>What the server said</summary><div class="code-out">502 upstream timed out after 30 s</div></details></div>`;
+  if (S.s === "empty") return `<div class="state"><p>Nothing waits for you. A question or chore shows here when work stops for your word.</p><button class="btn" type="button" data-act="answered">Look back at answered (${answered().length})</button></div>`;
+  return "";
+}
+
+/* ---------- Concept: Focus ---------- */
+function spineHtml(list, cur) {
+  const groups = ["block", "due", "wait"].map(t => {
+    let rows = list.filter(x => x.tier === t);
+    if (!rows.length) return "";
+    const total = rows.length; let more = "";
+    if (t === "wait" && total > 4 && !S.waitAll) { rows = rows.slice(0, 3); more = `<button class="sp-more" type="button" data-act="waitall">${total - 3} more</button>`; }
+    return `<div class="tier"><div class="tier-h ${TIERS[t].c}">${glyph(t)}<span>${TIERS[t].name}</span><span class="n">${total}</span></div>
+      ${rows.map(x => `<button class="sp-item ${D.picks[x.id] ? "picked" : ""}" type="button" data-go="${x.id}" aria-current="${x.id === cur}"><span class="t">${esc(x.title)}</span><span class="w">${x.tier === "block" ? (x.pieces ?? "?") : x.tier === "due" ? esc(x.due) : x.age + "d"}</span></button>`).join("")}${more}</div>`;
+  }).join("");
+  return `${groups}<div class="sp-foot"><button class="sp-item" type="button" data-act="answered" aria-current="${S.s === "answered"}"><span class="t">Answered</span><span class="w">${answered().length}</span></button></div>`;
+}
+function focusItem(it, list) {
+  const tier = TIERS[it.tier];
+  const pos = list.indexOf(it) + 1;
+  let body;
+  if (it.kind === "chore") {
+    body = `<div class="stack-loose">
+      <div class="stack"><p class="stake ${tier.t} newmark" data-new="stake line">${glyph(it.tier)}${stakeWords(it)}</p>
+      <h1 class="q-title" id="cur-title">${esc(it.title)}</h1><p class="problem">${esc(it.problem)}</p>
+      <p class="minor">About ${it.minutes} minutes, on your own computer.</p></div>
+      ${choreBody(it)}</div>`;
+  } else {
+    const pick = D.picks[it.id];
+    body = `<div class="stack-loose">
+      <div class="stack"><p class="stake ${tier.t} newmark" data-new="stake line">${glyph(it.tier)}${stakeWords(it)}</p>
+      <h1 class="q-title" id="cur-title">${esc(it.title)}</h1><p class="problem">${esc(it.problem)}</p></div>
+      <div class="stack-tight facts"><h2 class="minor">It rests on</h2><ul>${it.facts.map(f => `<li>${esc(f)}</li>`).join("")}</ul></div>
+      <p class="changes">${esc(it.changes)}</p>
+      ${threadHtml(it)}
+      <div class="stack">
+        <fieldset class="opts" id="choice-${it.id}"><legend class="sr">Pick one answer</legend>
+        <div class="opt-head" aria-hidden="true"><span>Answer</span><span>What you gain</span><span>What it costs</span></div>
+        ${it.options.map((o, n) => `<label class="opt ${o.k === it.rec ? "rec" : ""}">${o.k === it.rec ? `<span class="rec-tag">Suggested</span>` : ""}
+          <input type="radio" name="p-${it.id}" value="${o.k}" ${pick === o.k ? "checked" : ""} data-pick="${it.id}">
+          <span class="on"><span class="radio" aria-hidden="true"></span>${esc(o.n)}<span class="kbd k">${n + 1}</span></span>
+          ${glLines(o)}${o.pic && it.pics ? pic(o.pic) : ""}</label>`).join("")}
+        <label class="opt opt-none"><input type="radio" name="p-${it.id}" value="none" ${pick === "none" ? "checked" : ""} data-pick="${it.id}"><span class="on"><span class="radio" aria-hidden="true"></span>None of these; say why in the note<span class="kbd k">N</span></span></label>
+        </fieldset>
+        <p class="why"><b>Why the suggestion:</b> ${esc(it.why)}</p>
+      </div>
+      ${noteHtml(it)}
+      ${it.background ? `<details><summary>Background</summary><p class="bg">${esc(it.background)}</p></details>` : ""}
+    </div>`;
+  }
+  const ready = it.kind === "chore" || D.picks[it.id];
+  const label = it.kind === "chore" ? "Mark done, open next" : "Send and open next";
+  return `<div class="pane-body">${body}</div>
+    <div class="actbar newmark" data-new="send-and-next bar">
+      <p class="msg" role="status">${S.msg || (ready ? "" : "Pick an answer to send it.")}</p>
+      <span class="pos">${pos} of ${list.length}</span>
+      <button class="btn btn-quiet" type="button" data-act="skip">Skip <span class="kbd">J</span></button>
+      <button class="btn btn-primary" type="button" data-act="send" ${ready ? "" : `aria-disabled="true" title="Pick an answer first"`}>${label} <span class="kbd">↵</span></button>
+    </div>`;
+}
+function answeredHtml() {
+  const rows = answered();
+  return `<div class="pane-body stack-loose"><h1 class="q-title">Answered</h1>
+    <div class="answered-list">${rows.map(r => `<div class="ans-row"><span class="t">${glyph(r.tier)} ${esc(r.title)}</span>
+      <span class="p">${r.kind === "chore" ? "Marked done" : "You picked: " + esc(r.picked)}. ${esc(r.when)}.</span>
+      ${r.live ? `<button class="btn" type="button" data-change="${r.id}">Change</button>` : `<button class="btn" type="button" aria-disabled="true" title="Sample row: change works on rows you send here">Change</button>`}</div>`).join("")}</div></div>`;
+}
+function renderFocus() {
+  const list = openItems();
+  const failed = S.s === "loading" || S.s === "error";
+  let cur = list.find(x => x.id === S.i) || list[0];
+  if (cur) S.i = cur.id;
+  let main;
+  if (statePanel()) main = statePanel();
+  else if (S.s === "answered") main = answeredHtml();
+  else if (!cur) main = `<div class="state"><p>Nothing waits for you. A question or chore shows here when work stops for your word.</p><button class="btn" type="button" data-act="answered">Look back at answered (${answered().length})</button></div>`;
+  else main = focusItem(cur, list);
+  const shown = (S.s === "empty") ? [] : list;
+  const spine = failed ? `<p class="minor" style="padding:8px">${S.s === "loading" ? "Loading…" : "Not loaded."}</p>` : spineHtml(shown, S.s === "answered" ? "" : cur && cur.id);
+  const ladder = failed || S.s === "empty" ? "" : `<div class="ladder"><div class="ticks" aria-label="${shown.length} open, most important first">${shown.map(x => `<span class="gl ${TIERS[x.tier].g} ${cur && x.id === cur.id && S.s !== "answered" ? "cur" : ""}"></span>`).join("")}</div><button class="btn" type="button" data-act="sheet">All ${shown.length}</button></div>`;
+  const sheet = S.sheet ? `<div class="sheet" data-act="closesheet"><div class="panel" role="dialog" aria-label="Everything that waits">${spineHtml(shown, cur && cur.id)}<button class="btn" type="button" data-act="closesheet">Close</button></div></div>` : "";
+  return `<div class="app focus" id="concept-focus" data-concept="Focus">
+    <nav class="spine newmark" data-new="priority spine" aria-label="Everything that waits, most important first">${spine}</nav>
+    ${ladder}
+    <main class="pane">${main}</main>${sheet}</div>`;
+}
+
+/* ---------- Concept: Ballot ---------- */
+function gutter(it, maxP) {
+  if (it.tier === "block") {
+    if (it.pieces == null) return `<div class="gutter" aria-label="Work stopped; count could not be read"><div class="bar unknown"></div><span class="gnum c-block">? <span class="sub">count unread</span></span></div>`;
+    const w = Math.max(12, Math.round(it.pieces / maxP * 100));
+    return `<div class="gutter" aria-label="${it.pieces} pieces of work stopped"><div class="bar" style="width:${w}%"></div><span class="gnum c-block">${it.pieces}</span></div>`;
+  }
+  if (it.tier === "due") return `<div class="gutter" aria-label="Needed by ${esc(it.due)}"><span class="gnum c-due">${glyph("due")} ${esc(it.due)} <span class="sub">${it.dueDays}d left</span></span></div>`;
+  return `<div class="gutter" aria-label="Asked ${it.age} days ago"><span class="gnum c-wait">${glyph("wait")} <span class="sub">${it.age}d old</span></span></div>`;
+}
+function ballotRow(it, maxP) {
+  const pick = D.picks[it.id];
+  const open = !!S.open[it.id];
+  let act, more;
+  if (it.kind === "chore") {
+    act = `<div class="r-tools"><span class="minor">About ${it.minutes} min</span><button class="chip" type="button" data-copy="${it.id}">Copy command</button>${S.copied === it.id ? `<span class="copied" role="status">Copied</span>` : ""}<button class="chip ${pick ? "" : ""}" type="button" role="checkbox" aria-checked="${pick === "done"}" data-done="${it.id}">Done</button><button class="linkbtn" type="button" data-open="${it.id}" aria-expanded="${open}">${open ? "Hide steps" : "Steps"}</button></div>`;
+    more = open ? `<div class="expand">${choreBody(it)}</div>` : "";
+  } else {
+    act = `<div class="chips" role="radiogroup" aria-label="Answer for: ${esc(it.title)}">
+      ${it.options.map(o => `<button class="chip" type="button" role="radio" aria-checked="${pick === o.k}" data-chip="${it.id}" data-k="${o.k}">${o.k === it.rec ? `<span class="dot" aria-label="suggested"></span>` : ""}${esc(o.n)}</button>`).join("")}
+      <button class="chip none" type="button" role="radio" aria-checked="${pick === "none"}" data-chip="${it.id}" data-k="none">None of these</button></div>
+      <div class="r-tools"><button class="linkbtn" type="button" data-open="${it.id}" aria-expanded="${open}">${open ? "Close" : "Why, and what each costs"}</button></div>`;
+    more = open ? `<div class="expand">
+      <div class="stack-tight facts"><h4 class="minor">It rests on</h4><ul>${it.facts.map(f => `<li>${esc(f)}</li>`).join("")}</ul></div>
+      <p class="changes">${esc(it.changes)}</p>
+      <div class="tradeoffs">${it.options.map(o => `<div class="to"><b>${esc(o.n)}</b>${glLines(o)}${o.pic && it.pics ? pic(o.pic) : ""}</div>`).join("")}</div>
+      <p class="why"><b>Why the suggestion:</b> ${esc(it.why)}</p>
+      ${threadHtml(it)}${noteHtml(it)}
+      ${it.background ? `<details><summary>Background</summary><p class="bg">${esc(it.background)}</p></details>` : ""}</div>` : "";
+  }
+  return `<article class="row ${pick ? "marked" : ""}" tabindex="0" data-row="${it.id}" aria-labelledby="t-${it.id}">
+    ${gutter(it, maxP)}
+    <div class="r-main"><h3 class="r-title" id="t-${it.id}">${esc(it.title)}</h3><p class="r-problem">${esc(it.problem)}</p>${act}${more}</div></article>`;
+}
+function renderBallot() {
+  const list = openItems();
+  let inner;
+  if (statePanel()) inner = statePanel();
+  else if (S.s === "answered") inner = answeredHtml();
+  else if (!list.length) inner = statePanel() || `<div class="state"><p>Nothing waits for you. A question or chore shows here when work stops for your word.</p><button class="btn" type="button" data-act="answered">Look back at answered (${answered().length})</button></div>`;
+  else {
+    const maxP = Math.max(1, ...list.map(x => x.pieces || 0));
+    const nb = list.filter(x => x.tier === "block").length, nd = list.filter(x => x.tier === "due").length;
+    const parts = [nb && `${nb} hold work back`, nd && `${nd} have a deadline`].filter(Boolean).join(", ");
+    const secs = ["block", "due", "wait"].map(t => {
+      let rows = list.filter(x => x.tier === t); if (!rows.length) return "";
+      const total = rows.length; let more = "";
+      if (t === "wait" && total > 4 && !S.waitAll) { rows = rows.slice(0, 3); more = `<button class="btn more-btn" type="button" data-act="waitall">Show ${total - 3} more</button>`; }
+      return `<section class="b-sec" aria-label="${TIERS[t].name}"><h2 class="tier-h ${TIERS[t].c}">${glyph(t)}<span>${TIERS[t].name}</span><span class="n">${total}</span></h2>${rows.map(x => ballotRow(x, maxP)).join("")}${more}</section>`;
+    }).join("");
+    inner = `<div class="b-wrap"><div class="b-head"><p class="summary">${list.length} wait on you${parts ? `. ${parts}` : ""}.</p>
+      <p class="legend"><span><span class="chip-dot-legend" style="width:8px;height:8px;border-radius:50%;background:var(--accent);display:inline-block"></span>suggested pick</span><span class="wide-only">bar length is the work each one has stopped</span><span class="wide-only">pick in as many rows as you like, then send them together</span></p></div>
+      <div class="stack-loose newmark" data-new="stake gutter">${secs}</div>
+      <details class="answered-sec"><summary>Answered (${answered().length})</summary>${answeredHtml()}</details></div>`;
+  }
+  const marked = list.filter(x => D.picks[x.id]).length;
+  const bar = (S.s === "loading" || S.s === "error" || S.s === "empty" || S.s === "answered") ? "" :
+    `<div class="sendbar newmark" data-new="send many at once"><div class="sendbar-in"><p class="msg" role="status">${S.msgB || (marked ? `<b>${marked} ready:</b> ${list.filter(x => D.picks[x.id]).slice(0, 2).map(x => esc(x.title)).join("; ")}${marked > 2 ? `; and ${marked - 2} more` : ""}<br>Rows you leave blank stay open.` : `Nothing picked yet.<span class="kb-only"> Take the suggestion with Y, or pick with 1 to 4.</span>`)}</p>
+      <button class="btn btn-primary" type="button" data-act="sendall" ${marked ? "" : `aria-disabled="true" title="Pick at least one answer first"`}>${marked ? `Send ${marked}` : "Send"} <span class="kbd">⌘↵</span></button></div></div>`;
+  return `<div class="app ballot" id="concept-ballot" data-concept="Ballot">${inner}${bar}</div>`;
+}
+
+/* ---------- Frame ---------- */
+const CONCEPTS = [{ k: "focus", n: "Focus" }, { k: "ballot", n: "Ballot" }];
+function renderFrame() {
+  const shown = CONCEPTS.filter(c => !D.hidden.includes(c.k));
+  if (!shown.find(c => c.k === S.c) && shown[0]) S.c = shown[0].k;
+  document.getElementById("tabs").innerHTML = shown.map(c => `<span class="tabwrap"><button type="button" data-concept="${c.k}" aria-pressed="${S.c === c.k}">${c.n}</button><button class="hide-btn" type="button" data-hide="${c.k}" aria-label="Hide the ${c.n} concept">Hide</button></span>`).join("")
+    + (D.hidden.length ? `<button type="button" data-act="unhide">Show hidden (${D.hidden.length})</button>` : "");
+  document.getElementById("state-sel").value = S.s;
+  document.querySelectorAll("[data-dev]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.dev === S.d)));
+  if (S.t) document.documentElement.setAttribute("data-theme", S.t); else document.documentElement.removeAttribute("data-theme");
+  document.getElementById("theme-btn").textContent = "Theme: " + (S.t || "system");
+  document.getElementById("labels-btn").setAttribute("aria-pressed", String(S.labels));
+}
+function render() {
+  renderFrame();
+  const st = document.getElementById("stage");
+  st.className = "stage" + (S.d === "phone" ? " phone" : "") + (S.labels ? " labels-on" : "");
+  st.innerHTML = !CONCEPTS.some(c => !D.hidden.includes(c.k)) ? `<div class="state"><p>Every concept is hidden.</p><button class="btn" type="button" data-act="unhide">Show them again</button></div>` : (S.c === "ballot" ? renderBallot() : renderFocus());
+  writeLink();
+}
+
+/* ---------- Acts ---------- */
+function sendOne() {
+  const list = openItems(); const it = list.find(x => x.id === S.i); if (!it) return;
+  if (it.kind !== "chore" && !D.picks[it.id]) { S.msg = "Pick an answer first."; render(); return; }
+  const picked = it.kind === "chore" ? "Done" : (it.options.find(o => o.k === D.picks[it.id]) || { n: "None of these" }).n;
+  D.sent[it.id] = { picked }; save();
+  const rest = openItems(); const next = rest[Math.min(list.indexOf(it), rest.length - 1)];
+  S.i = next ? next.id : "";
+  S.msg = `<b>Sent:</b> ${esc(picked)}. ${next ? "Now showing the next one." : "That was the last one."} <button class="linkbtn" type="button" data-undo="${it.id}">Undo</button>`;
+  render();
+  const h = document.getElementById("cur-title"); if (h) h.setAttribute("tabindex", "-1"), h.focus({ preventScroll: false });
+}
+function sendAll() {
+  const list = openItems(); const marked = list.filter(x => D.picks[x.id]);
+  if (!marked.length) { S.msgB = "Pick at least one answer first."; render(); return; }
+  marked.forEach(it => { D.sent[it.id] = { picked: it.kind === "chore" ? "Done" : (it.options.find(o => o.k === D.picks[it.id]) || { n: "None of these" }).n }; });
+  save();
+  S.lastBatch = marked.map(x => x.id);
+  const next = openItems()[0];
+  S.msgB = `<b>Sent ${marked.length}.</b> ${next ? `Next up: ${esc(next.title)} <button class="linkbtn" type="button" data-goto="${next.id}">Go to it</button>` : "Nothing else waits."} <button class="linkbtn" type="button" data-act="undoall">Undo</button>`;
+  render();
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("button, [data-act]"); if (!b) return;
+  const d = b.dataset;
+  if (d.concept && b.closest("#tabs")) { S.c = d.concept; S.msg = S.msgB = ""; render(); return; }
+  if (d.hide) { D.hidden.push(d.hide); save(); render(); return; }
+  if (d.dev) { S.d = d.dev; render(); return; }
+  if (d.go) { S.i = d.go; S.sheet = false; S.msg = ""; if (S.s === "answered") S.s = "open"; render(); return; }
+  if (d.chip) { D.picks[d.chip] = D.picks[d.chip] === d.k ? undefined : d.k; if (!D.picks[d.chip]) delete D.picks[d.chip]; S.msgB = ""; save(); render(); focusRow(d.chip); return; }
+  if (d.done) { D.picks[d.done] = D.picks[d.done] === "done" ? undefined : "done"; if (!D.picks[d.done]) delete D.picks[d.done]; S.msgB = ""; save(); render(); focusRow(d.done); return; }
+  if (d.open) { S.open[d.open] = !S.open[d.open]; render(); focusRow(d.open); return; }
+  if (d.copy) { try { navigator.clipboard && navigator.clipboard.writeText(items().find(x => x.id === d.copy).cmd); } catch (err) {} S.copied = d.copy; render(); return; }
+  if (d.undo) { delete D.sent[d.undo]; S.i = d.undo; S.msg = "Brought back. Nothing was sent."; save(); render(); return; }
+  if (d.change) { delete D.sent[d.change]; S.i = d.change; S.s = "open"; S.msg = "Reopened. Your earlier pick is kept until you send again."; save(); render(); return; }
+  if (d.goto) { S.msgB = ""; render(); focusRow(d.goto, true); return; }
+  switch (d.act) {
+    case "send": sendOne(); break;
+    case "sendall": sendAll(); break;
+    case "skip": { const l = openItems(); const k = l.findIndex(x => x.id === S.i); S.i = (l[k + 1] || l[0]).id; S.msg = ""; render(); break; }
+    case "answered": S.s = "answered"; S.sheet = false; render(); break;
+    case "retry": S.s = "loading"; render(); setTimeout(() => { S.s = "open"; render(); }, 900); break;
+    case "waitall": S.waitAll = true; render(); break;
+    case "sheet": S.sheet = true; render(); break;
+    case "closesheet": if (e.target === b) { S.sheet = false; render(); } break;
+    case "unhide": D.hidden = []; save(); render(); break;
+    case "undoall": (S.lastBatch || []).forEach(id => delete D.sent[id]); S.lastBatch = []; S.msgB = "Brought back. Nothing was sent."; save(); render(); break;
+  }
+});
+document.addEventListener("change", e => {
+  const t = e.target;
+  if (t.id === "state-sel") { S.s = t.value; S.msg = S.msgB = ""; render(); return; }
+  if (t.dataset.pick) { D.picks[t.dataset.pick] = t.value; S.msg = ""; save(); render(); const r = document.querySelector(`input[name="p-${t.dataset.pick}"][value="${t.value}"]`); r && r.focus(); }
+});
+document.addEventListener("input", e => { if (e.target.dataset.note) { D.notes[e.target.dataset.note] = e.target.value; save(); } });
+document.getElementById("theme-btn").addEventListener("click", () => { S.t = S.t === "" ? "dark" : S.t === "dark" ? "light" : ""; render(); });
+document.getElementById("labels-btn").addEventListener("click", () => { S.labels = !S.labels; render(); });
+function focusRow(id, scroll) { const r = document.querySelector(`[data-row="${id}"]`); if (r) { r.focus({ preventScroll: !scroll }); if (scroll) r.scrollIntoView({ block: "center" }); } }
+
+/* Keyboard: J/K move, 1-4 pick, N none, Y take the suggestion, Enter send (Focus), Cmd/Ctrl+Enter send (Ballot). */
+document.addEventListener("keydown", e => {
+  const tag = (e.target.tagName || "").toLowerCase();
+  if (tag === "textarea" || tag === "select" || (tag === "input" && e.target.type === "text")) {
+    if (S.c === "ballot" && e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendAll(); }
+    return;
+  }
+  if (S.s === "answered" || S.s === "loading" || S.s === "error") return;
+  const list = openItems();
+  if (S.c === "focus") {
+    const it = list.find(x => x.id === S.i); if (!it) return;
+    const k = list.indexOf(it);
+    if (e.key === "j") { S.i = (list[k + 1] || it).id; S.msg = ""; render(); }
+    else if (e.key === "k") { S.i = (list[k - 1] || it).id; S.msg = ""; render(); }
+    else if (it.kind === "q" && /^[1-4]$/.test(e.key) && it.options[+e.key - 1]) { D.picks[it.id] = it.options[+e.key - 1].k; save(); render(); }
+    else if (it.kind === "q" && e.key === "n") { D.picks[it.id] = "none"; save(); render(); }
+    else if (it.kind === "q" && e.key === "y") { D.picks[it.id] = it.rec; save(); render(); }
+    else if (e.key === "Enter" && tag !== "button" && tag !== "a") { e.preventDefault(); sendOne(); }
+    return;
+  }
+  const rowEl = e.target.closest && e.target.closest("[data-row]");
+  const id = rowEl ? rowEl.dataset.row : null;
+  const k = list.findIndex(x => x.id === id);
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendAll(); return; }
+  if (e.key === "j" || e.key === "k") { const n = list[k < 0 ? 0 : k + (e.key === "j" ? 1 : -1)]; if (n) focusRow(n.id, true); return; }
+  if (!id) return;
+  const it = list[k]; if (!it || it.kind !== "q") return;
+  if (/^[1-4]$/.test(e.key) && it.options[+e.key - 1]) D.picks[id] = it.options[+e.key - 1].k;
+  else if (e.key === "n") D.picks[id] = "none";
+  else if (e.key === "y") D.picks[id] = it.rec;
+  else if (e.key === "e") S.open[id] = !S.open[id];
+  else return;
+  save(); render(); focusRow(id);
+});
+
+readLink();
+render();
+</script>
+</body>
+</html>
