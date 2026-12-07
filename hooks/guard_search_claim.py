@@ -25,7 +25,9 @@ Rule index:
   case-new-searched
       deny. A Bash `git commit` whose message holds a `Case: new: none covers <behaviour>` line (lint/check_red_run.py
       CASE_NEW), unless an item-search ran earlier in this session, or in an agent it spawned, whose printed stores line
-      names a test folder (guard_paths.is_test_rel) and whose words share a root with <behaviour>. The guard proves a
+      names a test folder (guard_paths.is_test_rel), or a folder (`lint`, `.`) whose printed hit lines name a test file
+      (when the tool capped its hit lines, a folder whose tree holds one), and whose words share a root with
+      <behaviour>. The guard proves a
       related suite search ran. It never judges whether the case is new. A message from `-F`, an editor or a script, a
       `Case: extended` line and a call with no transcript to read pass; the last prints one stderr line. An override lifts
       it. (decision test-practices, P12)
