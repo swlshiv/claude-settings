@@ -78,6 +78,17 @@ DB_UUID = "72d0bdb1-284a-4557-a80f-e8952f39d3b6"
 # A repo with a git folder and no waiting page: its items are judged by the none key alone (page_item_hit).
 OL_NOPAGE_REPO = os.path.join(ROOT, "ol-nopage")
 os.makedirs(os.path.join(OL_NOPAGE_REPO, ".git"), exist_ok=True)
+# A repo with a page that also registers a non-page artifact, DB_REG. A db call whose slug names DB_REG is that artifact's
+# write, not the page's (waiting_page_root, names_a_registered_artifact), so the page's item rules do not judge it. The page
+# stays on the old waiting-page key; the registry holds DB_REG with export false, so it needs no collections.
+DB_REG = "regnotes"
+OL_REG_REPO = os.path.join(ROOT, "ol-regrepo")
+os.makedirs(os.path.join(OL_REG_REPO, ".git"), exist_ok=True)
+os.makedirs(os.path.join(OL_REG_REPO, ".claude"), exist_ok=True)
+with open(os.path.join(OL_REG_REPO, ".claude", "layout-extras.json"), "w", encoding="utf-8") as _reg_file:
+    json.dump({"kinds": {}, "waiting-page": PQ_URL,
+               "artifacts": [{"id": DB_REG, "role": "notes", "export": False,
+                              "links": [{"account": "owner", "url": "https://claude.ai/artifact/" + DB_REG}]}]}, _reg_file)
 
 
 def ol_op(path, data, op="set", **extra):
@@ -103,6 +114,12 @@ dbw("a rebuild batch of current open items, receipts beside an update with ifVer
 dbw("the same item keyed e2, a and c, on the UUID slug of a repo with no page, is allowed: no page judges it", "allow",
     DB_UUID, [ol_op("items/" + OL_DOC, ol_item(options=ol_keyed("e2", "a", "c")))], cwd=OL_NOPAGE_REPO)
 dbw("an empty ops list is allowed", "allow", DB_UUID, [])
+# A registered non-page artifact in a repo with a page: its write is allowed, and the same item on a slug no link holds is
+# still the page's, so it is denied (the control: the page is live in this repo).
+dbw("a db_write set keyed e2, a and c on a registered non-page artifact is allowed, in a repo with a page", "allow", DB_REG,
+    [ol_op("items/" + OL_DOC, ol_item(options=ol_keyed("e2", "a", "c")))], cwd=OL_REG_REPO)
+dbw("the same set on the UUID slug, which no registry link holds, is denied in a repo that registers another artifact",
+    "deny", DB_UUID, [ol_op("items/" + OL_DOC, ol_item(options=ol_keyed("e2", "a", "c")))], cwd=OL_REG_REPO)
 
 # Item text: an option named by a letter-and-digit key, after option, options, pick or key.
 ol("a context that says option e2 is safer, keys a, b and c, is denied", "deny", ol_item(context="option e2 is safer"))
