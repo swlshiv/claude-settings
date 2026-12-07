@@ -320,15 +320,25 @@ class CheckCase(Fixture):
             self.assertClean()
 
     def test_extended_case_that_is_missing_is_flagged(self):
-        self.base()
-        rel = self.new_test_path()
-        cited = rel + "::test_missing"
-        sha = self.commit("add widget tests", {rel: TEST_TEXT}, red=GOOD, case="Case: extended " + cited)
-        rc, out = self.lint()
-        self.assertNotIn("Traceback", out, out)
-        self.assertEqual(rc, 1, "a Case trailer that names no case passed:\n" + out)
-        self.assertTrue(any(sha[:7] in line and cited in line for line in out.splitlines()),
-                        "no line names %s with the cited %s:\n%s" % (sha[:7], cited, out))
+        """A Case trailer that names no case is flagged over a parent whose check file holds the Case rollout marker.
+        A parent that predates the marker is not judged (the second row)."""
+        rows = ((CASE_ROLLOUT_CHECK, True, "a Case trailer that names no case passed"),
+                (PRE_ROLLOUT_CHECK, False, "a Case trailer that names no case over a parent without the Case marker was flagged"))
+        for parent, must_flag, cause in rows:
+            with self.subTest(cause=cause):
+                self.base(check_text=parent)
+                rel = self.new_test_path()
+                cited = rel + "::test_missing"
+                sha = self.commit("add widget tests", {rel: TEST_TEXT}, red=GOOD, case="Case: extended " + cited)
+                rc, out = self.lint(script=MODULE)
+                self.assertNotIn("Traceback", out, out)
+                named = [line for line in out.splitlines() if "FAIL" in line and sha[:7] in line and cited in line]
+                if must_flag:
+                    self.assertEqual(rc, 1, cause + ":\n" + out)
+                    self.assertTrue(named, "no FAIL line names %s with the cited %s:\n%s" % (sha[:7], cited, out))
+                else:
+                    self.assertEqual(rc, 0, cause + ":\n" + out)
+                    self.assertEqual(named, [], cause + ":\n" + out)
 
     def test_new_case_with_none_is_flagged(self):
         """`Red-run: none` is refused beside a new case, and beside no Case trailer when it changes test code (not a document).
