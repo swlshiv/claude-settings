@@ -269,9 +269,12 @@ class CheckCase(Fixture):
         self.assertClean()
 
     def test_none_with_a_reason_passes(self):
-        self.base()
+        """A `none` re-point passes when its Case trailer cites the case it re-points, which the parent tree holds.
+        Without a Case trailer it is refused (test_new_case_with_none_is_flagged)."""
+        rel = "lint/test_widgets_base.py"
+        self.base({rel: TEST_TEXT})
         self.commit("re-point widget fixtures", {self.new_test_path(): TEST_TEXT},
-                    red="Red-run: none: re-points fixtures")
+                    red="Red-run: none: re-points fixtures", case="Case: extended %s::test_widget" % rel)
         self.assertClean()
 
     def test_none_without_a_reason_is_flagged(self):
@@ -326,15 +329,27 @@ class CheckCase(Fixture):
                         "no line names %s with the cited %s:\n%s" % (sha[:7], cited, out))
 
     def test_new_case_with_none_is_flagged(self):
-        self.base()
-        rel = self.new_test_path()
-        sha = self.commit("add widget tests", {rel: TEST_TEXT}, red="Red-run: none: skipped the red run",
-                          case="Case: new: none covers widget resolution")
-        rc, out = self.lint()
-        self.assertNotIn("Traceback", out, out)
-        self.assertEqual(rc, 1, "a new case with Red-run none passed:\n" + out)
-        self.assertTrue(any(sha[:7] in line and "Case" in line for line in out.splitlines()),
-                        "no line names %s with the Case and none conflict:\n%s" % (sha[:7], out))
+        """`Red-run: none` is refused beside a new case, and beside no Case trailer when it changes test code (not a document)."""
+        # The last row: a Markdown file under a test folder is a document, not test code, so no Case trailer is owed.
+        rows = (("Case: new: none covers widget resolution", None, TEST_TEXT, True, "a new case with Red-run none passed"),
+                (None, None, TEST_TEXT, True, "a Red-run none with no Case trailer passed"),
+                (None, "tests/fixture/notes.md", "# Fixture notes\n\nfixture text\n", False,
+                 "a Markdown file under a test folder with Red-run none and no Case trailer failed"))
+        for case, rel, text, must_fail, cause in rows:
+            with self.subTest(case=case, rel=rel):
+                self.base()
+                rel = rel or self.new_test_path()
+                sha = self.commit("add widget tests", {rel: text},
+                                  red="Red-run: none: skipped the red run", case=case)
+                rc, out = self.lint()
+                self.assertNotIn("Traceback", out, out)
+                flagged = any("FAIL" in line and sha[:7] in line and "Case" in line for line in out.splitlines())
+                if must_fail:
+                    self.assertEqual(rc, 1, cause + ":\n" + out)
+                    self.assertTrue(flagged, "no FAIL line names %s with the Case cause:\n%s" % (sha[:7], out))
+                else:
+                    self.assertEqual(rc, 0, cause + ":\n" + out)
+                    self.assertFalse(flagged, cause + ":\n" + out)
 
     def test_commit_without_a_case_line_is_observed(self):
         self.base()
