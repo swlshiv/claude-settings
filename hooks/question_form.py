@@ -2245,6 +2245,7 @@ def stops_hit(op, data) -> str:
 PLACED_RULE = "item-placed"
 # Set at merge. A `set` of an item added at or before this is not judged: `export_page.py --rebuild` and
 # `--merge` send stored items as `set`, and page recovery must not depend on items written before the rule.
+# For the same reason an `update` that carries an older `added` is no reopen: a real reopen sends `added` now.
 PLACED_FROM = "2026-12-07T00:23:00-06:00"
 PLACED_REASON = ("An open item on the waiting page is placed by its own `rank`, a number, and `rankWhy`, one "
                  "sentence that says why it sits there (it may say it shares its group's priority). Write both in "
@@ -2262,13 +2263,13 @@ def _placement_forms(path):
     return forms
 
 
-def _added_after_cutoff(added) -> bool:
-    """True when `added` is an ISO time after PLACED_FROM. A time that does not read is not judged. The stdlib
-    parses it here, since a judged item write must not need the skills folder."""
+def _added_after_cutoff(added, unreadable=False) -> bool:
+    """True when `added` is an ISO time after PLACED_FROM, and `unreadable` for a time that does not read. The
+    stdlib parses it here, since a judged item write must not need the skills folder."""
     try:
         at = datetime.datetime.fromisoformat(str(added).replace("Z", "+00:00")).timestamp()
     except (ValueError, OverflowError, OSError):
-        return False
+        return unreadable
     return at > datetime.datetime.fromisoformat(PLACED_FROM).timestamp()
 
 
@@ -2294,16 +2295,17 @@ def placed_edit_hit(entry) -> str:
 def placed_hit(op, entry, data) -> str:
     """The matched text when this write leaves an open item unplaced, else "". A closed item and an arbiter ruling
     pass. A `set` is the whole item, so it fills one form, and so does a reopen (an `update` with status open and
-    `added`). Any other `update` is judged by the fields it carries, since the stored item is unseen: none is
-    removed or blanked, and a new number carries its reason. A page with no readable block reads as unknown, and
-    the write passes."""
+    an `added` after PLACED_FROM, or one that does not read). Any other `update` is judged by the fields it
+    carries, since the stored item is unseen: none is removed or blanked, and a new number carries its reason. A
+    page with no readable block reads as unknown, and the write passes."""
     if op not in ("set", "update") or not isinstance(data, dict):
         return ""
     if data.get("status") == "closed" or data.get("arbiter") is True:
         return ""
     if op == "set" and data.get("added") not in (None, "") and not _added_after_cutoff(data["added"]):
         return ""
-    new_item = op == "set" or (data.get("status") == "open" and "added" in data)
+    new_item = op == "set" or (data.get("status") == "open" and "added" in data
+                               and _added_after_cutoff(data["added"], unreadable=True))
     forms = _page_placement_forms()
     if forms is None:
         return ""
