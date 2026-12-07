@@ -4,6 +4,8 @@
 # The full run (`cheap-lints [base]`, every merge.readyChecks row) takes minutes, not seconds. `--diff <base>` runs only merge.readyDiffChecks,
 # the rows that go red from the change's own lines, through the same pre_ready_rows path (decision lanes-run-no-full-ci-job). Pass the base the PR
 # targets: a stacked PR's base is not main.
+# The full run waits while the CPU is over the load brake's limit (guard_load_brake.wait_for_cpu, caller `lint`); `--diff` is the fast lane and waits
+# for nothing. Both refuse at a full disk first (merge.refuse_full_disk), with exit 2 and `unknown cheap-lints: <why>`.
 # It is no hand-off proof: `merge --lane-lint` stays that.
 # base: main (default) or origin/main. Add new files to git first: the comment narration check reads the tracked working-tree diff from the
 # merge base of origin/<base>, so an untracked file is not read; STE lint also reads untracked files.
@@ -123,6 +125,14 @@ def main(argv):
     if not checks:  # every named row was scoped out: a run of zero rows proves nothing, so it is unknown, never "0 of 0 pass"
         print("unknown cheap-lints: no row left to run after the scoped-out steps, so nothing ran")
         return 2
+    try:
+        merge.refuse_full_disk(top)  # a full disk fails the checks half made; the safe sweep runs once first (decision machine-load-brake)
+    except merge.Stop as e:
+        print("unknown cheap-lints: %s" % " ".join(str(e).split()))
+        return 2
+    if not diff:  # the full run waits for the CPU as a lint does; --diff is the fast lane (owner, 22:05 CST Dec 6 2026, "fast lane for --diff only: approved")
+        import guard_load_brake  # noqa: E402  hooks/ is on sys.path above; the one CPU wait
+        guard_load_brake.wait_for_cpu("lint")
     rows, (state, lines, log) = merge.pre_ready_rows(top, 0, base, checks, None, body)
     bad = [r for r in rows if r[0] not in ("pass", "skip")]  # a skip is the scope skip: a pass, as run_ready_checks reads it
     if bad:

@@ -1724,20 +1724,28 @@ def _fg_package_hit(word: str, positional) -> str:
     return ""
 
 
-def _fg_word_hit(tokens, at: int) -> str:
-    """The matched text when the command at `tokens[at]` can run long, else ''."""
+# `cpu` mode: the heavy-command read of the CPU brake (hooks/guard_load_brake.py cpu_shell_hit). It uses the same lists, but the
+# verdict wrapper's inner command is judged by its own word (`verdict sweep.py` is a recovery call, `verdict pytest` is heavy), and
+# these recovery commands are never heavy: the merge tool and ci-job (each waits for the CPU inside itself) and git.
+FG_CPU_RECOVERY_WORDS = frozenset(("ci-job", "git"))
+
+
+def _fg_word_hit(tokens, at: int, cpu: bool = False) -> str:
+    """The matched text when the command at `tokens[at]` can run long, else ''. `cpu`: see FG_CPU_RECOVERY_WORDS."""
     word, args = program_name(tokens[at]), tokens[at + 1:]
     positional = _fg_positional(args)
     if _fg_info_read(word, args) or _fg_lookup(tokens, at):
         return ""
-    if any(basename(token) in VERDICT_WORDS for token in tokens[:at]):
+    if cpu and word in FG_CPU_RECOVERY_WORDS:
+        return ""
+    if not cpu and any(basename(token) in VERDICT_WORDS for token in tokens[:at]):
         return "verdict " + word
     if word in FG_PROGRAMS:
         return word
     if word in FG_VERBS:
         return _fg_verb_hit(word, args)
     if _roster_word(tokens, at, interpreter_only=True):
-        return "merge"
+        return "" if cpu else "merge"
     if word in FG_PACKAGE_MANAGERS:
         return _fg_package_hit(word, _fg_package_positional(word, args))
     if word == "npx" and positional[:1] and (positional[0] in FG_PROGRAMS or positional[0] == "tsc"):
@@ -1758,7 +1766,7 @@ def _fg_word_hit(tokens, at: int) -> str:
     return ""
 
 
-def _fg_tokens_hit(tokens, depth: int) -> str:
+def _fg_tokens_hit(tokens, depth: int, cpu: bool = False) -> str:
     """The matched text when the one segment `tokens` runs a command that can run long, else ''. A shell's
     `-c` text, `cmd /c` and `pwsh -Command` are read as segments of their own."""
     tokens = _fg_clean(tokens)
@@ -1766,11 +1774,11 @@ def _fg_tokens_hit(tokens, depth: int) -> str:
         at = _fg_skip_ionice(tokens, _skip_uv_run(tokens, start))
         if at >= len(tokens):   # a redirect-only segment (`> out.txt`) leaves no command word, like check_stage reads it
             continue
-        hit = _fg_word_hit(tokens, at)
+        hit = _fg_word_hit(tokens, at, cpu)
         if hit:
             return hit
     script = _inner_scripts(tokens, resolve_command(tokens)) if depth < 3 and resolve_command(tokens) is not None else ""
-    return next((hit for seg in split_segments(script) if (hit := fg_long_segment(seg, depth + 1))), "") if script else ""
+    return next((hit for seg in split_segments(script) if (hit := fg_long_segment(seg, depth + 1, cpu=cpu))), "") if script else ""
 
 
 # The short merge tool options, named from MERGE_OPTIONS (hooks/merge_options.py, the one home of the tool's option
@@ -1823,14 +1831,30 @@ def _fg_merge_inner_hit(segment: str, depth: int) -> str:
                  if (hit := fg_long_segment(part, depth + 1))), "")
 
 
-def fg_long_segment(segment: str, depth: int = 0, merge_exempt: bool = True) -> str:
+def fg_long_segment(segment: str, depth: int = 0, merge_exempt: bool = True, cpu: bool = False) -> str:
     """The matched text when one segment can run long, else ''. A short merge tool call is exempt, but a long
     command inside it is not; the other segments of the same call are still judged. merge_exempt=False judges a
-    command that already runs in the background, where a merge run is as long as its checks take."""
+    command that already runs in the background, where a merge run is as long as its checks take. `cpu`: the CPU brake's
+    heavy read (FG_CPU_RECOVERY_WORDS); a merge tool call is then never heavy, short or long."""
+    if cpu and guard_merge_runs(segment):
+        return ""
     if merge_exempt and _fg_merge_exempt(segment):
         return _fg_merge_inner_hit(segment, depth)
     tokens = segment_tokens(segment)
-    return _fg_tokens_hit(tokens, depth) if tokens else ""
+    return _fg_tokens_hit(tokens, depth, cpu) if tokens else ""
+
+
+def guard_merge_runs(segment: str) -> bool:
+    """True when the segment runs the merge tool (guard_merge's one reader), whatever its options."""
+    import guard_merge  # Lazy, as _fg_merge_exempt: only a call that can run long pays to load the merge tool reader.
+    return guard_merge.merge_tool_args(segment) is not None
+
+
+def cpu_heavy_hit(segments) -> str:
+    """The matched text when a shell call runs a heavy command, one the CPU brake holds while the CPU is Busy, else ''.
+    The foreground long list (fg_long_hit) read in `cpu` mode: the same programs, installers and test files, with no timeout
+    clause, and with recovery commands (merge, ci-job, git, and the verdict wrapper's sweep) never heavy."""
+    return next((hit for hit in (fg_long_segment(segment, cpu=True) for segment in segments) if hit), "")
 
 
 def fg_long_hit(segments, timeout_ms=None) -> str:

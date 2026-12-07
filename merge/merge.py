@@ -4850,8 +4850,8 @@ def run_safe_sweep(root):
         return None
     return result
 
-def refuse_full_disk(root):
-    """Refuse a lane lint when a drive it writes to is under the guard's full disk floor, min(5% of the drive, 5 GiB) (decision machine-load-brake): the
+def refuse_full_disk(root, subject="the lane lint", reason="makes a full checkout"):
+    """Refuse a lane lint (`subject`, which `reason`: the ready checks and cheap-lints say theirs) when a drive it writes to is under the guard's full disk floor, min(5% of the drive, 5 GiB) (decision machine-load-brake): the
     drive of the home folder (the guard's reader called bare, hooks/guard_load_brake.py _read_disk, which reads home in a cloud session too; only the guard's own cloud read, at an Agent or a lint start, reads "/") or the drive of the temp folder, where add_worktree makes the lint tree.
     A lint tree is a full checkout, and a full disk fails it half made. The floor is the guard's (load_full), fed the disk reading alone, so memory
     never refuses here. The floor holds in a cloud session too. A drive that cannot be read prints one line that says so; the other is still checked,
@@ -4889,9 +4889,9 @@ def refuse_full_disk(root):
         print("merge: the free disk read as unknown, so the lane lint goes ahead" if not full else "merge: a free disk read as unknown", file=sys.stderr)
     if full:
         after_sweep = f"after the safe sweep freed {freed:.1f} GiB" if swept else "and the safe sweep did not run or refused, so it freed nothing"
-        raise Stop(f"the lane lint makes a full checkout, and the machine is full ({', '.join(full)}) {after_sweep}. Free space first: "
+        raise Stop(f"{subject} {reason}, and the machine is full ({', '.join(full)}) {after_sweep}. Free space first: "
                    f"`python3 {shlex.quote(landed_sweep())} --root {shlex.quote(str(root))} --confirm` "
-                   "(decision machine-load-brake, the lane lint refuses at the full disk floor in a cloud session too).")
+                   f"(decision machine-load-brake, {subject} refuses at the full disk floor in a cloud session too).")
 
 def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_tests=False, mutate_run=True, pre_join=False):
     """The lint a lane passes before its head goes to the batch runner (decision lanes-run-no-full-ci-job): `ci-job checks --lint --base origin/<base>`
@@ -6401,7 +6401,8 @@ def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, an
     A FAIL is a LintFail, with the step lines and the log; an unknown is a plain Stop.
     `pre` is (root, host, info) for the pre-ready run: it reads the open-PR clash first (pre_ready_rows), then the debt-close lint, and any of them that is not a pass refuses the same way.
     A clash that is not a pass refuses before any ci-job run: its row and the `not run` lines are the whole output. Otherwise every verdict line is printed before the refusal.
-    The first act is the CPU wait (guard_load_brake.wait_for_cpu, caller `ready-checks`; owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU"): no check starts while the CPU is over the brake's limit."""
+    The first act is the disk floor (refuse_full_disk: a full disk refuses before the wait and before any ci-job run; owner, 22:05 CST Dec 6 2026), then the CPU wait (guard_load_brake.wait_for_cpu, caller `ready-checks`; owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU"): no check starts while the CPU is over the brake's limit."""
+    refuse_full_disk(pre[0] if pre else wt, "the ready checks", "need room to run")
     import guard_load_brake  # here, not at the top: it loads part of the guard set, as mutate_load_per_cpu does
     guard_load_brake.wait_for_cpu("ready-checks")  # the brake's one CPU wait, before any ci-job run
     rows, (state, lines, log) = pre_ready_rows(wt, n, base, checks, pre)
