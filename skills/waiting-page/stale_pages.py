@@ -99,7 +99,8 @@ and `park-answer-old <key>` for a park answer (answers/park.<id>, or answers/<it
 more than 10 minutes before --now (default: the clock). With none, `parked: clean` and exit 0. A missing or unreadable
 file, a file of the wrong shape (meta not an object, items or answers not a list), or a park answer with no readable
 `at` prints an `unknown:` line and exits 2.
-A parked entry whose item is open also gets at most one signal line, `parked-<signal> <id>` (decision lucidity-design):
+A park closes its item, so a parked entry whose item is closed or missing gets at most one signal line,
+`parked-<signal> <id>` (decision lucidity-design); an entry whose item is open gets only `parked-open`:
 `parked-swallowed`, its `step` is done, dropped, done-obsolete or has no file; else `parked-undated`, it has no `at`;
 else `parked-pressing`, its step's `updatedAt` is later than `at`. Age alone gives no signal. The steps are read only
 with the env ROADMAP_STEPS_FOLDER set; unset, only `parked-undated` can print. A steps folder, step file or time that
@@ -1029,7 +1030,7 @@ def parked_signal(entry, steps, folder):
 
 
 def parked_mode(argv):
-    """`--parked <dir> [--now <iso>]`: name each parked entry whose item is open, with its signal, and each park answer older than 10 minutes."""
+    """`--parked <dir> [--now <iso>]`: name each parked entry whose item is open, each other entry's signal, and each park answer older than 10 minutes."""
     ap = argparse.ArgumentParser(prog="stale_pages.py", allow_abbrev=False)
     ap.add_argument("--parked", required=True)
     ap.add_argument("--now")
@@ -1055,16 +1056,16 @@ def parked_mode(argv):
     data = lambda r: r.get("data") if isinstance(r.get("data"), dict) else {}
     open_ids = {r.get("id") for r in entries(items) if data(r).get("status") != "closed"}
     parked = meta.get("parked") if isinstance(meta.get("parked"), list) else []
-    still_open = [p for p in parked if isinstance(p, dict) and p.get("id") in open_ids]
-    lines = ["parked-open %s" % p["id"] for p in still_open]
+    lines = ["parked-open %s" % p["id"] for p in parked if isinstance(p, dict) and p.get("id") in open_ids]
     unknown = []
+    waiting = [p for p in parked if isinstance(p, dict) and isinstance(p.get("id"), str) and p["id"] not in open_ids]
     folder, steps = os.environ.get(FOUND_ENV), None
-    if folder and still_open:
+    if folder and waiting:
         try:
             steps = read_steps(folder, updated=True)
         except ValueError as err:
             unknown.append("unknown: %s" % err)
-    for p in still_open:
+    for p in waiting:
         line, why = parked_signal(p, steps, folder)
         lines += [line] if line else []
         unknown += [why] if why else []

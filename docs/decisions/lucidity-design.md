@@ -76,7 +76,7 @@ Group-rank row ("Ranks as a group:" in the group head; mockup page-item-placed i
 
 Same-day sibling: the lane on one shared-savings model for every check surface. The two lanes agree which concept page holds what before either page lands.
 
-Cost (rule `outcomes-mechanize-rules`): the guard rule runs inside the guard process already running; the export note adds one Chromium start per export within `CHECK_BUDGET`, not pinned by a test; `parked_mode` adds one `git log` per wake while lines are parked, not pinned by a test; no timer, no new log, no new process kind.
+Cost (rule `outcomes-mechanize-rules`): the guard rule runs inside the guard process already running; the export note adds one Chromium start per export within `CHECK_BUDGET`, not pinned by a test; `parked_mode` reads the step files once per wake while lines are parked and starts no process, not pinned by a test; no timer, no new log, no new process kind.
 
 Kind: process
 Home: rule:outcomes-mechanize-rules
