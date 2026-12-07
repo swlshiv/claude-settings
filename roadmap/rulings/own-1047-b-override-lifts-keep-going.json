@@ -1,0 +1,11 @@
+{
+ "id": "own-1047-b-override-lifts-keep-going",
+ "at": "2026-12-06T20:48:54-06:00",
+ "title": "A typed owner override lifts the new keep-going refusal",
+ "ruling": "Owner, saved on the waiting page at 20:40 CST Dec 6 (comment 2631dfd3c2f99614): B: A typed override lifts it.",
+ "quote": "B: A typed override lifts it",
+ "source": "Owner, waiting page save 20:40 CST Dec 6 (his own click, not relayed). Page item 1047",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "keep-going-stop-check"
+}

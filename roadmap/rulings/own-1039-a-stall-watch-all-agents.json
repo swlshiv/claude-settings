@@ -1,0 +1,11 @@
+{
+ "id": "own-1039-a-stall-watch-all-agents",
+ "at": "2026-12-06T20:48:54-06:00",
+ "title": "Block Stop once for each open background agent with no check-in, and ask for one check-in at 30 minutes (widens ruling QQ c of decision stall-watch)",
+ "ruling": "Owner, saved on the waiting page at 20:40 CST Dec 6 (comment 2631dfd3c2f99614): A: Yes: block Stop once for each open background agent with no check-in, and ask for one check-in at 30 minutes.",
+ "quote": "A: Yes: block Stop once for each open background agent with no check-in, and ask for one check-in at 30 minutes",
+ "source": "Owner, waiting page save 20:40 CST Dec 6 (his own click, not relayed). Page item 1039",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "agent-overrun-wake"
+}

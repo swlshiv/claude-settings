@@ -1,0 +1,11 @@
+{
+ "id": "own-1052-a-rekey-allow-120-121",
+ "at": "2026-12-06T20:48:54-06:00",
+ "title": "Re-key settings.json allow entries 120 and 121 from the lane tag to the lane branch, in the 3b-2 PR",
+ "ruling": "Owner, saved on the waiting page at 20:40 CST Dec 6 (comment 2631dfd3c2f99614): A: Yes: re-key settings.json autoMode.allow entries 120 (Merge Review Record) and 121 (Lane Own Merge) to the lane branch, in the 3b-2 PR.",
+ "quote": "A: Yes: re-key settings.json autoMode.allow entries 120 (Merge Review Record) and 121 (Lane Own Merge) to the lane branch, in the 3b-2 PR",
+ "source": "Owner, waiting page save 20:40 CST Dec 6 (his own click, not relayed). Page item 1052",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "hats-code-build"
+}
