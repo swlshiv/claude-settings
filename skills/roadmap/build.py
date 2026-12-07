@@ -2027,6 +2027,16 @@ def rulings_with_no_step(repo):
 NOTES_ROW = "notes expired or undated"
 
 
+class Summary(list):
+    """An upkeep row that prints a count of its own and one detail line, not one entry per item."""
+
+
+def summary_row(count, detail):
+    row = Summary([detail] if detail else [])
+    row.count = count
+    return row
+
+
 def notes_summary(repo):
     """(count, detail) of the upkeep row NOTES_ROW: the note files of the checkout whose last Seen date is over 30 days
     old, and those with no valid Seen date (decision notes-sightings-expiry). The count is both added; the detail names the
@@ -2507,21 +2517,19 @@ def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_br
             ("open step waits on a closed unmerged PR", waits_on_closed_pulls(open_, work, repo, ref)),
             (DRIFT_LINE, [drift_why] if drift_why else ["%s (hand %s, derived %s)" % t for t in drift]),
             ("rulings with no step", rulings_with_no_step(repo)),
+            (NOTES_ROW, summary_row(*notes_summary(repo))),  # summary rows name no item per line
+            (DEBTS_ROW, summary_row(*debts_summary(repo))),
             ("done without check", done_without_check(steps))]
     stale_lines = stale_by_phase(stale, stale_age, steps) if len(stale) > STALE_LIST_MAX else None
-    summaries = [(NOTES_ROW,) + notes_summary(repo), (DEBTS_ROW,) + debts_summary(repo)]  # summary rows: they never move the exit code
     # A hold line is shown, never counted as a lane to archive.
     print("upkeep: " + "; ".join(
-        [f"{label}: {len([x for x in v if not (label == IDLE_LANES_LINE and x.startswith('hold ('))])}" for label, v in rows]
-        + [f"{label}: {count}" for label, count, _ in summaries]))
+        f"{label}: {v.count if isinstance(v, Summary) else len([x for x in v if not (label == IDLE_LANES_LINE and x.startswith('hold ('))])}"
+        for label, v in rows))
     for label, v in rows:
         if v and v is stale and stale_lines:
             print("\n".join(stale_lines))
         elif v:
             print(f"  {label}: {', '.join(v)}")
-    for label, _, detail in summaries:
-        if detail:
-            print(f"  {label}: {detail}")
     for t in drift:
         print("%s: %s (hand %s, derived %s)" % ((DRIFT_LINE,) + t))
 
