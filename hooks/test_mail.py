@@ -14,13 +14,13 @@ that pass on the base commit, and why each stays.
   The sender's address is cloud/<CLAUDE_CODE_REMOTE_SESSION_ID>. It writes mail/<addr>/<id>.md on
   refs/heads/mail with plumbing only, never a working tree. It exits 0 only when the pushed tip's tree holds
   that file and no path in the tree holds a CR. Otherwise it exits 1 with "not sent: <reason>", and the mail
-  ref does not move. Its remote reads use the 30 s transfer bound, not the 3 s turn-start bound.
+  ref does not move. Its remote reads use the 30 s transfer bound, not the 10 s turn-start bound.
 - bin/mail read [<id>]  prints the open messages, or one message with its body, found under mail/ or, once taken,
   under done/ (its Taken-by line prints too). With no --addr, the open messages of the session's own folder
   (CLAUDE_CODE_SESSION_ID locally) are listed too. Its remote reads use the 30 s transfer bound.
 - bin/mail take <id>    one commit moves mail/<addr>/<id>.md to done/<addr>/<id>.md with a
   Taken-by: line. A taker that finds the path gone prints "taken by another" and exits non-zero. Its remote
-  reads use the 30 s transfer bound; the turn start's remote read keeps the 3 s bound.
+  reads use the 30 s transfer bound; the turn start's remote read keeps the 10 s bound.
 - hooks/mail.py turn_start_lines(payload, env) -> list[str]. payload carries session_id and cwd;
   env carries MAILBOX_REPO, MAILBOX_CACHE and CLAUDE_CODE_REMOTE_SESSION_ID. Failure lines start
   "mail unknown: " and never say "no mail".
@@ -55,9 +55,9 @@ Pinned choices (each one a departure or an open point, not settled by the spec):
    CrlfBlobHashed and TakeRemovalDropped use it. The stub is an extensionless POSIX script, and Windows
    CreateProcess never runs such a file, so those cases skip on Windows with that reason.
 8. Timeouts. Each git call of a turn start carries its own bound. The bounds of one moved turn sum to
-   10 s or less: fixed per-step bounds, the worst case where every step runs its full bound. The case
+   30 s: fixed per-step bounds, the worst case where every step runs its full bound. The case
    pins that shape. A shared-deadline build passes each call the time left, so its recorded bounds
-   shrink and sum past 10; that build needs this case re-pointed. A build that passes no timeout= fails
+   shrink and sum past 30; that build needs this case re-pointed. A build that passes no timeout= fails
    the no-None check. The case reads no clock (P5).
 9. A hang is simulated. Starts raises subprocess.TimeoutExpired for a named git subcommand, the exception
    a real bound raises, so no case waits out a bound. Starts(slow_remote=SLOW_REMOTE) does the same for each
