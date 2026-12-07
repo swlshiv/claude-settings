@@ -15,7 +15,7 @@ The refusal names the search to run, and lists each behaviour the commit names. 
 
 The session's own searches are read first. The agents' transcripts are read only when the session's own searches leave the claim unbacked.
 
-The capture of the behaviour is pinned by `CaseNewCaptureCase` in `lint/test_check_red_run.py`. The refusal and the pass cases are pinned in `tests/guard/s43888-case-new-searched.py`.
+The capture of the behaviour is pinned by `CaseNewCaptureCase` in `lint/test_check_red_run.py`. The refusal and the pass cases are pinned in `tests/guard/s43889-case-new-searched.py`.
 
 ## What it proves and cannot prove
 
@@ -42,7 +42,7 @@ No new process, file, log or timer. The guard stops at one regex when the call h
 
 - A commit with the line reads the session transcript at most once.
 - A `Case: extended` commit reads no transcript.
-- `cns_bound_check` in `tests/guard/s43888-case-new-searched.py` pins at most one open of the transcript.
+- `cns_bound_check` in `tests/guard/s43889-case-new-searched.py` pins at most one open of the transcript.
 - `cns_extended_check` in the same file pins zero opens for a `Case: extended` commit.
 - `cns_control_check` in the same file shows the probe sees the read at all.
 
