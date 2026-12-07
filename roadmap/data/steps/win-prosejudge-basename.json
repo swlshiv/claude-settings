@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T10:55:19-06:00",
+  "id": "win-prosejudge-basename",
+  "title": "The ProseJudge test fake matches claude by basename, so Windows runs with claude on PATH stop failing",
+  "why": "Nine merge test cases fail on a PC where claude is on PATH and pass online.",
+  "source": "Windows Sim Manager mail ddafbe338017, 09:42 CST Dec 7 (forwarded from lane win-lint-repair)",
+  "note": "Not started; no builder yet. From lane win-lint-repair, forwarded by the Windows Sim Manager at 09:42 CST Dec 7 (mail ddafbe338017; measured by the lane, not re-read by triage). Owner pick Q117 e (ruling own-q117-e-keep-win-lint-fix-first). Cause list: debt windows-lane-lint-cannot-pass (PR 4470, draft); source the third end measure, probe d7641fa332, FAIL at 39403 s with 12 failed suites. Order for the lane: step win-lint-probe-picks-heavy, then this step, then win-bare-bash-sites, one at a time. Defect (b): in merge/test_merge.py the ProseJudge fake in real_judge matches `args[0] == \"claude\"`, but decision_watch resolves claude to a full path when claude is on PATH, so 9 cases fail with ModelStarted. Fix: match by basename, as guarded_run already does. Measured: 3 cases ERROR with claude on PATH and PASS with it off. Test-only."
+}

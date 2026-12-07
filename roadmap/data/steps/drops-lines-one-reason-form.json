@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T10:55:19-06:00",
+  "id": "drops-lines-one-reason-form",
+  "title": "One reason form for an on-purpose removal that the silent-undo scan accepts and no other guard blocks",
+  "why": "A guard blocked the reason in the PR body, so a lane pushed an empty commit just to carry Drops-lines trailers.",
+  "source": "Windows Sim Manager mail 4987b239c0d6, 10:46 CST Dec 7 (OFCI coordinator relay of the owner's 10:42 CST ask)",
+  "note": "Not started; no builder. Gripe the OFCI session relayed through its coordinator: the owner's 10:42 CST Dec 7 ask, word for word: \"how can these get faster? is it a claude-settings gap or our own?\" The Windows Sim Manager reads it as a claude-settings gap: the merge tool refuses for paperwork it could fill in itself. Measure as reported, unchecked by me and by triage: ssemwal-cdc/ofci_capitalization #212, a one-data-file PR, took 3 refusals and 2 extra ready runs in about 20 minutes; the same pattern on #205, #206 and #208. Fix: one reason form that the silent-undo scan accepts and no other guard blocks. On #212 a guard blocked the reason in the PR body, so the lane pushed an empty commit just to carry Drops-lines trailers. Near: step:drops-lines-remedy-collides-with, step:undo-scan-drops-lines, step:lint-body-only-drops-lines, step:drops-lines-trailer-at-push."
+}

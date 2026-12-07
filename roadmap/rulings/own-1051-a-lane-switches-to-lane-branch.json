@@ -1,0 +1,11 @@
+{
+ "id": "own-1051-a-lane-switches-to-lane-branch",
+ "at": "2026-12-07T10:55:19-06:00",
+ "title": "A cloud lane's checkout switches to lane/<step> at lane start (option a of page item 1051)",
+ "ruling": "Owner, typed in the Windows Sim Manager's chat at 09:21 CST Dec 7 (relayed by the Windows Sim Manager, mail 530478963b3a), on option (a) of page item 1051: the lane switches to lane/<step> when it starts, and one cloud lane is tested before part 3b-2 merges. He also asked about option b, which the Windows Sim Manager answered in its chat. At 10:34 CST (mail 9415772be071) he wrote that (a) alone is the route. Home: step hats-code-build; decision lease.",
+ "quote": "09:21 CST: \"this is totally fine // the only route we'd go through no? and tell me about option B is that good too or no and why?\" 10:34 CST: \"ah ok agreed then A is best\"",
+ "source": "Owner, 09:21 and 10:34 CST Dec 7, typed in the Windows Sim Manager's chat; relayed by the Windows Sim Manager. Page item 1051 closed on this ruling.",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "hats-code-build"
+}

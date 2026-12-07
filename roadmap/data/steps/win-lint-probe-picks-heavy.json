@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T10:55:19-06:00",
+  "id": "win-lint-probe-picks-heavy",
+  "title": "A Windows lane-lint end measure with a small probe, because the 8 h git-half came from the probe's own heavy picks",
+  "why": "The Windows lane lint looked hung for 8 hours, so its PASS could not count; the cause is the probe edit, not a hang.",
+  "source": "Windows Sim Manager mail 02919e91bab3, 10:1x CST Dec 7 (the Sim Manager's calls, not owner rulings)",
+  "note": "Not started. Replaces the draft step win-lint-touched-cut, never filed. From lane win-lint-repair, relayed (measured by the lane, not re-read by triage). Finding: the 8 h git-half step in the third end measure (probe d7641fa332, FAIL at 39403 s) came from the probe. It edited .github/workflows/checks.yml; `python3 hooks/mutate_guard.py --lint-suites origin/main` on that diff picks 26 suites (31 s), including every suite that reads checks.yml (merge/test_merge.py, lint/test_ci_job.py, lint/test_ci_scope.py, merge/test_lane_lint.py). bin/ci-job runs each pick whole in sibling passes, so the git-half started last. It was not a hang: Ran 2727 tests in 28436 s. Online, windows-latest runs it in 10 shards of 1111 to 1646 s (scheduled run 47679263287, sum about 12.9 ks), so the local run is about 2.2 times the online sum on one PC. Calls: (1) the next end measure uses a small probe (a docs or one hooks file edit), after the Windows defect fixes; (2) REFUSED: printing HEAVY picks as `not run` on Windows, because it changes what a PASS proves; (3) local sharding of the git-half stays a note, unbuilt. A narrow marker only if the run is still slow after the fixes, and then it counts only once the head's online checks, checks-2 and checks-3 jobs are green (missing or unread = pending). Probe archived: origin archive/end-measure-probe-d6, archive/selector-probe-tmp. Ruling own-q117-e-keep-win-lint-fix-first. Near: step:win-lint-repair-rest."
+}

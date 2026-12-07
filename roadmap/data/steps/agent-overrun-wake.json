@@ -1,11 +1,11 @@
 {
   "id": "agent-overrun-wake",
-  "title": "a spawner gets one wake when an agent runs past a measured time for its role",
+  "title": "A spawner is woken when a background agent it started hangs while the spawner sits idle",
   "status": "todo",
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-06T13:04:00-06:00",
+  "updatedAt": "2026-12-07T10:55:19-06:00",
   "why": "a spawner gets one wake when an agent runs past a measured time for its role (OFCI coordinator gripe 14:07 CST Dec 3 on the owner's word \"im convinced they're not being ran effectively\": two...",
   "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued, rank by relief. PR none. NARROWED 11:31 CST Dec 6 (Windows mail a3dd52813563, relayed, not read first-hand): a refuter (af4f5561e523df6d3, verdict REVISE, 11:30 CST) refuted the plan; the Windows Sim Manager took the pick at 11:31. The clause \"and the ready step refuses with a reason while the session's own heavy jobs run\" is dropped from the title and why. The machine lane builds only per-role stall limits, lower for short roles. The dropped half moved to step cpu-queue-all-heavy-work. NARROWED AGAIN 12:59 CST Dec 6 (Windows mail cec7be2c9064, relayed): PR 4434 (per-role Stop limits) is being closed by the machine lane under decision outsider-fixed-numbers. This step keeps only the idle-spawner half, which waits on the owner's word about widening ruling QQ c.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 511, row id step:agent-overrun-wake; Windows mail a3dd52813563"

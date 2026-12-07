@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T10:55:19-06:00",
+  "id": "win-bare-bash-sites",
+  "title": "Test sites that start a bare bash use the Git Bash finder on Windows",
+  "why": "A bare `bash` on Windows is the WSL launcher, so these suites fail locally and pass online.",
+  "source": "Windows Sim Manager mail ddafbe338017, 09:42 CST Dec 7 (forwarded from lane win-lint-repair)",
+  "note": "Not started; no builder yet. From lane win-lint-repair, forwarded by the Windows Sim Manager at 09:42 CST Dec 7 (mail ddafbe338017; measured by the lane, not re-read by triage). Owner pick Q117 e (ruling own-q117-e-keep-win-lint-fix-first). Cause list: debt windows-lane-lint-cannot-pass (PR 4470, draft); source the third end measure, probe d7641fa332, FAIL at 39403 s with 12 failed suites. Defect (d): test sites that still start a bare `bash` (the WSL launcher on Windows): lint/test_check_list_lines.py (fix shell arm, `bash -n`), the Playwright setup action suite (13 cases), and the signing opt-out suite (lint/test_test_git.py, sourcing _test_git.sh; cause likely the same, re-run alone first). Use find_git_bash from hooks/git_bash.py. Test-only."
+}

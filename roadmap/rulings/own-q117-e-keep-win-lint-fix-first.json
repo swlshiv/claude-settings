@@ -1,0 +1,11 @@
+{
+ "id": "own-q117-e-keep-win-lint-fix-first",
+ "at": "2026-12-07T10:55:19-06:00",
+ "title": "Keep the Windows local lane lint as a merge route, but first find why suites fail or hang locally and not online (option e of Q117)",
+ "ruling": "Owner, typed in the Windows Sim Manager's chat at 09:21 CST Dec 7 (relayed, mail 530478963b3a), on option (e) of its question Q117: keep the local Windows lane lint as a merge route, but first find the 8 h hang and cut the run to the suites a PR touches. Options he did not take: (d) stop chasing a local Windows PASS and merge on the online run; (f) keep going as is. The question never reached the waiting page; this ruling is its record. Later finding (mail 02919e91bab3, the Windows Sim Manager's calls, not his): the 8 h came from the probe's own heavy picks, not a hang. Homes: debt windows-lane-lint-cannot-pass; step win-lint-repair-rest.",
+ "quote": "\"approved the larger concern is just ssomething is going wrong locally that's not going wrong online\"",
+ "source": "Owner, 09:21 CST Dec 7, typed in the Windows Sim Manager's chat; relayed by the Windows Sim Manager.",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "win-lint-repair-rest"
+}

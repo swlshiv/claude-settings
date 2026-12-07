@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T10:55:19-06:00",
+  "id": "debt-retire-cites-head-run",
+  "title": "When a PR deletes a debt and the head's own CI run is green, the merge tool cites that run as the Retire-run",
+  "why": "A hand-written Retire-run cite is refused when it names an older commit, so a one-file PR takes extra refusals and ready runs.",
+  "source": "Windows Sim Manager mail 4987b239c0d6, 10:46 CST Dec 7 (OFCI coordinator relay of the owner's 10:42 CST ask)",
+  "note": "Not started; no builder. Gripe the OFCI session relayed through its coordinator: the owner's 10:42 CST Dec 7 ask, word for word: \"how can these get faster? is it a claude-settings gap or our own?\" The Windows Sim Manager reads it as a claude-settings gap: the merge tool refuses for paperwork it could fill in itself. Measure as reported, unchecked by me and by triage: ssemwal-cdc/ofci_capitalization #212, a one-data-file PR, took 3 refusals and 2 extra ready runs in about 20 minutes; the same pattern on #205, #206 and #208. Fix: cite the head's own green run as the Retire-run itself, instead of refusing (decision debt-close-runs-retire). On #212 the hand cite was refused because it named an older commit. The PC lane on claude-settings PR 4488 hit the same wall: the Retire check names hooks/test_guard.py, which cannot run locally within 1800 s, so it needs a dispatched run. Near: step:debt-retire-red-on-birth, step:debt-retire-shard-proven, step:debt-retire-names-test."
+}

@@ -1,0 +1,11 @@
+{
+ "id": "own-q118-g-lf-every-text-file-if-no-cost",
+ "at": "2026-12-07T10:55:19-06:00",
+ "title": "Check out every text file with LF on Windows (option g of Q118), if it has no downside; the 2026-10-21 shell-only ruling is stale for data files",
+ "ruling": "Owner, typed in the Windows Sim Manager's chat at 10:34 CST Dec 7 (relayed, mail 9415772be071), on option (g) of its question Q118: add `* text=auto eol=lf` to .gitattributes with *.cmd kept CRLF. He asked whether it has only positives and approved if so. The Windows Sim Manager told him two small costs: the main and live checkouts each need one re-checkout, and Windows CI on LF is unmeasured until the PR's own run. His reply to those costs is not in the mail, so the merge waits (page item 1056 asks). On the stale-decision line (decision shell-scripts-check-out-lf misses data files such as hooks/guard-set.txt) he agreed without a condition. The Windows Sim Manager reads this as overturning the 2026-10-21 ruling in that decision for every text file. Home: step checkout-lf-all-text-files; decision shell-scripts-check-out-lf.",
+ "quote": "\"oh is this only a positive with no negatives? if so, approved?\" and, on the stale-decision line, \"ah  then ya absolutely man\"",
+ "source": "Owner, 10:34 CST Dec 7, typed in the Windows Sim Manager's chat; relayed by the Windows Sim Manager.",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "checkout-lf-all-text-files"
+}

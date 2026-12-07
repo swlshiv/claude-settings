@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T10:55:19-06:00",
+  "id": "triage-mail-unread-ten-hours",
+  "title": "Find why triage's mailbox sat unread for about ten hours, then make open mail impossible to miss",
+  "why": "An owner pick typed in the Windows chat sat unfiled for hours because triage did not read its mail.",
+  "source": "Triage's own report to the owner, 10:55 CST Dec 7 (the owner's question: has the Windows session been messaging you at all?)",
+  "note": "Not started; no builder. Incident: this triage session (Mac) read no mail from about 00:07 CST (then 'unknown: timeout in ls-remote') until 10:51 CST Dec 7, when the owner asked whether the Windows session had been messaging it. Eleven messages sat open, among them his typed picks on item 1051, Q117, Q118 and the notes sweep. Cause not read. A prompt-time mail check exists (step mail-reminder-repeats-every-prom shows it repeats), but no reminder reached the turns that peer messages started, or it was missed. Find where it stays silent, then make a Stop or wake check name open mail with its age. Harm: an owner pick sits unfiled for hours. Near: step:mail-check-races-read-unknown, step:mail-reminder-repeats-every-prom."
+}

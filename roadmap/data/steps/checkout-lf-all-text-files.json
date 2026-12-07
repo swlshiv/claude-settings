@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T10:55:19-06:00",
+  "id": "checkout-lf-all-text-files",
+  "title": "Every Windows checkout stores text files with LF, and *.cmd keeps CRLF",
+  "why": "Git for Windows turns text into CRLF on checkout, so at least four suites and several readers fail on a Windows PC for that alone.",
+  "source": "Windows Sim Manager mails 3ebc9b3f9ff7 and 9415772be071, 09:39 and 10:34 CST Dec 7; ruling own-q118-g-lf-every-text-file-if-no-cost",
+  "note": "Not started as a PR; lane win-lint-repair builds it as a draft (relayed). Change: `* text=auto eol=lf` as the first .gitattributes line, `*.cmd text eol=crlf` last (17 tracked *.cmd need CRLF; no *.bat is tracked), the shell lines kept; rewrite decision shell-scripts-check-out-lf in place (it overturns that decision's 2026-10-21 shell-only ruling). Measures (a refuter, opus, 09:37 CST, relayed, not re-read by triage): 3,556 tracked text files are all LF in the index, so the decision's premise of over 100 files shown as modified looks false; the live checkout reads CRLF in hooks/guard-set.txt, hooks/guard.py and install.ps1; .github/scripts/ci-scope.sh:64 strips \\r by hand. Costs told to him: the main and live checkouts each need one full re-checkout (only he or the installer may run it); Windows CI on LF is unmeasured until the PR's run. His approval was 'if no negatives'; the merge waits on page item 1056. Near: step:notes-union-gitattributes."
+}

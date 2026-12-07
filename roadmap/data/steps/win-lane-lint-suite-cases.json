@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T10:55:19-06:00",
+  "id": "win-lane-lint-suite-cases",
+  "title": "The Windows lane-lint suite cases pass on Windows, one cause per step",
+  "why": "A suite that fails only on the Windows PC keeps its lane lint from counting.",
+  "source": "Windows Sim Manager mail ddafbe338017, 09:42 CST Dec 7 (forwarded from lane win-lint-repair)",
+  "note": "Not started; no builder yet. From lane win-lint-repair, forwarded by the Windows Sim Manager at 09:42 CST Dec 7 (mail ddafbe338017; measured by the lane, not re-read by triage). Owner pick Q117 e (ruling own-q117-e-keep-win-lint-fix-first). Cause list: debt windows-lane-lint-cannot-pass (PR 4470, draft); source the third end measure, probe d7641fa332, FAIL at 39403 s with 12 failed suites. (e7) merge/test_lane_lint.py on Windows, 12 cases: no os.getloadavg (3 MutateLoadCap), no pass saved under HOME (1), sweep command text missing from the disk-floor refusal (2), the --repo-dir and -C subtests (4), pwsh missing on this PC (1), bash realpath C:\\usr\\bin\\bash vs Git\\usr\\bin\\bash.exe (1). Never run whole here: re-run each case alone first, one step per cause if they differ."
+}

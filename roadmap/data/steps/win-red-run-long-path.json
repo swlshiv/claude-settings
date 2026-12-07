@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T10:55:19-06:00",
+  "id": "win-red-run-long-path",
+  "title": "The red-run Case path test fits Windows' 260-character path limit",
+  "why": "A suite that fails only on the Windows PC keeps its lane lint from counting.",
+  "source": "Windows Sim Manager mail ddafbe338017, 09:42 CST Dec 7 (forwarded from lane win-lint-repair)",
+  "note": "Not started; no builder yet. From lane win-lint-repair, forwarded by the Windows Sim Manager at 09:42 CST Dec 7 (mail ddafbe338017; measured by the lane, not re-read by triage). Owner pick Q117 e (ruling own-q117-e-keep-win-lint-fix-first). Cause list: debt windows-lane-lint-cannot-pass (PR 4470, draft); source the third end measure, probe d7641fa332, FAIL at 39403 s with 12 failed suites. (e3) lint/test_check_red_run.py Case path case: git show says Filename too long under the test temp folder (260 characters). Re-run alone first."
+}
