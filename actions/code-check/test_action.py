@@ -1071,6 +1071,13 @@ CLEAN_ELSE_IF_ELSE_ASSERTS = src('test("mark, empty, or other", async ({ page })
                                  '  } else if (await page.locator(".mark").count()) {', MARK_LINE,
                                  '  } else {', '    assert.equal(await page.locator(".other").count(), 0, "neither shown");',
                                  '  }', '});')
+# P7 finding F4: the `=== 0` form read only a bare-return body, so an absent body that logs, with an else that asserts, passed.
+RED_ABSENT_BODY_LOGS = src('test("rows read", async ({ page }) => {', '  if ((await page.locator(".row").count()) === 0) {',
+                           '    console.log("no rows");', '  } else {',
+                           '    assert.ok((await page.locator(".row").first().textContent()).trim());', '  }', '});')
+CLEAN_ABSENT_BODY_ASSERTS = src('test("rows or none", async ({ page }) => {', '  if ((await page.locator(".row").count()) === 0) {',
+                                '    assert.equal(await page.locator(".empty").textContent(), "none");', '  } else {',
+                                '    assert.ok((await page.locator(".row").first().textContent()).trim());', '  }', '});')
 
 
 class ScopeBeforeSubjectCheck(unittest.TestCase):
@@ -1264,6 +1271,15 @@ class ScopeBeforeSubjectCheck(unittest.TestCase):
         self.assert_rows([
             ("else if guards an assert, with no else after it", RED_ELSE_IF, 4),
             ("else if guards an assert, and the final else asserts", CLEAN_ELSE_IF_ELSE_ASSERTS, None),
+        ])
+
+    @needs_npx
+    def test_absent_form_asserts_on_its_absent_path(self):
+        """The `=== 0` guard's body is the absent path. An else that asserts runs only when rows are there, so an empty
+        list passes with nothing asserted, unless the absent body asserts too."""
+        self.assert_rows([
+            ("absent body logs, the else asserts", RED_ABSENT_BODY_LOGS, 2),
+            ("absent body asserts the empty state, the else asserts the rows", CLEAN_ABSENT_BODY_ASSERTS, None),
         ])
 
 
