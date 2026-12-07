@@ -1819,6 +1819,30 @@ for form in BLIND_EMPTY_FORMS:
     add("prior-work: a builder spawn whose Blind: line says %s and has no Prior work line is refused" % form, "deny", PW_RULE,
         carries=PW_LINE, config=ROLE_REAL_CFG, tool="Agent",
         raw=pw_raw_spawn("builder", "sonnet", "Blind: %s\n%s" % (form, PW_BUILD)))
+# A blind tag the guard cannot read does not skip a build spawn's check: the blind reader is missing from this guard copy, so
+# the spawn is refused under the fail-closed reason, with the tag on its first line and no Prior work line. A reader's spawn
+# never reaches the blind reader (its role is exempt), so a reviewer on the same copy is still allowed: the control.
+BLIND_GONE_DIR = os.path.join(ROOT, "blind-gone")
+BLIND_GONE_GUARD = os.path.join(BLIND_GONE_DIR, "hooks", "guard.py")
+
+
+def build_blind_gone():
+    # The guard copy as flipped_guard_path builds one: its modules and data, and the lint folder beside hooks (the guard
+    # reads lint/layout.py from ../lint, and a copy without it crashes on every spawn).
+    shutil.rmtree(BLIND_GONE_DIR, ignore_errors=True)
+    hooks = os.path.dirname(BLIND_GONE_GUARD)
+    mutate_shared.guard_tree(hooks)
+    shutil.copytree(os.path.join(HERE, "..", "lint"), os.path.join(BLIND_GONE_DIR, "lint"),
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    write(os.path.join(hooks, "blind_brief.py"), BROKEN_MODULE)
+
+
+lazy_fixture([BLIND_GONE_GUARD], build_blind_gone)
+add("prior-work: a builder spawn whose blind tag cannot be read is refused, not skipped, with no Prior work line", "deny", PW_RULE,
+    carries=("cannot read whether its brief is tagged blind",), config=ROLE_REAL_CFG, tool="Agent", guard=BLIND_GONE_GUARD,
+    raw=pw_raw_spawn("builder", "sonnet", "Blind: owner asked a blind build\n" + PW_BUILD))
+add("prior-work: a reviewer spawn on the copy whose blind reader is missing is allowed with no Prior work line", "allow",
+    config=ROLE_REAL_CFG, tool="Agent", guard=BLIND_GONE_GUARD, raw=pw_raw_spawn("reviewer", "sonnet", "Round 2 of 3. Review the diff."))
 # A Workflow agent() call that builds is judged as an Agent spawn is. The prompt's Prior work line sits on its own line inside a
 # template literal, so the line is read at a line start. A reviewer call is a reader's and passes with no line.
 PW_WF_BUILDER = 'await agent({agentType: "builder", model: "sonnet", prompt: "Build the widget."})'
