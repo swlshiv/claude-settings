@@ -1015,6 +1015,21 @@ def case_invoke_model_full_path_start_reaches_the_fake():
           "verdict %r, error %r, argv %r" % (bare_verdict, bare_error, bare_argv))
 
 
+def case_main_full_path_judge_start_reaches_the_fake():
+    # main() starts claude through the same _program lookup, so a judged turn with claude on PATH starts by full path. The fake shim in
+    # _main_in_process must answer that start: a missed start runs the real program and counts no fake call.
+    bindir, restore = _claude_stub_first_on_path("fullpath_main")
+    try:
+        resolved = dw._program("claude", {"PATH": os.environ["PATH"]})
+        check("full path main scope: _program resolves claude into the stub folder",
+              os.path.normcase(os.path.dirname(resolved)) == os.path.normcase(bindir), resolved)
+        with scratch_config("fullpath_main"):
+            _, spawns = _main_in_process(_judged_hook("fullpath_main"), [])
+    finally:
+        restore()
+    check("a judged start by full path is answered by the fake: one claude call", spawns == 1, "spawns %r" % (spawns,))
+
+
 # --------------------------------------------------------------------------- case 10
 # main() itself, invoked as the harness invokes it: a real subprocess, JSON on stdin,
 # stdout and exit code read back. Every other case stubs model_call, so this one exercises
@@ -2344,6 +2359,7 @@ def main():
         case_invoke_model_long_prompt_reaches_child_whole,
         case_invoke_model_prompt_bytes_reach_child_exact,
         case_invoke_model_full_path_start_reaches_the_fake,
+        case_main_full_path_judge_start_reaches_the_fake,
         case_invoke_model_return_shape_pinned,
         case_parse_verdict_default_shape,
         case_parse_verdict_honours_a_custom_shape,
