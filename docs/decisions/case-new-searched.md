@@ -4,7 +4,7 @@ Applies to: a Bash `git commit` whose `-m` message holds a `Case: new: none cove
 
 ## What it does
 
-Guard `case-new-searched` refuses (deny) such a commit. It lets the commit through when this session's transcript holds a `bin/item-search` over a test folder (`--in <test folder>`) whose words share a word root with `<behaviour>`. An agent this session spawned counts too.
+Guard `case-new-searched` refuses (deny) such a commit. It lets the commit through when this session's transcript holds a `bin/item-search` (`--in <path>`) over a test folder whose words share a word root with `<behaviour>`. A store counts as a test folder when the search's printed stores line names one (`is_test_rel`), or when a printed hit line from inside that store is a test path. When the tool caps its printed hit lines, a store of a search with hits is also read from the repo tree, and the walk stops at the first test file. A search with no hits names no test path, so a mixed folder it searched stays refused. An agent this session spawned counts too.
 
 - The refusal function is `case_new_hit` in `hooks/guard_search_claim.py`.
 - The words-share-a-root test is `covers_store` in `lint/search_claims.py`.
@@ -19,9 +19,9 @@ The capture of the behaviour is pinned by `CaseNewCaptureCase` in `lint/test_che
 
 ## What it proves and cannot prove
 
-It proves that a related search of a test folder ran before the commit. The search ran in this session or in an agent it spawned. Its printed stores line names a test folder, and its words share a root with the behaviour the commit names.
+It proves that a related search of a test folder ran before the commit. The search ran in this session or in an agent it spawned. One of its stores is a test folder, as set out under What it does, and its words share a root with the behaviour the commit names.
 
-It cannot prove that no case covers the behaviour. The guard reads the search's command and its printed stores line. It does not read the cases the search found, and it does not judge what they cover.
+It cannot prove that no case covers the behaviour. The guard reads the search's command, its printed stores line and the paths of its printed hit lines. For a capped search with hits, it also reads the repo tree. It does not read the text of the hits, and it does not judge what the cases cover.
 
 A ritual search passes. One search of a test folder with one shared word passes, whatever it prints.
 
@@ -35,6 +35,7 @@ This is a text proxy for the search that decision `test-practices` P12 asks for 
 - A claim whose words are all stop words is always refused. No search can share a root with it.
 - No transcript lets the commit through, with one stderr line. A failed transcript read also passes, with a stderr line.
 - Earlier commits in a push are not read. CI is not read. Only the commit in the current call is judged.
+- The tree read for a capped search starts at the repo that holds the call's `cwd`: the folder with `.git` at or above it, or the `cwd` itself when there is none. That can differ from the checkout the search ran in. A `cwd` that is not an absolute path reads no tree.
 
 ## Cost
 
@@ -45,8 +46,9 @@ No new process, file, log or timer. The guard stops at one regex when the call h
 - `cns_bound_check` in `tests/guard/s43889-case-new-searched.py` pins at most one open of the transcript.
 - `cns_extended_check` in the same file pins zero opens for a `Case: extended` commit.
 - `cns_control_check` in the same file shows the probe sees the read at all.
+- A capped search with hits may read the repo tree. For each claimed behaviour, each store the printed lines do not settle is walked until a test file is found. A walk with no test file reads its whole store, pruned folders excepted (`.git`, `node_modules`). The check runs again over the agents' searches when the session's own searches leave the claim unbacked.
 
-The agents' transcripts are outside those counts. Their read cost is unmeasured.
+The tree reads and the agents' transcripts are outside those counts. Their read cost is unmeasured.
 
 ## Measure of use
 
@@ -72,7 +74,7 @@ The owner's words above cover that the guard exists. They do not set its shape. 
 - Pick (lane's): the refusal is a deny, in the `shell_hit` family, through `case_new_hit`.
 - Pick (lane's): the words-share-a-root test in `covers_store`. A search's words must share a word root with the behaviour's words.
 - Pick (lane's): the window. The search runs in this session, or in an agent it spawned when the session's own searches leave the claim unbacked.
-- Pick (lane's): the test-folder test. The printed stores line names a test folder (`guard_paths.is_test_rel`). A search over the decision stores alone does not count.
+- Pick (lane's): the test-folder test, as set out under What it does. The path check is `guard_paths.is_test_rel`, applied to each stores label, hit path and tree file. A search over the decision stores alone does not count.
 - Pick (lane's): the refusal text, which names the search to run.
 
 Kind: process
