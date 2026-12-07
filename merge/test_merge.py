@@ -35077,6 +35077,7 @@ if __name__ == "__main__":
                 time.sleep(60)
                 return None, "slept"
         install_model_guard()
+        cpu_wait.start_quiet()  # a child: a patch in the test process does not reach it, and a confirm may reach the ready checks
         os.chdir(sys.argv[2])
         host, lock = Sleep(sys.argv[2], None), merge.GitLock(sys.argv[2])
         if merge.main(["7", "--confirm"], host=host, lock=lock):  # the first confirm pushes the claim and stops
@@ -35088,6 +35089,7 @@ if __name__ == "__main__":
             def merge(self, n, method, sha):
                 os._exit(9)
         install_model_guard()
+        cpu_wait.start_quiet()  # a child: a patch in the test process does not reach it, and a confirm may reach the ready checks
         os.chdir(sys.argv[2])
         host, lock = Die(sys.argv[2], None), merge.GitLock(sys.argv[2])
         if merge.main(["7", "--confirm"], host=host, lock=lock):  # the first confirm pushes the claim and stops

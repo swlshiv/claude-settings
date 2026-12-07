@@ -45,6 +45,8 @@ import merge  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: this suite's folders come from the run folder (lint/_test_temp.py)
+sys.path.insert(0, os.path.join(ROOT, "testing"))
+import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wait.py): run_ready_checks and --fast-checks reach it
 
 RUN_FOLDER = _test_temp.run_folder()  # one run folder for the module; every case's folder is made in it
 CHECKS = ["check invariants", "lint:records page"]  # two jobs: `checks` and `lint`
@@ -279,6 +281,10 @@ class StepsFollowCiJob(ReadyPassCase):
                 self.assertIn("--hold-suites", first, "merge did not pass --hold-suites on the first run: %r" % run.calls)
                 want = [n for n in PAIR if n not in held] + [n for n in PAIR if n in held]
                 self.assertEqual(run.started, want, "the steps did not start in the order ci-job's suites give: %r" % run.started)
+
+
+def setUpModule():
+    cpu_wait.start_quiet()  # the ready checks' CPU wait returns at once here: a live wait reads this host's load and has no time cap
 
 
 if __name__ == "__main__":
