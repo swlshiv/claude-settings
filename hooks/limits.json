@@ -329,10 +329,10 @@
       "unit": "s",
       "imposer": "owner",
       "owner_picked": true,
-      "source": "owner, 00:28 CST Dec 5 2026, typed on the Mac, question 109: \"can you just do whatever's generous in making sure it works for rn with no  time worry\". The owner then asked in the Sim Manager's chat, 11:20 CST Dec 7 2026, \"add those into the table?\", and at 14:17 CST Dec 7 2026, \"are these all in that table of static numbers btw? ensure they're there if not\". The value 300 is set generously under his word \"generous\"; the number itself he has not yet seen, and the installer's real duration is unmeasured.",
+      "source": "owner, 00:28 CST Dec 5 2026, typed on the Mac, question 109: \"can you just do whatever's generous in making sure it works for rn with no  time worry\". The owner then asked in the Sim Manager's chat, 11:20 CST Dec 7 2026, \"add those into the table?\", and at 14:17 CST Dec 7 2026 he asked whether every static number is in the table and said to add any that are missing (a paraphrase of his typed words). The value 300 is set generously under his typed answer \"generous\"; the number itself he has not yet seen, and the installer's real duration is unmeasured.",
       "date": "2026-12-07",
       "source_kind": "owner-ruling",
-      "note": "Seconds one pin refresh or reinstall may run in hooks/stale_install.py (install_timeout; CLAUDE_SETTINGS_REINSTALL_TIMEOUT replaces it). It was a literal 60 s in the hook and timed out: \"pin refresh failed (timed out after 60 s)\" seven times in one session. 300 is a value chosen under the owner's word \"generous\". The actual installer duration is unmeasured. The hook's budget is this row, plus up to 8 git reads of GIT_TIMEOUT each, plus TERM_GRACE, and it must stay under the hook's timeout in settings.json (the command-hook-timeout row)."
+      "note": "Seconds one pin refresh or reinstall may run in hooks/stale_install.py (install_timeout; CLAUDE_SETTINGS_REINSTALL_TIMEOUT replaces it). It was a literal 60 s in the hook and timed out: \"pin refresh failed (timed out after 60 s)\" seven times in one session. 300 is a value chosen under his typed answer \"generous\". The actual installer duration is unmeasured. The hook's budget is this row, plus up to 8 git reads of GIT_TIMEOUT each, plus TERM_GRACE, and it must stay under the hook's timeout in settings.json (the command-hook-timeout row)."
     },
     {
       "id": "transcript-cleanup-days",
