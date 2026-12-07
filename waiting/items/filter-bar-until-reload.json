@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-07T02:59:19-06:00",
+  "context": "Goal: the waiting page never moves under your pointer when you pick or send an answer.\nProblem (goal): the filter bar and the line naming what arrived since the list was placed used to vanish the moment their last item was answered, so the page jumped. Stopping the jump changes two design notes, which needs your word.\nBased on (measured): the Lucidity lane's run on Dec 7: four existing movement tests failed until both stayed on screen; removing the bar moved the page 145 pixels and removing the line 47 to 71 pixels. I did not re-run it.\nDeparts from: the filter bar's design note, that a filter which changes nothing is absent \u2014 the bar and the arrived line now remain until reload, so the line can name an item you just sent.\nWaiting on: nothing stopped; the Lucidity lane builds option A meanwhile and changes it if you pick B.",
+  "home": "lucidity-page-slice-2",
+  "kind": "decision",
+  "n": 1054,
+  "options": [
+    {
+      "gain": "Nothing moves under your pointer.",
+      "how": "The filter bar and the arrived line remain after their last item is answered, and clear at the next reload.",
+      "id": "remain-until-reload",
+      "key": "a",
+      "label": "Leave both on screen until you reload",
+      "lose": "The line can name an item you just sent."
+    },
+    {
+      "gain": "No out-of-date line on screen.",
+      "how": "Each vanishes when its last item is answered, and the page scrolls to make up the height.",
+      "id": "hide-and-scroll-correct",
+      "key": "b",
+      "label": "Hide them at once and correct the scroll position",
+      "lose": "The page still jumps when you are at its top."
+    }
+  ],
+  "owner": "local_0a80cf52-6db9-4c4b-a7e3-870470edd3e5",
+  "rank": 24,
+  "recommended": "a",
+  "ref": "PR 4494, waiting page slice 2 (Lucidity lane)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Filter bar until reload",
+  "shown": [
+    {
+      "id": "remain-until-reload",
+      "key": "a",
+      "label": "Leave both on screen until you reload"
+    },
+    {
+      "id": "hide-and-scroll-correct",
+      "key": "b",
+      "label": "Hide them at once and correct the scroll position"
+    }
+  ],
+  "status": "open",
+  "title": "After you answer the last item they cover, should the filter bar and the arrived line remain until reload, or hide at once?",
+  "why": "It is the only one that stops the jump everywhere on the page."
+}
