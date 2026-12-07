@@ -1726,8 +1726,10 @@ def _fg_package_hit(word: str, positional) -> str:
 
 # `cpu` mode: the heavy-command read of the CPU brake (hooks/guard_load_brake.py cpu_shell_hit). It uses the same lists, but the
 # verdict wrapper's inner command is judged by its own word (`verdict sweep.py` is a recovery call, `verdict pytest` is heavy), and
-# these recovery commands are never heavy: the merge tool and ci-job (each waits for the CPU inside itself) and git.
-FG_CPU_RECOVERY_WORDS = frozenset(("ci-job", "git"))
+# these recovery commands are never heavy: the merge tool, git, and `ci-job --lint` or `ci-job --plan` (the lint waits for the CPU inside
+# itself and the plan runs nothing). A `ci-job <job>` run of a job's suites is heavy (owner, 22:05 CST Dec 6 2026, "every heavy command").
+FG_CPU_RECOVERY_WORDS = frozenset(("git",))
+FG_CPU_CI_JOB_EXEMPT = ("--lint", "--plan")
 
 
 def _fg_word_hit(tokens, at: int, cpu: bool = False) -> str:
@@ -1736,7 +1738,7 @@ def _fg_word_hit(tokens, at: int, cpu: bool = False) -> str:
     positional = _fg_positional(args)
     if _fg_info_read(word, args) or _fg_lookup(tokens, at):
         return ""
-    if cpu and word in FG_CPU_RECOVERY_WORDS:
+    if cpu and (word in FG_CPU_RECOVERY_WORDS or (word == "ci-job" and any(a in FG_CPU_CI_JOB_EXEMPT for a in args))):
         return ""
     if not cpu and any(basename(token) in VERDICT_WORDS for token in tokens[:at]):
         return "verdict " + word
@@ -1853,7 +1855,7 @@ def guard_merge_runs(segment: str) -> bool:
 def cpu_heavy_hit(segments) -> str:
     """The matched text when a shell call runs a heavy command, one the CPU brake holds while the CPU is Busy, else ''.
     The foreground long list (fg_long_hit) read in `cpu` mode: the same programs, installers and test files, with no timeout
-    clause, and with recovery commands (merge, ci-job, git, and the verdict wrapper's sweep) never heavy."""
+    clause, and with recovery commands (merge, git, `ci-job --lint` and `--plan`, and the verdict wrapper's sweep) never heavy."""
     return next((hit for hit in (fg_long_segment(segment, cpu=True) for segment in segments) if hit), "")
 
 

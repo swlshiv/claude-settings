@@ -36,7 +36,7 @@ a generic destination only builds) is refused with exit 2 unless COMPILE_QUEUE_F
 reads one (hooks/guard_simulator.py): through prefix words (`env`, `nice`, `time`), `sh -c` and `bash -c` strings with several commands, and
 `( ... )` and `$(...)`; a comment or a quoted text boots nothing. A command with no word `simctl` or `xcodebuild` is no boot, so a skip
 run (the no-op modes) loads no guard_simulator; the refusal still comes before the skip check.
-Disk: before a take, the brake's own disk floor (hooks/guard_load_brake.py read_load and load_full). A full disk refuses (exit 2), unread grants too.
+Disk: before a take, the brake's own disk floor (hooks/guard_load_brake.py disk_floor). A full disk refuses (exit 2), unread grants too.
 Unread: when the store cannot be read, the run takes no slot, prints one stderr line, runs CMD and logs kind=unread, at the first failed
 read (decision lease, unknown reads; compile kind only). A store that cannot be made on first use reads so for that run, and so does a push the store refused
 while a young `.lock` (younger than PUSH_TIMEOUT_S) sits on the cell's ref in a local bare repo. A refused push with no such lock still refuses. A lost take (another run took the cell first) never refuses: the run tries the next free or dead
@@ -899,10 +899,10 @@ def wait_for_cpu(wait_s):
 
 
 def disk_refusal():
-    """The brake's own disk reading (hooks/guard_load_brake.py read_load, load_full), as text when the disk is full, else ''. An unread disk counts as normal."""
-    import guard
+    """The brake's own disk floor (hooks/guard_load_brake.py disk_floor: the home drive and the temp drive), as text when a drive is full, else ''. An unread disk counts as normal. It runs no sweep: the refusal tells the caller to free space."""
     try:
-        return ", ".join(guard.load_full(guard.read_load(), disk_only=True))
+        import guard_load_brake
+        return ", ".join(guard_load_brake.disk_floor().full)
     except Exception:  # the brake's rule: a reading that fails reads as normal
         return ""
 

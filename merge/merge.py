@@ -4852,44 +4852,19 @@ def run_safe_sweep(root):
 
 def refuse_full_disk(root, subject="the lane lint", reason="makes a full checkout"):
     """Refuse a lane lint (`subject`, which `reason`: the ready checks and cheap-lints say theirs) when a drive it writes to is under the guard's full disk floor, min(5% of the drive, 5 GiB) (decision machine-load-brake): the
-    drive of the home folder (the guard's reader called bare, hooks/guard_load_brake.py _read_disk, which reads home in a cloud session too; only the guard's own cloud read, at an Agent or a lint start, reads "/") or the drive of the temp folder, where add_worktree makes the lint tree.
-    A lint tree is a full checkout, and a full disk fails it half made. The floor is the guard's (load_full), fed the disk reading alone, so memory
-    never refuses here. The floor holds in a cloud session too. A drive that cannot be read prints one line that says so; the other is still checked,
+    drive of the home folder (read in a cloud session too; only the guard's own cloud read, at an Agent or a lint start, reads "/") or the drive of the temp folder, where add_worktree makes the lint tree.
+    The read, the floor and the drive list are the brake's one home (hooks/guard_load_brake.py disk_floor), fed the safe sweep (run_safe_sweep) to run once. Memory
+    never refuses here. A lint tree is a full checkout, and a full disk fails it half made. The floor holds in a cloud session too. A drive that cannot be read prints one line that says so; the other is still checked,
     and the lint goes ahead when none is full.
-    A full drive runs the safe sweep once (run_safe_sweep), reads the drives again, and refuses only if one is still under the floor. The refusal
+    A full drive runs the safe sweep once, reads the drives again, and refuses only if one is still under the floor. The refusal
     names the GiB the sweep freed on the drive that was full, or says the sweep did not run or refused. Cost: one sweep per floor hit, and two disk reads of two drives."""
-    import guard as hook_guard  # here, not at the top: it loads the whole guard set, and only the lane lint and the review record need it
-    def temp_read():
-        usage = shutil.disk_usage(tempfile.gettempdir())
-        return usage.free / hook_guard.GIB, usage.total / hook_guard.GIB
-    def read_drives():
-        """-> (the full drives as text, a drive was unread, each drive's free GiB or None, the positions of the full drives in that list)."""
-        full, unknown, frees, full_at = [], False, [], []
-        for at, read in enumerate((hook_guard._read_disk, temp_read)):
-            try:
-                free, total = read()
-            except Exception:
-                unknown = True
-                frees.append(None)
-                continue
-            frees.append(free)
-            named = hook_guard.load_full({"disk_free_gb": free, "disk_total_gb": total})
-            if named:
-                full_at.append(at)
-            full += [t for t in named if t not in full]  # one drive under both folders is named once
-        return full, unknown, frees, full_at
-    full, unknown, before, full_at = read_drives()
-    freed, swept = 0.0, True
-    if full:
-        swept = run_safe_sweep(root) is not None  # None: the sweep did not run or refused, so the refusal says that and never "freed 0.0 GiB"
-        full, unknown, after, _ = read_drives()
-        # Only a drive that read full before the sweep counts: the other drive's free space moves with other work, not with this sweep.
-        freed = max([after[i] - before[i] for i in full_at if after[i] is not None and before[i] is not None] + [0.0])
-    if unknown:
-        print("merge: the free disk read as unknown, so the lane lint goes ahead" if not full else "merge: a free disk read as unknown", file=sys.stderr)
-    if full:
-        after_sweep = f"after the safe sweep freed {freed:.1f} GiB" if swept else "and the safe sweep did not run or refused, so it freed nothing"
-        raise Stop(f"{subject} {reason}, and the machine is full ({', '.join(full)}) {after_sweep}. Free space first: "
+    import guard_load_brake  # here, not at the top: it loads part of the guard set, as mutate_load_per_cpu does
+    floor = guard_load_brake.disk_floor(sweep=lambda: run_safe_sweep(root) is not None)  # a sweep that did not run or refused reads falsy, so the refusal says that and never "freed 0.0 GiB"
+    if floor.unknown:
+        print("merge: the free disk read as unknown, so the lane lint goes ahead" if not floor.full else "merge: a free disk read as unknown", file=sys.stderr)
+    if floor.full:
+        after_sweep = f"after the safe sweep freed {floor.freed:.1f} GiB" if floor.swept else "and the safe sweep did not run or refused, so it freed nothing"
+        raise Stop(f"{subject} {reason}, and the machine is full ({', '.join(floor.full)}) {after_sweep}. Free space first: "
                    f"`python3 {shlex.quote(landed_sweep())} --root {shlex.quote(str(root))} --confirm` "
                    f"(decision machine-load-brake, {subject} refuses at the full disk floor in a cloud session too).")
 
