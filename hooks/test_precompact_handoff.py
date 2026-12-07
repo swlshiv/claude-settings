@@ -1439,6 +1439,7 @@ INHERIT_BIN = os.path.join(REPO_ROOT, "bin", "handoff-inherit")
 INHERIT_NOW = "2026-12-06T10:00:00-06:00"  # a synthetic hook clock (LOCAL_TIME_NOW)
 INHERIT_STAMP = b"2026-12-06 10:00 CST"  # the stamp that clock gives, in Central time
 OLD_BYTES = "Goal\n- ship the € report\nLast step: wrote the plan.\n".encode("utf-8")
+OLD_MTIME_NS = 1700000000 * 1000000000  # a fixed past mtime for the old handoff, in ns: never the real clock
 
 
 def read_bytes(path):
@@ -1522,12 +1523,14 @@ def case_reorient_without_session_id_prints_the_copy_command():
 def case_handoff_inherit_copies_bytes_and_adds_the_line():
     """The command copies the old handoff whole, a full-size one and an empty one, and adds one
     Inherited line; with one argument the new id is env CLAUDE_CODE_SESSION_ID. The old file keeps
-    its bytes."""
+    its bytes and its mtime. The copy takes the old mtime, so its digest span starts where the old
+    one's does (review F3)."""
     c = Case("inhcopy", extra_env={"LOCAL_TIME_NOW": INHERIT_NOW})
     try:
         full = OLD_BYTES * 2000  # a full-size handoff, about 100 KB
         old_id, new_id = "sess-inh-old", "sess-inh-new"
         put_bytes(handoff_file(c, old_id), full)
+        os.utime(handoff_file(c, old_id), ns=(OLD_MTIME_NS, OLD_MTIME_NS))
         proc = inherit_cli(c, [old_id, new_id])
         why = "rc=%r stderr=%r" % (proc.returncode, (proc.stderr or "")[-200:])
         check("handoff-inherit: a full-size handoff copies with exit 0", proc.returncode == 0, why)
@@ -1536,6 +1539,12 @@ def case_handoff_inherit_copies_bytes_and_adds_the_line():
                                                   old_id, new_id), why)
         check("handoff-inherit: the old handoff keeps its bytes",
               read_bytes(handoff_file(c, old_id)) == full, why)
+        check("handoff-inherit: the old handoff keeps its mtime",
+              os.stat(handoff_file(c, old_id)).st_mtime_ns == OLD_MTIME_NS, why)
+        copy_ns = os.stat(handoff_file(c, new_id)).st_mtime_ns if os.path.isfile(handoff_file(c, new_id)) else None
+        check("handoff-inherit: the copy takes the old handoff's mtime, so its digest span starts "
+              "where the old one's does", copy_ns == OLD_MTIME_NS,
+              "copy mtime_ns=%r, old mtime_ns=%r" % (copy_ns, OLD_MTIME_NS))
         empty_old, empty_new = "sess-inh-empty", "sess-inh-empty-new"
         put_bytes(handoff_file(c, empty_old), b"")
         proc = inherit_cli(c, [empty_old, empty_new])
