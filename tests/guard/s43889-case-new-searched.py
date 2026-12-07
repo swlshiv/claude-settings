@@ -37,6 +37,13 @@ CNS_REPO = os.path.join(ROOT, "cns-repo")
 CNS_REPO_TEST = os.path.join(CNS_REPO, "lint", "test_x.py")
 CNS_REPO_SRC = os.path.join(CNS_REPO, "lint", "x.py")
 CNS_REPO_DOC = os.path.join(CNS_REPO, "docs", "decisions", "x.md")
+CNS_REPO_LINT_ABS = CNS_REPO.replace("\\", "/") + "/lint"  # the lint folder by its absolute path, as a Windows user types `--in`
+CNS_ABS_LINT_CMD = 'bin/item-search --in %s "new case"' % CNS_REPO_LINT_ABS
+CNS_ABS_LINT = os.path.join(CNS_DIR, "abs-lint-hits.jsonl")  # that search: its stores line names the folder by the absolute label
+# The hit lines print repo-relative paths whatever `--in` names, so the test file's hit is `lint/test_x.py`, not an absolute path.
+CNS_ABS_LINT_OUT = ("docs/decisions/case-new-searched.md:18: a new case is pinned by the guard\n"
+                    "lint/test_x.py:1: # a new case is pinned by the guard\n"
+                    "2 hits in docs/decisions, docs/debts, docs/notes, docs/todo.md, %s for new case" % CNS_REPO_LINT_ABS)
 CNS_CAP_LINT = os.path.join(CNS_DIR, "capped-lint.jsonl")  # an item-search over lint, capped: its shown hits are all docs
 CNS_CAP_DOCS = os.path.join(CNS_DIR, "capped-docs.jsonl")  # the whole phrase over the decision stores, capped the same way
 # item-search shows at most SHOWN_MAX (40) hit lines across its stores, then `(N more hits not shown)`, then the count line.
@@ -73,13 +80,14 @@ def write_cns_transcripts():
                         (CNS_LINT_NO_TEST, cns_searched("l2", CNS_LINT_CMD, CNS_LINT_NO_TEST_OUT)),
                         (CNS_CAP_LINT, cns_searched("c1", CNS_LINT_CMD, CNS_CAP_LINT_OUT)),
                         (CNS_CAP_LINT_CRLF, cns_searched("c3", CNS_LINT_CMD, CNS_CAP_LINT_OUT, eol="\r\n")),
+                        (CNS_ABS_LINT, cns_searched("b1", CNS_ABS_LINT_CMD, CNS_ABS_LINT_OUT)),
                         (CNS_CAP_DOCS, cns_searched("c2", CNS_DOCS_CMD, CNS_CAP_DOCS_OUT))):
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
 
 
 lazy_fixture([CNS_UNSEARCHED, CNS_AGENT, CNS_DOCS, CNS_NOROOT, CNS_HITS, CNS_AGENT_FILE, CNS_LINT_TEST, CNS_LINT_NO_TEST,
-              CNS_CAP_LINT, CNS_CAP_LINT_CRLF, CNS_CAP_DOCS, CNS_REPO, CNS_REPO_TEST, CNS_REPO_SRC, CNS_REPO_DOC],
+              CNS_CAP_LINT, CNS_CAP_LINT_CRLF, CNS_CAP_DOCS, CNS_ABS_LINT, CNS_REPO, CNS_REPO_TEST, CNS_REPO_SRC, CNS_REPO_DOC],
              write_cns_transcripts)
 
 
@@ -135,6 +143,9 @@ cns_allow("a -m with a #, a ; and an apostrophe in the behaviour is allowed with
           CNS_PUNCT_LINE)
 cns_allow("an item-search over lint whose hit lines name a test file, with the behaviour's words, is allowed", CNS_LINT_TEST,
           CNS_NEW_LINE)
+# The same search with the folder named by its absolute path: the hit lines still name the test file by its repo-relative path.
+cns_allow("an item-search over lint whose hit lines name a test file, with an absolute --in label, is allowed", CNS_ABS_LINT,
+          CNS_NEW_LINE, cwd=CNS_REPO)
 # A capped search printed at most 40 hit lines, so the test-folder hit may be one it left out: the folder is read from the tree.
 cns_allow("a capped item-search over lint, whose shown hits are all docs, is allowed when lint holds a test file", CNS_CAP_LINT,
           CNS_NEW_LINE, cwd=CNS_REPO)
