@@ -60,7 +60,7 @@ The owner's words, 2026-10-29 16:47 CDT, in web chat:
 - The grant covers the merge act only. It lifts no check. These limits still apply:
   - Merge only by pull request. The required checks must pass on the head that merges (the `merge-checks` guard rule, `git-never-merge-failing-ci`: never merge failing CI).
   - Until the cutover, nothing merges while a batch's integration PR has a CI run in progress (`git-no-merge-during-batch-ci`: no merge during a batch CI run). After the cutover, the red-main check (decision `no-merge-onto-red-main`) pauses merges only while main reads UNKNOWN.
-  - A PR may merge onto a red main (owner ruling Q5 v, 10:42 CST Nov 20, 2026). The red becomes the top lane at once, by revert or fix (`git-red-main-reverts`).
+  - A PR may merge onto a red main (owner ruling Q5 v, 10:42 CST Nov 20, 2026). The red becomes the top lane, by revert or fix: its first act is a rerun of the failed jobs, then the revert-or-fix lane if the rerun stays red (ruling `own-1015-a-rerun-first`, owner, 13:30 CST Dec 6, 2026; rule `git-red-main-reverts`).
   - A change merges once its review ends, on green checks (rule `roles-review-cap-three`). A passing round, or a passing fix check after any round, ends the review for every change (record `pr-review-record`).
   - A change with negative net value is held (`hold-unsafe-after-round-3`: the net-value hold). A held lane stays parked until the owner decides.
   - Until the cutover, every repo except degen and home batches lanes into one integration PR when the situation calls for it, the only PR that goes ready and runs CI

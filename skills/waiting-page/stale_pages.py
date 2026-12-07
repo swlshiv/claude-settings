@@ -70,6 +70,9 @@ names a step whose status is done, dropped or done-obsolete prints `found-false:
 A bare id may also be a decision or debt id, so its line adds "if <id> is a decision or debt id, leave it open". The line names the home, its
 status and the close (status closed, closed, replied, reply); the item is moot, so the owner is never asked. Unset, the check does nothing; an unreadable folder prints
 one `found-false: unknown (...)` line. The exit code stays the verdict's.
+The same env gates `home-not-step item <n> (<id>): ...`, one line per open decision or task (an arbiter ruling and a closed item never) whose `home` names no step of the
+folder: an empty or missing home, prose, a missing step, or a decision, debt or todo id; an item added before HOME_CUTOFF (hooks/question_form.py) is legacy and never flagged. A home names a step as `step <id>` (the keyword in any case) or a bare <id>, alone or as one
+part of a home split on `;` or `,` (home_names_step). The line says to file the step first. An item whose `repo` is not the repo of the checkout that holds the folder (its origin, question_form._page_repo) names a step of that repo's roadmap and is judged by neither the found-false nor the home-not-step line; a checkout with no origin judges every item. Unset, no home is flagged: a repo with no roadmap homes an item on a record.
 Session-start mode, run by hooks/session_start.sh in a repo whose extras name a waiting page:
 
     python3 ~/.claude/skills/waiting-page/stale_pages.py --session-line <repo toplevel> [--main-checkout <dir>]
@@ -206,7 +209,7 @@ DESIGN_BODY = re.compile(r'(<script type="application/json" id="designData">)(.*
 TEMPLATE_IN_GIT = "skills/waiting-page/page.html"
 GIT_TIMEOUT = 30
 WAIT_CAP = 50  # most gh calls one --items run makes
-FOUND_ENV = "ROADMAP_STEPS_FOLDER"  # the folder of step files the --items run reads for found-false items; unset, the check does nothing
+FOUND_ENV = "ROADMAP_STEPS_FOLDER"  # the folder of step files the --items run reads for found-false and home-not-step items; unset, neither check runs
 FOUND_BULLET = "- An item found false"  # the start of the SKILL.md bullet that holds the found-false rule; the printed cite names the section holding it
 FOUND_DONE = ("done", "dropped", "done-obsolete")  # the step statuses that make an item's premise moot; a folded step waits on purpose, so it is not one
 REPO_NAME = re.compile(r"[\w.-]+/[\w.-]+")
@@ -766,16 +769,48 @@ def found_false_cite():
     return "SKILL.md"
 
 
-def found_false_lines(items, steps):
-    """One line per open item, in `n` order, whose `home` names a step that is done, dropped or done-obsolete: its premise is moot, so the
+def home_names_step(home, step_ids):
+    """True when `home` names a step in `step_ids`. A home is one or more parts split on `;` or `,`; a part names a step as `step <id>` (the keyword in any
+    case) or as a bare <id>, and the whole id must match (`step live` names no step `live-step`). One part that names a step is enough, so a mixed home
+    (`decision X; step Y`) passes. The one reader of a home's step form: hooks/question_form.py rule item-home-step calls it too."""
+    if not isinstance(home, str):
+        return False
+    for part in re.split(r"[;,]", home):
+        part = part.strip()
+        keyword = re.match(r"step\s+(\S.*)$", part, re.IGNORECASE)
+        if (keyword.group(1).strip() if keyword else part) in step_ids:
+            return True
+    return False
+
+
+def home_not_step_line(item, cite):
+    """The `home-not-step` line of one open decision or task whose home names no step."""
+    return ("home-not-step item %s (%s): its home %r names no roadmap step; file the step first, then set home to `step <id>` and the item stays open "
+            "(%s)" % (item.get("n", item.get("id", "?")), item.get("id", "?"), item.get("home") if isinstance(item.get("home"), str) else "", cite))
+
+
+def found_false_lines(items, steps, page_repo=None):
+    """The lines the --items run prints for the roadmap step folder, one per open item, in `n` order. `steps` is {step id: status} from read_steps.
+    `found-false:` for an item whose `home` names a step that is done, dropped or done-obsolete: its premise is moot, so the
     writer closes it the same turn (SKILL.md, "Chat first", an item found false). `home` reads as `step <id>` (the keyword in any case) or as a bare <id>, the form
     SKILL.md "The database" tells writers to use. A bare id may also be a decision or debt id, so its line says to leave the item open then. Any other home (a record path,
-    a pointer to a live or folded step) is never flagged. `steps` is {step id: status} from read_steps."""
+    a pointer to a live or folded step) is never flagged as found false.
+    `home-not-step` for an open decision or task (a missing kind is a decision, an arbiter ruling is not judged) whose home names no step in `steps` (home_names_step):
+    an empty or missing home, prose, or a decision, debt or todo id. An item `added` before question_form.HOME_CUTOFF is legacy and not flagged; one with no readable `added` is
+    (question_form.home_judged). The caller runs this only with the step folder set, so a repo with no roadmap is never flagged.
+    An item whose `repo` is not `page_repo` (the origin of the checkout that holds the steps) names a step of that repo's roadmap, so neither line judges it;
+    with `page_repo` None (no origin) every item is judged."""
     lines = []
     cite = found_false_cite()
     # The folder lists docs by file name ("10" before "2"), so order by `n`, which is the order the page shows; an item with no whole `n` goes last.
     ordered = sorted((i for i in items if isinstance(i, dict)), key=lambda i: (not isinstance(i.get("n"), int), i.get("n") if isinstance(i.get("n"), int) else 0))
+    from question_form import home_judged, off_page_repo  # the one home of the cutoff test and of the repo compare; hooks/ is on sys.path above
     for item in ordered:
+        if off_page_repo(item.get("repo"), page_repo):
+            continue
+        if item.get("status") != "closed" and item.get("arbiter") is not True and item.get("kind", "decision") in ("decision", "task") \
+                and home_judged(item.get("added")) and not home_names_step(item.get("home"), steps):
+            lines.append(home_not_step_line(item, cite))
         if item.get("status") == "closed" or not isinstance(item.get("home"), str):
             continue
         home = item["home"].strip()
@@ -796,7 +831,7 @@ def single_page(argv):
     With --items, prints after the verdict line one wait line per open item with a `waits` field, and one lane line per open
     item with a `lane` and a `lastAnswer` and no `waits`. With --answers too, one kept-answer line per closed item whose answer is kept, and per open item whose answer is older than its `added`.
     With --items and the env ROADMAP_STEPS_FOLDER (the record's roadmap/data/steps), one found-false line per open item whose home (`step <id>` or a bare id) is done, dropped
-    or done-obsolete; unset, none.
+    or done-obsolete, and one home-not-step line per open decision or task whose home names no step of that folder; unset, none of either.
     The exit code stays the verdict's."""
     ap = argparse.ArgumentParser(prog="stale_pages.py", allow_abbrev=False)
     ap.add_argument("--page", required=True)
@@ -823,7 +858,8 @@ def single_page(argv):
                 lines.append("kept-answer: unknown (%s)" % err)
         if os.environ.get(FOUND_ENV):
             try:
-                lines += found_false_lines(named, read_steps(os.environ[FOUND_ENV]))
+                from question_form import _page_repo  # the one reader of a checkout's origin: the page's repo is the checkout that holds the steps
+                lines += found_false_lines(named, read_steps(os.environ[FOUND_ENV]), _page_repo(os.environ[FOUND_ENV]))
             except ValueError as err:
                 lines.append("found-false: unknown (%s)" % err)
         for line in lines:

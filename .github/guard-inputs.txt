@@ -17,6 +17,7 @@ landed-dirs.txt
 docs/decisions/agent-model-cap.md
 docs/decisions/brief-ids-in-roster.md
 skills/impeccable/SKILL.md
+skills/design-explore/blind-brief.md
 bin/lane-start
 bin/sim-lease
 bin/sim-test
