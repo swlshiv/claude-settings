@@ -322,7 +322,7 @@ function optRow(it, o, ctx) {
   if (isRec) ctx.recWord = false;
   // One reason per item: under the first starred option. On a multi item it names the starred set ("Both", "All").
   const whyHere = isRec && !ctx.whyFold && recs(it)[0] === o.key && it.why;
-  return h("label", { class: "opt" + (multi ? " multi" : ""), for: id }, input, h("span", { class: "k", "aria-hidden": "true" }, letter(it, o.key)),
+  return h("label", { class: "opt" + (multi ? " multi" : ""), for: id, id: whyHere && ctx.f === 0 && it.id === "q-ruleset" ? "whyOnOption" : null }, input, h("span", { class: "k", "aria-hidden": "true" }, letter(it, o.key)),
     h("span", { class: "lab" }, h("span", { class: "sr" }, letter(it, o.key) + ": "), o.label), rec || h("span"),
     whyHere ? h("p", { class: "why" }, it.why) : null);
 }
@@ -349,7 +349,7 @@ function detailsEl(it, ctx) {
     parts.push(h("div", { class: "cmp" }, h("p", { class: "lead" }, "The options compared"),
       h("div", { class: "cmpgrid" }, it.options.map((o) => h("div", { class: "co" }, h("span", { class: "k", "aria-hidden": "true" }, letter(it, o.key)),
         h("p", {}, h("b", {}, o.label)), h("p", { class: "muted" }, o.how), h("p", { class: "gain" }, h("span", { class: "s", "aria-label": "You gain" }, "+"), o.gain), h("p", { class: "lose" }, h("span", { class: "s", "aria-label": "You lose" }, "−"), o.lose))))));
-    if (ctx.whyFold && it.why) parts.push(h("p", {}, h("span", { class: "lead" }, "Why the starred option: "), it.why));
+    if (ctx.whyFold && it.why) parts.push(h("p", { id: ctx.f === 0 && it.id === "q-ruleset" ? "whyFolded" : null }, h("span", { class: "lead" }, "Why the starred option: "), it.why));
   } else {
     parts.push(h("p", {}, h("span", { class: "lead" }, "Mac: "), h("code", {}, it.command.mac)), h("p", {}, h("span", { class: "lead" }, "PowerShell: "), h("code", {}, it.command.powershell)));
     parts.push(h("p", {}, (it.links || []).map((l) => h("a", { href: l.url, target: "_blank", rel: "noopener" }, l.label + " ↗"))));
@@ -402,7 +402,7 @@ function rowEl(it, ctx) {
 
 function listEl(S2, f, lab) {
   // Tier words show once, on the divider or the tier head. With no divider (the writer's order), each row's shape carries them for a screen reader only.
-  const ctx = { f, lab, picks: {}, tierWords: S2 === "writer", recWord: true, whyFold: S2 === "whyfold", open: S2 === "open" ? "q-ruleset" : null, none: S2 === "none" ? "q-ruleset" : null, onPick: () => {} };
+  const ctx = { f, lab, picks: {}, tierWords: S2 === "writer", recWord: true, whyFold: S2 === "whyfold", open: S2 === "open" || S2 === "whyfold" ? "q-ruleset" : null, none: S2 === "none" ? "q-ruleset" : null, onPick: () => {} };
   firstNew = true;
   if (S2 === "picked") ctx.picks = { "q-ruleset": ["a"], "q-timeout": ["a"] };
   const list = h("section", { class: "list", "aria-label": "Waiting on you" });
@@ -435,7 +435,8 @@ function listEl(S2, f, lab) {
       wrap.append(rows); list.append(wrap);
     });
   } else {
-    const rows = h("div", { class: "rows", id: f === 0 ? st.focus : null });
+    // The focus of `sent` is the Answered section, and of `whyfold` the reason inside Details; every other state focuses the rows panel.
+    const rows = h("div", { class: "rows", id: f === 0 && !["sent", "whyfold"].includes(S2) ? st.focus : null });
     let last = null;
     openItems.forEach((it) => {
       const T = tierOf(it);

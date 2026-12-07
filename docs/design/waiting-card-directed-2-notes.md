@@ -3,7 +3,7 @@
 Mockup: `docs/design/waiting-card-directed-2.html`. Screen: `skills/waiting-page/page.html` at main 72849ccfeb, `buildCard`, `optCard`, `recLine`, `threadEl` and `sorted`.
 Designer kind: directed. Direction: dense triage list, answerable in place, phone first.
 Deep links: `#s=list|picked|none|open|sent|empty|writer|tiers|whyfold`, `&w=all|1280|390`, `&t=both|light|dark`, `&lab=off`, `&hide=writer,tiers,whyfold`.
-Sizes: 1280 (page.html's wide band, 961 px and up) and 390, from the brief. `layout.py devices` prints `unknown`. Themes: light and dark, side by side by default.
+Sizes: 1280 for the Mac (the brief names no Mac size; 1280 sits in page.html's wide band, 961 px and up) and 390 for the phone, from the brief. `layout.py devices` prints `unknown`. Themes: light and dark, side by side by default.
 Tokens: page.html's `:root`, dark and `[data-theme]` blocks, word for word; the font link is dropped so the file opens with no network. Space on the 4 px step.
 Content: sample items, marked Sample on the page. Field names are the database's (SKILL.md "The database").
 Owner approved (18:40 CST Dec 6): the answer first, options early, details folded, an earlier note in one line, the recommended mark on the option card only, a plain title. Each item below that carries one of those cites it.
@@ -16,7 +16,7 @@ Owner approved (18:40 CST Dec 6): the answer first, options early, details folde
 - Gain: a phone screen shows the whole first item and its options; the desktop list shows four to five answerable items per screen against about two today. Loss: the reasoning (context, gain, lose) is one press away.
 - Departs from: page.html `buildCard` — the order of parts, and the stakes, context and ref lines move into Details. Owner approved (18:40 CST Dec 6). Not blocking.
 
-## 2. Options as compact rows, star and reason on the option (pick), all states
+## 2. Options as compact rows, star and reason on the option (pick), state `list`, focus `#whyOnOption`
 
 - An option is one 44 px row: letter chip, label, and on the recommended option a gold star chip. The word "Recommended" shows on the first starred option of the page only; each later star carries it for a screen reader (ux-label-once).
 - `why` prints once, as a muted line under the first starred option. No card-level Recommended panel.
@@ -27,7 +27,7 @@ Owner approved (18:40 CST Dec 6): the answer first, options early, details folde
 
 ## 3. The reason in Details instead (hide: "Why in Details"), state `whyfold`, focus `#whyFolded`
 
-- The star stays on the option; `why` moves into Details as "Why the starred option".
+- The star stays on the option; `why` moves into Details as "Why the starred option". The state opens No. 912's Details to show it.
 - Gain: every option row is one line high. Loss: a star with no reason on the first look. Pick: no (item 2).
 
 ## 4. The earlier answer and reply in one line (pick), states `list`, `open`
@@ -40,7 +40,7 @@ Owner approved (18:40 CST Dec 6): the answer first, options early, details folde
 
 - Order inside: stops sentence (`holds`), answer-by time (`by`), Waiting on line, context, the options compared, Why here (`rankWhy`) with ref, Lands in and Added, then Park.
 - Gain: one place for every field the answer does not need. Loss: Waiting on was promoted to its own visible line recently (design `page-recommend-waiting-on`); here it folds again. The meta line keeps the stops count and the due day.
-- Departs from: page.html `buildCard` `.waitline` — folded. Owner approved "details folded" (18:40 CST Dec 6); folding Waiting on is this design's reading of it. Not blocking.
+- Departs from: page.html `buildCard` `.waitline` — folded. Owner approved "details folded" (18:40 CST Dec 6), but the line was made visible after the owner asked what an item waits on (design `page-recommend-waiting-on`, item 8). Folding it reverses that. Owner grant: yes. Not blocking.
 
 ## 6. Park moves into Details (pick)
 
