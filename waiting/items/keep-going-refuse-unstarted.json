@@ -40,6 +40,7 @@
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
   "rank": 6,
+  "rankWhy": "The Windows lane builds nothing on this check until you answer.",
   "recommended": "c",
   "ref": "Rule parallelism-keep-going; Windows roles lane question 8 (keep-going Q1)",
   "replied": "2026-12-06T21:01:33-06:00",

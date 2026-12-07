@@ -32,6 +32,7 @@
   ],
   "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
   "rank": 8,
+  "rankWhy": "The Windows lane builds nothing on hung agents until you pick.",
   "recommended": "a",
   "ref": "Windows roles lane (planner), relayed by the Windows Sim Manager 09:39 CST Dec 7",
   "repo": "swlshiv/claude-settings",

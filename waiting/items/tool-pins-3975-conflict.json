@@ -36,7 +36,8 @@
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "rank": 11,
+  "rank": 13,
+  "rankWhy": "The order of three pull requests waits on this.",
   "recommended": "a",
   "ref": "step windows-arms-derive-reach-table; decision tool-pins; PRs 3968, 3975, 3982",
   "replied": "2026-12-07T11:14:42-06:00",

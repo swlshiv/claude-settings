@@ -61,7 +61,8 @@
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "rank": 12,
+  "rank": 14,
+  "rankWhy": "A planned step waits on this.",
   "recommended": "f",
   "ref": "step pushdown-runs-child-lane-lint; step ci-job-runs-remote-cites; decision private-repos-no-ci; joyous PR 101",
   "replied": "2026-12-07T11:14:42-06:00",

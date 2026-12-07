@@ -31,7 +31,8 @@
     }
   ],
   "owner": "local_0a80cf52-6db9-4c4b-a7e3-870470edd3e5",
-  "rank": 13,
+  "rank": 15,
+  "rankWhy": "The page-redesign lane builds nothing on this until you pick.",
   "recommended": "a",
   "ref": "Check on claims made from an unchecked premise (Lucidity lane)",
   "repo": "swlshiv/claude-settings",

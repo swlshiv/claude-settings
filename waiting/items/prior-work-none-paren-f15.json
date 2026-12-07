@@ -23,7 +23,8 @@
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "rank": 14,
+  "rank": 16,
+  "rankWhy": "A Windows fix is built after your answer.",
   "recommended": "a",
   "ref": "Decision spawn-searches-existing-builds; Windows roles lane question 11 (F15)",
   "replied": "2026-12-06T20:49:31-06:00",

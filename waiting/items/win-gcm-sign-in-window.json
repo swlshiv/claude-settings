@@ -31,7 +31,8 @@
     }
   ],
   "owner": "ac076a47-3c5d-4d70-90a5-af23e78b68c9",
-  "rank": 23,
+  "rank": 10,
+  "rankWhy": "The Windows lane builds nothing on this until you pick.",
   "recommended": "b",
   "ref": "Windows Sim Manager, relayed (your chat questions of 13:19 to 13:34 CST Dec 7)",
   "repo": "swlshiv/claude-settings",

@@ -38,7 +38,8 @@
     }
   ],
   "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
-  "rank": 10,
+  "rank": 12,
+  "rankWhy": "You approved one part; the other waits for your yes to its plan.",
   "recommended": "a",
   "ref": "step repo-item-counts-queued-send; lint/report_guard.py:1879; hooks/feedback_guard.py:856; message-guards plan v2",
   "replied": "2026-12-07T11:19:36-06:00",

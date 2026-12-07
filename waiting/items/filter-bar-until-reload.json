@@ -23,7 +23,8 @@
     }
   ],
   "owner": "local_0a80cf52-6db9-4c4b-a7e3-870470edd3e5",
-  "rank": 19,
+  "rank": 21,
+  "rankWhy": "Already built one way; your pick matters only if you prefer the other.",
   "recommended": "a",
   "ref": "PR 4494, waiting page slice 2 (Lucidity lane)",
   "repo": "swlshiv/claude-settings",
