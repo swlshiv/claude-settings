@@ -25836,6 +25836,36 @@ class ReviewRoundModel(ReviewEnv):
         self.assertIn("unknown", err, "the refusal of rounds that start at 2 does not say unknown when the model is not known:\n" + err)
         self.assertNotIn("Traceback", err)
 
+    # A fourth review pass needs a grant (--grant). With a grant, its model may be the round row's model or the haiku floor; without one,
+    # the pass is refused on any model. The model check reads the round rows through the guard (decision agent-model-cap, the round rows).
+    THREE_SONNET_FAILS = ("1:reviewer:sonnet:FAIL", "2:reviewer:sonnet:FAIL", "3:reviewer:sonnet:FAIL")
+
+    def round_four_run(self, model, *grant):
+        """-> (rc, out, err) of --review-record for the three failed sonnet passes, then a fourth pass on `model`, with `grant` (the --grant flag, or nothing)."""
+        return self.run_args("7", "--review-record", *self.round_flags(*self.THREE_SONNET_FAILS, f"4:reviewer:{model}:PASS"), *grant)
+
+    def test_a_granted_round_four_on_haiku_is_accepted(self):
+        rc, out, err = self.round_four_run("haiku", "--grant", REVIEW_GRANT_TEXT)
+        self.assertEqual(rc, 0, "a granted round 4 on haiku was refused, though a granted round past 3 takes the haiku floor:\n" + out + err)
+        self.assertNotIn("Traceback", err)
+        parse_text(self, posted_body(self, out))
+
+    def test_a_granted_round_four_on_sonnet_is_accepted(self):
+        # Control: the row's model, sonnet, prints a record with the same grant and the same three failed passes.
+        rc, out, err = self.round_four_run("sonnet", "--grant", REVIEW_GRANT_TEXT)
+        self.assertEqual(rc, 0, "a granted round 4 on sonnet was refused:\n" + out + err)
+        self.assertNotIn("Traceback", err)
+        parse_text(self, posted_body(self, out))
+
+    def test_a_round_four_without_a_grant_is_refused_on_haiku_and_on_sonnet(self):
+        # Control: without the grant a fourth pass is refused on any model, so the haiku floor never lifts an ungranted pass.
+        for model in ("haiku", "sonnet"):
+            with self.subTest(model=model):
+                rc, out, err = self.round_four_run(model)
+                self.assertEqual(rc, 2, f"an ungranted round 4 on {model} was accepted:\n" + out + err)
+                self.assertNotIn(REVIEW_MARKER, out, f"a refused ungranted round 4 on {model} still printed a record")
+                self.assertNotIn("Traceback", err)
+
 class ReviewNoRestart(ReviewEnv):
     """`merge <pr> --review-record` refuses a record whose rounds restart on a pull request that already holds rounds (decision pr-review-record;
     rule roles-review-cap-three). The earlier records are the pull request's review comments, oldest first, as review_comments reads them. A
