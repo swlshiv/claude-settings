@@ -231,17 +231,22 @@ def _lines_backwards(path, chunk=1 << 18, limit=None):
     """Yield the transcript's lines (bytes), last first, reading only as far as asked.
     `limit` caps the bytes read from the end; the line cut by the cap is dropped."""
     with open(path, "rb") as f:
-        pos = f.seek(0, 2)
-        stop = 0 if limit is None else max(0, pos - limit)
-        carry = b""
-        while pos > stop:
-            n = min(chunk, pos - stop)
-            pos -= n
-            f.seek(pos)
-            lines = (f.read(n) + carry).split(b"\n")
-            carry = lines[0] if pos > 0 else b""
-            for line in reversed(lines[1:] if pos > 0 else lines):
-                yield line
+        yield from lines_backwards_of(f, chunk, limit)
+
+
+def lines_backwards_of(f, chunk=1 << 18, limit=None):
+    """`_lines_backwards` over a binary file already open: a caller that reads the head and the tail of one file opens it once."""
+    pos = f.seek(0, 2)
+    stop = 0 if limit is None else max(0, pos - limit)
+    carry = b""
+    while pos > stop:
+        n = min(chunk, pos - stop)
+        pos -= n
+        f.seek(pos)
+        lines = (f.read(n) + carry).split(b"\n")
+        carry = lines[0] if pos > 0 else b""
+        for line in reversed(lines[1:] if pos > 0 else lines):
+            yield line
 
 
 def tail_records(path, limit):
