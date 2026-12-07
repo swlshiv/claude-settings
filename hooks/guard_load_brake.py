@@ -73,8 +73,8 @@ CPU_FULL_LIMIT_BASE = "load-per-cpu-full"
 CPU_DEFAULT_ACTION = "wait"
 CPU_ACTIONS = {"agent": "refuse", "heavy-shell": "refuse", "combine": "merge alone", "session-start": "none"}
 CPU_NO_ACTION = "none"
-CPU_POLL_S = 30.0         # wait_for_cpu reads the load again this often
-CPU_SAY_EVERY_S = 300.0   # wait_for_cpu says one more line this often while it waits
+CPU_POLL_S = 30.0         # time-pinned-ok: only how soon a waiting run sees the load fall; it bounds and refuses nothing
+CPU_SAY_EVERY_S = 300.0   # time-pinned-ok: only how often a waiting run prints a line a person reads
 
 
 def read_load_per_cpu():
