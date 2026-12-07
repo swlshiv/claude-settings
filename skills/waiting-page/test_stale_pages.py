@@ -3208,6 +3208,15 @@ class UnreadStale(FolderCase):
             rc, out = self.run_unread(codes=(0,), env=self.step_env({STEP_ID: lane_step(LANE_B)}))
             self.assertEqual((rc, output_lines(out)), (0, ["unread: clean"]), "an empty store with the folder set did not read clean: " + out)
 
+    def test_an_unread_answer_whose_step_file_cannot_be_read_is_unknown_and_exits_2(self):
+        """A step file that is not JSON cannot name the item's lane, so the run prints an unknown line that names the step and exits 2.
+        The answer's plain line stays listed: the unknown does not hide it."""
+        self.store(items=[item_entry("colour-pick", "open", n=143, owner="triage", home="step " + STEP_ID)],
+                   answers=[pick_answer_entry("colour-pick", EARLY)])
+        rc, out = self.run_unread(codes=(2,), env=self.step_env({}, raw={STEP_ID: "{ not json"}))
+        self.assert_unknown(rc, out, STEP_ID)
+        self.assertIn(unread_line("colour-pick", 143, "triage", EARLY), output_lines(out), "the unreadable step hid the listed answer: " + out)
+
 # The close batch (SKILL.md, "Route and close", steps 1 and 2 as one write). The mode reads no clock: its time is `--now`.
 CLOSE_ID = "colour-pick"
 CLOSE_NOW = "2026-11-13T13:40:00Z"
