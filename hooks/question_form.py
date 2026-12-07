@@ -1400,8 +1400,8 @@ PARK_REASON = ("The waiting page turns off Unpark and Drop on a parked line with
 
 def park_id_hit(op, data) -> str:
     """The matched text when this set or update of meta/page carries a `parked` list with a line the page cannot
-    act on. A write with no `parked`, and an update that deletes the list, pass."""
-    if not isinstance(data, dict) or "parked" not in data:
+    act on. A write with no `parked` or a null one, and an update that deletes the list, pass."""
+    if not isinstance(data, dict) or data.get("parked") is None:
         return ""
     parked = data["parked"]
     if op == "update" and isinstance(parked, dict) and parked.get("__delete__") is True:
