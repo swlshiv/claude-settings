@@ -954,7 +954,7 @@ class TurnBound(MailCase):
         store.seed("cloud/sess-b", "0a1b2c3d4e71", "request", "cloud/sess-a", "Body marker: bound\n")
         return self.machine("b", store, session="sess-b")
 
-    def test_moved_turn_git_bounds_sum_to_twenty_three_seconds(self):
+    def test_moved_turn_git_bounds_sum_to_thirty_seconds(self):
         receiver = self.seeded_receiver()
         with Starts() as moved:
             lines = turn(receiver)
@@ -963,9 +963,9 @@ class TurnBound(MailCase):
         self.assertEqual(len(moved.git_bounds()), 4, "control: the moved turn ran %d git calls, not the four of a moved turn: %r"
                          % (len(moved.git_bounds()), moved.calls))
         self.assertNotIn(None, moved.git_bounds(), "a git start in the turn has no timeout: %r" % moved.git_bounds())
-        # Literal 23: hooks/mail.py REMOTE 10 + FETCH 10 + GREP 2 + LOG 1. A moved turn runs all four.
+        # Literal 30: hooks/mail.py REMOTE 10 + FETCH 10 + GREP 5 + LOG 5. A moved turn runs all four.
         total = sum(moved.git_bounds())
-        self.assertEqual(total, 23, "the moved turn's git timeouts %r sum to %s s, not the 23 s the four bounds name"
+        self.assertEqual(total, 30, "the moved turn's git timeouts %r sum to %s s, not the 30 s the four bounds name"
                          % (moved.git_bounds(), total))
 
     def test_hung_fetch_prints_mail_unknown_timeout(self):
@@ -1113,7 +1113,7 @@ class TurnBound(MailCase):
         self.assertEqual(calls, [("grep", MAIL_MODULE.TRANSFER_BOUND), ("log", MAIL_MODULE.REMOTE_BOUND)],
                          "control: the named bounds did not reach git as grep then log: %r" % calls)
 
-    def test_turn_start_grep_and_log_keep_the_two_and_one_second_bounds(self):
+    def test_turn_start_grep_and_log_keep_the_five_second_bounds(self):
         receiver = self.seeded_receiver()
         with Starts() as turning:
             lines = turn(receiver)
@@ -1121,9 +1121,11 @@ class TurnBound(MailCase):
         grep, log = turning.bounds_of("grep"), turning.bounds_of("log")
         self.assertTrue(grep, "control: the turn made no git grep, so its grep bound is not measured: %r" % turning.calls)
         self.assertTrue(log, "control: the turn made no git log, so its log bound is not measured: %r" % turning.calls)
-        # Literal 2: hooks/mail.py GREP_BOUND. Literal 1: LOG_BOUND. The prompt waits on both, so they stay short.
-        self.assertEqual(grep, [2] * len(grep), "turn start's git grep got timeouts %r, not the 2 s GREP_BOUND" % grep)
-        self.assertEqual(log, [1] * len(log), "turn start's git log got timeouts %r, not the 1 s LOG_BOUND" % log)
+        # Literal 5: hooks/mail.py GREP_BOUND and LOG_BOUND, the owner's 5 s stopgap pick. The prompt waits on both.
+        with self.subTest(git="grep"):
+            self.assertEqual(grep, [5] * len(grep), "turn start's git grep got timeouts %r, not the 5 s GREP_BOUND" % grep)
+        with self.subTest(git="log"):
+            self.assertEqual(log, [5] * len(log), "turn start's git log got timeouts %r, not the 5 s LOG_BOUND" % log)
 
     def silent_git(self, bounds):
         """A stand-in for mail.git: it records each timeout and answers an empty store, so the case runs no real git."""
