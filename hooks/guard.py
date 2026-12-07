@@ -191,6 +191,11 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        one, except a lane's own: `merge --role lane --step <its step> <pr> --ready`, where the
                        step is a cs-step tag of that record and the pull request's head is that step's lane branch
                        (a pull request read that fails refuses). A lane of another repo is not judged.
+  merge-bare-call      deny. A shell call whose command word is python, or `uv run`, on merge/merge.py: it runs this checkout's
+                       own copy of the merge tool, old code in a lane worktree cut from an old base. The shims (`merge`,
+                       `~/.claude/bin/merge`, `bin/merge`), `merge --dev`, merge/launch.py, the test files beside the script
+                       and a grep of it pass. Judged last, after every other family, so a call another rule refuses keeps
+                       that rule's id. Text: hooks/guard_merge.py (BARE_CALL_REASON). (merge-bare-call)
   merge-confirm-repo   deny. In a cloud session, a merge-tool call with --confirm whose checkout (the -C or
                        --repo-dir value as the merge tool's own parser reads it, else the `cd X &&` directory, else
                        the working directory) has a repo (`git_reads.github_repo`) that no cs-repo tag of the
@@ -3449,6 +3454,9 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
             ask_command("agent-model-cap", cap_ask_reason(change, matched),
                      log_path_and_text(matched, change), "settings write")
     guard_core.run_family_hits(_FAMILY_MODULES, "shell_hit", payload, tool, (payload or {}).get("tool_input") or {},
+                               cwd, session_id, role, transcript, raw, stripped, cmd)
+    # The bare merge script call runs last, so a call a family above refuses keeps that family's rule id (rule merge-bare-call).
+    guard_core.run_family_hits(("guard_merge",), "last_shell_hit", payload, tool, (payload or {}).get("tool_input") or {},
                                cwd, session_id, role, transcript, raw, stripped, cmd)
     judge_inline_lines(tool, inline_texts, cwd, session_id, role, transcript, agent, background, description,
                        payload, timeout_ms)
