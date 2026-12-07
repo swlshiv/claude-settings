@@ -2207,11 +2207,16 @@ FIXTURELESS_CHECKS.add(shard_split_check)
 RULE_EXACT_PROBE = "rule-exact probe"
 RULE_EXACT_WRONG = RULE_EXACT_PROBE + ": a reason that leads with records-page-ready fails a case that wants records-page"
 RULE_EXACT_CONTROL = RULE_EXACT_PROBE + " control: a reason that leads with records-page passes"
+# decide runs every judged case through the load-brake probe, which loads the guard and calls its main(), so the stand-in
+# has main() too, the shape hooks/guard.py has. A stand-in with only module-level code makes the probe exit 1, an error.
 RULE_EXACT_STAND_IN = (
     "import json, sys\n"
-    "command = str(json.loads(sys.stdin.read() or '{}').get('tool_input', {}).get('command', ''))\n"
-    "reason = 'records-page: x' if 'right-rule' in command else 'records-page-ready: x'\n"
-    "print(json.dumps({'hookSpecificOutput': {'permissionDecision': 'deny', 'permissionDecisionReason': reason}}))\n"
+    "def main():\n"
+    "    command = str(json.loads(sys.stdin.read() or '{}').get('tool_input', {}).get('command', ''))\n"
+    "    reason = 'records-page: x' if 'right-rule' in command else 'records-page-ready: x'\n"
+    "    print(json.dumps({'hookSpecificOutput': {'permissionDecision': 'deny', 'permissionDecisionReason': reason}}))\n"
+    "if __name__ == '__main__':\n"
+    "    main()\n"
 )
 
 
