@@ -1,0 +1,46 @@
+{
+  "added": "2026-12-07T10:55:19-06:00",
+  "context": "Goal: every Windows checkout behaves like the Linux one, so local Windows runs match online runs.\nProblem (risk): you approved storing every text file with LF on the condition that it has no downside. It has two small costs, so the merge waits for your word on them.\nBased on (ruling): decision shell-scripts-check-out-lf (2026-10-21), may be stale: its premise that over 100 files would show as modified looks false, and you called it stale for data files at 10:34 CST Dec 7.\nBased on (notes): the Windows Sim Manager's account of your words and a refuter's count of 3,556 tracked text files, all LF in the index; I did not re-read either.\nDeparts from: decision shell-scripts-check-out-lf (LF only for shell scripts) \u2014 LF for every text file, with *.cmd kept CRLF.\nWaiting on: only the merge; the Windows lane builds the change as a draft meanwhile, and the Windows Sim Manager acts next.",
+  "home": "step checkout-lf-all-text-files",
+  "kind": "decision",
+  "n": 1056,
+  "options": [
+    {
+      "gain": "Every Windows checkout and lane matches Linux, and the hand patches for the stray carriage return can go.",
+      "how": "The main and live checkouts are each re-checked out once, by you or the installer; the draft's own Windows run shows how CI reads LF.",
+      "id": "accept-two-costs",
+      "key": "a",
+      "label": "Yes: accept both costs, and merge when the draft's own run is green",
+      "lose": "One re-checkout of each old checkout, and whether a Windows CI job breaks on LF is unknown until the draft's run."
+    },
+    {
+      "gain": "No repo-wide change and no re-checkout.",
+      "how": "The 2026-10-21 rule stands; each reader that fails on CRLF is fixed on its own.",
+      "id": "keep-shell-only",
+      "key": "b",
+      "label": "No: keep the shell-only rule and have each reader strip the carriage return",
+      "lose": "Every new reader can repeat the bug, and the failing suites stay failing until each is patched."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 26,
+  "recommended": "a",
+  "ref": "Windows Sim Manager question Q118 (LF line endings)",
+  "repo": "swlshiv/claude-settings",
+  "short": "LF everywhere: two costs",
+  "shown": [
+    {
+      "id": "accept-two-costs",
+      "key": "a",
+      "label": "Yes: accept both costs, and merge when the draft's own run is green"
+    },
+    {
+      "id": "keep-shell-only",
+      "key": "b",
+      "label": "No: keep the shell-only rule and have each reader strip the carriage return"
+    }
+  ],
+  "status": "open",
+  "title": "Do you accept the two costs of storing every text file with LF on Windows?",
+  "why": "You already approved the change; the costs are one re-checkout and an untested CI run that the draft itself shows."
+}

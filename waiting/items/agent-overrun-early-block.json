@@ -1,0 +1,59 @@
+{
+  "added": "2026-12-07T10:55:19-06:00",
+  "context": "Goal: a spawner is woken when a background agent it started hangs while the spawner sits idle.\nProblem (rule): your Dec 6 pick rested on a false premise, that today's rule covers fewer agents, when it already blocks every open background agent at 30 minutes, so whether you agreed to block young agents early needs your word.\nBased on (ruling): your waiting-page pick of 20:40 CST Dec 6 on that question (relayed by me to Windows), may be stale: its premise that today's rule covers fewer agents is false.\nBased on (measured): decision stall-watch, 4346 agent launches in one week, 90.9 percent finished inside 30 minutes.\nDeparts from: main \u2014 a Stop check blocks an open agent only after 30 minutes and repeats at each Stop \u2014 the options block a young agent at the first Stop, or block once per agent.\nWaiting on: nothing stopped; the Windows roles lane (planner) builds nothing on this until you pick.",
+  "home": "step agent-overrun-wake",
+  "kind": "decision",
+  "n": 1057,
+  "options": [
+    {
+      "gain": "A hung agent wakes an idle spawner; today nothing does when no later Stop comes.",
+      "how": "The check-in names the agent. The 30-minute refusal after that repeats as today. The build drops the age test in the stall watch's Stop check.",
+      "id": "block-young-agents-once",
+      "key": "a",
+      "label": "Block at the first Stop while an agent is open and under 30 minutes, and ask for one check-in about 30 minutes ahead",
+      "lose": "A block at most Stops that have a new agent open, plus a wake about 30 minutes later; with 90.9 percent of agents done by then, most wakes find nothing (wake count unmeasured)."
+    },
+    {
+      "gain": "No extra blocks.",
+      "how": "No early block; the refusal at 30 minutes fires once for each agent.",
+      "id": "refuse-once-per-agent",
+      "key": "b",
+      "label": "Keep only today's 30-minute refusal, made once per agent instead of repeating",
+      "lose": "The idle-spawner gap stays open, and today's repeating refusal is loosened."
+    },
+    {
+      "gain": "Keeps option a's catch and removes most wasted wakes.",
+      "how": "As option a, with a cancel path so a finished agent leaves no wake behind.",
+      "id": "block-early-cancel-on-finish",
+      "key": "c",
+      "label": "Block young agents once, and cancel the check-in when the agent finishes",
+      "lose": "A larger build (a cancel path), and still one block per Stop with a new agent."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 27,
+  "recommended": "a",
+  "ref": "Windows roles lane (planner), relayed by the Windows Sim Manager 09:39 CST Dec 7",
+  "repo": "swlshiv/claude-settings",
+  "short": "Early wake for hung agents",
+  "shown": [
+    {
+      "id": "block-young-agents-once",
+      "key": "a",
+      "label": "Block at the first Stop while an agent is open and under 30 minutes, and ask for one check-in about 30 minutes ahead"
+    },
+    {
+      "id": "refuse-once-per-agent",
+      "key": "b",
+      "label": "Keep only today's 30-minute refusal, made once per agent instead of repeating"
+    },
+    {
+      "id": "block-early-cancel-on-finish",
+      "key": "c",
+      "label": "Block young agents once, and cancel the check-in when the agent finishes"
+    }
+  ],
+  "status": "open",
+  "title": "Should a spawner be woken early for a hung agent: block young agents once, keep today's refusal once per agent, or cancel on finish?",
+  "why": "It is the simple build that closes the idle-spawner gap; pick c only if you want the wasted wakes gone."
+}
