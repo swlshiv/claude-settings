@@ -3,10 +3,10 @@
   "phase": "next",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-06T01:40:31-06:00",
+  "updatedAt": "2026-12-06T19:50:38-06:00",
   "id": "spawner-reads-lane-idle",
   "title": "A spawner's Stop check reads each linked lane's state and refuses to end while a lane is idle with no named gate",
   "why": "On Dec 5 the Sim Manager left three PC lanes unfed (lane-worker from 15:02 CST, guard-split from 15:51 CST, machine from 22:02 CST Dec 4), found only when the owner asked at 17:51 CST.",
   "source": "Windows, relayed by the Sim Manager 18:10 CST Dec 5; ledger/sim-manager at 6809c64cc4, open-work.md.",
-  "note": "Owner answer, rule, empty queue. The check reads list_sessions linked. Not started. Windows' addition (mail 3592911dca2f, 01:34 CST Dec 6): \"A lane parked behind a gate outside its own work, such as a red main or the ready queue, counts as idle: feed it another step.\" Incident: 01:08 to 01:31 CST Dec 6, three Windows lanes (roles, win-lint-repair, machine) sat idle behind the red main from PR 4402 until the owner asked at 01:29. The roles lane now takes step:nothing-acts-on-a-red-main, lane 1 (main-run-verdict)."
+  "note": "Owner answer, rule, empty queue. The check reads list_sessions linked. Not started. Windows' addition (mail 3592911dca2f, 01:34 CST Dec 6): \"A lane parked behind a gate outside its own work, such as a red main or the ready queue, counts as idle: feed it another step.\" Incident: 01:08 to 01:31 CST Dec 6, three Windows lanes (roles, win-lint-repair, machine) sat idle behind the red main from PR 4402 until the owner asked at 01:29. The roles lane now takes step:nothing-acts-on-a-red-main, lane 1 (main-run-verdict). 19:50 CST Dec 6, widened by Windows (mail 7a3b431c06d6, not read by triage): when a spawner feeds an idle lane, the feed first reads that lane's todo steps on the roadmap. Incident: the guard-split lane's five todo split steps sat while the Sim Manager fed it a gap fix (the drops-lines guard) and never sent it back."
 }
