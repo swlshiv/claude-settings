@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T00:07:58-06:00",
+  "id": "cheap-lints-killed-reads-pass",
+  "title": "A killed cheap-lints run prints no verdict row and no summary, so it can read as a pass",
+  "why": "A reader of the text sees no fail line and can take a killed run for a pass; builders are told to report an unknown as unknown, but no unknown is ever printed.",
+  "source": "Coordinator message to triage, 00:07 CST Dec 7 (a separate defect found in the brief-pointer plan; relayed)",
+  "note": "Not started; no builder. From the plan agent's read (plans/brief-pointer-from-bin-brief.md, section 2; not re-read by triage): the verdict rows (pass, fail or unknown) print only after every job finishes (`say` in pre_ready_rows, merge/merge.py about line 6388), then the summary line; while it runs only `start:` lines appear on stderr (bin/ci-job). A killed run prints no row, no unknown and no summary. A reader of the exit code is safe; a reader of the text is not. agents/builder.md says to report an unknown as unknown, which can never fire for a killed run; lint/test_cheap_lints.py has no case for an unfinished run. The four-row run took 85.3 s (n=1, decision lanes-run-no-full-ci-job) and the default Bash limit is 120 s. Plan step 1 proposes: print each job's rows when that job ends, end every run with the summary line, and say in builder.md that no summary line means unknown. Done looks like: a two-job fixture whose second job is killed shows job 1's rows and no pass summary. Near: step:cheap-lints-run-in-an-agent-work (a different defect: an agent worktree runs the stable lint copy), step:brief-pointer-from-bin-brief."
+}

@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T00:07:58-06:00",
+  "id": "brief-pointer-from-bin-brief",
+  "title": "Every subagent brief comes from bin/brief as a pointer file, and the spawn prompt is one line",
+  "why": "Hand-written briefs waste tokens even when a guard later refuses them, and the templated brief tool is skipped; the owner wants it mechanised from an earlier level.",
+  "source": "Coordinator message to triage, 00:07 CST Dec 7; ruling own-brief-pointer-a-every-subagent (option a, relayed)",
+  "note": "Not started; no build (the Coordinator: do not start one). Ruled option a (ruling own-brief-pointer-a-every-subagent). Shape: bin/brief writes a hash-named file for every role, with a PR form (--task, --finding) for fixes with no step; the spawn prompt is `Brief: <path>`; one resolver in guard.py swaps in the body before any check runs; lane briefs stay inline; roles-brief-contents and session-tiers Delegation duties point to bin/brief first; the guard that refuses any other brief lands last; the brief names the checks the change will hit. Plan: plans/brief-pointer-from-bin-brief.md (steps 0 to 8, a Plan agent's report as given to a refuter; its verdict is not in the file). Measured Dec 6 (Coordinator relay, not read by triage): a hook can rewrite an Agent prompt but no other hook sees the rewrite; a worktree agent's Read of ~/.claude/briefs is unproven and must pass first. Risks from the plan: a guard landed before the PR form and the resolver raises false alarms; a prompt reader missed by the resolver loses the round and model checks. Open in the plan, not asked of him: exempt Explore spawns (plan recommends yes), join task and plan for the refuter (recommends join), and whether pre-slot rows run per agent or per lane. Near: step:brief-from-step, step:builder-brief-names-code-check, step:brief-write-needs-writer, step:cheap-lints-killed-reads-pass."
+}

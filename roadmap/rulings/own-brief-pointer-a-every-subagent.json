@@ -1,0 +1,11 @@
+{
+ "id": "own-brief-pointer-a-every-subagent",
+ "at": "2026-12-07T00:07:58-06:00",
+ "title": "Every subagent brief comes from bin/brief, by pointer file (option a)",
+ "ruling": "Owner, typed in the Coordinator's chat (relayed by the Coordinator local_072434c6-b316-4775-a642-90bebfd0e80a; the Coordinator reads his 00:06 CST \"didnt i answer a\" as his pick of a). Option a as put to him: bin/brief writes the full brief to a hash-named file for every role (with a PR form taking --task and --finding for fixes with no step); the spawn prompt is one line `Brief: <path>`; one resolver in guard.py swaps in the body before any check runs; lane briefs stay inline; the rule text a spawner reads (rule roles-brief-contents, decision session-tiers, Delegation duties) points to bin/brief first; the guard that refuses a brief not printed by bin/brief lands last. He also asked that the brief name the checks the change will hit.",
+ "quote": "Dec 6 22:51: \"this applies to the mechanization/utilization of every type of subagents' templatized briefs, what's th epoint of having templatized briefs if ure gonna waste everyone's time and money using hand written ones right? ... it needs to be mechanized/guided from an even earlier level\". Dec 6 22:53: \"look into C, but probably I lean A but I'd need info on C\". Dec 7 00:06: \"didnt i answer a\".",
+ "source": "Owner, 22:51 and 22:53 CST Dec 6 and 00:06 CST Dec 7, typed in the Coordinator's chat; relayed by the Coordinator. Plan copy: plans/brief-pointer-from-bin-brief.md on the record branch. No build is started.",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "brief-pointer-from-bin-brief"
+}
