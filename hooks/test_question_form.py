@@ -4260,8 +4260,10 @@ def case_stops_str_replace_on_holds_is_a_known_gap():
           "new_str": "Lane fix-proxy waits on your word."}, None)
 # ------------------------------------------------------------------ item-home-step: an open item's home names a roadmap step
 #
-# Rule item-home-step (HOME_RULE), beside stops_hit. An open decision or task `set`, or an update that carries `home`, whose `added` is
-# after the cutoff, is refused when its `home` names no step of the checkout's roadmap. The steps are the ones the `roadmap` ref holds at
+# Rule item-home-step (HOME_RULE), beside stops_hit. An open decision or task `set` is refused when its `home` names no step of the
+# checkout's roadmap and its `added` is after the cutoff, or missing or unreadable (judged as new). An update that carries `home` is
+# judged only when its `added` is after the cutoff; an update with no `added` passes, since the stored `added` is unseen. `added` is
+# compared as an instant, so an offset form (`-06:00`) and a form with no seconds count. The steps are the ones the `roadmap` ref holds at
 # roadmap/data/steps, read at the checkout the write is judged at (cwd). A home names a step as stale_pages.py reads it: `step <id>` (the
 # keyword in any case), a bare step id, or a mixed home (`decision X; step Y`) with one step in it. A repo with no roadmap takes a
 # `decision <slug>`, `debt <slug>` or `todo <slug>` home. An item added before the cutoff is never judged, so export_page.py --rebuild
@@ -4292,6 +4294,12 @@ def home_item(home=None, added=HOME_NEW, **over):
     return item
 
 
+def without_added(item):
+    """The item with no `added` key: a set as a writer sends it before the time is stamped."""
+    item.pop("added", None)
+    return item
+
+
 def case_home_step_refused_when_the_home_names_no_step():
     """On a roadmap repo, an open decision or task set whose home names no step is refused, and so is an update that sets such a
     home on a new item. The live step is the scope: a home that names it passes in the same case."""
@@ -4308,6 +4316,13 @@ def case_home_step_refused_when_the_home_names_no_step():
          entry_of(task_item(["Merge the batch"], repo=PAGE_REPO_NAME, added=HOME_NEW, home="step no-such")), (HOME_RULE, None), cwd=repo)
     page("update that sets a missing step on a new item is refused", "update",
          entry_of({"home": "step no-such", "added": HOME_NEW}), (HOME_RULE, None), cwd=repo)
+    # A set with no readable `added` is judged as new: its home is the only test it has (rule item-home-step, judged as new).
+    page("open decision with no added, a prose home, is refused", "set", entry_of(without_added(home_item("see the waiting page"))),
+         (HOME_RULE, None), cwd=repo)
+    page("open decision with an unreadable added, a prose home, is refused", "set",
+         entry_of(home_item("see the waiting page", added="garbage")), (HOME_RULE, None), cwd=repo)
+    page("open decision with an added that has no seconds, a prose home, is refused", "set",
+         entry_of(home_item("see the waiting page", added="2026-12-07T01:00Z")), (HOME_RULE, None), cwd=repo)
 
 
 def case_home_step_passes_when_the_home_names_a_step():
@@ -4323,6 +4338,7 @@ def case_home_step_passes_when_the_home_names_a_step():
     page("closed item whose home names no step passes", "set",
          entry_of(home_item("step no-such", status="closed", closed=HOME_NEW)), None, cwd=repo)
     page("update that carries no home passes", "update", entry_of({"title": "Reworded"}), None, cwd=repo)
+    page("open decision with no added and a live step passes", "set", entry_of(without_added(home_item("step live-step"))), None, cwd=repo)
 
 
 def case_home_step_judges_only_items_added_after_the_cutoff():
@@ -4335,17 +4351,30 @@ def case_home_step_judges_only_items_added_after_the_cutoff():
          entry_of(home_item("step no-such", added=HOME_OLD)), None, cwd=repo)
     page("an update that sets a missing step and an old added passes", "update",
          entry_of({"home": "step no-such", "added": HOME_OLD}), None, cwd=repo)
+    page("an update that sets a prose home and no added passes, since the stored added is unseen", "update",
+         entry_of({"home": "see the waiting page"}), None, cwd=repo)
+    # An offset form is an instant: 2026-12-06T19:00:28-06:00 is 01:00:28Z, after the cutoff, and 2026-12-06T17:00:00-06:00 is 23:00Z, before it.
+    page("an item added after the cutoff in a -06:00 offset, with a missing step, is refused", "set",
+         entry_of(home_item("step no-such", added="2026-12-06T19:00:28-06:00")), (HOME_RULE, None), cwd=repo)
+    page("an item added before the cutoff in a -06:00 offset, with a missing step, passes", "set",
+         entry_of(home_item("step no-such", added="2026-12-06T17:00:00-06:00")), None, cwd=repo)
 
 
 def case_home_step_no_roadmap_takes_the_record_forms():
-    """A repo with no roadmap takes a decision, debt or todo home. An empty home and prose that names no step are refused there too.
-    The refused prose is the scope of the case."""
+    """A repo with no roadmap takes a decision, debt or todo home, read as the record name `<word> <slug>` whole: a home with more
+    words around it is no record. An empty home and prose that names no step are refused there too, and so is prose that starts with
+    a record word. The refused prose is the scope of the case."""
     repo = home_repo(None)
     page("no roadmap: prose naming no step is refused", "set", entry_of(home_item("see the waiting page")), (HOME_RULE, None), cwd=repo)
     page("no roadmap: an empty home is refused", "set", entry_of(home_item("")), (HOME_RULE, None), cwd=repo)
+    for label, home in (("decision needed from owner", "decision needed from owner"), ("the debt review", "waiting on the debt review"),
+                        ("the todo list", "todo list from the chat")):
+        page("no roadmap: prose with a record word, %s, is refused" % label, "set", entry_of(home_item(home)), (HOME_RULE, None), cwd=repo)
     page("no roadmap: a decision home passes", "set", entry_of(home_item("decision quartz-slug")), None, cwd=repo)
     page("no roadmap: a debt home passes", "set", entry_of(home_item("debt quartz-debt")), None, cwd=repo)
     page("no roadmap: a todo home passes", "set", entry_of(home_item("todo quartz-todo")), None, cwd=repo)
+    for label, home in (("decision lease", "decision lease"), ("debt notes-sweep", "debt notes-sweep"), ("todo port", "todo port")):
+        page("no roadmap: the record %s passes" % label, "set", entry_of(home_item(home)), None, cwd=repo)
 
 
 def case_home_step_reason_names_the_remedy():
