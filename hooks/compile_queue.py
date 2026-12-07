@@ -52,7 +52,7 @@ away, and only the run whose rename won deletes it, and only when the moved file
 run's exit, after its slot is given back. --repo-dir or --remote names another git store, which is read the same way.
 Wait: --wait, else COMPILE_QUEUE_WAIT_S, else 540 seconds (inside one 600 s call). The store is read again every 5 s.
 CPU wait: before it asks for a slot, a queued run waits while the load brake judges the CPU over (hooks/guard_load_brake.py wait_for_cpu,
-this queue's word is `wait`; the one limit is the row load-per-cpu-darwin of hooks/limits.json, decision machine-load-brake),
+this queue's word is `wait`; its limit is the Busy row load-per-cpu-darwin of hooks/limits.json, not the Full row load-per-cpu-full-darwin; decision machine-load-brake),
 re-reading every 5 s inside the same wait. A host with no slots (Linux, Windows with no COMPILE_SLOTS) waits the same way, though its own platform has no row, so only the platform stand-in makes it wait; CI and cloud runs never wait. Past the wait: one stderr line with the reading, kind=timeout, exit 1, and CMD never starts.
 COMPILE_QUEUE_LOAD_PER_CPU stands in for the 5-minute load per CPU and COMPILE_QUEUE_PLATFORM for the platform whose row judges it.
 

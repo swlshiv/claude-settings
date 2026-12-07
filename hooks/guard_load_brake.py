@@ -222,7 +222,7 @@ def _read_disk(path=None):
     return usage.free / GIB, usage.total / GIB
 
 
-# THE DISK READ (owner, 23:0x CST Dec 6 2026, "it shudda been the same that's the whole point of living them in one concept"). The one home of
+# THE DISK READ (owner, 22:58 CST Dec 6 2026, "oh it shudda been the same that's the whole point of living them in one ocnce[t"). The one home of
 # the drives a call writes to and of the full floor. A drive is read by `read_drive`, the floor is `load_full` (min(5% of the drive, 5 GB)), and
 # `disk_floor` is the whole read: the drives, the floor, one safe sweep before it says full. The guard's start calls and its agent and lane
 # brakes read the home drive through `read_load`; the lane lint, the ready checks, cheap-lints (all through merge.refuse_full_disk) and the
