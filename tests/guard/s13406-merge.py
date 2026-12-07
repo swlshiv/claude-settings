@@ -693,6 +693,12 @@ for _command in (
 ):
     sh("merge-bare-call: %s is allowed" % _command, _command, "allow", cwd=NOGIT, **BARE_ENV)
 
+# Known gap, pinned as it stands: an interpreter flag before the script. _merge_tool_call takes the first token that does not start
+# with `-` as the script, so the flag's value (`dev`) is read as the script and the call is no bare script call. When the rule learns
+# to skip the flag's value, this case goes red: flip its verdict to deny and name the fix in the commit.
+sh("merge-bare-call: known gap, not refused: python3 -X dev merge/merge.py 4485 --ready is allowed",
+   "python3 -X dev merge/merge.py 4485 --ready", "allow", cwd=NOGIT, **BARE_ENV)
+
 
 # =========================================================================== 5e. the merge role record
 #
