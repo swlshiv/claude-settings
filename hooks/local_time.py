@@ -449,7 +449,9 @@ def grant_override(raw, at):
     override that`): one model call, only for an owner prompt that holds the whole word `override` outside code spans and
     passes its gates, none otherwise. It also gives the result of a first-word `override` prompt that grant() deferred
     because its rest holds a length. At most one judge call per prompt, bar that scope read. Those calls are why the
-    settings.json row has "timeout": 60. Any failure is one stderr line, no override."""
+    settings.json row has "timeout": 60: the judge asks (up to 28 s) and then the mail check (up to 30 s: bounds 10, 10, 5,
+    5) run in one hook. 60 s is a bandaid the owner chose (13:56 CST Dec 7, 2026) and may be raised (question Q122).
+    Any failure is one stderr line, no override."""
     try:
         hook = json.loads(raw.decode("utf-8"))
         import override
