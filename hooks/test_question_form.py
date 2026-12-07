@@ -3678,6 +3678,18 @@ def case_parked_line_with_a_repeated_id_is_refused_on_meta_page():
     verdict("guard: a meta/page set whose parked lines share an id is refused as parked-line-id", guard_hit("set", meta_page_set(lines)), (PARK_RULE, "repeats"))
 
 
+def case_parked_list_delete_passes_on_meta_page():
+    """An update of meta/page whose parked list is `__delete__` passes the filter and the guard: it removes the list, so no line is left to judge."""
+    delete = {"action": "update", "collection": "meta", "doc_id": "page", "data": {"parked": {"__delete__": True}}}
+    write = dict(delete, url=PAGE_URL)
+    scope = call("is_waiting_page", write, PAGE_REPO) is True
+    check("scope: the meta/page write names this repo's waiting page", scope, "the page url does not name this repo's waiting page, so no page check runs")
+    if not scope:
+        return
+    verdict("page_item_hit: an update that deletes the parked list passes", call("page_item_hit", write, PAGE_REPO)[0], None)
+    verdict("guard: an update that deletes the parked list passes", guard_hit("update", delete), None)
+
+
 # ------------------------------------------------------------------ a decision on another repo is checked with that repo
 #
 # Rule question-checked-with-repo (CROSS_REPO_RULE). An open decision or task set that names a `repo` other than the
@@ -5312,7 +5324,8 @@ def main():
                  case_parked_line_with_no_id_is_refused_on_meta_page,
                  case_parked_line_with_no_id_is_refused_in_a_batch_on_meta_page,
                  case_parked_line_with_a_slug_id_passes_on_meta_page,
-                 case_parked_line_with_a_repeated_id_is_refused_on_meta_page):
+                 case_parked_line_with_a_repeated_id_is_refused_on_meta_page,
+                 case_parked_list_delete_passes_on_meta_page):
         try:
             case()
         except Exception as exc:
