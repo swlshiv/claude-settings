@@ -4269,8 +4269,11 @@ def case_stops_str_replace_on_holds_is_a_known_gap():
 # roadmap/data/steps, read at the checkout the write is judged at (cwd). A home names a step as stale_pages.py reads it: `step <id>` (the
 # keyword in any case), a bare step id, or a mixed home (`decision X; step Y`) with one step in it. A repo with no roadmap takes a
 # `decision <slug>`, `debt <slug>` or `todo <slug>` home. An item added before the cutoff is never judged, so export_page.py --rebuild
-# of old items passes. The fixture is tcj.make_repo(name, steps=...): its origin is the page's repo, so an item that names PAGE_REPO_NAME
+# of old items passes. The fixture is home_repo(steps): its origin is the page's repo, so an item that names PAGE_REPO_NAME
 # passes the cross-repo rule, and the only refusal a case sees is this rule's.
+# An item whose `repo` is another repo is not judged here: its home names a step of THAT repo's roadmap, which this checkout does not
+# read. The rule judges an item whose `repo` is this page's repo (compared in lower case), or one with no `repo` (the cross-repo rule
+# refuses that one). Decision cross-repo-question-checked; SKILL.md, the `repo` and `checked_with` bullets.
 
 HOME_RULE = "item-home-step"
 HOME_NEW = "2099-01-01T00:00:00Z"  # after any cutoff the rule uses, so the item is judged
@@ -4279,16 +4282,24 @@ HOME_REMEDY = ("file the step first", "name the record", "no roadmap")  # what t
 HOME_STEPS = {"live-step": "A step that is open.", "done-step": "A step that is done."}  # step id -> note, as make_repo writes it
 HOME_NOW = "2026-12-07T01:00:00+00:00"  # LOCAL_TIME_NOW, the clock the guard reads: after HOME_CUTOFF, so no case reads the real date
 HOME_NOW_ADDED = "2026-12-07T01:00:00Z"  # an item added at HOME_NOW, in the form the page writes
+OTHER_HOME_REPO = "swlshiv/banchi"  # another repo, whose roadmap names the step below; this checkout has no such step
+OTHER_HOME = "step adopt-shared-cite-checks"
 
 
 def home_repo(steps=None):
-    """A checkout whose `roadmap` ref holds `steps` (id -> note). No steps makes a repo with no roadmap."""
-    return tcj.make_repo("home-steps" if steps else "home-no-roadmap", steps=steps)
+    """A checkout whose `roadmap` ref holds `steps` (id -> note). No steps makes a repo with no roadmap. Its origin is the page's repo
+    (tcj.PAGE_ORIGIN_URL, which names PAGE_REPO_NAME), so `_page_repo` reads it: without an origin the page's repo is unknown, and
+    an item of this repo is not told from another."""
+    repo = tcj.make_repo("home-steps" if steps else "home-no-roadmap", steps=steps)
+    if not tcj.git(repo, "remote").stdout.strip():
+        tcj.git(repo, "remote", "add", "origin", tcj.PAGE_ORIGIN_URL)
+    return repo
 
 
-def home_item(home=None, added=HOME_NEW, **over):
-    """An open decision as the page holds it. `home` is set when given and left out when None. Its `repo` is the page's repo."""
-    item = page_item(repo=PAGE_REPO_NAME, added=added, **over)
+def home_item(home=None, added=HOME_NEW, repo=PAGE_REPO_NAME, **over):
+    """An open decision as the page holds it. `home` is set when given and left out when None. Its `repo` is the page's repo unless
+    a case names another (`repo` is a parameter, so `over` never repeats it)."""
+    item = page_item(repo=repo, added=added, **over)
     if home is None:
         item.pop("home", None)
     else:
@@ -4324,6 +4335,12 @@ def case_home_step_refused_when_the_home_names_no_step():
          entry_of(home_item("see the waiting page", added="garbage")), (HOME_RULE, None), cwd=repo)
     page("open decision with an added that has no seconds, a prose home, is refused", "set",
          entry_of(home_item("see the waiting page", added="2026-12-07T01:00Z")), (HOME_RULE, None), cwd=repo)
+    # The control for the cross-repo pass in case_home_step_passes_when_the_home_names_a_step: the same home on this page's own repo,
+    # written in another case, is refused in this run.
+    page("own repo: the other repo's home, on this page's repo, is refused", "set",
+         entry_of(home_item(OTHER_HOME)), (HOME_RULE, None), cwd=repo)
+    page("own repo written in capitals is still this page's repo: the home is refused", "set",
+         entry_of(home_item(OTHER_HOME, repo="Swlshiv/Claude-Settings")), (HOME_RULE, None), cwd=repo)
 
 
 def case_home_step_passes_when_the_home_names_a_step():
@@ -4340,6 +4357,16 @@ def case_home_step_passes_when_the_home_names_a_step():
          entry_of(home_item("step no-such", status="closed", closed=HOME_NEW)), None, cwd=repo)
     page("update that carries no home passes", "update", entry_of({"title": "Reworded"}), None, cwd=repo)
     page("open decision with no added and a live step passes", "set", entry_of(without_added(home_item("step live-step"))), None, cwd=repo)
+    # An item on another repo is not judged for its home here: its home names that repo's step, so a step this checkout lacks passes.
+    # The cross-repo rule still judges its checked_with (CHECKED is session-shaped, so it passes too).
+    for label, home in (("a step of that repo, which this checkout lacks", OTHER_HOME), ("a bare id that is no step here", "adopt-shared-cite-checks"),
+                        ("prose", "see the banchi roadmap")):
+        page("open decision on another repo, %s, passes" % label, "set",
+             entry_of(home_item(home, repo=OTHER_HOME_REPO, checked_with=CHECKED)), None, cwd=repo)
+    page("open task on another repo whose home names no step here passes", "set",
+         entry_of(task_item(["Merge the batch"], repo=OTHER_HOME_REPO, checked_with=CHECKED, added=HOME_NEW, home=OTHER_HOME)), None, cwd=repo)
+    page("update that carries another repo, checked_with and a home naming no step here passes", "update",
+         entry_of({"repo": OTHER_HOME_REPO, "checked_with": CHECKED, "home": OTHER_HOME, "added": HOME_NEW}), None, cwd=repo)
     # KNOWN GAP, pinned so it is on record: a set with no `added` key passes even with a prose home. The writer's skill step names
     # `added` on every set and no rule requires it, so the item is not judged. Recorded as a note, not a debt. A fix that judges such a
     # set turns this case red, and it is then re-pointed.
@@ -4379,6 +4406,10 @@ def case_home_step_no_roadmap_takes_the_record_forms():
     page("no roadmap: a decision home passes", "set", entry_of(home_item("decision quartz-slug")), None, cwd=repo)
     page("no roadmap: a debt home passes", "set", entry_of(home_item("debt quartz-debt")), None, cwd=repo)
     page("no roadmap: a todo home passes", "set", entry_of(home_item("todo quartz-todo")), None, cwd=repo)
+    # The absent branch of home_step_hit judges the same way: an item on another repo is not judged for its home, prose included.
+    page("no roadmap: prose on an item of another repo passes", "set",
+         entry_of(home_item("see the banchi roadmap", repo=OTHER_HOME_REPO, checked_with=CHECKED)), None, cwd=repo)
+    page("no roadmap: prose on this page's repo is still refused", "set", entry_of(home_item("see the banchi roadmap")), (HOME_RULE, None), cwd=repo)
     for label, home in (("decision lease", "decision lease"), ("debt notes-sweep", "debt notes-sweep"), ("todo port", "todo port")):
         page("no roadmap: the record %s passes" % label, "set", entry_of(home_item(home)), None, cwd=repo)
 
