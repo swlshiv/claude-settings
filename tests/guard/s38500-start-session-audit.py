@@ -13,6 +13,10 @@ import shared_names  # the lane tag and the Grant reader: the one home, hooks/sh
 # CLAUDE_CONFIG_DIR. A case first reads the wiring, so a missing audit fails on that named cause, never on a crash.
 
 AUDIT_TOOL = "mcp__ccd_session__start_session"
+AUDIT_LANE_TOOL = "mcp__start-lane__start_lane"  # the start-lane mod's start (mods/start-lane registers this name)
+# The text the start-lane mod answers a refused start with: an error result, { deny }, that holds the app's own words.
+START_LANE_REFUSAL = ("Not started: The user is working over Remote Control, and this turn didn't begin with a message "
+                      "from them.")
 AUDIT_STOP_LINE = ("interrupt_session", "archive_session")
 AUDIT_SETTINGS = os.path.join(REPO, "settings.json")
 
@@ -26,25 +30,25 @@ def post_tool_covers(matcher, tool):
     return re.fullmatch(matcher, tool) is not None or re.search(matcher, tool) is not None
 
 
-def audit_commands():
-    """The command of each PostToolUse command hook whose matcher covers the start tool, read from settings.json."""
+def audit_commands(tool=AUDIT_TOOL):
+    """The command of each PostToolUse command hook whose matcher covers the start `tool`, read from settings.json."""
     with open(AUDIT_SETTINGS, encoding="utf-8") as handle:
         entries = json.load(handle)["hooks"].get("PostToolUse", [])
     commands = []
     for entry in entries:
-        if post_tool_covers(entry.get("matcher"), AUDIT_TOOL):
+        if post_tool_covers(entry.get("matcher"), tool):
             commands += [h.get("command", "") for h in entry.get("hooks", []) if h.get("type") == "command"]
     return commands
 
 
-def audit_hook_file():
-    """(path, "") for the one hook file the PostToolUse command for the start tool runs, else (None, the reason)."""
-    commands = audit_commands()
+def audit_hook_file(tool=AUDIT_TOOL):
+    """(path, "") for the one hook file the PostToolUse command for the start `tool` runs, else (None, the reason)."""
+    commands = audit_commands(tool)
     if len(commands) != 1:
-        return None, "%d PostToolUse command(s) cover %s in settings.json, want one" % (len(commands), AUDIT_TOOL)
+        return None, "%d PostToolUse command(s) cover %s in settings.json, want one" % (len(commands), tool)
     named = re.search(r"hooks/([A-Za-z0-9_.-]+\.py)", commands[0])
     if not named:
-        return None, "the PostToolUse command for %s names no hooks/<file>.py" % AUDIT_TOOL
+        return None, "the PostToolUse command for %s names no hooks/<file>.py" % tool
     return os.path.join(REPO, "hooks", named.group(1)), ""
 
 
@@ -55,10 +59,10 @@ def audit_wrapper_blocking(module):
             "runpy.run_path(sys.argv[0], run_name='__main__')" % module)
 
 
-def audit_text(stdin_text, state, wrapper=None):
+def audit_text(stdin_text, state, wrapper=None, tool=AUDIT_TOOL):
     """(stdout, "") from the audit hook file on one stdin text, with `state` as the config folder, else ("", the reason).
     A nonzero exit is a reason too, so a crash never reads as silence."""
-    path, reason = audit_hook_file()
+    path, reason = audit_hook_file(tool)
     if path is None:
         return "", reason
     env = dict(os.environ)
@@ -73,21 +77,21 @@ def audit_text(stdin_text, state, wrapper=None):
 
 
 def audit_run(payload, state):
-    return audit_text(json.dumps(payload), state)
+    return audit_text(json.dumps(payload), state, tool=payload.get("tool_name", AUDIT_TOOL))
 
 
-def audit_payload(model, response="session started"):
-    """The PostToolUse payload of a start_session call that names `model`, with `response` as its tool_response; a None
-    model leaves the field out."""
+def audit_payload(model, response="session started", tool=AUDIT_TOOL):
+    """The PostToolUse payload of a call to the start `tool` (the desktop start_session by default) that names `model`, with
+    `response` as its tool_response; a None model leaves the field out."""
     tool_input = {"initiation": "user_asked", "prompt": "x"}
     if model is not None:
         tool_input["model"] = model
     return {"hook_event_name": "PostToolUse", "session_id": HU_SID, "cwd": ROOT,
-            "tool_name": AUDIT_TOOL, "tool_input": tool_input, "tool_response": response}
+            "tool_name": tool, "tool_input": tool_input, "tool_response": response}
 
 
-def audit_start(model, state, response="session started"):
-    return audit_run(audit_payload(model, response), state)
+def audit_start(model, state, response="session started", tool=AUDIT_TOOL):
+    return audit_run(audit_payload(model, response, tool), state)
 
 
 def audit_context(stdout):
@@ -111,12 +115,12 @@ def audit_folder(name):
     return folder
 
 
-def audit_expect(model, folder, setup, flagged, fragments=(), response="session started", absent=()):
-    """(ok, note) for one audit run. `setup(folder)` writes the handoff state first. A flagged start must print
-    additionalContext that holds each fragment and none of `absent`; an unflagged start must print nothing."""
+def audit_expect(model, folder, setup, flagged, fragments=(), response="session started", absent=(), tool=AUDIT_TOOL):
+    """(ok, note) for one audit run of the start `tool`. `setup(folder)` writes the handoff state first. A flagged start must
+    print additionalContext that holds each fragment and none of `absent`; an unflagged start must print nothing."""
     if setup is not None:
         setup(folder)
-    stdout, reason = audit_start(model, folder, response)
+    stdout, reason = audit_start(model, folder, response, tool)
     return audit_judged(stdout, reason, flagged, fragments, absent)
 
 
@@ -141,21 +145,26 @@ def audit_judged(stdout, reason, flagged, fragments=(), absent=()):
 
 
 def audit_wired_once():
-    """settings.json has one PostToolUse command for the start tool: the audit is wired, and only once."""
-    count = len(audit_commands())
-    if count == 1:
-        return True, "one PostToolUse command covers %s" % AUDIT_TOOL
-    return False, "%d PostToolUse command(s) cover %s in settings.json, want one" % (count, AUDIT_TOOL)
+    """settings.json has one PostToolUse command for each start tool, and it is the same command for both: the audit is wired
+    once, and a start-lane start reaches the same audit as a desktop start."""
+    for tool in (AUDIT_TOOL, AUDIT_LANE_TOOL):
+        count = len(audit_commands(tool))
+        if count != 1:
+            return False, "%d PostToolUse command(s) cover %s in settings.json, want one" % (count, tool)
+    if audit_commands(AUDIT_TOOL) != audit_commands(AUDIT_LANE_TOOL):
+        return False, "the PostToolUse command for %s differs from the one for %s" % (AUDIT_LANE_TOOL, AUDIT_TOOL)
+    return True, "one PostToolUse command covers %s and %s" % (AUDIT_TOOL, AUDIT_LANE_TOOL)
 
 
-def audit_silent_then_flagged(model, name):
-    """(ok, note) for one model: the same start is flagged with the stop line when the handoff is unread, and silent
-    when it is read. The flag comes first, so a silence cannot pass from a hook that is dead."""
+def audit_silent_then_flagged(model, name, tool=AUDIT_TOOL):
+    """(ok, note) for one model and start `tool`: the same start is flagged with the stop line when the handoff is unread, and
+    silent when it is read. The flag comes first, so a silence cannot pass from a hook that is dead."""
     ok, note = audit_expect(model, audit_folder(name + "-unread"), lambda folder: hu_files(folder, True, True), True,
-                            AUDIT_STOP_LINE)
+                            AUDIT_STOP_LINE, tool=tool)
     if not ok:
         return False, "the unread handoff: " + note
-    ok, note = audit_expect(model, audit_folder(name + "-read"), lambda folder: hu_files(folder, False, True), False)
+    ok, note = audit_expect(model, audit_folder(name + "-read"), lambda folder: hu_files(folder, False, True), False,
+                            tool=tool)
     if not ok:
         return False, "the read handoff: " + note
     return True, "flagged with the stop line on an unread handoff, silent on a read one"
@@ -170,33 +179,42 @@ def audit_full_haiku_id_silent():
 
 
 def audit_sonnet_silent():
-    return audit_expect("sonnet", audit_folder("sonnet"), None, False)
+    # A sonnet start is silent. The start-lane start with sonnet gets the same silence, and the flag first on an unread
+    # handoff, so its silence cannot come from a hook that never runs.
+    ok, note = audit_expect("sonnet", audit_folder("sonnet"), None, False)
+    if not ok:
+        return False, "the desktop start: " + note
+    ok, note = audit_silent_then_flagged("sonnet", "lane-sonnet", AUDIT_LANE_TOOL)
+    if not ok:
+        return False, "the start-lane start: " + note
+    return True, "a sonnet start is silent, and a start-lane sonnet start is silent on a read handoff and flagged on an unread one"
 
 
 def audit_no_model_flagged():
     # A start that names no model is flagged whatever its prompt opens with, on a read handoff and on an unread one. The
     # flag says the started session refuses its first prompt and the coordinator restarts it with a model (owner, 22:27-22:29
     # CST Dec 4). The words are matched in lower case, so the flag's capitals do not matter.
-    for index, prompt in enumerate(("x", AUDIT_LANE_PROMPT)):
-        for unread in (False, True):
-            label = "prompt %d, %s handoff" % (index, "unread" if unread else "read")
-            folder = audit_folder("no-model-%d-%s" % (index, "unread" if unread else "read"))
-            hu_files(folder, unread, True)
-            payload = audit_payload(None)
-            payload["tool_input"]["prompt"] = prompt
-            stdout, reason = audit_run(payload, folder)
-            if reason:
-                return False, "%s: %s" % (label, reason)
-            context, reason = audit_context(stdout)
-            if reason:
-                return False, "%s: %s" % (label, reason)
-            if not context:
-                return False, "%s: the audit printed nothing for a start that names no model" % label
-            lower = context.lower()
-            for word in ("refuse", "restart", "model"):
-                if word not in lower:
-                    return False, "%s: the flag for a start that names no model lacks %r" % (label, word)
-    return True, "a start that names no model is flagged on a read and on an unread handoff, whatever its prompt opens with"
+    for tool, tag in ((AUDIT_TOOL, ""), (AUDIT_LANE_TOOL, "lane-")):
+        for index, prompt in enumerate(("x", AUDIT_LANE_PROMPT)):
+            for unread in (False, True):
+                label = "%s, prompt %d, %s handoff" % (tool, index, "unread" if unread else "read")
+                folder = audit_folder("no-model-%s%d-%s" % (tag, index, "unread" if unread else "read"))
+                hu_files(folder, unread, True)
+                payload = audit_payload(None, tool=tool)
+                payload["tool_input"]["prompt"] = prompt
+                stdout, reason = audit_run(payload, folder)
+                if reason:
+                    return False, "%s: %s" % (label, reason)
+                context, reason = audit_context(stdout)
+                if reason:
+                    return False, "%s: %s" % (label, reason)
+                if not context:
+                    return False, "%s: the audit printed nothing for a start that names no model" % label
+                lower = context.lower()
+                for word in ("refuse", "restart", "model"):
+                    if word not in lower:
+                        return False, "%s: the flag for a start that names no model lacks %r" % (label, word)
+    return True, "a start that names no model is flagged on a read and on an unread handoff, for each start tool, whatever its prompt opens with"
 
 
 def audit_unread_handoff_flagged():
@@ -513,14 +531,14 @@ def audit_json_list_silent_exit0():
     return audit_text_silent("[1, 2]", audit_folder("json-list"))
 
 
-def audit_silent_case(name, response):
-    """(ok, note): a start whose response is not a started session is silent, though its handoff is unread. The same
+def audit_silent_case(name, response, tool=AUDIT_TOOL):
+    """(ok, note): a start of `tool` whose response is not a started session is silent, though its handoff is unread. The same
     handoff flags a started response first, so the silence comes from the response gate and not from a dead hook."""
     ok, note = audit_expect("sonnet", audit_folder(name + "-started"), unread_handoff_setup, True, AUDIT_STOP_LINE,
-                            response=AUDIT_SESSION_ID + " started")
+                            response=AUDIT_SESSION_ID + " started", tool=tool)
     if not ok:
         return False, "the started response: " + note
-    ok, note = audit_expect("sonnet", audit_folder(name), unread_handoff_setup, False, response=response)
+    ok, note = audit_expect("sonnet", audit_folder(name), unread_handoff_setup, False, response=response, tool=tool)
     if not ok:
         return False, "the response that is not a start: " + note
     return True, "silent on an unread handoff when the response is not a started session"
@@ -556,7 +574,14 @@ def audit_isError_silent():
 
 
 def audit_refused_silent():
-    return audit_silent_case("deny", {"deny": "refused"})
+    # A desktop start the guard denied, and a start-lane start the mod answered with its refusal as { deny }: both silent.
+    ok, note = audit_silent_case("deny", {"deny": "refused"})
+    if not ok:
+        return False, "the desktop start: " + note
+    ok, note = audit_silent_case("lane-deny", {"deny": START_LANE_REFUSAL}, tool=AUDIT_LANE_TOOL)
+    if not ok:
+        return False, "the start-lane refusal: " + note
+    return True, "a denied start and a start-lane refusal on an unread handoff print nothing"
 
 
 # A real start finds at most three reasons (reasons() adds one phrase per flag), so the long-list case sets its list in
@@ -625,13 +650,13 @@ def audit_stop_line_first():
 
 
 for _label, _check in (
-        ("the one PostToolUse command is wired, once", audit_wired_once),
+        ("the one PostToolUse command is wired, once, for the desktop start and the start-lane start", audit_wired_once),
         ("a haiku start is silent on a read handoff, and flagged with the stop line on an unread one", audit_haiku_silent),
         ("the full haiku model id is silent on a read handoff, and flagged on an unread one",
          audit_full_haiku_id_silent),
-        ("a sonnet start is silent", audit_sonnet_silent),
-        ("a start that names no model is flagged on a read and an unread handoff, whatever its prompt opens with",
-         audit_no_model_flagged),
+        ("a sonnet start is silent, and a start-lane sonnet start is flagged on an unread handoff only", audit_sonnet_silent),
+        ("a start that names no model is flagged on a read and an unread handoff, for the desktop start and the start-lane "
+         "start, whatever its prompt opens with", audit_no_model_flagged),
         ("a start with an unread handoff is flagged, with the stop line", audit_unread_handoff_flagged),
         ("a flag with no handoff file is silent", audit_flag_without_handoff_silent),
         ("a handoff with no flag is silent", audit_handoff_without_flag_silent),
@@ -648,7 +673,7 @@ for _label, _check in (
         ("fail open: a handoff read that cannot import is silent, exit 0", audit_import_failure_silent_exit0),
         ("an errored start (is_error) on an unread handoff prints nothing", audit_is_error_silent),
         ("an errored start (isError) on an unread handoff prints nothing", audit_isError_silent),
-        ("a denied start on an unread handoff prints nothing", audit_refused_silent),
+        ("a denied start, and a start-lane refusal, on an unread handoff print nothing", audit_refused_silent),
         ("the flag does not name a JSON field as the session, and says the id is unread",
          audit_field_text_no_id_unread),
         ("the flag does not name the word session_start as the session, and says the id is unread",
