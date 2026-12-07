@@ -735,6 +735,22 @@ class ClaudeArtifactsDbShape(unittest.TestCase):
                          [("delete", "items", "old-one"), ("set", "items", "new-one")],
                          "the delete and the set map to %r, want both kept in order" % (writes,))
 
+    def test_a_merge_op_maps_to_the_update_shape(self):
+        # Catches: a merge op passed through as merge. The item rules and the model review know only set, update and
+        # str_replace, so a merge write on an item skips them. A merge writes the same fields an update does, so it must
+        # read as the update it stands for: the same write, op and all, as the update twin below.
+        data = {"kind": "decision", "status": "open", "options": [{"key": "e2", "label": "Keep it"}]}
+
+        def writes_of(op):
+            ops = [{"op": op, "path": "items/p1", "ifVersion": 3, "data": data}]
+            return self.use_of("mcp__claude-artifacts__db_write", {"slug": self.SLUG, "ops": ops})["input"].get("writes") or []
+
+        update = writes_of("update")
+        self.assertEqual([(w.get("op"), w.get("collection"), w.get("doc_id")) for w in update], [("update", "items", "p1")],
+                         "scope: the update twin maps to %r, want one update of items/p1" % (update,))
+        self.assertEqual(writes_of("merge"), update,
+                         "a merge op maps to %r, want the update shape %r" % (writes_of("merge"), update))
+
     def test_a_db_str_replace_maps_to_an_artifactdata_str_replace(self):
         # Catches: db_str_replace's path left unsplit, so a context edit on an item is not seen as an edit of that item.
         tool_input = {"slug": self.SLUG, "path": "items/for-claude-settings", "field": "context",
