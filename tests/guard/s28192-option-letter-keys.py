@@ -114,6 +114,22 @@ dbw("a rebuild batch of current open items, receipts beside an update with ifVer
 dbw("the same item keyed e2, a and c, on the UUID slug of a repo with no page, is allowed: no page judges it", "allow",
     DB_UUID, [ol_op("items/" + OL_DOC, ol_item(options=ol_keyed("e2", "a", "c")))], cwd=OL_NOPAGE_REPO)
 dbw("an empty ops list is allowed", "allow", DB_UUID, [])
+
+
+def dbsr(name, expected, field, old_str, new_str):
+    """One claude-artifacts db_str_replace call on the page's item, as the page writer sends it: one edit with no ops list
+    and no op key, its input the captured shape (slug, path, field, old_str, new_str, ifVersion)."""
+    add("option letter keys: " + name, expected, "option-letter-keys" if expected == "deny" else None,
+        tool="mcp__claude-artifacts__db_str_replace", cwd=PQ_REPO, slug=DB_PAGE, path="items/" + OL_DOC,
+        field=field, old_str=old_str, new_str=new_str, ifVersion=7)
+
+
+# The one-edit shape has no ops list, so the db rows above never reach it: a db_str_replace is judged on its new_str, as a
+# str_replace, through as_artifact_data's str_replace branch. The allow row is the control on the same call.
+dbsr("a db_str_replace that adds Option e2 wins. to context on the page's slug is denied", "deny", "context",
+     "The test job could run it too.", "Option e2 wins.")
+dbsr("a db_str_replace that adds Option b wins. to context on the page's slug is allowed", "allow", "context",
+     "The test job could run it too.", "Option b wins.")
 # A registered non-page artifact in a repo with a page: its write is allowed, and the same item on a slug no link holds is
 # still the page's, so it is denied (the control: the page is live in this repo).
 dbw("a db_write set keyed e2, a and c on a registered non-page artifact is allowed, in a repo with a page", "allow", DB_REG,
