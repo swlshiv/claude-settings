@@ -1055,6 +1055,13 @@ CLEAN_KEY_EXACT_SELECTOR = src('test("items read", async ({ page }) => {',
                                '  assert.equal(await page.locator(".item").count(), 3, "no items");',
                                '  if (await page.locator(".item").count()) {',
                                '    assert.ok((await page.locator(".item").first().textContent()).trim());', '  }', '});')
+# P7 finding F2: an assert after a guard clears it only when the guard's body returns or throws (the either/or shape).
+# An assert after it on another subject does not, so the absent path reaches the test's end with nothing asserted.
+RED_LATER_OTHER_SUBJECT = src('test("mark shows", async ({ page }) => {', '  if (await page.locator(".mark").count()) {', MARK_LINE,
+                              '  }', '  assert.equal(await page.locator(".title").textContent(), "Mark");', '});')
+CLEAN_EITHER_OR_THROW = src('test("mark or empty", async ({ page }) => {', '  if (await page.locator(".mark").count()) {', MARK_LINE,
+                            '    throw new Error("the mark is the check");', '  }',
+                            '  assert.equal(await page.locator(".empty").textContent(), "none");', '});')
 
 
 class ScopeBeforeSubjectCheck(unittest.TestCase):
@@ -1230,6 +1237,15 @@ class ScopeBeforeSubjectCheck(unittest.TestCase):
             ("guard selector is a substring of an earlier selector", RED_KEY_SUBSTRING, 3),
             ("same subject held in a variable, asserted above", CLEAN_KEY_SAME_VARIABLE, None),
             ("exact selector asserted above a longer selector", CLEAN_KEY_EXACT_SELECTOR, None),
+        ])
+
+    @needs_npx
+    def test_later_assert_on_another_subject_does_not_clear_a_guard(self):
+        """An assert after a guard clears it only when the guard's body returns or throws. When the later assert is on
+        another subject, the absent path still reaches the test's end with nothing asserted."""
+        self.assert_rows([
+            ("guard body asserts, then an assert on another subject follows", RED_LATER_OTHER_SUBJECT, 2),
+            ("either/or: the guard body asserts, then throws", CLEAN_EITHER_OR_THROW, None),
         ])
 
 
