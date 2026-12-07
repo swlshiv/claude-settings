@@ -12127,9 +12127,13 @@ class RecordsEnv(Env):
         changed = sh(self.co, "git", "diff-tree", "--no-commit-id", "--name-only", "-r", sha).split()
         self.assertEqual(sorted(changed), sorted(files or [merge.RECORDS_PAGE]), "fixture: the page commit changes other files than it should")
 
-    def kinds_off(self):
-        """The base holds claude-settings' own config: no stamp kinds, so no claim."""
-        self.on("main", {".github/stamp.json": json.dumps(dict(CONFIG, kinds=[]))}, "no stamp kinds")
+    def kinds_off(self, ready_checks=None):
+        """The base holds claude-settings' own config: no stamp kinds, so no claim. `ready_checks` names merge.readyChecks on the base, when
+        given: the draft step then runs its ready checks, and so their CPU wait."""
+        config = dict(CONFIG, kinds=[])
+        if ready_checks:
+            config["merge"] = dict(CONFIG["merge"], readyChecks=ready_checks)
+        self.on("main", {".github/stamp.json": json.dumps(config)}, "no stamp kinds")
         sh(self.co, "git", "pull", "-q", "--ff-only")
         head_takes_base(self)
 
@@ -14115,6 +14119,21 @@ class RecordsRebuild(RecordsEnv):
         self.assertFalse(self.lock_ref(), "the lock was not released")
         self.assertEqual(len(self.run_texts), 2, out)  # the claim run stops; the merge run merges the claim
         self.assertTrue(getattr(self.host, "merged", False), out)
+
+    def test_no_merge_lock_is_held_during_the_draft_steps_cpu_wait(self):
+        # The draft step's ready checks wait on the CPU first, with no time cap, so the merge lock must be released before that wait.
+        self.kinds_off(ready_checks=["check invariants"])
+        self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
+        lock = merge.GitLock(self.co, now=lambda: self.now, pause=lambda s: None)
+        self.turn_draft_once_locked(lock)
+        waits = []
+        def wait(caller, *args, **kwargs):
+            waits.append((caller, self.lock_ref()))
+        with unittest.mock.patch.object(merge, "ci_job_run", return_value=LINT_STATES["fail"]), cpu_wait.patched(wait):
+            rc, out = self.run_merge("7", "--confirm", lock=lock)
+        ready = [locked for caller, locked in waits if caller == "ready-checks"]
+        self.assertEqual(len(ready), 1, "setup: the draft step did not wait for the CPU once, as ready-checks: %s\n%s" % (waits, out))
+        self.assertEqual(ready, [False], "the merge lock was held while the draft step waited for the CPU: %s" % (waits,))
 
     def test_the_draft_preview_hints_the_push_when_the_head_holds_the_base_tip(self):
         self.kinds_off()
