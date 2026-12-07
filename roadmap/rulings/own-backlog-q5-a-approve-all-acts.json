@@ -1,0 +1,11 @@
+{
+ "id": "own-backlog-q5-a-approve-all-acts",
+ "at": "2026-12-06T19:44:52-06:00",
+ "title": "Backlog-health Q5 option a: approve all six acts, each its own lane, red first",
+ "ruling": "Owner, typed in the backlog-health lane's chat at 17:57 CST Dec 6 2026, answering Q5 option (a) 'Approve all acts, each its own lane, red first': first \"ah yes go\", then, quoting the option, \"this\". Relayed by lane backlog-health (local_efd14eb2-ce68-4dc3-aab2-3cc8a831d149), which passes this id to the upkeep-rows lane (PRs 4472, 4474, 4477). Acts covered: (1) notes sweep before any dating; (2) notes expiry reader on main, its upkeep row and the missing notes-sightings-expiry record; (3) a debts upkeep row; (4) the untouched-steps row grouped by phase; (5) port of docs/todo.md's 41 items into steps, docs/todo.md left as an empty stub (scope pick by a refuter, not by him); (6) a keep-or-close list of the 60 old drafts, brought to him, nothing closed without his word. It departs from layout ruling one-layout-every-repo (the todo file) and gives no grant to close drafts or delete notes beyond the sweep's reviewed PRs. The grouped row's size limit (12 steps, 12 phase lines, 3 oldest each) is a lane pick he can change.",
+ "quote": "ah yes go ... this",
+ "source": "Owner, typed in the backlog-health lane's chat 17:57 CST Dec 6, relayed by that lane in a message to triage at 19:43 CST (a relay that quotes his words counts as his ruling).",
+ "status": "open",
+ "supersedes_none": true,
+ "lands_in": "lane backlog-health and its upkeep-rows PRs 4472, 4474, 4477"
+}
