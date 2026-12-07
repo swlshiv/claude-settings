@@ -470,7 +470,7 @@ IN_FLAG = "--in"  # item-search --in <path> <words>: search that file or folder 
 # The last line item-search prints, always: `N hits in <stores> for <words>`. Read from a line start, so a hit line
 # (`path:line: text`) never reads as one.
 ITEM_LAST_RE = re.compile(r"^(?P<count>\d+) hits? in (?P<stores>.+?) for (?P<words>.+)$", re.M)
-MORE_HITS_RE = re.compile(r"^\(\d+ more hits not shown\)$", re.M)
+MORE_HITS_RE = re.compile(r"^\(\d+ more hits not shown\)\r?$", re.M)  # `\r?`: a Windows console ends each line in CRLF
 HIT_LINE_RE = re.compile(r"^(?P<path>.+?):\d+: ", re.M)  # `path:line: text`; the path may hold a drive colon (`C:/x.py:3: t`)
 PYTHON_NAME_RE = re.compile(r"(?:python[\d.]*|py)(?:\.exe)?$")
 PATH_SPLIT_RE = re.compile(r"[\\/]")
@@ -627,9 +627,12 @@ def covers_sentence(claim, sentence):
     return claim.none and any(roots_of(term) <= have for term in claim.terms)
 
 
-def _holds_path(label, path):
+def _holds_path(label, path, root=None):
     """True when the hit `path` (as a hit line prints it, repo-relative) lies in the store `label`: the label is `.`, or
-    names the path or a folder above it."""
+    names the path or a folder above it. An absolute label under `root` (the repo folder) is read as repo-relative first,
+    as the hit lines print it (_shown_path)."""
+    if root and os.path.isabs(label):
+        label = _shown_path(label, root)
     folder = posixpath.normpath(label)
     return folder == "." or path == folder or path.startswith(folder.rstrip("/") + "/")
 
@@ -661,7 +664,7 @@ def covers_store(found, wanted, text="", by_hits=False, root=None):
             label = label.replace("\\", "/")
             if wanted(label):
                 return True
-            if by_hits and any(_holds_path(label, path) and wanted(path) for path in search.hits):
+            if by_hits and any(_holds_path(label, path, root) and wanted(path) for path in search.hits):
                 return True
             if by_hits and search.capped and root and not search.zero and _tree_holds(label, wanted, root):
                 return True
