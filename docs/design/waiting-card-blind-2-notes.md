@@ -147,9 +147,19 @@ device. The repo's device list reads "unknown", so the brief's two devices gover
     - Space is on the 4 px step, and the radius is 8 px.
     - Pick: keep, open to a repo palette.
 
+19. **Back and Skip in the deck.** Two buttons, each at least 44 px, sit at the top of the item,
+    beside "1 of 10". Back is absent on the first item and Skip is absent on the last. Skip moves
+    on without answering, and the skipped item keeps its place.
+    - Gain: on a phone, the weight bar is an overview. Its thin segments for low-ranked items are
+      too small to tap, so the buttons are how you move.
+    - Loss: one more row above the title.
+    - Pick: keep.
+
 ## Not done here
 
-- The brief asks for "learn prioritization". Here the page ranks by a fixed rule (item 2), and it
-  does not learn from what the person skips. Learning from skips is a later choice.
+- The brief's ask, "what matters most comes first, not a flat list", is met by the ranking in
+  item 2 and the reason line in item 3. The page does not learn from what the person skips.
+  That would be an optional extra.
+- The after-Send deep link (`r=`) stays in the address, so a reload shows the same moment.
 - There are no "Today:" or "New:" labels. A blind designer does not see the current screen, so
   every part is new.

@@ -256,7 +256,11 @@ button { cursor: pointer; }
 .seg.is-sent { background: var(--surface); border: 1px dashed var(--line-strong); opacity: 1; }
 .strip-ends { display: flex; justify-content: space-between; font-size: var(--text-xs); color: var(--ink-faint); }
 .stage { flex: 1; width: 100%; max-width: 64rem; margin-inline: auto; padding: var(--space-6) var(--space-fluid-4-8) 0; }
-.stage-nav { display: flex; gap: var(--space-2); }
+.stage-nav { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding-bottom: var(--space-4); }
+.stage-nav .btn-nav { min-height: 44px; min-width: 88px; }
+.stage-nav span.btn-nav { display: inline-block; }
+.stage-nav button.btn-nav:last-child { justify-self: end; }
+.stage-nav .pos { font-size: var(--text-s); font-variant-numeric: tabular-nums; color: var(--ink-faint); }
 .deck .iv-head .why { order: 0; }
 
 /* ---------- concept: Weight map ---------- */
@@ -518,6 +522,7 @@ button { cursor: pointer; }
     if (S.i) p.push('i=' + S.i);
     if (S.v !== 'open') p.push('v=' + S.v);
     if (S.hide.length) p.push('hide=' + S.hide.join(','));
+    if (receiptFor) p.push('r=' + receiptFor);
     history.replaceState(null, '', '#' + p.join('&'));
   }
 
@@ -617,7 +622,7 @@ button { cursor: pointer; }
       const go = o.change
         ? '<button type="button" class="btn btn-primary" id="btn-next" data-act="view" data-v="answered">Back to the list</button>'
         : nx ? '<button type="button" class="btn btn-primary" id="btn-next" data-act="next" data-id="' + nx.id + '">Next: <span class="next-title">' + esc(nx.title) + '</span></button>'
-             : '<span class="kicker">That was the last open item.</span>';
+             : '<span class="kicker">That was the last open item.</span><button type="button" class="btn btn-primary" id="btn-next" data-act="view" data-v="answered">Look back at answered items</button>';
       return '<div class="sendbar is-sent" id="sendbar" role="status"><p class="send-sum"><span><span class="tick" aria-hidden="true">&#10003;</span> <b>' + what + '</b></span></p><div class="send-act"><button type="button" class="btn btn-quiet" data-act="undo" data-id="' + it.id + '">Undo</button>' + go + '</div></div>';
     }
     if (it.kind === 'chore') {
@@ -669,7 +674,11 @@ button { cursor: pointer; }
         const strip = '<div class="strip-wrap"><nav class="strip" aria-label="Open items, most pressing first">' +
           list.map(it => '<button type="button" class="seg tier-' + it.tier + (it.id === cur.id ? ' is-cur' : '') + (sent[it.id] ? ' is-sent' : '') + '" style="flex-grow:' + weight(it) + '" data-act="go" data-id="' + it.id + '" aria-label="' + esc(it.title) + '" title="' + esc(it.title) + '"' + (it.id === cur.id ? ' aria-current="true"' : '') + '></button>').join('') +
           '</nav><div class="strip-ends" aria-hidden="true"><span>More pressing</span><span>Less</span></div></div>';
-        body = strip + '<main class="stage">' + itemView(cur, { ctx: 'deck', pos: idx + 1, total: list.length, next }) + '</main>';
+        const nav = '<div class="stage-nav">' +
+          (idx > 0 ? '<button type="button" class="btn btn-small btn-nav" data-act="move" data-step="-1">&lsaquo; Back</button>' : '<span class="btn-nav"></span>') +
+          '<span class="pos">' + (idx + 1) + ' of ' + list.length + '</span>' +
+          (idx < list.length - 1 ? '<button type="button" class="btn btn-small btn-nav" data-act="move" data-step="1">Skip &rsaquo;</button>' : '<span class="btn-nav"></span>') + '</div>';
+        body = strip + '<main class="stage">' + nav + itemView(cur, { ctx: 'deck', next }) + '</main>';
       }
     }
     return '<section class="deck' + (phone ? ' has-tabbar' : '') + '" id="concept-deck" aria-label="Focus deck">' + appHead() + body + (phone ? views(true) : '') + '</section>';
@@ -858,6 +867,7 @@ button { cursor: pointer; }
     else if (act === 'close') { S.i = null; receiptFor = null; render(); }
     else if (act === 'send') { if (a.getAttribute('aria-disabled') === 'true') { const t = $('#note-' + id); if (t) t.focus(); return; } doSend(id); }
     else if (act === 'next') doNext(id);
+    else if (act === 'move') move(Number(a.dataset.step));
     else if (act === 'undo') { if (isSeed(id)) { const it = byId(id); sent[id] = it.sent; } else delete sent[id]; holes.delete(id); receiptFor = null; S.i = id; render(); }
     else if (act === 'change') { S.i = id; receiptFor = null; render(); }
     else if (act === 'tidy') { holes.clear(); render(); }
