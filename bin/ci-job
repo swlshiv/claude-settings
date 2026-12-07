@@ -29,7 +29,7 @@
 # (reached_suites). Any other such suite prints one `not run` line that names it and says it runs in CI (on its runner, when that is not ubuntu), and exits 0. The same read runs over every other job
 # that CI runs for the diff, whatever its runner (tell_owed): a docs-only change sets code off and reads PASS. A mutation script (a name with "mutate")
 # and every other command (bash, unpinned pipx, other uses:) is left out with one `not run` line naming the step and why, except a `uses:` of
-# this repo's own action (`$/actions/<name>`, `./actions/<name>`), which runs only when the read of its action.yml below accepts it, else prints one unknown line. After the
+# this repo's own action (`$/actions/<name>`, `./actions/<name>`) or a remote one of claude-settings (`<owner>/claude-settings/actions/<name>@<ref>`), which runs only when the read of its action.yml below accepts it, else prints one unknown line. After the
 # last step, one line counts the steps run out of the job's total (--plan: "would run"). Neither it nor a `not run`
 # line starts with FAIL or unknown or moves the exit code: merge.py's lane lint reads those two words.
 # A picked CI step whose every run: line is a suite line, and whose exact pass is not saved (the head or the tree is new), prints PASS (carried) and runs
@@ -83,9 +83,13 @@
 # in CI. The action prints one line: FAIL when a step fails (under --lint a probe's exit 1 and exit 2 both read FAIL, since CI is red on both; under --step exit 2 reads unknown, and the step's output prints under the line), else
 # unknown when a step is unknown, else PASS. A step whose env needs the PR body (github.event.pull_request.body) is unknown, since this
 # runner has no PR body: an action with such a step reads unknown after its other steps ran, and a FAIL of those still wins. The real
-# actions/claude-md-cites runs its three steps here (restates, aligned, facts), each a probe command; its aligned step reads the PR body from
+# actions/claude-md-cites runs its four steps here (restates, aligned, facts, supersede), each a probe command; its aligned step reads the PR body from
 # the PR_BODY env, which the caller sets. Cost: one bin/verdict and one shell per step, in order on the main thread, never in the worker pool; one
 # `git rev-parse` of the base per run with a base.
+# A remote `uses: <owner>/claude-settings/actions/<name>@<ref>` that is no ste-lint, code-check or zizmor (claude-md-cites and silent-undo are such) runs under --lint by the same read,
+# from the first tool_roots() entry that holds actions/<name>/action.yml. Its `${{ github.action_path }}` is that copy's folder, so its probe or script is the
+# copy's, never the repo under test's. Such an action may also run `bash <its folder>/<script>.sh`. With no copy, its one unknown line names the action.yml
+# paths looked at. A remote uses: of any other repo's action still prints `not run`.
 # --lint with no --base takes origin/main as CI does and says so
 # in one line, because a run that skipped the pull-request steps read as a pass. With no origin/main, one unknown
 # line names each pull-request step it skips, and each such lint step (its if: reads true on a pull-request run) prints
@@ -162,8 +166,9 @@
 # Cost: one process per CI step (bin/verdict and the CI step's shell), one log file; no timer, no lasting process. Under
 # --lint each install CI step adds its processes, plus network and disk only when a job has one; a pip install writes to the active Python.
 # With N above 1, --lint adds one thread per worker, one temp folder, and one log file per lint CI step run, all deleted when ci-job ends, except a log whose copy into $VERDICT_LOG failed (then the folder stays)
-# (a SIGKILL from merge's timeout reaches only ci-job: it leaves the folder in TMPDIR; on POSIX it may leave verdict children running, and on Windows merge's
-# timeout ends ci-job's whole tree through run(tree=True), except the children of a middle process that had already ended: debt win-orphans-dead-parent). Each `not run` line,
+# (a SIGKILL of ci-job from outside reaches only ci-job: it leaves the folder in TMPDIR; on POSIX it may leave verdict children running, and on Windows a time limit
+# the caller of merge sets (SH_TIMEOUT) ends ci-job's whole tree through run(tree=True), except the children of a middle process that had already ended: debt win-orphans-dead-parent).
+# merge's lane lint sets no time limit of its own: a silent step is ended by the hang stop (decision hang-stop). Each `not run` line,
 # the summary and each CI step's `start: <name>` line on stderr (before it runs, so a caller sees which CI step is running)
 # are one print.
 # Rerun cache: a step that passed is saved under its name, its script, the whole environment it runs with (VOLATILE_ENV aside), shell, directory, base
@@ -458,6 +463,7 @@ RUNNER_UNSET = {"GH_TOKEN", "GITHUB_TOKEN", "ZIZMOR_PATHS"}  # absent from a run
 # so a step that runs ci-job on its own fixture repo reads that repo's HEAD.
 HEAD_SHA_ENV = "CI_JOB_HEAD_SHA"
 KNOWN_ACTION = re.compile(r"(?:\S*/)?actions/(ste-lint|code-check|zizmor)(?:@\S*)?")
+REMOTE_RUN_ACTIONS = ("claude-md-cites", "silent-undo")  # the only remote claude-settings actions --lint runs; any other remote one (all-jobs-passed, push-skip, stable-mover, ci-done-comment) stays not run
 SHA_PIN = pin_regex(("code-check", "zizmor"))  # a uses: pinned to a commit of this repo's action
 LOCAL_ACTION = re.compile(r"[$.]/actions/\S+")  # this repo's own action: a check --lint should run
 CODE_CHECK = os.path.join("actions", "code-check", "code_check.py")  # under a checkout of this repo
@@ -605,7 +611,7 @@ def could_not_start(log, start):
             text = f.read().decode("utf-8", "replace")
     except OSError:
         return [], False, False
-    errors = re.findall(r"^::error title=code-check::(.*)$", text, re.M)
+    errors = re.findall(r"^::error title=code-check::(.*?)\r?$", text, re.M)  # code_check.py's lines end CRLF on Windows
     unstarted = sorted(set(e for e in errors if re.match(r"\S+ could not start: ", e)))
     return unstarted, bool(errors) and len(unstarted) == len(set(errors)), bool(re.search(r"^::error\b", text, re.M))
 
@@ -699,23 +705,39 @@ def plan(step, pr, values, top, lint=False, pinned=False):
 
 
 ACTION_FOLDER = re.compile(r"[$.]/(actions/[\w-]+)")  # a local uses: this runner can read: one folder directly under actions/
+CLAUDE_FOLDER = re.compile(r"[\w.-]+/claude-settings/(actions/(?:%s))@\S+" % "|".join(map(re.escape, REMOTE_RUN_ACTIONS)))  # a remote uses: of a REMOTE_RUN_ACTIONS action: the same folder form
 ACTION_PATH = re.compile(r'"\$\{\{\s*github\.action_path\s*\}\}([^"\s$`]*)"|\$\{\{\s*github\.action_path\s*\}\}')  # the quoted token, rest of path in group 1, or the bare one
 
 
+def own_script(folder, ln):
+    """True when the run: line is `bash <folder>/<script>.sh [args]`: a shell script in the action's own folder, no mutation script."""
+    return bool(re.fullmatch(r"bash %s/[\w.-]+\.sh(?: [^|&;`<>]*)?" % re.escape(folder), ln)) and "mutate" not in ln.split()[1]
+
+
 def action_steps(top, step):
-    """([(name, step text)], None): the steps of a local uses: action, each laid out and expanded as a workflow step.
+    """([(name, step text)], None): the steps of a local or remote claude-settings uses: action, each laid out and expanded as a workflow step.
+    A local action is read from the tree under test, its action_path the relative folder. A remote one is read from the first tool_roots()
+    entry that holds its action.yml, its action_path that copy's folder, so its probe or script is the copy's, never the repo under test's.
     (None, why) when it refuses the action. It reads every step before any runs, so a refused action runs nothing."""
     ref = uses(step)
-    m = ACTION_FOLDER.fullmatch(ref)
+    remote = CLAUDE_FOLDER.fullmatch(ref)
+    m = remote or ACTION_FOLDER.fullmatch(ref)
     if not m:
         return None, "uses: %s is not a folder directly under actions/, which this runner cannot read" % ref
     folder = m.group(1)
     rel = folder + "/action.yml"
+    where, root = "the tree under test", top
+    if remote:
+        roots = tool_roots()
+        root = next((r for r in roots if os.path.isfile(os.path.join(r, rel))), None)
+        if root is None:
+            return None, "no %s: looked for %s" % (rel, " or ".join(os.path.join(r, rel) for r in roots))
+        where = root
     try:
-        with open(os.path.join(top, rel), encoding="utf-8") as f:
+        with open(os.path.join(root, rel), encoding="utf-8") as f:
             lines = f.read().splitlines()
     except (OSError, UnicodeError) as e:
-        return None, "cannot read %s in the tree under test: %s" % (rel, getattr(e, "strerror", None) or e)
+        return None, "cannot read %s in %s: %s" % (rel, where, getattr(e, "strerror", None) or e)
     # A comment above step depth (under three spaces) would end the steps list below: drop it. A deeper one is a step's own
     # text, or sits above the first `    - `: the layout check below skips it, and step_blocks drops what comes before a step.
     lines = [ln for ln in lines if not (ln.strip().startswith("#") and len(ln) - len(ln.lstrip()) < 3)]
@@ -754,14 +776,18 @@ def action_steps(top, step):
             why = "has no run:"
         if why:
             return None, "%s: step %r %s" % (rel, name, why)
-        st = ACTION_PATH.sub(lambda x: folder + (x.group(1) or ""), st)
-        left = EXPR.search(run_body(st))
+        read = ACTION_PATH.sub(lambda x: folder + (x.group(1) or ""), st)  # the relative form the safety reads below check
+        left = EXPR.search(run_body(read))
         if left:
             return None, "%s: step %r: run: holds an expression this runner cannot read: %s" % (rel, name, left.group(0))
-        bad = next((ln for ln in run_lines(st) if not lint_line(ln)), None)
-        if bad is not None or not run_lines(st):
+        # A remote action may also run a shell script of its own folder (silent-undo's check.sh); a local one runs lint commands only.
+        bad = next((ln for ln in run_lines(read) if not lint_line(ln) and not (remote and own_script(folder, ln))), None)
+        if bad is not None or not run_lines(read):
             return None, "%s: step %r: %s is not a lint command" % (rel, name, "`%s`" % bad if bad is not None else "an empty run:")
-        out.append((name, st))
+        if remote:  # the step runs the copy's file: its action_path is that folder; the quoted token keeps its quotes
+            copy = slashed(os.path.join(root, folder))
+            read = ACTION_PATH.sub(lambda x: '"%s%s"' % (copy, x.group(1) or "") if x.group(0).startswith('"') else copy, st)
+        out.append((name, read))
     return out, None
 
 
@@ -1773,7 +1799,7 @@ def main(argv, sibling=False, ran_suites=None, family=None):
     if (lint or scoped) and base:  # the flags CI's scope job gives this diff, so a step CI skips is skipped here
         SCOPE["flags"], SCOPE["why"] = scope_flags(top, base_sha, git("rev-parse", "--abbrev-ref", "HEAD", cwd=top) or "",
                                                    values["github.event.pull_request.head.sha"])
-    kind = ["lint" if is_lint(st) else "install" if is_install(st) else "local" if LOCAL_ACTION.fullmatch(uses(st)) else ""
+    kind = ["lint" if is_lint(st) else "install" if is_install(st) else "local" if LOCAL_ACTION.fullmatch(uses(st)) or CLAUDE_FOLDER.fullmatch(uses(st)) else ""
             for st in steps] if lint else ["local" if nm in wanted and not known_action(st) and LOCAL_ACTION.fullmatch(uses(st)) else "" for nm, st in zip(names, steps)]  # a --step run still runs a local action it names, as a lint run does
     if sibling and not family:  # only the picked suite steps of this job: its own lint steps are CI's, not part of the lane lint (a lint family job keeps them)
         kind = ["" if k in ("lint", "local") else k for k in kind]

@@ -43,6 +43,7 @@ Sizes: 390, 800 and 1280. `layout.py devices` prints `unknown`, so these are pag
 ## 7. No repo filter on a one-repo page, state `onerepo`
 
 - A filter that would change nothing is absent, not disabled (ux-control-earns-place). The same rule hides "Step" when the open items share one step (Q7 changed; the mockup says "Lane" and "Asked by").
+- The rule is read as the page loads. A select once drawn stays until reload, even when a Send leaves one value, so no card moves under the owner (as the repo heads stay). Session pick, undoable, pending the owner.
 
 ## 8. No open items, state `nodata`
 

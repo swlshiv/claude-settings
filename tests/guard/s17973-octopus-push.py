@@ -173,8 +173,10 @@ def oct_allow(name, command, cwd):
     sh("octopus-push: %s is allowed" % name, command, "allow", cwd=cwd)
 
 
-# A push is refused when a commit it would send is a merge of more than two parents, whatever the refspec.
-oct_refuse("a push of a three-parent merge in the range", VCS + " push", OCT_THREE)
+# A push is refused when a commit it would send is a merge of more than two parents, whatever the refspec. Its fetch of
+# origin succeeds, so the refusal does not tell the user to fetch: the fetch step shows only when a fetch failed.
+sh("octopus-push: a push of a three-parent merge in the range is refused", VCS + " push", "deny", OCT_RULE, cwd=OCT_THREE,
+   lacks="`git fetch <remote>` and push again")
 oct_refuse("a push by an explicit refspec of a three-parent merge in the range",
            VCS + " push origin HEAD:refs/heads/topic", OCT_THREE)
 oct_refuse("a push of a four-parent merge in the range", VCS + " push", OCT_FOUR)

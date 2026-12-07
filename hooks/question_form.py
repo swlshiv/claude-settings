@@ -7,7 +7,7 @@ question-form holds the ruling; rule `style-question-form` holds the text.
     item_hit(op, entry, cwd) -> (rule, matched)   one waiting-page write: set, update or str_replace
 
 ("", "") is a pass. hooks/call_judge.py calls chat_hit and page_item_hit; hooks/guard.py data_tool_hit calls
-page_item_hit, which filters the ArtifactData writes by collection and url and then calls item_hit; a write to another page gets only the check for an option keyed none. Nothing here writes a file. The only processes it starts are the git reads of past_rulings (the roadmap step notes, and the ruled store: one ls-tree, one cat-file, and one more when an entry names `lands_in`), for a caller that makes a model call anyway.
+page_item_hit, which filters the ArtifactData writes by collection and url and then calls item_hit; a write to another page gets only the check for an option keyed none. Nothing here writes a file. The only processes it starts are the git reads of past_rulings (the roadmap step notes, and the ruled store: one ls-tree, one cat-file, and one more when an entry names `lands_in`), for a caller that makes a model call anyway, and the one `git cat-file --batch` of the roadmap steps that rule `item-home-step` starts for an open decision or task added after HOME_CUTOFF.
 
     past_rulings(text, repo_root) -> (candidates, unknown)   the decision, debt and step rulings the judge reads
     named_rulings(text, ids)      -> ids named by a `Based on (ruling):` line: the code allow of item 8
@@ -29,7 +29,7 @@ THE FORM. A decision on the page (in `context`), or a chat question with 2+ opti
 chat `Gain:` and `Lose:` in the option's description. Only a line at a line start counts.
 
 THE OLDER RULES keep their ids and run first, in this order, then the form:
-`item-field-rendered` (a field the page draws, and an `n` that is a number: item_n_hit), `port-question`, `uniform-pick`, `press-link`, `command-in-item`,
+`item-field-rendered` (a field the page draws, and an `n` that is a number: item_n_hit), `stops-named-in-holds` (stops_hit), `item-home-step` (home_step_hit: a new open decision or task's `home` names a roadmap step, or a record where the repo has no roadmap), `port-question`, `uniform-pick`, `press-link`, `command-in-item`,
 `gh-login-switch`, `task-names-check`, `task-why-cited` (page items), then the form. `parked-line-id` (park_id_hit) is
 separate: it judges a write of meta/page, not an item. A missing Goal, Problem or Based on line, a
 Based on count outside 1-3, a kind outside
@@ -52,6 +52,7 @@ An update is judged only for the fields it carries. A closed item passes the for
 nothing, and the chat-answer flow writes one. A str_replace on `context` that removes a form line is
 refused.
 """
+import datetime
 import json
 import math
 import os
@@ -1282,6 +1283,9 @@ def item_hit(op, entry, cwd="", session_id=None):
     hit = stops_hit(op, data)
     if hit:
         return STOPS_RULE, hit
+    hit = home_step_hit(op, data, cwd)
+    if hit:
+        return HOME_RULE, hit
     hit = port_item_hit(op, data)
     if hit:
         return "port-question", hit
@@ -1350,10 +1354,18 @@ def _layout():
 def waiting_page_root(tool_input, cwd, any_form=False):  # glossary-ok: the name main already uses
     """The git root of cwd's repo when the call's url is that repo's waiting page (lint/layout.py, the one
     home), else None. A repo with no page reads as unknown; only the none-key check judges its calls.
-    `any_form` is layout.is_waiting_page_url's: the page's id in any url form."""
+    `any_form` is layout.is_waiting_page_url's: the page's id in any url form. A claude-artifacts db call carries its `slug`
+    beside the url made from it: a slug that names no artifact the repo registers counts as the repo's page when it has one
+    (ruling mac-db-unknown-artifact-id, owner, Nov 10)."""
     layout = _layout()
     root = _git_root_of(cwd)
-    return root if root and layout.is_waiting_page_url(root, tool_input.get("url"), any_form) else None
+    if not root:
+        return None
+    if layout.is_waiting_page_url(root, tool_input.get("url"), any_form):
+        return root
+    slug = tool_input.get("slug")
+    unmatched = isinstance(slug, str) and slug and not layout.names_a_registered_artifact(root, slug)
+    return root if unmatched and layout.waiting_page(root) != "unknown" else None
 
 
 def names_no_artifact(url):
@@ -2146,7 +2158,7 @@ CROSS_REPO_REASON = ("An open decision or task on the waiting page names its `re
                      "the page's own needs `checked_with`: the session id of that repo's triage, coordinator or "
                      "owner's-computer session that said the owner has not ruled. "
                      "(decision cross-repo-question-checked, a question on another repo is checked with that repo)")
-_WAITING_PAGE_DIR = os.path.join(HERE, "..", "skills", "waiting-page")
+_PAGE_SKILL_DIR = os.path.join(HERE, "..", "skills", "waiting-page")
 
 
 def _page_repo(cwd):
@@ -2163,6 +2175,13 @@ CROSS_REPO_UPDATE_REASON = ("An update that carries `checked_with` and no `repo`
                             "is unseen. Send an update that carries both `repo` and `checked_with`.")
 
 
+def off_page_repo(repo, page_repo) -> bool:
+    """True when `repo` is a string that differs from the page's repo (compared in lower case) and the page's repo is known. An unknown
+    page repo, or a `repo` that is no string, is not told apart. The one comparison of an item's repo to the page's:
+    cross_repo_hit, home_step_hit and stale_pages.found_false_lines call it."""
+    return bool(page_repo) and isinstance(repo, str) and repo.lower() != page_repo.lower()
+
+
 def cross_repo_hit(op, data, page_repo, session_id=None):
     """The reason when this write of an open decision or task names no repo, a repo that is not owner/name, a repo
     off the page's own without a session-shaped `checked_with`, or a `checked_with` that is the session in its
@@ -2174,8 +2193,8 @@ def cross_repo_hit(op, data, page_repo, session_id=None):
         return None
     if op == "update" and "repo" not in data:
         return CROSS_REPO_UPDATE_REASON if "checked_with" in data else None
-    if _WAITING_PAGE_DIR not in sys.path:
-        sys.path.append(_WAITING_PAGE_DIR)
+    if _PAGE_SKILL_DIR not in sys.path:
+        sys.path.append(_PAGE_SKILL_DIR)
     from stale_pages import REPO_NAME
     repo = data.get("repo")
     own = "Add `repo`: \"%s\" for a question on this page's own repo, or the repo the question is about." % page_repo \
@@ -2184,7 +2203,7 @@ def cross_repo_hit(op, data, page_repo, session_id=None):
         return "`repo` is missing. " + own
     if not (isinstance(repo, str) and REPO_NAME.fullmatch(repo) and not repo.lower().endswith(".git")):
         return "`repo` is not owner/name. " + own
-    if not page_repo or repo.lower() == page_repo.lower():
+    if not off_page_repo(repo, page_repo):
         return None
     checked = data.get("checked_with")
     if not (isinstance(checked, str) and SESSION_ID.fullmatch(checked)):
@@ -2247,9 +2266,70 @@ def stops_hit(op, data) -> str:
     return ""
 
 
+# ------------------------------------------------------------------ home: an open item's home names a roadmap step
+#
+# An answer goes back to the step its item's `home` names, so a new open decision or task whose home names no step has no receiver
+# (decision questions-go-to-owner, "An answer goes to the step its item names"). On a repo with a roadmap (the `roadmap` ref holds steps) the home names a step
+# (stale_pages.home_names_step, the one reader of the forms); on a repo with no roadmap it names a record: `decision <slug>`,
+# `debt <slug>` or `todo <slug>`. Only an item `added` after HOME_CUTOFF is judged, so export_page.py --rebuild of old items passes.
+# A write with no `added` is not judged (a set or an update that carries `home` with no `added`: the stored `added` is unseen; a known gap, note
+# home-step-no-added-gap). An `added` that is present but unreadable is judged as new (home_judged).
+# An update is judged only when it carries `home`. A closed item, an arbiter ruling and a str_replace pass. A roadmap
+# that cannot be read is unknown: it passes, as past_rulings does.
+HOME_RULE = "item-home-step"
+HOME_CUTOFF = "2026-12-06T23:58:00Z"  # 17:58 CST Dec 6, the owner approving the plan: an item added after it must name a step; older items are never judged
+HOME_REASON = ("A new open decision or task needs a `home` that names the roadmap step its answer feeds: `step <id>`, or the bare id of a step "
+               "that exists. This home names none. File the step first, then write its id in `home`. Where the repo has no roadmap, "
+               "name the record instead: `decision <slug>`, `debt <slug>` or `todo <slug>`. "
+               "(decision questions-go-to-owner, a question's home is the step its answer feeds)")
+_HOME_RECORD = re.compile(r"(?:decision|debt|todo)\s+\S+", re.IGNORECASE)  # the whole home, matched with fullmatch: `decision lease`, never `decision needed from owner`
+
+
+def _instant(text):
+    """The aware instant of an ISO time with `Z` or an offset, with or without seconds (no offset reads as UTC), else None."""
+    try:
+        at = datetime.datetime.fromisoformat(text.replace("Z", "+00:00")) if isinstance(text, str) else None
+    except ValueError:
+        return None
+    return at if at is None or at.tzinfo else at.replace(tzinfo=datetime.timezone.utc)
+
+
+def home_judged(added) -> bool:
+    """True when an item `added` at this time is judged by the home rule: its instant is after HOME_CUTOFF, or it cannot be read (a bad stamp is
+    judged as new, so it is no way past the rule). An instant is compared, never the text. Whether a write with no `added` at all is judged is the
+    caller's choice. The one home of the cutoff test: stale_pages.py home-not-step calls it too."""
+    at = _instant(added)
+    return at is None or at > _instant(HOME_CUTOFF)
+
+
+def home_step_hit(op, data, cwd="") -> str:
+    """The matched text when this write of an open decision or task, added after HOME_CUTOFF, has a `home` that names no step of the
+    checkout at `cwd` (a record on a repo with no roadmap), else "". An item whose `repo` is not the checkout's repo is not judged.
+    Judged as the block above says. The one git read of the roadmap
+    steps starts only after every cheaper test passes."""
+    if op not in ("set", "update") or not _open_decision(data, ("decision", "task")) or data.get("arbiter") is True:
+        return ""
+    if data.get("added") is None or not home_judged(data["added"]) or (op == "update" and "home" not in data):
+        return ""
+    home = data.get("home")
+    home = home if isinstance(home, str) else ""
+    root = _git_root_of(cwd) if cwd else None
+    if root is None or off_page_repo(data.get("repo"), _page_repo(root)):  # another repo's home names a step of that repo's roadmap
+        return ""
+    steps, state = _read_steps(root)
+    if state == "ok":
+        if _PAGE_SKILL_DIR not in sys.path:
+            sys.path.append(_PAGE_SKILL_DIR)
+        from stale_pages import home_names_step
+        return "" if home_names_step(home, steps) else "home %r names no roadmap step" % home
+    if state != "absent":
+        return ""
+    return "" if _HOME_RECORD.fullmatch(home.strip()) else "home %r names no step and no record" % home
+
+
 # ------------------------------------------------------------------ the reasons, one table per surface
 
-PAGE_REASONS = {STOPS_RULE: STOPS_REASON,"port-question": PORT_REASON, "uniform-pick": WIDENS_REASON, "press-link": PRESS_LINK_REASON,
+PAGE_REASONS = {STOPS_RULE: STOPS_REASON, HOME_RULE: HOME_REASON,"port-question": PORT_REASON, "uniform-pick": WIDENS_REASON, "press-link": PRESS_LINK_REASON,
                 "command-in-item": COMMAND_REASON, "gh-login-switch": GH_LOGIN_REASON,
                 "task-names-check": TASK_REASON, WHY_RULE: WHY_CITED_REASON, CROSS_REPO_RULE: CROSS_REPO_REASON,
                 FORM_RULE: PAGE_FORM_REASON, STAKE_RULE: STAKE_REASON, "item-field-rendered": ITEM_FIELD_REASON,

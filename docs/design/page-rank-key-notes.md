@@ -1,6 +1,6 @@
 # Waiting page tier key and placing time, lucidity slice 2: design notes
 
-Mockup: `docs/design/page-tier-key.html`. Screen: `skills/waiting-page/page.html` at 943055b329: `TIER_KEY`, `tierKey`, `repoFirst` and `renderList`. Decision: `lucidity-design`, design point 4. This work absorbs step `tier-key-claims-only-when-ranked`.
+Mockup: `docs/design/page-rank-key.html`. Screen: `skills/waiting-page/page.html` at 943055b329: `TIER_KEY`, `tierKey`, `repoFirst` and `renderList`. Decision: `lucidity-design`, design point 4. This work absorbs the roadmap step that says the key names triage's order only when the tier holds a ranked item (folded into `lucidity-design`).
 Deep links: `#s=arrived|current|currentline|never|rail|today`, `&w=all|390|800|1280`, `&t=light|dark`, `&lab=off`, `&hide=currentline,rail`.
 Sizes: 390, 800 and 1280. `layout.py devices` prints `unknown`, so these are page.html's own bands. Themes: light and dark. Tokens: page.html's `:root` block, word for word.
 
@@ -17,7 +17,7 @@ Sizes: 390, 800 and 1280. `layout.py devices` prints `unknown`, so these are pag
 ## 2. Arrivals since placing, one line above the tiers, state `arrived` (pick), focus `#keyArrived`
 
 - One line for the whole page, never one per tier. It reads: "3 items arrived after the page writer placed this list at 13:40. Their place is not yet weighed against the rest:", then a link to each item, which jumps to its card.
-- What counts: each open item whose `added` is after `meta/page.placed`, ranked or not. An item ranked by its own write was still not weighed against the others.
+- What counts: each open item whose `added` is after `meta/page.placed`, ranked or not. An item ranked by its own write was still not weighed against the others. An item the line has named stays on it until reload, answered or not, so a Send moves no card. Session pick, undoable, pending the owner.
 - Under a Step or Repo filter the line counts and links only the arrived items the filter shows (Q7 changed, owner 18:07 CST Dec 6; the filter bar is Step and Repo, not Asked by and Lane).
 - Gain: the owner sees how fresh the order is, and which cards to read with care. Loss: one line at the top of the list.
 
