@@ -181,11 +181,11 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        heredoc body pass. (process-args-guard)
   merge-checks         deny. A merge while the head has a check pending or red, while another
                        ready PR on the base runs CI, or when the read could not run. `--auto` too.
-  merge-role-proof     deny. A merge-tool call with a role flag whose tier the session's own get_session
-                       record (read from the transcript) does not show in its cs-build tags. The standing tier
-                       needs the own newest record to show a coordinator, triage or consultant tag, with no set_session_tags after it.
-                       For the lane tier, also a `--step` that is no cs-step tag of that record, or a record with no cs-repo
-                       tag for swlshiv/claude-settings. Read inside wrappers
+  merge-role-proof     deny. A merge-tool call with a role flag other than the lane's: the batch-runner and
+                       standing roles are the hat lease the session holds, which the merge tool reads, so the flag is
+                       refused whatever tag or lease the session has (ruling 992a). The lane tier needs the own
+                       get_session record (read from the transcript) to show a cs-build:lane tag, a `--step` that is a
+                       cs-step tag of that record, and a cs-repo tag for swlshiv/claude-settings. Read inside wrappers
                        (`bash -c`, `$(...)`) too. Also a cloud `merge <pr> --ready` from a session whose own
                        record carries cs-build:lane and that cs-repo tag, or an MCP update_pull_request with draft false from
                        one, except a lane's own: `merge --role lane --step <its step> <pr> --ready`, where the
