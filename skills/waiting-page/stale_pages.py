@@ -133,13 +133,15 @@ Write `read` and `filed` as ISO UTC with a trailing Z: a time with no zone is re
 Delivery by step, only with the env ROADMAP_STEPS_FOLDER naming the record's roadmap/data/steps folder (no CLI flag). The receiver of
 an answer is each step its item's `home` names (home_step_names), and the address is that step file's `lane`, never the item's `lane`.
 An item whose `repo` is not the repo of the checkout that holds the folder gets neither line, and so does a step with no file or no `lane`.
-`notify-lane <addr> (item <n>, <id>, step <step>)`: an item answer with no receipt `read` at or after its `at` and no recorded send
+`notify-step-lane <addr> (item <n>, <id>, step <step>)`: an item answer with no receipt `read` at or after its `at` and no recorded send
 to <addr>, whatever the wake.
 `answer-undelivered <id> (item <n>, step <step>, lane <addr>)`: a closed item whose `lastAnswer` (not a park) is after DELIVERY_CUTOFF,
 compared as instants (an unreadable `at` is judged), is not routed (routed_answer) and has no recorded send to <addr>.
 A recorded send is a receipt `delivered` entry {addr, msg, at} with that `addr` and an `at` at or after the answer's.
 Neither line prints answer text. Both come after the other lines and before any unknown line, and each makes the exit 1. A step file that
 cannot be read, or a folder that cannot be listed, prints an `unknown:` line and exits 2.
+With the folder unset, an answer either line would judge, whose home has a step form (`step <id>`, or a bare id), adds one last line
+`note: ROADMAP_STEPS_FOLDER is unset, so no step lane was checked`, once per run. It leaves the exit code as it is.
 Cost: one python process, reads 4 files, and with the folder set lists it once, reads the named step files and the checkout's git config;
 writes none, starts no git, no timer.
 
@@ -223,7 +225,7 @@ DESIGN_BODY = re.compile(r'(<script type="application/json" id="designData">)(.*
 TEMPLATE_IN_GIT = "skills/waiting-page/page.html"
 GIT_TIMEOUT = 30
 WAIT_CAP = 50  # most gh calls one --items run makes
-FOUND_ENV = "ROADMAP_STEPS_FOLDER"  # the folder of step files: --items reads it for found-false and home-not-step, --unread for notify-lane and answer-undelivered; unset, none of these runs
+FOUND_ENV = "ROADMAP_STEPS_FOLDER"  # the folder of step files: --items reads it for found-false and home-not-step, --unread for notify-step-lane and answer-undelivered; unset, none of these runs
 DELIVERY_CUTOFF = "2026-12-07T09:43:00Z"  # 03:43 CST Dec 7: an answer given at or before it had no way to record a send, so it never reads answer-undelivered
 FOUND_BULLET = "- An item found false"  # the start of the SKILL.md bullet that holds the found-false rule; the printed cite names the section holding it
 FOUND_DONE = ("done", "dropped", "done-obsolete")  # the step statuses that make an item's premise moot; a folded step waits on purpose, so it is not one
@@ -1087,9 +1089,16 @@ def unread_mode(argv):
             unknown.append("unknown: %s cannot be read (%s)" % (FOUND_ENV, err.strerror or err))
         page_repo = _page_repo(folder)
 
+    unchecked = []  # the homes a run with no step folder could not check, so its silence is not read as delivered
+
     def lanes_of(item):
         """The (step, lane) pairs of the item's home. None with the folder unset, or for another repo's item, whose step is on that roadmap."""
-        if not folder or off_page_repo(item.get("repo"), page_repo):
+        if not folder:
+            # With no folder a step cannot be looked up, so any one-word name counts as one; `decision <slug>` and prose do not.
+            if any(name and not any(c.isspace() for c in name) for name in home_step_names(item.get("home"))):
+                unchecked.append(item.get("home"))
+            return []
+        if off_page_repo(item.get("repo"), page_repo):
             return []
         return home_lanes(item.get("home"), folder, files, unknown)
 
@@ -1108,7 +1117,7 @@ def unread_mode(argv):
         read_back = any(t is not None and t >= at for t in map(parse_utc, reads.get(key, [])))
         # Whatever the wake: the answer that caused this wake is newer than `woke`, and its lane is told now.
         if not read_back:
-            notify += ["notify-lane %s (item %s, %s, step %s)" % (lane, item.get("n", "?"), key, step)
+            notify += ["notify-step-lane %s (item %s, %s, step %s)" % (lane, item.get("n", "?"), key, step)
                        for step, lane in lanes_of(item) if not delivered_to(receipt_docs.get(key, []), lane, at)]
         if routed_answer(item, at) and read_back:
             pass  # sent to the lane already, and the routing receipt says so: listing it again would re-message the lane
@@ -1154,6 +1163,8 @@ def unread_mode(argv):
     lines += notify + undelivered
     out = lines + unknown
     print("\n".join(out) if out else "unread: clean")
+    if unchecked:
+        print("note: %s is unset, so no step lane was checked" % FOUND_ENV)
     return 2 if unknown else 1 if lines else 0
 
 
