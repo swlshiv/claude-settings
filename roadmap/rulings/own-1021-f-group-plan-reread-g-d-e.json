@@ -1,0 +1,11 @@
+{
+ "id": "own-1021-f-group-plan-reread-g-d-e",
+ "at": "2026-12-06T22:38:44-06:00",
+ "title": "Page item 1021: option f, print each pointed plan's description and title line after a compaction (g, trimmed), refuse a spawn naming an unread pointed plan (d), refuse it when the plan's digest changed since the read (e)",
+ "ruling": "Owner, typed in the Lucidity lane's chat at 22:38 CST Dec 6 (relayed by lane:lucidity local_0a80cf52-6db9-4c4b-a7e3-870470edd3e5), answering the lane's line \"Left: f (g + d + e), with g trimmed to the pointer's description and title line unless you want the first lines too.\" with \"approved\". So f is g trimmed (print each pointed plan's description and title line after a compaction, no 40-line dump) plus d (refuse a spawn whose brief names an unread pointed plan) plus e (refuse it when the plan's digest changed since the read). Earlier the same evening, in the same chat: d \"yes makes sense\"; e \"also approved, using a digest i'd need more explanatoin on\" (the lane explained the digest); a \"this is probably going too far in my view ... the handoff is like a temporary baby claude.md\"; and \"this entire area is stale ... we're porting it to this more shared concept since the whole sim manager / gripe area was a temporary measure\". Out: a, a plus d, b and c.",
+ "quote": "approved",
+ "source": "Owner, 22:38 CST Dec 6, typed in the Lucidity lane's chat; relayed by lane:lucidity, which quotes the exact words. Page item 1021 closed on this ruling. The lane files it in docs/decisions/lucidity-design.md (draft PR 4439) in its next record edit.",
+ "status": "open",
+ "supersedes_none": true,
+ "lands_in": "docs/decisions/lucidity-design.md"
+}

@@ -1,5 +1,6 @@
 {
   "added": "2026-12-06T13:55:42-06:00",
+  "closed": "2026-12-06T22:38:44-06:00",
   "context": "Goal: a session re-reads its plan file before it acts on it, with the rule living in one place that outlasts the ledger.\nProblem (rule): the re-read rule is in gripe-loop line 74 (your 18:21 Dec 3 ruling) and today rides on the ledger checks, which retire. After that nothing holds it. You are deliberating this with the Lucidity lane in chat; the lane asked me to put it on the page. An answer you give in that chat closes this item.\nBased on (ruling): your 18:21 Dec 3 re-read ruling (gripe-loop line 74), as relayed by the Lucidity lane; not re-read by me.\nBased on (read): the Lucidity lane's opus plan agent, 13:49 CST Dec 6, relayed; not verified by me. The lane also asked you whether a plain `git show` of a record-branch plan counts as a re-read; that sub-point is still open in your chat.\nDeparts from: main's re-read rule rides on the ledger checks that are retiring \u2014 option a moves it into hooks/reread_check.py with a plan pointer line; b ends it; c adds a clause to rewrite_check; d refuses a spawn that names an unread plan; e stamps a plan's blob id at the read; f does g, d and e together; g prints the pointed plans after a compaction.\nWaiting on: nothing stopped; the Lucidity lane (draft PR 4439, decision lucidity-design) waits for your chat answer, and I close this item on it.\nYour saved answer, Dec 06 14:29 CST: none of these. Your note: \"B and C are for sure not the correct options as they don't mechanize anyhting, A makes them look really good but i'm unsure if A itself is the only correc toption or there's other mechanized options to consider?\" Answer: there are two more. Option d refuses at the act (a commit, push or spawn that relies on a plan) instead of at Stop; option e stamps the plan's digest at each read and refuses when the plan changed since. Both are triage's own ideas, read against the header of hooks/reread_check.py only (it already records a sha256 digest and the line ranges of each handoff read), not against the code in full; the Lucidity lane's plan agent has not seen them. Options b and c stay on the list but you have ruled them out as not mechanized.\nThe Lucidity lane's plan agent (opus, 14:37 CST Dec 6) judged options d and e, read against hooks/reread_check.py, guard.py, guard_handoff.py and precompact_handoff.py (relayed by the lane; not re-read by me). d needs correcting: refuse only an agent spawn whose brief names an unread plan; drop commit and push, since a push names no plan and refusing a commit that names a plan would block writing that plan. It reaches the main session only; cost unmeasured, one file check per spawn inside the guard that already runs. e needs correcting: a bare `git show <ref>:<path>` counts as a read, stamped with the plan's blob id, reusing the handoff's sha256 read ranges. Flaw: a failed git show still stamps (the guard runs before the command), and e never says when to read, so it needs d or a. New option g: after a compaction the SessionStart reorient hook prints each pointed plan's heading and first 40 lines into context, stamps it seen, and prints 'not found: <pointer>' for a missing plan; it refuses nothing. Its best pick is f, g plus d plus e; runner-up a plus d (a alone forces reads the next act may not need, up to nine pointers). Unknown: whether PostCompact and SessionStart fire in cloud sessions.",
   "home": "decision lucidity-design (draft PR 4439)",
   "kind": "decision",
@@ -68,6 +69,8 @@
   "rank": 14,
   "recommended": "f",
   "ref": "decision lucidity-design; PR 4439; gripe-loop line 74",
+  "replied": "2026-12-06T22:38:44-06:00",
+  "reply": "Closed on option f (g trimmed, d and e). Your 22:38 CST word \"approved\" in the Lucidity lane's chat, to its line: f is g + d + e, with g trimmed to each pointed plan's description and title line. Out: a, a plus d, b and c. The lane files the decision in its next record edit; ruling own-1021-f-group-plan-reread-g-d-e.",
   "repo": "swlshiv/claude-settings",
   "short": "Handoff re-read rule's home",
   "shown": [
@@ -107,7 +110,7 @@
       "label": "Print each pointed plan's heading and first 40 lines into context after a compaction; refuse nothing"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Where does the handoff re-read rule live once the ledger checks retire?",
   "why": "The lane's plan agent checked the code and judged f, g plus d plus e, the best; a alone forces reads the next act may not need. d and e are corrected as it asked."
 }
