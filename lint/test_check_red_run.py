@@ -1027,5 +1027,29 @@ class VerifiedCase(Fixture):
         self.assertNotListed(out, root, "a root commit is judged, so it is listed as a Verified gap")
 
 
+class CaseNewCaptureCase(unittest.TestCase):
+    """CASE_NEW in lint/check_red_run.py holds <behaviour> in group 1. The commit-time search guard reads that one constant,
+    so it takes the behaviour from the line the same way. The module loads at its own path, as the check file is read."""
+
+    @staticmethod
+    def case_new():
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("check_red_run_pinned", os.path.join(HERE, "check_red_run.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.CASE_NEW
+
+    def test_case_new_captures_the_behaviour(self):
+        """`Case: new: none covers <behaviour>` leaves exactly <behaviour> in group 1 of CASE_NEW."""
+        found = self.case_new().match("Case: new: none covers search the suite before a new case")
+        captured = found.group(1) if found and found.re.groups else None
+        self.assertEqual(captured, "search the suite before a new case", "CASE_NEW holds no capture of <behaviour>")
+
+    def test_case_extended_line_is_no_new_case(self):
+        """Control: a `Case: extended` line is no `Case: new` line, so CASE_NEW does not match it."""
+        self.assertIsNone(self.case_new().match("Case: extended lint/test_x.py::test_widget"),
+                          "CASE_NEW matches a Case: extended line")
+
+
 if __name__ == "__main__":
     unittest.main()
