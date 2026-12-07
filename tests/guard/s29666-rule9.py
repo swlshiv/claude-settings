@@ -38,14 +38,30 @@ LANE_EFFORT_FIELD = "high"
 LANE_TITLE = "Lane lane-title-slug: do the task in the brief file"
 
 
-def _build_origins(origins):
-    """Real checkouts, each with the origin `origins` names. A case names one by `cwd`."""
+def _build_origins(origins, heads=None):
+    """Real checkouts, each with the origin `origins` names. A case names one by `cwd`. `heads` names the branch each
+    checkout is moved to (`git checkout -B`), or DETACHED_HEAD; each one is read back with git, and a checkout on another
+    head stops the run, so a case never passes on a checkout it did not build."""
     for where, url in origins.items():
         make_repo(where, {"README.md": "# r\n"})
         added = run_vcs(where, "remote", "add", "origin", url)
         if added.returncode != 0:
             sys.exit("fixture setup failed in build_fixtures: `remote add origin` failed in %r. stderr: %s"
                      % (where, added.stderr.strip()))
+        head = (heads or {}).get(where)
+        if head is None:
+            continue
+        if head == DETACHED_HEAD:
+            moved = run_vcs(where, "checkout", "-q", "--detach")
+        else:
+            moved = run_vcs(where, "checkout", "-q", "-B", head)
+        if moved.returncode != 0:
+            sys.exit("fixture setup failed in _build_origins: checkout of %r failed in %r. stderr: %s"
+                     % (head, where, moved.stderr.strip()))
+        named = run_vcs(where, "symbolic-ref", "-q", "--short", "HEAD")
+        now = named.stdout.strip() if named.returncode == 0 else DETACHED_HEAD
+        if now != head:
+            sys.exit("fixture setup failed in _build_origins: %r is on %r, want %r" % (where, now, head))
 
 
 def _build_lane_origins():
