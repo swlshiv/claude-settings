@@ -45,10 +45,14 @@ CNS_CAP_LINT_OUT = (CNS_CAP_HITS + "\n(12 more hits not shown)\n"
                     "52 hits in docs/decisions, docs/debts, docs/notes, docs/todo.md, lint for new case")
 CNS_CAP_DOCS_OUT = (CNS_CAP_HITS + "\n(12 more hits not shown)\n"
                     "52 hits in docs/decisions, docs/debts, docs/notes, docs/todo.md for search the suite before a new case")
+CNS_CAP_LINT_CRLF = os.path.join(CNS_DIR, "capped-lint-crlf.jsonl")  # the capped lint search again, its printed lines CRLF as on Windows
 
 
-def cns_searched(tool_id, command, text):
-    """One paired Bash call of an item-search and its printed result."""
+def cns_searched(tool_id, command, text, eol="\n"):
+    """One paired Bash call of an item-search and its printed result. `eol` is the printed line end: a CRLF result (a Windows
+    console or a transcript written on Windows) is the same text with "\\r\\n" line ends, and a final one, as the transcript holds it."""
+    if eol != "\n":
+        text = text.replace("\n", eol) + eol
     return [role_use(tool_id, "Bash", {"command": command}), role_result(tool_id, text)]
 
 
@@ -68,13 +72,14 @@ def write_cns_transcripts():
                         (CNS_LINT_TEST, cns_searched("l1", CNS_LINT_CMD, CNS_LINT_TEST_OUT)),
                         (CNS_LINT_NO_TEST, cns_searched("l2", CNS_LINT_CMD, CNS_LINT_NO_TEST_OUT)),
                         (CNS_CAP_LINT, cns_searched("c1", CNS_LINT_CMD, CNS_CAP_LINT_OUT)),
+                        (CNS_CAP_LINT_CRLF, cns_searched("c3", CNS_LINT_CMD, CNS_CAP_LINT_OUT, eol="\r\n")),
                         (CNS_CAP_DOCS, cns_searched("c2", CNS_DOCS_CMD, CNS_CAP_DOCS_OUT))):
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
 
 
 lazy_fixture([CNS_UNSEARCHED, CNS_AGENT, CNS_DOCS, CNS_NOROOT, CNS_HITS, CNS_AGENT_FILE, CNS_LINT_TEST, CNS_LINT_NO_TEST,
-              CNS_CAP_LINT, CNS_CAP_DOCS, CNS_REPO, CNS_REPO_TEST, CNS_REPO_SRC, CNS_REPO_DOC],
+              CNS_CAP_LINT, CNS_CAP_LINT_CRLF, CNS_CAP_DOCS, CNS_REPO, CNS_REPO_TEST, CNS_REPO_SRC, CNS_REPO_DOC],
              write_cns_transcripts)
 
 
@@ -133,6 +138,9 @@ cns_allow("an item-search over lint whose hit lines name a test file, with the b
 # A capped search printed at most 40 hit lines, so the test-folder hit may be one it left out: the folder is read from the tree.
 cns_allow("a capped item-search over lint, whose shown hits are all docs, is allowed when lint holds a test file", CNS_CAP_LINT,
           CNS_NEW_LINE, cwd=CNS_REPO)
+# The same capped search as Windows prints it: each line ends in CRLF, so the `(N more hits not shown)` line still reads as capped.
+cns_allow("a capped item-search over lint, CRLF line ends, whose shown hits are all docs, is allowed when lint holds a test file",
+          CNS_CAP_LINT_CRLF, CNS_NEW_LINE, cwd=CNS_REPO)
 cns_refuse("a capped item-search over the decision stores, where no folder holds a test file, is refused", CNS_CAP_DOCS,
            CNS_NEW_LINE, cwd=CNS_REPO)
 # A cwd that is not an absolute folder gives no root to read the tree from. A missing cwd does not: the guard then reads its own folder.
