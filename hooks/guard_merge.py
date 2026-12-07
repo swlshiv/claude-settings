@@ -2186,17 +2186,30 @@ ROLE_REASON = (
 )
 
 
-def _merge_tool_call(tokens, index: int):
-    """(the script's file name, the arguments after it) when the command word at `index` is python on `merge/merge.py` or `merge/launch.py`, or
-    ("", the arguments) when it is the shim `merge`, else None. The one reader of the tool's call shapes."""
+PYTHON_VALUE_FLAGS = ("-X", "-W")  # interpreter flags whose next word is a value, never the script (`-m` runs a module, so `python3 -m merge.merge` is not read here; note merge-bare-call-dash-m)
+
+
+def _merge_tool_call(tokens, index: int, in_merge_dir: bool = False):
+    """(the script's file name, the arguments after it) when the command word at `index` is python on `merge/merge.py` or `merge/launch.py`, or the
+    script itself run directly (`./merge/merge.py`), or ("", the arguments) when it is the shim `merge`, else None. `in_merge_dir` is True after a
+    `cd merge` in the same command, where a script with no folder is the merge folder's. The one reader of the tool's call shapes."""
     word = basename(tokens[index])
     rest = tokens[index + 1:]
+
+    def in_merge_folder(path: str) -> bool:
+        folder = basename(os.path.dirname(path.replace("\\", "/")))
+        return folder == "merge" or (in_merge_dir and not folder)
+
     if word.startswith("python"):
-        script = next((t for t in rest if not t.startswith("-")), None)
-        if script is None or basename(script) not in ("merge.py", "launch.py") \
-                or basename(os.path.dirname(script.replace("\\", "/"))) != "merge":
+        at = 0
+        while at < len(rest) and rest[at].startswith("-"):
+            at += 2 if rest[at] in PYTHON_VALUE_FLAGS else 1
+        script = rest[at] if at < len(rest) else None
+        if script is None or basename(script) not in ("merge.py", "launch.py") or not in_merge_folder(script):
             return None
-        return basename(script), rest[rest.index(script) + 1:]
+        return basename(script), rest[at + 1:]
+    if word == "merge.py" and in_merge_folder(tokens[index]):   # the script run directly, not through an interpreter
+        return word, rest
     return ("", rest) if word == "merge" else None
 
 
@@ -2227,9 +2240,10 @@ BARE_CALL_REASON = (
 )
 
 
-def bare_merge_call(segment: str) -> bool:
+def bare_merge_call(segment: str, in_merge_dir: bool = False) -> bool:
     """True when the segment's command word is python, or `uv run` (with or without python), on the merge folder's merge.py. The shims, `merge --dev`,
-    launch.py, the test files beside the script and a grep of it are no hit. The call shapes are _merge_tool_call's."""
+    launch.py, the test files beside the script and a grep of it are no hit. The call shapes are _merge_tool_call's. The script run directly
+    (`./merge/merge.py`) is a hit too, and so is a bare `merge.py` when `in_merge_dir` says an earlier `cd merge` of the command is in force."""
     tokens = segment_tokens(segment)
     index = resolve_command(tokens) if tokens else None
     if index is None:
@@ -2245,7 +2259,7 @@ def bare_merge_call(segment: str) -> bool:
             return False
         # `uv run merge/merge.py` runs the script with python: read it as the python call it stands for
         tokens, index = (tokens[:at] + ["python"] + tokens[at:], at) if not basename(tokens[at]).startswith("python") else (tokens, at)
-    found = _merge_tool_call(tokens, index)
+    found = _merge_tool_call(tokens, index, in_merge_dir)
     return bool(found) and found[0] == "merge.py"
 
 
@@ -2256,8 +2270,15 @@ def last_shell_hit(call):
     stripped = getattr(call, "stripped", None)
     if not stripped or "merge.py" not in stripped:
         return
+    in_merge_dir = False   # an earlier `cd merge` of the command: a bare `merge.py` after it is the merge folder's
     for segment, too_deep in _nested_segments(stripped):
-        if not too_deep and bare_merge_call(segment):
+        if too_deep:
+            continue
+        tokens = segment_tokens(segment)
+        index = resolve_command(tokens) if tokens else None
+        if index is not None and basename(tokens[index]) == "cd" and len(tokens) > index + 1:
+            in_merge_dir = basename(tokens[-1].rstrip("/")) == "merge"
+        if bare_merge_call(segment, in_merge_dir):
             guard_core.refuse(call.tool, "deny", "merge-bare-call", BARE_CALL_REASON, "python merge script")
 
 

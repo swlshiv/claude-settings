@@ -1,0 +1,1 @@
+- merge-bare-call-dash-m: `python3 -m merge.merge` still runs this checkout's own copy of the merge tool, and rule `merge-bare-call` does not read it.
