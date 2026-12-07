@@ -1038,6 +1038,23 @@ CLEAN_LOOP_NO_ASSERT = src('test("the rail is read", async ({ page }) => {', '  
                            '  const out = [];', '  for (let i = 0; i < count; i++) {',
                            '    out.push(await page.locator(".prail > button").nth(i).textContent());', '  }',
                            '  assert.equal(out.length, count, "the rail was read short");', '});')
+# P7 finding F1: a guard's key is its subject. A header with no string literal keyed the guard on its first word (`await`),
+# and a selector that is a substring of an earlier selector counted as the same selector.
+RED_KEY_AWAIT = src('test("rows read", async ({ page }) => {', '  assert.equal(await page.title(), "Index");',
+                    '  const rows = page.locator(".row");', '  if (await rows.count()) {',
+                    '    assert.ok((await rows.first().textContent()).trim());', '  }', '});')
+RED_KEY_SUBSTRING = src('test("items read", async ({ page }) => {',
+                        '  assert.equal(await page.locator(".item-count").textContent(), "3");',
+                        '  if (await page.locator(".item").count()) {',
+                        '    assert.ok((await page.locator(".item").first().textContent()).trim());', '  }', '});')
+CLEAN_KEY_SAME_VARIABLE = src('test("rows read", async ({ page }) => {', '  const rows = page.locator(".row");',
+                              '  assert.ok((await rows.count()) > 0, "no rows");', '  if (await rows.count()) {',
+                              '    assert.ok((await rows.first().textContent()).trim());', '  }', '});')
+CLEAN_KEY_EXACT_SELECTOR = src('test("items read", async ({ page }) => {',
+                               '  assert.equal(await page.locator(".item-count").textContent(), "3");',
+                               '  assert.equal(await page.locator(".item").count(), 3, "no items");',
+                               '  if (await page.locator(".item").count()) {',
+                               '    assert.ok((await page.locator(".item").first().textContent()).trim());', '  }', '});')
 
 
 class ScopeBeforeSubjectCheck(unittest.TestCase):
@@ -1054,6 +1071,16 @@ class ScopeBeforeSubjectCheck(unittest.TestCase):
         self.reached_js(out)
         self.assertNotIn(SCOPE_ROW, out, "the Code check flagged a guard it should pass: " + out)
         self.assertEqual(rc, 0, out)
+
+    def assert_rows(self, rows):
+        """Each row is (label, source, line): the line the Code check must flag, or None for a clean control."""
+        for label, text, line in rows:
+            with self.subTest(label):
+                rc, out = check({MARK: text}, base_files={".code-check.json": SCOPE_ON})
+                if line is None:
+                    self.assert_clean(rc, out)
+                else:
+                    self.assert_flagged(rc, out, MARK, line)
 
     @needs_npx
     def test_count_truthy_guard_with_assert_is_red(self):
@@ -1193,6 +1220,17 @@ class ScopeBeforeSubjectCheck(unittest.TestCase):
         """Control: with the key absent (off by default), the same guard gets no row."""
         rc, out = check({MARK: GUARD_TRUTHY}, base_files={".code-check.json": config([])})
         self.assert_clean(rc, out)
+
+    @needs_npx
+    def test_earlier_assert_clears_a_guard_only_when_it_names_the_guards_subject(self):
+        """A guard's key is its subject. An assert on another subject does not clear it, even one with `await` in it, or a
+        longer selector that holds the guard's selector. An assert on the same subject, by variable or by exact selector, does."""
+        self.assert_rows([
+            ("no literal in the header, another await assert above", RED_KEY_AWAIT, 4),
+            ("guard selector is a substring of an earlier selector", RED_KEY_SUBSTRING, 3),
+            ("same subject held in a variable, asserted above", CLEAN_KEY_SAME_VARIABLE, None),
+            ("exact selector asserted above a longer selector", CLEAN_KEY_EXACT_SELECTOR, None),
+        ])
 
 
 def tearDownModule():
