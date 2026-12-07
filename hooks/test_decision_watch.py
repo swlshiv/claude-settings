@@ -927,7 +927,7 @@ def _invoke_through_fake_claude(prompt, name):
 
     def shim(argv, **kwargs):
         captured["argv"] = list(argv)
-        child = [sys.executable, fake] + list(argv[1:]) if argv and argv[0] == "claude" else argv
+        child = [sys.executable, fake] + list(argv[1:]) if _test_standin.program_named(argv, "claude") else argv
         return real_run(child, **kwargs)
 
     dw.subprocess.run = shim
@@ -1575,7 +1575,7 @@ def _main_in_process(hook, argv):
     real_run = dw.subprocess.run
 
     def fake_run(argv_, *args, **kwargs):
-        if argv_ and argv_[0] == "claude":
+        if _test_standin.program_named(argv_, "claude"):
             spawns.append(argv_)
             return _FakeCompletedProcess(0, json.dumps({"result": ALLOW_JSON}), "")
         return real_run(argv_, *args, **kwargs)
