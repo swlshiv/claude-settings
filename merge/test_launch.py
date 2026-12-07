@@ -85,10 +85,36 @@ RUN_DRIVER = ("import sys\n"
               "sys.exit(launch.run(sys.argv[2], sys.argv[3:]))\n")
 # Args for the pass-through cases: a space, an empty string, a long flag, and a dash-led word the interpreter must not take.
 ARGS = ["a b", "", "--confirm", "-c"]
+# A shlex.py in the folder a run starts in. Under -c, '' is first on sys.path, so a child that keeps '' imports this, not the stdlib.
+SHLEX_DECOY = "print('SHADOW')\n"
+# A merge.py that imports the stdlib shlex, as the real one does, and prints a usage line when main runs.
+SHLEX_USER_STUB = ("import shlex, sys\n"
+                   "def main(argv):\n"
+                   "    print('usage: merge [args]')\n"
+                   "    return 0\n"
+                   "if __name__ == '__main__':\n"
+                   "    sys.exit(main(sys.argv[1:]))\n")
 
 def scratch(prefix):
     """A new folder in this run's folder (test-temp-standard, lint/_test_temp.py)."""
     return os.path.realpath(tempfile.mkdtemp(prefix=prefix, dir=_test_temp.run_folder()))
+
+def child_env():
+    """The caller's environment without the two switches that change what a child imports (sys.path and its '' entry)."""
+    return {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONSAFEPATH")}
+
+def stub_tree(stub):
+    """A new tree in this run's folder whose merge/merge.py is the stub text."""
+    tree = scratch("run-tree-")
+    os.makedirs(os.path.join(tree, "merge"))
+    put(os.path.join(tree, "merge", "merge.py"), stub)
+    return tree
+
+def drive(cwd, tree, args):
+    """Runs launch.run(tree, args) from a driver started in cwd, so the child it starts runs with cwd as its folder.
+    The driver is started with -I, so only the child's own sys.path decides what the child imports."""
+    return subprocess.run([sys.executable, "-I", "-c", RUN_DRIVER, os.path.join(ROOT, "merge"), tree, *args],
+                          cwd=cwd, env=child_env(), capture_output=True, text=True, timeout=60)
 
 def load_launch():
     """merge/launch.py loaded by path. The merge folder stays off sys.path, where its merge.py would shadow the tool."""
@@ -541,16 +567,23 @@ class RunCommand(unittest.TestCase):
 
     def test_args_and_exit_code_come_back_from_main(self):
         # The child must import merge.py from the tree. The folder it starts in holds a decoy with its own main, which must not run.
-        tree = scratch("run-tree-")
-        os.makedirs(os.path.join(tree, "merge"))
-        put(os.path.join(tree, "merge", "merge.py"), GATE_STUB)
+        tree = stub_tree(GATE_STUB)
         decoy = scratch("run-decoy-")
         put(os.path.join(decoy, "merge.py"), DECOY_STUB)
-        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONSAFEPATH")}  # both change what a child imports
-        r = subprocess.run([sys.executable, "-c", RUN_DRIVER, os.path.join(ROOT, "merge"), tree, *ARGS],
-                           cwd=decoy, env=env, capture_output=True, text=True, timeout=60)
+        r = drive(decoy, tree, ARGS)
         self.assertEqual(r.returncode, 7, "run must return main's exit code, got %d:\n%s" % (r.returncode, r.stderr))
         self.assertEqual(r.stdout, "MAIN %r\n" % (ARGS,), "run must pass the args to main unchanged:\n" + r.stderr)
+
+    def test_stdlib_name_in_run_folder_does_not_shadow_the_stdlib(self):
+        # merge.py imports the stdlib shlex. The folder the run starts in holds a shlex.py, which the child must not load in its place.
+        cwd = scratch("run-shlex-")
+        put(os.path.join(cwd, "shlex.py"), SHLEX_DECOY)
+        plain = subprocess.run([sys.executable, "-c", "import shlex"], cwd=cwd, env=child_env(), capture_output=True, text=True, timeout=60)
+        self.assertIn("SHADOW", plain.stdout, "FIXTURE: a plain python -c run in this folder does not load its shlex.py, so the case proves nothing:\n" + plain.stderr)
+        r = drive(cwd, stub_tree(SHLEX_USER_STUB), ARGS)
+        self.assertEqual(r.returncode, 0, "the tree's merge.py must run to the end:\n" + r.stderr)
+        self.assertIn("usage: merge", r.stdout, "scope: the tree's merge.py did not reach its main:\n" + r.stderr)
+        self.assertNotIn("SHADOW", r.stdout, "the child loaded shlex.py from the run folder, not the stdlib:\n" + r.stdout)
 
 
 if __name__ == "__main__":
