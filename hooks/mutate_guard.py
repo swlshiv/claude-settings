@@ -5599,10 +5599,14 @@ GUARD_READ_FOLDERS = ("lint", "janitor", "skills", "testing")
 # clear_rule.py fails that import, so the merge read ends early and never reaches its time limit. settings.json is the
 # guard's allow list for an agent's MCP call (guard.py mcp_allow_entries reads it beside the hooks folder, and
 # test_call_judge.py reads the checkout's copy). Without it a copy reads an empty allow list and covers no MCP tool.
+# hooks/shared_names.py is the claude-artifacts db prefix that lint/_transcript.py loads by path from
+# `<lint's parent>/hooks/`. guard_tree copies the hooks modules flat, so a copy has no hooks/ folder
+# without this entry, and the read fails.
 # lay_out_guard_reads copies them, and the saved-verdict key digests the same files.
 GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "merge.py"),
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
+                    os.path.join("hooks", "shared_names.py"),
                     os.path.join("settings.json"))
 # The folder the suites read from the checkout and no copy holds: test_guard.py reads its section files from tests/guard.
 # lay_out copies no folder of it. The saved-verdict key digests it, so an edit to it misses the saved verdicts.
@@ -5611,12 +5615,12 @@ KEY_ONLY_FOLDERS = ("tests/guard",)
 
 def lay_out_guard_reads(root: str) -> None:
     """Copy into `root` the files of GUARD_READ_FILES, from the checkout, that a copied guard family reads from beside its
-    hooks folder: bin/sim-lease, the merge tool, the CI alarm's events and clear rule, and settings.json (the allow list
-    the guard reads for an agent's MCP call). The folders of GUARD_READ_FOLDERS come from the
-    callers, through `tracked_tree.copy_tracked` (git's own list, so no file is hand-picked). The simulator refusal imports
-    janitor/sweep.py and fails open without it.
+    hooks folder: bin/sim-lease, the merge tool, the CI alarm's events and clear rule, hooks/shared_names.py, and
+    settings.json (the allow list the guard reads for an agent's MCP call). The folders of GUARD_READ_FOLDERS come
+    from the callers, through `tracked_tree.copy_tracked` (git's own list, so no file is hand-picked). The simulator
+    refusal imports janitor/sweep.py and fails open without it.
     A guard copy gets its own `root`. The override copies sit one folder below `work`, so `main` calls this
-    once on `work`. Cost (rule outcomes-mechanize-rules): per guard-family copy, five files (about 761 KB), and
+    once on `work`. Cost (rule outcomes-mechanize-rules): per guard-family copy, six files (about 949 KB), and
     `main` makes one more under `work`. The folders copy_tracked lays out add git's list (253 files, about 5.4 MB,
     at this commit) to each copy. They stay until the run ends, when `work` is removed. Without these, arms that
     read them fail on every mutant alike, and the clean-layout control (`run_controls`) reads red."""
@@ -5793,7 +5797,7 @@ def verdict_digest(sources):
     lay_out copies from, then KEY_ONLY_FOLDERS, which the suites read there and no copy holds. An edit to any of them misses
     the saved verdicts. Each file is keyed by its path relative to its root, never an absolute path, so two checkouts with
     the same files share verdicts. Cost: a named run reads about 20 MB (511 files under hooks, lint, janitor, skills and
-    testing, plus five files, settings.json among them), plus tests/guard (113 files, about 3.4 MB) at this commit, once,
+    testing, plus six files, settings.json among them), plus tests/guard (113 files, about 3.4 MB) at this commit, once,
     before its first mutant. None when no verdict folder is named: nothing is digested, saved or reused."""
     if not os.environ.get(mutate_shared.VERDICT_DIR_ENV):
         return None
