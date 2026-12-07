@@ -24,6 +24,8 @@ Waiting-page focus, one item per order option, each in its own state:
 | You pin, then the fixed rule | `#s=order-pin` | `#order-pin` |
 
 Each box is about 360 px wide and lists the same seven items in a different order, so no two pictures match.
+The three boxes are static HTML with `id` and `data-state`, so the page's check (`drawsState` in `page.html`) and the focus find them without running the script.
+The other states (`main`, `picked`, `none`, `details`, `empty`) are reviewer links only and carry no `data-state`.
 
 ## Card
 
@@ -47,7 +49,7 @@ Each box is about 360 px wide and lists the same seven items in a different orde
 6. **Details, folded.** One closed disclosure at the card's foot. Its summary shows the first line of the context, so the owner can tell if he needs it.
    It holds: context, Departs from, Waiting on, About (`ref`), Lands in (`home`), From (`owner`), Repo, Added, Checked with (`checked_with`, when set) and the writer's `rankWhy` (when set).
    Gain: the card is the question and its answer. Loss: "Waiting on" is no longer its own line.
-   Departs from: `skills/waiting-page/SKILL.md` "The database", "the page draws it as its own line" (`splitWait`, `.waitline` in `buildCard`). The approval of "details folded" covers it, but that sentence needs a builder edit.
+   Departs from: `skills/waiting-page/SKILL.md` "The database", "the page draws it as its own line" (`splitWait`, `.waitline` in `buildCard`). The approval of "details folded" may cover it; the sentence needs a builder edit. **Owner grant: yes**.
 7. **Note box.** Option "Always open, one line" (my pick): a one-line box that grows, as today but 44 px high.
    Option "Behind an Add a note button": the box shows on a press. "None of these" always opens it and marks it needed (`#s=none`).
    Gain of the fold: about 70 px less per card. Loss: one more press, and a note is the owner's main way to talk back. Pick: open.
@@ -62,7 +64,7 @@ Each box is about 360 px wide and lists the same seven items in a different orde
 11. **Who sets priority, and what it ranks by.** My pick: "The page ranks by a fixed rule".
     Tiers stay, from the fields the page already reads (`tierOf`). Inside a tier: Blocking by what the answer stops (`byStops`, the group's union), then newest. Upcoming by nearest deadline, then newest. Whenever: decisions first, then newest.
     The writer's `rank` breaks a tie only, before age. An item that arrives after load still sorts first in its tier, as today (`isArrival`).
-    The card's top row says why it sits there, with the tier's shape: "stops 3", "due in 20 hours", "a task, waited 3 hours".
+    The card's top row says why it sits there, with the tier's shape: "stops 3", "due in 20 hours", "a task, after decisions".
     Gain: every item is placed the moment it is written. The reason is true by construction, and the writer has no ranking chore.
     Loss: the writer can no longer lift one item above another with more stops in the same tier.
     Other options, both drawn:
@@ -102,7 +104,7 @@ Fields from `itemFields` in `page.html`. "As today" means this mockup does not c
 | `group` | group frame |
 | `context` | Details: Context, Departs from, Waiting on |
 | `ref`, `home`, `owner`, `repo` | Details (`repo` also top row when it is not this page's repo, as today) |
-| `checked_with` | Details. Today the page lists it and draws nothing |
+| `checked_with` | Details (sample: No. 924). Today the page lists it and draws nothing |
 | `options` (`note`, `links`, `differs`, `widens`) | option card, as today |
 | `recommended`, `pick`, `why` | the starred card's foot |
 | `multi`, `ranked` | checkboxes and order, as today |

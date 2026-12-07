@@ -254,7 +254,11 @@ body.note-fold .addnote { display: inline-flex; }
   <section class="panel" aria-labelledby="ord-h">
     <h2 id="ord-h">Order: who sets it, and what it ranks by</h2>
     <p>Each box is one way to order the same seven sample items. The list below follows the order you open. Order options are named, never lettered; the letters A to C inside sample cards are the page's own option keys.</p>
-    <div class="orders" id="orders"></div>
+    <div class="orders" id="orders">
+      <article class="ord" id="order-rule" data-state="order-rule" aria-labelledby="oh-rule"></article>
+      <article class="ord" id="order-writer" data-state="order-writer" aria-labelledby="oh-writer"></article>
+      <article class="ord" id="order-pin" data-state="order-pin" aria-labelledby="oh-pin"></article>
+    </div>
     <p class="restore" id="restore-orders" hidden><button class="hidebtn" type="button" data-restore="order">Show hidden order options</button></p>
   </section>
 
@@ -323,7 +327,7 @@ const ITEMS = {
       { label: "No cap; report weekly", how: "The batch runner posts the week's minutes per lane.", gain: "Nothing is cancelled.", lose: "You find a runaway lane a week late." } ],
     rec: 0, why: "The slowest full run this month took 41 minutes.",
     ctx: "This month's CI minutes reached 70% on Dec 6.", departs: "ci-hygiene: no cap today", waiting: "nothing stopped; the batch runner acts next",
-    ref: "step ci-minutes-cap (cap CI minutes per lane)", home: "step ci-minutes-cap", owner: "batch runner", added: "Dec 7, 9:06 AM", writer: { rank: 1, why: "Billing resets on Dec 10." } },
+    ref: "step ci-minutes-cap (cap CI minutes per lane)", home: "step ci-minutes-cap", owner: "batch runner", added: "Dec 7, 9:06 AM", checked: "the ci-costs triage session", writer: { rank: 1, why: "Billing resets on Dec 10." } },
   body: { n: 918, kind: "decision", tier: "calm", group: "faces", short: "Body font", title: "Which body font should the page use?", waited: "2 days", seen: true, look: true,
     options: [
       { label: "Keep Atkinson Hyperlegible", how: "No change.", gain: "Built for low vision; already loaded.", lose: "Wide letters take more room.", pic: "atk" },
@@ -354,7 +358,7 @@ const SUB = {
 const ORDERS = {
   rule: { name: "The page ranks by a fixed rule", who: "The page, from fields it already has. The writer's rank breaks a tie only.", pick: true,
     secs: [["holds", ["mq", "lease"]], ["due", ["gh", "ci"]], ["calm", ["g:faces", "notes"]]],
-    why: { mq: "stops 3", lease: "stops 1", gh: "due in 20 hours", ci: "due in 3 days", body: "2 decisions, waited 2 days", nums: "2 decisions, waited 2 days", "g:faces": "2 decisions, waited 2 days", notes: "a task, waited 3 hours" } },
+    why: { mq: "stops 3", lease: "stops 1", gh: "due in 20 hours", ci: "due in 3 days", body: "2 decisions, waited 2 days", nums: "2 decisions, waited 2 days", "g:faces": "2 decisions, waited 2 days", notes: "a task, after decisions" } },
   writer: { name: "The writer ranks every item", who: "The page writer, by rank and a one-line reason. Today's page.",
     secs: [["holds", ["lease", "mq"]], ["due", ["ci", "gh"]], ["calm", ["notes", "g:faces"]]],
     why: { lease: "new; rank 1: Triage is stopped until you answer.", mq: "asked before; stops 3; not placed", ci: "new; rank 1: Billing resets on Dec 10.", gh: "new; not placed", notes: "new; not placed", "g:faces": "asked before; not placed", body: "asked before; not placed", nums: "asked before; not placed" } },
@@ -387,8 +391,11 @@ function writeHash(ch) {
 const lab = (kind, text) => '<span class="lab ' + kind + '">' + (kind === "new" ? "New: " : "Today: ") + esc(text) + "</span>";
 
 function orderPanel() {
-  const box = document.getElementById("orders");
-  box.innerHTML = Object.entries(ORDERS).filter(([k]) => !S.hide.includes(k)).map(([k, o]) => {
+  // The three boxes are static, so the page's checks find each state and focus without running this script.
+  Object.entries(ORDERS).forEach(([k, o]) => {
+    const box = document.getElementById("order-" + k);
+    box.hidden = S.hide.includes(k);
+    box.classList.toggle("on", S.o === k);
     let pos = 0;
     const rows = o.secs.map(([t, ids]) => '<li class="sec">' + (t === "pin" ? "Pinned by you" : TIER[t]) + "</li>" + ids.map((id) => {
       pos++;
@@ -396,8 +403,8 @@ function orderPanel() {
       const no = g ? "918+" : it.n, nm = g ? GROUPS[id.slice(2)].title : it.short, tier = g ? "calm" : it.tier;
       return '<li><span class="pos">' + pos + '</span>' + glyph(t === "pin" ? "pin" : tier) + '<span class="no">' + no + '</span><span class="t"><b>' + esc(nm) + "</b><span>" + esc(o.why[id]) + "</span></span></li>";
     }).join("")).join("");
-    return '<article class="ord' + (S.o === k ? " on" : "") + '" id="order-' + k + '" aria-labelledby="oh-' + k + '"><header><h3 id="oh-' + k + '">' + esc(o.name) + (o.pick ? " (my pick)" : "") + '</h3></header><p class="who">' + esc(o.who) + '</p><ol aria-label="Order">' + rows + '</ol><div class="acts"><button class="kbtn" type="button" data-o="' + k + '" aria-pressed="' + (S.o === k) + '">Show the list in this order</button><button class="hidebtn" type="button" data-hide="' + k + '">Hide this option</button></div></article>';
-  }).join("");
+    box.innerHTML = '<header><h3 id="oh-' + k + '">'+ esc(o.name) + (o.pick ? " (my pick)" : "") + '</h3></header><p class="who">' + esc(o.who) + '</p><ol aria-label="Order">' + rows + '</ol><div class="acts"><button class="kbtn" type="button" data-o="' + k + '" aria-pressed="' + (S.o === k) + '">Show the list in this order</button><button class="hidebtn" type="button" data-hide="' + k + '">Hide this option</button></div>';
+  });
   document.getElementById("restore-orders").hidden = !S.hide.some((h) => ORDERS[h]);
 }
 
@@ -415,7 +422,7 @@ function rail(o) {
     h += '<div class="rgroup"><span class="rh" role="img" aria-label="' + (t === "pin" ? "Pinned" : TIER[t]) + ", " + ns.length + '">' + glyph(t === "pin" ? "pin" : t) + '<span class="ct" aria-hidden="true">' + ns.length + "</span></span>" +
       ns.map((id) => '<a class="rrow" href="#"><span class="no">' + ITEMS[id].n + '</span><span class="nt">' + esc(ITEMS[id].short) + "</span></a>").join("") + "</div>";
   });
-  return h + "</div>" + (S.lab === "on" ? lab("today", "rail; shape and count, word on the section head only") : "");
+  return h + "</div>" + (S.lab === "on" ? lab("new", "rail: shape and count; the word only on the section head") : "");
 }
 
 function optCard(id, it, i, sel) {
@@ -427,7 +434,7 @@ function optCard(id, it, i, sel) {
 }
 
 function details(it, open) {
-  const rows = [["Context", it.ctx], it.departs && ["Departs from", it.departs], it.waiting && ["Waiting on", it.waiting], ["About", it.ref], ["Lands in", it.home], ["From", it.owner], ["Repo", "claude-settings"], ["Added", it.added]].filter(Boolean);
+  const rows = [["Context", it.ctx], it.departs && ["Departs from", it.departs], it.waiting && ["Waiting on", it.waiting], ["About", it.ref], ["Lands in", it.home], ["From", it.owner], ["Repo", "claude-settings"], ["Added", it.added], it.checked && ["Checked with", it.checked], it.writer && it.writer.why && ["Writer's reason", "rank " + it.writer.rank + ": " + it.writer.why]].filter(Boolean);
   const hint = it.ctx.split("\n")[0];
   return '<details class="det"' + (open ? " open" : "") + '><summary>Details <span class="hint">' + esc(hint) + "</span></summary><dl>" + rows.map(([k, v]) => "<dt>" + k + "</dt><dd>" + esc(v) + "</dd>").join("") + "</dl></details>";
 }
