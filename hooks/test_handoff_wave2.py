@@ -367,16 +367,53 @@ def write_gh_stub():
     return folder
 
 
-def stub_path(folder):
-    """PATH with the stand-in folder first. Every folder that holds a real gh is left off, so a bare `gh` finds the stand-in."""
+# The stand-in `git`: one file per start in GIT_STUB_LOG, then the real git at GIT_STUB_REAL, by its absolute path.
+# stub_path drops every folder that holds a real gh, and on Ubuntu that folder holds git too, so git gets its own folder,
+# kept first. Each case counts its git starts through this stand-in (git_starts), the record's cost line.
+GIT_REAL = shutil.which("git") or "git"
+GIT_STUB_SRC = '''import json, os, subprocess, sys, time
+LOG = os.environ.get("GIT_STUB_LOG")
+if LOG:
+    with open("%s.%d.%d" % (LOG, time.time_ns(), os.getpid()), "w", encoding="utf-8") as f:
+        f.write(json.dumps(sys.argv[1:]))
+sys.exit(subprocess.call([os.environ["GIT_STUB_REAL"]] + sys.argv[1:]))
+'''
+
+
+def write_git_stub():
+    """The git stand-in's folder: a launcher that runs GIT_STUB_SRC, for sh and for Windows (git.cmd)."""
+    folder = os.path.join(RUN_FOLDER, "git-stub")
+    os.makedirs(folder, exist_ok=True)
+    stub_py = os.path.join(folder, "git_stub.py")
+    with open(stub_py, "w", encoding="utf-8") as f:
+        f.write(GIT_STUB_SRC)
+    with open(os.path.join(folder, "git.cmd"), "w", encoding="utf-8", newline="") as f:
+        f.write('@echo off\r\n"%s" "%s" %%*\r\n' % (sys.executable, stub_py))
+    launcher = os.path.join(folder, "git")
+    with open(launcher, "w", encoding="utf-8", newline="\n") as f:
+        f.write('#!/bin/sh\nexec "%s" "%s" "$@"\n' % (sys.executable, stub_py))
+    os.chmod(launcher, 0o755)
+    return folder
+
+
+def stub_path(folder, git_folder):
+    """PATH with the gh stand-in folder, then the git stand-in folder, first. Every other folder that holds a real gh is
+    left off, so a bare `gh` finds the stand-in and a bare `git` finds the counting stand-in."""
     names = ("gh", "gh.exe", "gh.cmd", "gh.bat")
     keep = [p for p in os.environ.get("PATH", "").split(os.pathsep)
             if p and not any(os.path.isfile(os.path.join(p, n)) for n in names)]
-    return os.pathsep.join([folder] + keep)
+    return os.pathsep.join([folder, git_folder] + keep)
 
 
 GH_FOLDER = write_gh_stub()
-GH_PATH = stub_path(GH_FOLDER)
+GIT_FOLDER = write_git_stub()
+GH_PATH = stub_path(GH_FOLDER, GIT_FOLDER)
+
+
+def git_starts(c):
+    """How many git processes the stand-in started in this case: one file per start, in the case's root."""
+    folder, base = os.path.split(c.git_log)
+    return sum(1 for name in os.listdir(folder) if name.startswith(base + "."))
 
 
 def gh_calls(c):
@@ -424,6 +461,7 @@ class Case(object):
         self.proj = self.dir("proj")
         self.gh_log = os.path.join(self.root, "gh.log")
         self.gh_fixture = os.path.join(self.root, "gh.json")
+        self.git_log = os.path.join(self.root, "git-starts")
 
     def dir(self, name):
         path = os.path.join(self.root, name)
@@ -433,6 +471,8 @@ class Case(object):
     def env(self):
         env = {k: v for k, v in os.environ.items() if k.upper() not in GH_ENV_DROP}   # every spelling of PATH goes
         env["PATH"] = GH_PATH
+        env["GIT_STUB_REAL"] = GIT_REAL
+        env["GIT_STUB_LOG"] = self.git_log
         env["GH_REPO"] = GH_LOCAL_REPO
         env["GH_STUB_LOCAL"] = GH_LOCAL_REPO
         env["GH_STUB_LOG"] = self.gh_log
@@ -5239,6 +5279,41 @@ def case_plan_pointer_line_needs_words_beside_it():
             c.cleanup()
 
 
+def case_plan_spawn_starts_git_at_most_once():
+    """The record's cost line: a spawn that names a pointed plan starts git at most once. The refusal is checked first, so
+    the count is the refusal's."""
+    c = Case("plan-git-cost")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "git cost"):
+            return
+        before = git_starts(c)
+        refused = guard_call(c, SID, "Agent", PLAN_SPAWN)
+        delta = git_starts(c) - before
+        if not step("the spawn that names the unread plan is refused", plan_refused(refused)):
+            return
+        step("the spawn that names a pointed plan starts git at most once",
+             "" if delta <= 1 else "%d git starts" % delta)
+    finally:
+        c.cleanup()
+
+
+def case_plain_spawn_under_plan_debt_starts_no_git():
+    """The record's cost line: with a plan owed a read, a spawn that names no pointed plan starts no git and is allowed."""
+    c = Case("plan-git-none")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "git none"):
+            return
+        before = git_starts(c)
+        allowed = guard_call(c, SID, "Agent", PLAIN_SPAWN)
+        delta = git_starts(c) - before
+        step("the spawn that names no plan is allowed", allowed_why(allowed))
+        step("a spawn that names no pointed plan starts no git", "" if delta == 0 else "%d git starts" % delta)
+    finally:
+        c.cleanup()
+
+
 def main() -> int:
     # Line buffering on both streams: each PASS, FAIL and case line reaches the CI log as it prints, so a hang names its case.
     sys.stdout.reconfigure(line_buffering=True)
@@ -5438,6 +5513,8 @@ def main() -> int:
     run_case(case_plan_pointer_dropped_by_a_rewrite_is_refused_while_the_plan_exists)
     run_case(case_plan_pointer_dropped_once_the_plan_is_gone_passes)
     run_case(case_plan_pointer_line_needs_words_beside_it)
+    run_case(case_plan_spawn_starts_git_at_most_once)
+    run_case(case_plain_spawn_under_plan_debt_starts_no_git)
     run_case(case_audit_brief_asks_for_step_and_lane_ids)
     run_case(case_fb_suffix_holds_its_feedback_id)
     run_case(case_lease_brake_holds_lease_at_stop)
