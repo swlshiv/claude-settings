@@ -102,6 +102,10 @@ class Unknown(Exception):
     """A git read failed, so the range is not known."""
 
 
+class Reported(Unknown):
+    """A marker read that already failed once in this process and was reported by the read that hit it first."""
+
+
 def git(root, *args):
     r = _nowindow.run(["git", *args], cwd=root, capture_output=True, encoding="utf-8", errors="replace")
     if r.returncode:
@@ -169,14 +173,26 @@ def commits(root, base, head, exclude, is_test_rel, remotes=""):
     return found
 
 
+_MARKERS_AT = {}  # (root, rev) -> the rollout markers the check file at that rev holds; one git grep per key, so the Verified and Case reads share it
+_UNREAD = set()  # the (root, rev) keys whose git grep failed: the second read of a key raises Reported, never a second grep
+
+
 def rollout_landed(root, rev, marker=VERIFIED_ROLLOUT):
     """True when the check file at `rev` holds `marker` (VERIFIED_ROLLOUT, or CASE_ROLLOUT for the Case read). Git's tree is
-    read, never the disk. A missing file is False."""
-    r = _nowindow.run(["git", "grep", "-q", "-F", "-e", marker, rev, "--", SELF_REL],
-                      cwd=root, capture_output=True, encoding="utf-8", errors="replace")
-    if r.returncode > 1:
-        raise Unknown("git grep failed: " + r.stderr.strip())
-    return r.returncode == 0
+    read, never the disk. A missing file is False. One git grep per (root, rev) reads both markers and the answer is kept
+    for the rest of the process (the CLI runs once, and a sha or HEAD does not move inside it), because a process start is
+    the expensive part on Windows."""
+    held = _MARKERS_AT.get((root, rev))
+    if held is None and (root, rev) in _UNREAD:
+        raise Reported("git grep failed")
+    if held is None:
+        r = _nowindow.run(["git", "grep", "-h", "-o", "-F", "-e", VERIFIED_ROLLOUT, "-e", CASE_ROLLOUT, rev, "--", SELF_REL],
+                          cwd=root, capture_output=True, encoding="utf-8", errors="replace")
+        if r.returncode > 1:
+            _UNREAD.add((root, rev))
+            raise Unknown("git grep failed: " + r.stderr.strip())
+        held = _MARKERS_AT[(root, rev)] = set(r.stdout.split())
+    return marker in held
 
 
 def verified_gaps(root, rows, head="HEAD"):
@@ -297,6 +313,8 @@ def case_gaps(root, rows, head="HEAD"):
                 if problem:
                     fails.append("check_red_run: FAIL: %s %s: Case extended %s is not in the parent tree: %s"
                                  % (sha[:7], subject, cited, problem))
+    except Reported:  # the Verified read printed this failed marker read as its one OBSERVE line
+        pass
     except (Unknown, ImportError, OSError, tarfile.TarError) as err:  # an unread Case trailer fails nothing, as with Verified
         observes.append("check_red_run: OBSERVE: the Case trailer read could not run, so it is unknown: " + str(err))
     return fails, observes
