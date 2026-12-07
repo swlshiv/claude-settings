@@ -2551,9 +2551,23 @@ class ParkedStale(FolderCase):
 
     def test_a_parked_line_whose_step_is_gone_is_named_parked_swallowed(self):
         self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "closed")])
-        rc, out = self.run_parked(steps={})  # the steps folder holds no file for sync-step
+        # The folder holds other steps, not sync-step: a step missing from a folder that holds steps is gone.
+        rc, out = self.run_parked(steps={"other-step": {"status": "open", "updatedAt": BEFORE_PARK}})
         self.assertEqual(output_lines(out), ["parked-swallowed windows-live-checks"],
                          "a parked line whose step file is gone was not named parked-swallowed: " + out)
+
+    def test_a_steps_folder_with_no_step_file_is_unknown_not_swallowed(self):
+        # An empty folder says nothing about the step: the read is unknown, as for a missing folder.
+        self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "closed")])
+        rc, out = self.run_parked(codes=(0, 1, 2), steps={})
+        self.assert_unknown(rc, out, "sync-step")
+        self.assertNotIn("parked-swallowed", out, "an empty steps folder read the step as gone: " + out)
+
+    def test_a_parked_line_naming_a_step_with_no_steps_folder_is_unknown(self):
+        # ROADMAP_STEPS_FOLDER unset: the step cannot be read, so the read is unknown, never clean.
+        self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "closed")])
+        rc, out = self.run_parked(codes=(0, 1, 2))
+        self.assert_unknown(rc, out, "sync-step")
 
     def test_a_parked_line_whose_step_changed_after_it_was_parked_is_named_parked_pressing(self):
         self.store(meta={"writer": "triage", "parked": [SYNC_LINE]}, items=[item_entry("windows-live-checks", "closed")])
