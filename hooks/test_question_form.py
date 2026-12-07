@@ -4273,6 +4273,8 @@ HOME_NEW = "2099-01-01T00:00:00Z"  # after any cutoff the rule uses, so the item
 HOME_OLD = "2000-01-01T00:00:00Z"  # before any cutoff, so the item is not judged
 HOME_REMEDY = ("file the step first", "name the record", "no roadmap")  # what the refusal's remedy says
 HOME_STEPS = {"live-step": "A step that is open.", "done-step": "A step that is done."}  # step id -> note, as make_repo writes it
+HOME_NOW = "2026-12-07T01:00:00+00:00"  # LOCAL_TIME_NOW, the clock the guard reads: after HOME_CUTOFF, so no case reads the real date
+HOME_NOW_ADDED = "2026-12-07T01:00:00Z"  # an item added at HOME_NOW, in the form the page writes
 
 
 def home_repo(steps=None):
@@ -4359,10 +4361,12 @@ def case_home_step_reason_names_the_remedy():
         check("home reason: the text says %r" % fragment, fragment in text.lower(), text)
     check("home reason: the text names no step file path", "data/steps" not in text and "roadmap/data" not in text, text)
     repo = home_repo(HOME_STEPS)
-    tool_input = {"url": PAGE_URL, "action": "set", "collection": "items", "doc_id": DOC, "data": home_item("step no-such")}
-    rule = guard.data_tool_hit(dict(tool_input), repo)[0]
-    check("home reason: the refused home has the item-home-step rule", rule == HOME_RULE, "rule %r" % (rule,))
-    printed = printed_reason(tool_input, repo)
+    tool_input = {"url": PAGE_URL, "action": "set", "collection": "items", "doc_id": DOC,
+                  "data": home_item("step no-such", added=HOME_NOW_ADDED)}
+    with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": HOME_NOW}):  # the clock rule reads this: `added` is not ahead of it
+        rule = guard.data_tool_hit(dict(tool_input), repo)[0]
+        check("home reason: the refused home has the item-home-step rule", rule == HOME_RULE, "rule %r" % (rule,))
+        printed = printed_reason(tool_input, repo)
     check("home reason: the refusal prints the table's text", text in printed, printed[:200])
 
 
