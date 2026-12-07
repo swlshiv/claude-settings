@@ -11309,6 +11309,31 @@ test("page-filter-bar: under filters that match no open item the page draws one 
   assert.match(flat(await page.locator("p.fcount").innerText()), /Showing all 2\./, "the count bar does not show all 2 after Clear filters");
 });
 
+// Answering the last open item under a Step filter emptied the bar and its Clear filters button, but the filter stayed set: the answered item
+// outside it was drawn nowhere, with no control to show it again. The outcome: every answered item is drawn, and a hidden one has a Clear filters button.
+test("page-filter-bar: under a Step filter, once the last open item is answered, every answered item is drawn or has a Clear filters button to show it", async (t) => {
+  const A = mk("ans-a", 200, { home: "c1", repo: "acme/alpha" }), B = mk("ans-b", 201, { home: "c2", repo: "acme/alpha" });
+  const page = await open(t, { items: [A, B] }); if (!page) return;
+  const clear = page.getByRole("button", { name: "Clear filters", exact: true });
+  const drawn = (it) => page.evaluate(({ id, n }) => !!document.getElementById("item-" + id) || !!document.getElementById("line-" + n), it);
+  await pickFilter(filterOf(page, "Step"), "c1");
+  await choose(page, A, "a"); await send(page);
+  await page.waitForFunction((id) => !!window.__answers()[id], A.id);
+  await pickFilter(filterOf(page, "Step"), "c2");
+  // Control, green on the old code: with B still open under the step c2 filter, the bar draws its Clear filters button.
+  assert.equal(await clear.count(), 1, "control: with B open under a step c2 filter the page draws no Clear filters button");
+  await choose(page, B, "a"); await send(page);
+  await page.waitForFunction((id) => !!window.__answers()[id], B.id);
+  await card(page, B).locator(".receipt").waitFor();
+  // Scope first: both answers are saved and B is drawn, so a missing A is the step c2 filter's doing, not a failed save.
+  assert.equal(await drawn(B), true, `No. ${B.n}, answered at step c2, is not drawn under the step c2 filter`);
+  if (!(await drawn(A))) {
+    assert.equal(await clear.count(), 1, `No. ${A.n}, answered at step c1, is hidden by the step c2 filter, and no Clear filters button is drawn to show it again`);
+    await clear.click();
+  }
+  assert.equal(await drawn(A), true, `No. ${A.n}, answered at step c1, is still not drawn after Clear filters`);
+});
+
 // An item with no home, or an empty one, draws no Lands in line. The card never reads "Lands in undefined." or "Lands in .".
 test("page-filter-bar: the Lands in line is drawn for an item with a home, and for no item without one", async (t) => {
   const NO_HOME = { ...mk("dest-none", 160), home: undefined }, EMPTY_HOME = mk("dest-empty", 161, { home: "" });
