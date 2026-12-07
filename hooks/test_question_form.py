@@ -3622,14 +3622,15 @@ def case_item_stray_field_refused_from_a_record_branch_checkout():
 PARK_RULE = "parked-line-id"
 
 
-def meta_page_set(parked):
-    """A set of meta/page on this repo's waiting page, carrying the parked list."""
-    return {"action": "set", "collection": "meta", "doc_id": "page", "data": {"writer": "triage", "parked": parked}}
+def meta_page_set(parked, op="set"):
+    """A set (or an update) of meta/page on this repo's waiting page, carrying the parked list."""
+    return {"action": op, "collection": "meta", "doc_id": "page", "data": {"writer": "triage", "parked": parked}}
 
 
 def case_parked_line_with_no_id_is_refused_on_meta_page():
-    """A set of meta/page whose parked line has no id is refused as parked-line-id, by the filter and by the guard."""
-    write = dict(meta_page_set([{"ref": "Debt label-once-js, the label check reads script text", "note": "Look again in December."}]), url=PAGE_URL)
+    """A set or an update of meta/page whose parked line has no id is refused as parked-line-id, by the filter and by the guard."""
+    lines = [{"ref": "Debt label-once-js, the label check reads script text", "note": "Look again in December."}]
+    write = dict(meta_page_set(lines), url=PAGE_URL)
     scope = call("is_waiting_page", write, PAGE_REPO) is True
     check("scope: the meta/page write names this repo's waiting page", scope, "the page url does not name this repo's waiting page, so no page check runs")
     if not scope:
@@ -3637,6 +3638,11 @@ def case_parked_line_with_no_id_is_refused_on_meta_page():
     verdict("page_item_hit: a meta/page set with an id-less parked line is refused as parked-line-id",
             call("page_item_hit", write, PAGE_REPO)[0], (PARK_RULE, "no id"))
     verdict("guard: a meta/page set with an id-less parked line is refused as parked-line-id", guard_hit("set", write), (PARK_RULE, "no id"))
+    update = dict(meta_page_set(lines, "update"), url=PAGE_URL)
+    verdict("page_item_hit: a meta/page update with an id-less parked line is refused as parked-line-id",
+            call("page_item_hit", update, PAGE_REPO)[0], (PARK_RULE, "no id"))
+    verdict("guard: a meta/page update with an id-less parked line is refused as parked-line-id",
+            guard_hit("update", meta_page_set(lines, "update")), (PARK_RULE, "no id"))
 
 
 def case_parked_line_with_no_id_is_refused_in_a_batch_on_meta_page():
