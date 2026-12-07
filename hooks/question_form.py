@@ -7,7 +7,7 @@ question-form holds the ruling; rule `style-question-form` holds the text.
     item_hit(op, entry, cwd) -> (rule, matched)   one waiting-page write: set, update or str_replace
 
 ("", "") is a pass. hooks/call_judge.py calls chat_hit and page_item_hit; hooks/guard.py data_tool_hit calls
-page_item_hit, which filters the ArtifactData writes by collection and url and then calls item_hit; a write to another page gets only the check for an option keyed none. Nothing here writes a file. The only processes it starts are the git reads of past_rulings (the roadmap step notes, and the ruled store: one ls-tree, one cat-file, and one more when an entry names `lands_in`), for a caller that makes a model call anyway.
+page_item_hit, which filters the ArtifactData writes by collection and url and then calls item_hit; a write to another page gets only the check for an option keyed none. Nothing here writes a file. The only processes it starts are the git reads of past_rulings (the roadmap step notes, and the ruled store: one ls-tree, one cat-file, and one more when an entry names `lands_in`), for a caller that makes a model call anyway, and the one `git cat-file --batch` of the roadmap steps that rule `item-home-step` starts for an open decision or task added after HOME_CUTOFF.
 
     past_rulings(text, repo_root) -> (candidates, unknown)   the decision, debt and step rulings the judge reads
     named_rulings(text, ids)      -> ids named by a `Based on (ruling):` line: the code allow of item 8
@@ -29,7 +29,7 @@ THE FORM. A decision on the page (in `context`), or a chat question with 2+ opti
 chat `Gain:` and `Lose:` in the option's description. Only a line at a line start counts.
 
 THE OLDER RULES keep their ids and run first, in this order, then the form:
-`item-field-rendered` (a field the page draws, and an `n` that is a number: item_n_hit), `port-question`, `uniform-pick`, `press-link`, `command-in-item`,
+`item-field-rendered` (a field the page draws, and an `n` that is a number: item_n_hit), `stops-named-in-holds` (stops_hit), `item-home-step` (home_step_hit: a new open decision or task's `home` names a roadmap step, or a record where the repo has no roadmap), `port-question`, `uniform-pick`, `press-link`, `command-in-item`,
 `gh-login-switch`, `task-names-check`, `task-why-cited` (page items), then the form. A missing Goal, Problem or Based on line, a
 Based on count outside 1-3, a kind outside
 PREMISE_KINDS and an option with no gain or no loss refuse as `question-form`, and so does a Goal, Problem or
@@ -1281,6 +1281,9 @@ def item_hit(op, entry, cwd="", session_id=None):
     hit = stops_hit(op, data)
     if hit:
         return STOPS_RULE, hit
+    hit = home_step_hit(op, data, cwd)
+    if hit:
+        return HOME_RULE, hit
     hit = port_item_hit(op, data)
     if hit:
         return "port-question", hit
@@ -2207,9 +2210,54 @@ def stops_hit(op, data) -> str:
     return ""
 
 
+# ------------------------------------------------------------------ home: an open item's home names a roadmap step
+#
+# An answer goes back to the step its item's `home` names, so a new open decision or task whose home names no step has no receiver
+# (decision questions-go-to-owner, "Receiver"). On a repo with a roadmap (the `roadmap` ref holds steps) the home names a step
+# (stale_pages.home_names_step, the one reader of the forms); on a repo with no roadmap it names a record: `decision <slug>`,
+# `debt <slug>` or `todo <slug>`. Only an item `added` after HOME_CUTOFF is judged, so export_page.py --rebuild of old items passes.
+# A write with no readable `added` is not judged (a set or an update that carries `home` with no `added`: the stored `added` is unseen).
+# An update is judged only when it carries `home`. A closed item, an arbiter ruling and a str_replace pass. A roadmap
+# that cannot be read is unknown: it passes, as past_rulings does.
+HOME_RULE = "item-home-step"
+HOME_CUTOFF = "2026-12-06T23:58:00Z"  # 17:58 CST Dec 6, the owner approving the plan: an item added after it must name a step; older items are never judged
+HOME_REASON = ("A new open decision or task needs a `home` that names the roadmap step its answer feeds: `step <id>`, or the bare id of a step "
+               "that exists. This home names none. File the step first, then write its id in `home`. Where the repo has no roadmap, "
+               "name the record instead: `decision <slug>`, `debt <slug>` or `todo <slug>`. "
+               "(decision questions-go-to-owner, a question's home is the step its answer feeds)")
+_HOME_RECORD = re.compile(r"(?:decision|debt|todo)\s+\S+", re.IGNORECASE)
+_ADDED_TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d")
+
+
+def home_step_hit(op, data, cwd="") -> str:
+    """The matched text when this write of an open decision or task, added after HOME_CUTOFF, has a `home` that names no step of the
+    checkout at `cwd` (a record on a repo with no roadmap), else "". Judged as the block above says. The one git read of the roadmap
+    steps starts only after every cheaper test passes."""
+    if op not in ("set", "update") or not _open_decision(data, ("decision", "task")) or data.get("arbiter") is True:
+        return ""
+    added = data.get("added")
+    added = added if isinstance(added, str) and _ADDED_TIME.match(added) else None
+    if added is None or added <= HOME_CUTOFF or (op == "update" and "home" not in data):
+        return ""
+    home = data.get("home")
+    home = home if isinstance(home, str) else ""
+    root = _git_root_of(cwd) if cwd else None
+    if root is None:
+        return ""
+    steps, state = _read_steps(root)
+    if state == "ok":
+        if _WAITING_PAGE_DIR not in sys.path:
+            sys.path.append(_WAITING_PAGE_DIR)
+        from stale_pages import home_names_step
+        return "" if home_names_step(home, steps) else "home %r names no roadmap step" % home
+    if state != "absent":
+        return ""
+    return "" if _HOME_RECORD.search(home) else "home %r names no step and no record" % home
+
+
 # ------------------------------------------------------------------ the reasons, one table per surface
 
-PAGE_REASONS = {STOPS_RULE: STOPS_REASON,"port-question": PORT_REASON, "uniform-pick": WIDENS_REASON, "press-link": PRESS_LINK_REASON,
+PAGE_REASONS = {STOPS_RULE: STOPS_REASON, HOME_RULE: HOME_REASON,"port-question": PORT_REASON, "uniform-pick": WIDENS_REASON, "press-link": PRESS_LINK_REASON,
                 "command-in-item": COMMAND_REASON, "gh-login-switch": GH_LOGIN_REASON,
                 "task-names-check": TASK_REASON, WHY_RULE: WHY_CITED_REASON, CROSS_REPO_RULE: CROSS_REPO_REASON,
                 FORM_RULE: PAGE_FORM_REASON, STAKE_RULE: STAKE_REASON, "item-field-rendered": ITEM_FIELD_REASON,
