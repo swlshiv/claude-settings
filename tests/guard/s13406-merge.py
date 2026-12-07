@@ -717,10 +717,12 @@ def role_call(tool_id, tags, session=ROLE_OWN, title="a lane session"):
     return [role_use(tool_id, GET_SESSION), role_result(tool_id, role_record(tags, session, title))]
 
 
-def role_tag_call(tool_id, session=ROLE_OWN):
-    """One paired set_session_tags call that adds a tag to `session`."""
-    return [role_use(tool_id, SET_SESSION_TAGS, {"session_ids": [session], "add": ["cs-build:coordinator"]}),
-            role_result(tool_id, "ok")]
+def role_tag_call(tool_id, session=ROLE_OWN, ids=True):
+    """One paired set_session_tags call that adds a tag to `session`. `ids=False` leaves out session_ids: a call that names no sessions."""
+    args = {"add": ["cs-build:coordinator"]}
+    if ids:
+        args["session_ids"] = [session]
+    return [role_use(tool_id, SET_SESSION_TAGS, args), role_result(tool_id, "ok")]
 
 
 # How a read of another session's text comes back: an opening tag with a nonce, a preamble line, the JSON indented
@@ -884,8 +886,7 @@ ROLE_LINES = {
     "triage-then-tags": role_call("g1", TRIAGE_TAGS) + role_tag_call("t1"),
     # A set_session_tags call on another session leaves the own record current.
     "triage-then-other-tags": role_call("g1", TRIAGE_TAGS) + role_tag_call("t1", session=ROLE_OTHER),
-    "triage-then-tags-no-ids": role_call("g1", TRIAGE_TAGS) + [role_use("t1", SET_SESSION_TAGS, {"add": ["x"]}),
-                                                               role_result("t1", "ok")],
+    "triage-then-tags-no-ids": role_call("g1", TRIAGE_TAGS) + role_tag_call("t1", ids=False),
     # A set_session_tags call with no get_session record before it: the tags have no record to sit on, so they prove nothing.
     "tags-no-record": role_tag_call("t1"),
     "untagged-then-other-tags": role_call("g1", ["cs-repo:o/r"]) + role_tag_call("t1", session=ROLE_OTHER),
@@ -1102,7 +1103,7 @@ def role_allow(name, command, transcript, env=ROLE_ENV, **kw):
 
 
 # A record's own tier is allowed. Any other tier is refused, both ways round.
-role_allow("a batch runner records batch-runner", MERGE_SHIM + " --role batch-runner", role_path("runner"))
+role_refuse("a batch runner's own record no longer allows batch-runner: tags are no proof (ruling 992a)", MERGE_SHIM + " --role batch-runner", role_path("runner"))
 # decision session-tiers: the coordinator never merges, so its own record does not allow the coordinator role.
 role_refuse("a coordinator records coordinator and is refused: the coordinator never merges", MERGE_SHIM + " --role coordinator",
           role_path("coordinator"))
@@ -1131,7 +1132,7 @@ role_refuse("a user message that quotes cs-build:batch-runner is ignored", MERGE
 for _role_prefix in ("", "cd somewhere && "):
     for _role_form in (MERGE_SHIM, "bin/merge", "python3 merge/merge.py", "python3 merge/launch.py"):
         _role_cmd = _role_prefix + _role_form + " --role batch-runner"
-        role_allow(_role_cmd + " allows its own record", _role_cmd, role_path("runner"))
+        role_refuse(_role_cmd + " is refused on its own runner record: tags are no proof (ruling 992a)", _role_cmd, role_path("runner"))
         role_refuse(_role_cmd + " is refused on a lane record", _role_cmd, role_path("lane"))
         # decision session-tiers: the coordinator never merges, in any form, even on its own record
         _coord_cmd = _role_prefix + _role_form + " --role coordinator"
@@ -1148,14 +1149,14 @@ role_refuse("a transcript_path that cannot be read is refused", MERGE_SHIM + " -
 role_refuse("a payload with no transcript_path is refused", MERGE_SHIM + " --role batch-runner", None)
 role_refuse("a transcript of junk lines is refused, and a record cut short never allows",
           MERGE_SHIM + " --role batch-runner", role_path("junk-only"))
-role_allow("junk lines are skipped: a runner record after them allows the runner role",
+role_refuse("junk lines are skipped: a runner record after them is still refused, as tags are no proof (ruling 992a)",
            MERGE_SHIM + " --role batch-runner", role_path("junk-then-runner"))
 # The newest own record counts. A newer foreign record, or a call with no result yet, does not.
 role_refuse("the newest own record wins: an older runner record, then a newer lane record, is refused",
           MERGE_SHIM + " --role batch-runner", role_path("newest-wins"))
-role_allow("a newer get_session call with no result is skipped, so the older runner record allows",
+role_refuse("a newer get_session call with no result is skipped, and the older runner record is still refused (ruling 992a)",
            MERGE_SHIM + " --role batch-runner", role_path("pending-newest"))
-role_allow("a newer record of another session is ignored, so the older own runner record allows",
+role_refuse("a newer record of another session is ignored, and the older own runner record is still refused (ruling 992a)",
            MERGE_SHIM + " --role batch-runner", role_path("foreign-newest"))
 # The clause fires only on `merge --role`. Other merge commands, and text that names one, pass.
 role_allow("merge 12 --confirm does not fire the role clause, beside a lane record", "merge 12 --confirm",
@@ -1200,15 +1201,15 @@ def standing_allow(name, command, transcript, env=ROLE_ENV, **kw):
 
 
 STANDING_CMD = MERGE_SHIM + " --role " + STANDING_ROLE
-standing_allow("a coordinator records standing: its own record names cs-build:coordinator", STANDING_CMD, role_path("coordinator"))
-standing_allow("a triage records standing: its own record names cs-build:triage", STANDING_CMD, role_path("triage"))
-standing_allow("a consultant records standing: its own record names cs-build:consultant", STANDING_CMD, role_path("consultant"))
+standing_refuse("a coordinator's own record no longer allows standing: tags are no proof (ruling 992a)", STANDING_CMD, role_path("coordinator"))
+standing_refuse("a triage's own record no longer allows standing: tags are no proof (ruling 992a)", STANDING_CMD, role_path("triage"))
+standing_refuse("a consultant's own record no longer allows standing: tags are no proof (ruling 992a)", STANDING_CMD, role_path("consultant"))
 for _standing_prefix in ("", "cd somewhere && "):
     for _standing_form in (MERGE_SHIM, "bin/merge", "python3 merge/merge.py", "python3 merge/launch.py"):
         _standing_cmd = _standing_prefix + _standing_form + " --role " + STANDING_ROLE
-        standing_allow(_standing_cmd + " allows a coordinator's own record", _standing_cmd, role_path("coordinator"))
-        standing_allow(_standing_cmd + " allows a triage's own record", _standing_cmd, role_path("triage"))
-        standing_allow(_standing_cmd + " allows a consultant's own record", _standing_cmd, role_path("consultant"))
+        standing_refuse(_standing_cmd + " is refused on a coordinator's own record: tags are no proof (ruling 992a)", _standing_cmd, role_path("coordinator"))
+        standing_refuse(_standing_cmd + " is refused on a triage's own record: tags are no proof (ruling 992a)", _standing_cmd, role_path("triage"))
+        standing_refuse(_standing_cmd + " is refused on a consultant's own record: tags are no proof (ruling 992a)", _standing_cmd, role_path("consultant"))
 # A lane, an arbiter, a batch runner, or a record with no standing tag is refused. The arbiter stays refused until its tag is confirmed
 # (debt arbiter-merge-tag-unknown).
 standing_refuse("a lane that records standing is refused", STANDING_CMD, role_path("lane"))
@@ -1232,7 +1233,7 @@ standing_refuse("a triage tag set after the read is stale: the own record no lon
                 role_path("triage-then-tags"))
 standing_refuse("the newest own record wins: a triage record then a newer lane record is refused", STANDING_CMD,
                 role_path("triage-then-lane"))
-standing_allow("the newest own record wins: a lane record then a newer triage record allows standing", STANDING_CMD,
+standing_refuse("the newest own record wins: a lane record then a newer triage record is refused, as tags are no proof (ruling 992a)", STANDING_CMD,
                role_path("lane-then-triage"))
 standing_refuse("no get_session record in the transcript is refused", STANDING_CMD, role_path("no-record"))
 standing_refuse("a get_session result whose text is not JSON is refused", STANDING_CMD, role_path("not-json"))
@@ -1375,7 +1376,7 @@ record_refuse("a push inside bash -c after a cd is judged by the folder it moved
               "cd " + slash(RECROADMAP) + ' && bash -c "' + VCS + ' push"', LANE_TRANSCRIPT)
 record_allow("a push to lane/foo inside bash -c is allowed", 'bash -c "' + VCS + ' push origin lane/foo"',
              LANE_TRANSCRIPT)
-record_allow("a triage session's push to roadmap inside bash -c is allowed",
+record_refuse("a triage tag is no proof: a push to roadmap inside bash -c is refused without a lease (ruling 992a)",
              'bash -c "' + VCS + ' push origin roadmap"', TRIAGE_TRANSCRIPT)
 # A dry run moves no branch, so it stays allowed (read_verb in guard.py).
 record_allow("a lane's dry run of a push to roadmap with --dry-run is allowed",
@@ -1385,7 +1386,7 @@ record_allow("a lane's dry run of a push to roadmap with -n is allowed", VCS + "
 record_refuse("a push to roadmap after a dry run in another segment is still refused",
               VCS + " push -n origin lane/foo && " + VCS + " push origin roadmap", LANE_TRANSCRIPT)
 # A set_session_tags call on another session leaves the own proof current. One on the own session voids it.
-record_allow("a triage record then a tag call on another session is allowed", VCS + " push origin roadmap",
+record_refuse("a triage record then a tag call on another session is refused: tags are no proof (ruling 992a)", VCS + " push origin roadmap",
              role_path("triage-then-other-tags"))
 record_refuse("a triage record then a tag call that names no sessions is refused, it may have named this one",
               VCS + " push origin roadmap", role_path("triage-then-tags-no-ids"))
@@ -1444,14 +1445,11 @@ record_refuse("a triage record of another session is not a proof, so the push is
 record_refuse("the newest own record wins: a triage record, then a lane record, is refused",
               VCS + " push origin roadmap", role_path("triage-then-lane"))
 # The proof: a triage record allows the push to roadmap, bare or named.
-record_allow("a triage session's push to roadmap is allowed", VCS + " push origin roadmap", TRIAGE_TRANSCRIPT)
-record_allow("a triage session's bare push from the roadmap checkout is allowed", VCS + " push",
+record_refuse("a triage tag is no proof: a push to roadmap is refused without a lease (ruling 992a)", VCS + " push origin roadmap", TRIAGE_TRANSCRIPT)
+record_refuse("a triage tag is no proof: a bare push from the roadmap checkout is refused without a lease (ruling 992a)", VCS + " push",
              TRIAGE_TRANSCRIPT, cwd=RECROADMAP)
-record_allow("the newest own record wins: a lane record, then a triage record, is allowed",
+record_refuse("the newest own record wins: a lane record, then a triage record, is refused: tags are no proof (ruling 992a)",
              VCS + " push origin roadmap", role_path("lane-then-triage"))
-# The incident python write is a triage command that ends in a push to roadmap, so it runs under a triage record.
-sh("env: heredoc-allow: the incident python write, an escaped quote and an env folder in the body, is allowed",
-   INCIDENT_PYTHON_WRITE_PIPEFAIL, "allow", cwd=NOGIT, transcript=TRIAGE_TRANSCRIPT, env=ROLE_ENV)
 # A lane's pushes to other branches, and the fork's own name, are not the record branch.
 record_allow("a lane's push to lane/foo is allowed", VCS + " push origin lane/foo", LANE_TRANSCRIPT)
 record_allow("a lane's push to roadmap-notes, another branch, is allowed", VCS + " push origin roadmap-notes",
