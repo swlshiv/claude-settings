@@ -51,6 +51,7 @@ An update is judged only for the fields it carries. A closed item passes the for
 nothing, and the chat-answer flow writes one. A str_replace on `context` that removes a form line is
 refused.
 """
+import datetime
 import json
 import math
 import os
@@ -2213,10 +2214,11 @@ def stops_hit(op, data) -> str:
 # ------------------------------------------------------------------ home: an open item's home names a roadmap step
 #
 # An answer goes back to the step its item's `home` names, so a new open decision or task whose home names no step has no receiver
-# (decision questions-go-to-owner, "Receiver"). On a repo with a roadmap (the `roadmap` ref holds steps) the home names a step
+# (decision questions-go-to-owner, "An answer goes to the step its item names"). On a repo with a roadmap (the `roadmap` ref holds steps) the home names a step
 # (stale_pages.home_names_step, the one reader of the forms); on a repo with no roadmap it names a record: `decision <slug>`,
 # `debt <slug>` or `todo <slug>`. Only an item `added` after HOME_CUTOFF is judged, so export_page.py --rebuild of old items passes.
-# A write with no readable `added` is not judged (a set or an update that carries `home` with no `added`: the stored `added` is unseen).
+# A write with no `added` is not judged (a set or an update that carries `home` with no `added`: the stored `added` is unseen; a known gap, note
+# home-step-no-added-gap). An `added` that is present but unreadable is judged as new (home_judged).
 # An update is judged only when it carries `home`. A closed item, an arbiter ruling and a str_replace pass. A roadmap
 # that cannot be read is unknown: it passes, as past_rulings does.
 HOME_RULE = "item-home-step"
@@ -2225,8 +2227,24 @@ HOME_REASON = ("A new open decision or task needs a `home` that names the roadma
                "that exists. This home names none. File the step first, then write its id in `home`. Where the repo has no roadmap, "
                "name the record instead: `decision <slug>`, `debt <slug>` or `todo <slug>`. "
                "(decision questions-go-to-owner, a question's home is the step its answer feeds)")
-_HOME_RECORD = re.compile(r"(?:decision|debt|todo)\s+\S+", re.IGNORECASE)
-_ADDED_TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d")
+_HOME_RECORD = re.compile(r"(?:decision|debt|todo)\s+\S+", re.IGNORECASE)  # the whole home, matched with fullmatch: `decision lease`, never `decision needed from owner`
+
+
+def _instant(text):
+    """The aware instant of an ISO time with `Z` or an offset, with or without seconds (no offset reads as UTC), else None."""
+    try:
+        at = datetime.datetime.fromisoformat(text.replace("Z", "+00:00")) if isinstance(text, str) else None
+    except ValueError:
+        return None
+    return at if at is None or at.tzinfo else at.replace(tzinfo=datetime.timezone.utc)
+
+
+def home_judged(added) -> bool:
+    """True when an item `added` at this time is judged by the home rule: its instant is after HOME_CUTOFF, or it cannot be read (a bad stamp is
+    judged as new, so it is no way past the rule). An instant is compared, never the text. Whether a write with no `added` at all is judged is the
+    caller's choice. The one home of the cutoff test: stale_pages.py home-not-step calls it too."""
+    at = _instant(added)
+    return at is None or at > _instant(HOME_CUTOFF)
 
 
 def home_step_hit(op, data, cwd="") -> str:
@@ -2235,9 +2253,7 @@ def home_step_hit(op, data, cwd="") -> str:
     steps starts only after every cheaper test passes."""
     if op not in ("set", "update") or not _open_decision(data, ("decision", "task")) or data.get("arbiter") is True:
         return ""
-    added = data.get("added")
-    added = added if isinstance(added, str) and _ADDED_TIME.match(added) else None
-    if added is None or added <= HOME_CUTOFF or (op == "update" and "home" not in data):
+    if data.get("added") is None or not home_judged(data["added"]) or (op == "update" and "home" not in data):
         return ""
     home = data.get("home")
     home = home if isinstance(home, str) else ""
@@ -2252,7 +2268,7 @@ def home_step_hit(op, data, cwd="") -> str:
         return "" if home_names_step(home, steps) else "home %r names no roadmap step" % home
     if state != "absent":
         return ""
-    return "" if _HOME_RECORD.search(home) else "home %r names no step and no record" % home
+    return "" if _HOME_RECORD.fullmatch(home.strip()) else "home %r names no step and no record" % home
 
 
 # ------------------------------------------------------------------ the reasons, one table per surface

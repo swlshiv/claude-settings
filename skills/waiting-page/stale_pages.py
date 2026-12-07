@@ -71,7 +71,7 @@ A bare id may also be a decision or debt id, so its line adds "if <id> is a deci
 status and the close (status closed, closed, replied, reply); the item is moot, so the owner is never asked. Unset, the check does nothing; an unreadable folder prints
 one `found-false: unknown (...)` line. The exit code stays the verdict's.
 The same env gates `home-not-step item <n> (<id>): ...`, one line per open decision or task (an arbiter ruling and a closed item never) whose `home` names no step of the
-folder: an empty or missing home, prose, a missing step, or a decision, debt or todo id. A home names a step as `step <id>` (the keyword in any case) or a bare <id>, alone or as one
+folder: an empty or missing home, prose, a missing step, or a decision, debt or todo id; an item added before HOME_CUTOFF (hooks/question_form.py) is legacy and never flagged. A home names a step as `step <id>` (the keyword in any case) or a bare <id>, alone or as one
 part of a home split on `;` or `,` (home_names_step). The line says to file the step first. Unset, no home is flagged: a repo with no roadmap homes an item on a record.
 Session-start mode, run by hooks/session_start.sh in a repo whose extras name a waiting page:
 
@@ -796,14 +796,16 @@ def found_false_lines(items, steps):
     SKILL.md "The database" tells writers to use. A bare id may also be a decision or debt id, so its line says to leave the item open then. Any other home (a record path,
     a pointer to a live or folded step) is never flagged as found false.
     `home-not-step` for an open decision or task (a missing kind is a decision, an arbiter ruling is not judged) whose home names no step in `steps` (home_names_step):
-    an empty or missing home, prose, or a decision, debt or todo id. The caller runs this only with the step folder set, so a repo with no roadmap is never flagged."""
+    an empty or missing home, prose, or a decision, debt or todo id. An item `added` before question_form.HOME_CUTOFF is legacy and not flagged; one with no readable `added` is
+    (question_form.home_judged). The caller runs this only with the step folder set, so a repo with no roadmap is never flagged."""
     lines = []
     cite = found_false_cite()
     # The folder lists docs by file name ("10" before "2"), so order by `n`, which is the order the page shows; an item with no whole `n` goes last.
     ordered = sorted((i for i in items if isinstance(i, dict)), key=lambda i: (not isinstance(i.get("n"), int), i.get("n") if isinstance(i.get("n"), int) else 0))
+    from question_form import home_judged  # the one home of the cutoff test; hooks/ is on sys.path above
     for item in ordered:
         if item.get("status") != "closed" and item.get("arbiter") is not True and item.get("kind", "decision") in ("decision", "task") \
-                and not home_names_step(item.get("home"), steps):
+                and home_judged(item.get("added")) and not home_names_step(item.get("home"), steps):
             lines.append(home_not_step_line(item, cite))
         if item.get("status") == "closed" or not isinstance(item.get("home"), str):
             continue
