@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-07T14:34:04-06:00",
+  "id": "pr-create-needs-open-pr-search",
+  "title": "Opening a pull request needs a search of open pull requests first, also when no agent is spawned",
+  "why": "A session that builds by itself with git and gh is outside the prior-work check, and opened a duplicate pull request.",
+  "source": "Owner's question at 14:33 CST Dec 7 and triage's own duplicate PR 4507",
+  "note": "Not started; no builder. Incident, 14:0x CST Dec 7: triage opened draft PR 4507 (one line, the new page's registry link) while the Coordinator's PR 4506 carried the same line; the Coordinator closed 4507. No search of open PRs ran first. The owner asked why the prior-work check did not fire. Measured: that check covers spawns of agents that make something (decision spawn-searches-existing-builds, step prior-work-maker-spawns), so a session that builds with plain git and gh is outside it; this session's guard.log lines hold no prior-work entry. Second gap: no judge read two false claims in the same turn (stale installed hooks; cannot make a branch worktree). The built claim guard reads only `Sheet check:` lines; step report-claim-from-unchecked-premise is todo and covers only claims that match a handoff premise marked Checked never, not a stale measurement of one's own. Guard to build: refuse `gh pr create` and a first push of a new branch unless this session ran a search of open PRs with a word of the change; a lane that wears the spawn check keeps it. Harm: duplicate PRs and review cost. Near: step:prior-work-maker-spawns, step:report-claim-from-unchecked-premise."
+}
