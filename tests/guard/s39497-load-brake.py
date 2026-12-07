@@ -1,11 +1,12 @@
 # section 39497
 FAMILY = "load-brake"
 import override as _lb_override  # the offer line's one home (hooks/override.py)
+import guard_load_brake as _lb_brake  # the sweep line's one home (LOAD_SWEEP, hooks/guard_load_brake.py)
 # The machine-load brake. On a start call only (Agent, Task, Workflow, mcp__ccd_session__start_session)
 # the guard reads the machine's load once: memory in use as a share of this machine's memory, and disk free on
 # the home drive (the root drive in a cloud session) in GB against the drive's size. CPU is judged on darwin only
 # (owner B1 a, 18:02 CST Dec 3 2026; the darwin scope, 18:03 CST): the 5-minute load average per CPU against the
-# limit in hooks/limits.json, row load-per-cpu-darwin (4.0). A 200 ms CPU tick sample is still never read
+# limit in hooks/limits.json, row load-per-cpu-darwin (5.0, owner 22:05 CST Dec 6 2026). A 200 ms CPU tick sample is still never read
 # (decision machine-load-brake). It counts no claude process and no running
 # lane. A GB here is 2**30 bytes, as df -k and PowerShell 1GB give. The levels:
 #   busy  memory over 85%, or disk free under the smaller of 10% of the disk and 15 GB. An Agent or Task call
@@ -21,7 +22,7 @@ import override as _lb_override  # the offer line's one home (hooks/override.py)
 # starts), "lint" (a background lint start), "ready-checks" (the ready checks of merge --ready), "combine", "compile-queue",
 # "sim-lease", "session-start". Actions:
 # "refuse", "wait", "merge alone". read_load() carries the CPU in its one reading: os.getloadavg index 1 (the
-# 5-minute value) divided by os.cpu_count(). The verdict judges that reading. Over is at or above the limit (4.0).
+# 5-minute value) divided by os.cpu_count(). The verdict judges that reading. Over is at or above the limit (5.0 Busy, 10.0 Full).
 # A platform with no row (win32, linux) reads CPU "ok". A reading dict with no CPU key counts as CPU normal, so every
 # reading-dict case stays green. The reading's key for the CPU is the builder's choice; no case pins its name. An agent's own shell or file write reads once and is refused at full only
 # (A RUNNING LANE, below). Every other tool reads no load. The read starts no child process, writes no file,
@@ -800,8 +801,8 @@ lb_add("disk 100 GB, 12 GB free, run_in_background true: not busy, allowed",
                          fake=lb_fake("darwin", disk_total=100.0, disk_free=12.0)))
 lb_add("disk GB not clamped: a 926 GB disk with 119 GB free reads disk_total_gb 926 and disk_free_gb 119",
        lb_reader_fake(lb_fake("darwin", disk_total=926.0, disk_free=119.0), lb_gb_unclamped))
-# Owner B1 a (18:02 CST Dec 3 2026; the darwin scope, 18:03 CST). A 5-minute load of 107 on 15 CPUs is 7.1 per CPU,
-# over the 4.0 limit, so an Agent start is refused at any memory.
+# A 5-minute load of 107 on 15 CPUs is 7.1 per CPU, over the 5.0 Busy limit (owner, 22:05 CST Dec 6 2026), so an Agent
+# start is refused at any memory.
 lb_add("Agent, darwin host, 15 CPUs at 5-minute load 107 (7.1 per CPU), memory 80%, run_in_background true: refused, CPU over",
        lb_decision_check("Agent", None, "deny", background=True,
                          fake=lb_fake("darwin", busy=50.0, load=107.0, memory=80)))
@@ -835,25 +836,31 @@ lb_add("the reader returns no cpu_pct key on linux", lb_reader_fake(lb_fake("lin
 
 # =========================================================================== CPU, one home
 # Owner B1 a (18:02 CST Dec 3 2026; the darwin scope, 18:03 CST): the one brake reads the 5-minute load average per CPU
-# and judges it against the darwin row of hooks/limits.json (load-per-cpu-darwin, 4.0). Over is at or above the limit,
-# as lanes-run-no-full-ci-job:29 and combine_train's `>=` read it. A platform with no row (linux, win32) judges no CPU.
+# and judges it against the darwin row of hooks/limits.json (load-per-cpu-darwin, 5.0 Busy, owner 22:05 CST Dec 6 2026).
+# Over is at or above the limit, as lanes-run-no-full-ci-job:29 and combine_train's `>=` read it. A platform with no row
+# (linux, win32) judges no CPU. The Full row (load-per-cpu-full-darwin, 10.0) is pinned in the CPU Full cases below.
 # The caller names and actions are the CPU CONTRACT in the header.
 LB_CPU_ROW = "load-per-cpu-darwin"
-LB_CPU_LIMIT = 4.0
+LB_CPU_FULL_ROW = "load-per-cpu-full-darwin"
+LB_CPU_LIMIT = 5.0
+LB_CPU_FULL_LIMIT = 10.0
 LB_CALLER_ACTIONS = (("agent", "refuse"), ("lint", "wait"), ("ready-checks", "wait"), ("combine", "merge alone"),
                    ("compile-queue", "wait"), ("sim-lease", "wait"))
-LB_CPU_OVER = lb_fake("darwin", load5=61.5)            # 4.1 per CPU on 15 CPUs
-LB_CPU_UNDER = lb_fake("darwin", load5=59.0)           # 3.93 per CPU
-LB_CPU_EDGE = lb_fake("darwin", load5=60.0)            # exactly 4.0 per CPU
-LB_CPU_ONE_MIN = lb_fake("darwin", load=61.5, load5=0.5)   # a high 1-minute load, a low 5-minute one
-LB_CPU_FIXTURE = 3.0   # a fixture limit row: 3.5 per CPU is over it, and under the real 4.0 it is not
+LB_CPU_OVER = lb_fake("darwin", load5=76.5)            # 5.1 per CPU on 15 CPUs
+LB_CPU_UNDER = lb_fake("darwin", load5=73.5)           # 4.9 per CPU
+LB_CPU_EDGE = lb_fake("darwin", load5=75.0)            # exactly 5.0 per CPU
+LB_CPU_ONE_MIN = lb_fake("darwin", load=76.5, load5=0.5)   # a high 1-minute load, a low 5-minute one
+LB_CPU_FULL_OVER = lb_fake("darwin", load5=151.5)      # 10.1 per CPU on 15 CPUs: over the Full row
+LB_CPU_FULL_UNDER = lb_fake("darwin", load5=148.5)     # 9.9 per CPU: under the Full row, over the Busy one
+LB_CPU_FIXTURE = 3.0   # a fixture limit row: 3.5 per CPU is over it, and under the real 5.0 it is not
 
 
-def lb_cpu_row(value):
-    """A darwin CPU row for a case's limits file: every field set, so the file validates (limits.rows)."""
-    return {"id": LB_CPU_ROW, "value": value, "unit": "load per CPU", "imposer": "owner", "owner_picked": True,
-            "platform": "darwin", "source": "owner, 18:02 CST Dec 3 2026: a fixture row of this case",
-            "date": "2026-12-03", "source_kind": "owner-ruling"}
+def lb_cpu_row(value, row_id=LB_CPU_ROW):
+    """A darwin CPU row for a case's limits file: every field set, so the file validates (limits.rows). `row_id` names the row:
+    the Busy row by default, or the Full row."""
+    return {"id": row_id, "value": value, "unit": "load per CPU", "imposer": "owner", "owner_picked": True,
+            "platform": "darwin", "source": "owner, 22:05 CST Dec 6 2026: a fixture row of this case",
+            "date": "2026-12-06", "source_kind": "owner-ruling"}
 
 
 def lb_limit_rows():
@@ -906,32 +913,57 @@ def lb_table_check():
     return not wrong, "over the CPU limit, the actions differ from the table: " + "; ".join(wrong)
 
 
-def lb_real_row_check():
-    """hooks/limits.json holds the darwin CPU row at 4.0: the one limit the CPU judge reads."""
-    rows = [row for row in lb_limit_rows() if row.get("id") == LB_CPU_ROW]
+def lb_unlisted_wait_check():
+    """Over the CPU limit, a caller the table does not list gets the word "wait": the table holds the exceptions only, so a
+    new caller that starts heavy work waits for the load to fall instead of going unbraked."""
+    verdict, served, error = lb_verdict("unlisted-caller", LB_CPU_OVER)
+    if error:
+        return False, error
+    if not served.get("loadavg"):
+        return False, "the brake read no load average at %s, so the unlisted caller is not judged" % lb_cpu_text(LB_CPU_OVER)
+    action = verdict.get("action") if isinstance(verdict, dict) else None
+    return action == "wait", "an unlisted caller over the CPU limit gets action %r, want 'wait'" % action
+
+
+def lb_real_row_check(row_id=LB_CPU_ROW, value=LB_CPU_LIMIT):
+    """hooks/limits.json holds the darwin CPU row `row_id` at `value`: the one limit the CPU judge reads for that row."""
+    rows = [row for row in lb_limit_rows() if row.get("id") == row_id]
     if not rows:
-        return False, "hooks/limits.json has no row %s" % LB_CPU_ROW
+        return False, "hooks/limits.json has no row %s" % row_id
     row = rows[0]
-    return (row.get("value") == LB_CPU_LIMIT and row.get("platform") == "darwin",
-            "row %s is value %r on platform %r, want 4.0 on darwin" % (LB_CPU_ROW, row.get("value"), row.get("platform")))
+    return (row.get("value") == value and row.get("platform") == "darwin",
+            "row %s is value %r on platform %r, want %r on darwin" % (row_id, row.get("value"), row.get("platform"), value))
 
 
-def lb_real_cite_check():
-    """The darwin CPU row is owner-picked and cites the owner's 18:02 time and the darwin scope's 18:03 time."""
-    rows = [row for row in lb_limit_rows() if row.get("id") == LB_CPU_ROW]
+def lb_real_full_row_check():
+    """hooks/limits.json holds the darwin CPU Full row at 10.0, the point a running agent's shell stops at."""
+    return lb_real_row_check(LB_CPU_FULL_ROW, LB_CPU_FULL_LIMIT)
+
+
+def lb_real_cite_check(row_id=LB_CPU_ROW):
+    """The darwin CPU row `row_id` is owner-picked, owner-ruling kind, dated 6 Dec 2026, names darwin, and cites the owner's
+    22:05 CST Dec 6 2026 ruling (the 5 and 10 picks)."""
+    rows = [row for row in lb_limit_rows() if row.get("id") == row_id]
     if not rows:
-        return False, "hooks/limits.json has no row %s" % LB_CPU_ROW
+        return False, "hooks/limits.json has no row %s" % row_id
     row, source, problems = rows[0], str(rows[0].get("source", "")), []
     if row.get("source_kind") != "owner-ruling":
         problems.append("source_kind is %r" % row.get("source_kind"))
     if row.get("owner_picked") is not True:
         problems.append("owner_picked is not true")
-    if row.get("date") != "2026-12-03":
+    if row.get("date") != "2026-12-06":
         problems.append("date is %r" % row.get("date"))
-    for text in ("18:02", "18:03", "darwin"):
+    if row.get("imposer") != "owner":
+        problems.append("imposer is %r" % row.get("imposer"))
+    for text in ("22:05", "Dec 6", "darwin"):
         if text not in source:
             problems.append("source lacks %r" % text)
-    return not problems, "row %s: %s" % (LB_CPU_ROW, "; ".join(problems) or "owner-picked, cited")
+    return not problems, "row %s: %s" % (row_id, "; ".join(problems) or "owner-picked, cited")
+
+
+def lb_real_full_cite_check():
+    """The darwin CPU Full row carries the same citation as the Busy row."""
+    return lb_real_cite_check(LB_CPU_FULL_ROW)
 
 
 def lb_start_check(fake, want_flag):
@@ -947,22 +979,27 @@ def lb_start_check(fake, want_flag):
     return check
 
 
-lb_add("darwin, 15 CPUs at 5-minute load 61.5 (4.1 per CPU): the agent's CPU verdict is over",
+lb_add("darwin, 15 CPUs at 5-minute load 76.5 (5.1 per CPU): the agent's CPU verdict is over",
        lb_cpu_verdict_check("agent", LB_CPU_OVER, "over"))
-lb_add("darwin, 15 CPUs at 5-minute load 59 (3.93 per CPU): the agent's CPU verdict is ok",
+lb_add("darwin, 15 CPUs at 5-minute load 73.5 (4.9 per CPU): the agent's CPU verdict is ok",
        lb_cpu_verdict_check("agent", LB_CPU_UNDER, "ok"))
-lb_add("darwin, 15 CPUs at 5-minute load 60 (exactly 4.0 per CPU): over, since the limit is at or over",
+lb_add("darwin, 15 CPUs at 5-minute load 75 (exactly 5.0 per CPU): over, since the limit is at or over",
        lb_cpu_verdict_check("agent", LB_CPU_EDGE, "over"))
-lb_add("darwin, 1-minute load 61.5 and 5-minute load 0.5: the CPU verdict is ok, so the 1-minute load is not judged",
+lb_add("darwin, 1-minute load 76.5 and 5-minute load 0.5: the CPU verdict is ok, so the 1-minute load is not judged",
        lb_cpu_verdict_check("agent", LB_CPU_ONE_MIN, "ok"))
 lb_add("the limit is read from the limits file: a row of 3.0 judges 3.5 per CPU (52.5 on 15) over",
        lb_cpu_verdict_check("agent", lb_fake("darwin", load5=52.5), "over",
                             limits_rows=[lb_cpu_row(LB_CPU_FIXTURE)]))
-lb_add("hooks/limits.json holds the darwin CPU row load-per-cpu-darwin at 4.0", lb_real_row_check)
-lb_add("the darwin CPU row is owner-picked, owner-ruling kind, cites 18:02 and 18:03 CST Dec 3 2026, and names darwin",
+lb_add("hooks/limits.json holds the darwin CPU row load-per-cpu-darwin at 5.0", lb_real_row_check)
+lb_add("hooks/limits.json holds the darwin CPU Full row load-per-cpu-full-darwin at 10.0", lb_real_full_row_check)
+lb_add("the darwin CPU row is owner-picked, owner-ruling kind, dated 6 Dec 2026 and cites owner 22:05 CST Dec 6, naming darwin",
        lb_real_cite_check)
+lb_add("the darwin CPU Full row is owner-picked, owner-ruling kind, dated 6 Dec 2026 and cites owner 22:05 CST Dec 6, naming darwin",
+       lb_real_full_cite_check)
 lb_add("actions by caller from one table: over the CPU limit, agent refuses, lint and ready-checks wait, combine merges alone, "
        "compile-queue and sim-lease wait", lb_table_check)
+lb_add("a caller the table does not list waits when the CPU is over (catch-all: the table lists only the exceptions)",
+       lb_unlisted_wait_check)
 
 
 # THE CALLER NAMES (decision machine-load-brake: the one table CPU_ACTIONS and the one line that says who reads the CPU). A
@@ -972,6 +1009,7 @@ lb_add("actions by caller from one table: over the CPU limit, agent refuses, lin
 # a line in the decision; every other row must have both.
 LB_CALLER_ARGS = {"judge_cpu": 1, "judge_reading": 1, "load_verdict": 0, "wait_for_cpu": 0}  # the index of the caller argument
 LB_CALLER_EXEMPT = ("session-start", "agent", "sim-lease")
+CPU_NO_ACTION_WORD = "none"   # the word a caller gets when the CPU is not over; session-start's word, always (CPU_ACTIONS)
 LB_WHO_READS = "Who reads the CPU today."  # the lead of the decision's line that names each reader
 
 
@@ -1032,13 +1070,22 @@ def lb_cpu_rows():
 
 
 def lb_caller_names_check():
-    """Every literal caller name in the code is a CPU_ACTIONS row, so a caller the table lacks gets no word when the CPU is over."""
+    """Every literal caller name in the code gets a word over the CPU limit: the table's word for a row, else the catch-all's
+    "wait" (lb_unlisted_wait_check). Only session-start gets "none". So no caller in the code goes unbraked, listed or not."""
     callers, problems = lb_cpu_callers_in_tree(REPO)
     if problems:
         return False, "cannot parse, so no caller is read from: %s" % ", ".join(problems)
-    rows = set(lb_cpu_rows())
-    unknown = sorted({"%s:%d %s" % (f, n, c) for f, n, c in callers if c not in rows})
-    return not unknown, "caller names with no CPU_ACTIONS row: %s" % "; ".join(unknown)
+    wrong = []
+    for name in sorted({c for _, _, c in callers}):
+        verdict, served, error = lb_verdict(name, LB_CPU_OVER)
+        if error:
+            return False, error
+        if not served.get("loadavg"):
+            return False, "the brake read no load average at %s, so the caller names are not judged" % lb_cpu_text(LB_CPU_OVER)
+        action = verdict.get("action") if isinstance(verdict, dict) else None
+        if (action == CPU_NO_ACTION_WORD) != (name == "session-start"):
+            wrong.append("%s gives %r" % (name, action))
+    return not wrong, "caller names that get the wrong word over the CPU limit: %s" % "; ".join(wrong)
 
 
 def lb_caller_used_check():
@@ -1087,9 +1134,9 @@ lb_add("every CPU_ACTIONS row but session-start, agent and sim-lease is named in
 lb_add("the caller scan reads the parser's view: a comment, a docstring, a multi-line string and a lone quote name no caller",
        lb_caller_scanner_check)
 for tool in ("Agent", "Task", "Workflow"):
-    lb_add("%s start on darwin at 4.1 per CPU (15 CPUs): refused, the CPU is over" % tool,
+    lb_add("%s start on darwin at 5.1 per CPU (15 CPUs): refused, the CPU is over" % tool,
            lb_decision_check(tool, None, "deny", background=True, fake=LB_CPU_OVER))
-lb_add("Agent start on darwin at 3.93 per CPU, run_in_background true: allowed, the CPU is under the limit",
+lb_add("Agent start on darwin at 4.9 per CPU, run_in_background true: allowed, the CPU is under the limit",
        lb_decision_check("Agent", None, "allow", background=True, fake=LB_CPU_UNDER))
 # A reading with no CPU key is CPU normal. The stub's reading decides the CPU here, so a judge that reads the load
 # average outside read_load (where the stub cannot reach it) refuses this allowed start.
@@ -1112,7 +1159,7 @@ lb_add("darwin, no load average, 3 GB free on 926 GB: an Agent start is refused 
                          fake=lb_fake("darwin", no_loadavg=True, disk_free=3.0)))
 lb_add("darwin, no load average, normal memory and disk: an Agent start is allowed",
        lb_decision_check("Agent", None, "allow", background=True, fake=lb_fake("darwin", no_loadavg=True)))
-lb_add("SessionStart on darwin at 4.1 per CPU, memory normal: no flag (today's flag reads memory and disk only)",
+lb_add("SessionStart on darwin at 5.1 per CPU, memory normal: no flag (today's flag reads memory and disk only)",
        lb_start_check(LB_CPU_OVER, False))
 lb_add("SessionStart on darwin at memory 97%: flagged as full (today's flag, pinned)",
        lb_start_check(lb_fake("darwin", memory=97), True))
@@ -1243,6 +1290,94 @@ lb_add("an agent's read_artifact, a read the allow list covers and that writes n
        lb_no_read_check("mcp__claude-artifacts__read_artifact", {"slug": "load-brake-probe"}, agent=LB_AGENT))
 lb_add("a Bash call whose agent_id is malformed reads no load under the worst reading",
        lb_no_read_check("Bash", {"command": "echo hi"}, agent="not an id!"))
+
+# A HEAVY SHELL AT THE CPU BUSY LIMIT (owner, 22:05 CST Dec 6 2026; decision machine-load-brake). A heavy shell command (the
+# foreground heavy list: pytest, swift build or test, cargo, xcodebuild, make, and the installers) is refused while the
+# 5-minute load per CPU is at or over the Busy limit. It applies to a foreground call, a background call and an agent's
+# call alike. Recovery and tool commands are never refused here: the verdict wrapper's sweep, a compile-queue run (which
+# waits inside), merge, ci-job, cheap-lints --diff, git and gh. A platform with no CPU row is never refused here.
+# The remedy names `compile-queue run`, which waits for the CPU and then runs the command.
+LB_SHELL_CPU_OVER = LB_CPU_OVER
+LB_COMPILE_QUEUE = re.compile(re.escape("compile-queue run"))
+LB_SHELL_RULE = re.compile(r"^load-brake: ")
+LB_LOAD_SWEEP_CALL = "verdict " + _lb_brake.LOAD_SWEEP.replace("<repo>", "{cwd}")
+
+
+def lb_call_check(tool, tool_input, want, fake, agent=None, names=(), lacks=(), scope=True):
+    """A `tool` call of `tool_input` under THE FAKE HOST `fake`, judged `want` (allow or deny). With `scope`, the platform has
+    a CPU row, so the verdict branches on the load: the load average must be read before the call is judged (served). A deny
+    must be the load-brake rule and name each of `names`, and no `lacks` pattern. The fake's child-process count is not read
+    here: an agent's call makes the guard's own checkout read, which is not the reader's."""
+    def check():
+        got, reason, side = lb_run(tool, {"mode": "judge", "fake": fake}, tool_input, agent=agent)
+        if got == "error":
+            return False, reason
+        if scope and not side.get("served", {}).get("loadavg"):
+            return False, "the brake read no load average at %s, so %s is not judged" % (lb_cpu_text(fake), tool)
+        if got != want:
+            return False, "%s at %s is %s, want %s: %s" % (tool, lb_cpu_text(fake), got, want, reason[:120])
+        if want == "deny" and not LB_SHELL_RULE.search(reason):
+            return False, "%s is refused, but not by load-brake: %s" % (tool, reason[:120])
+        for pattern in names:
+            if not pattern.search(reason):
+                return False, "the reason does not match %r: %s" % (pattern.pattern[:30], reason[:120])
+        for pattern in lacks:
+            if pattern.search(reason):
+                return False, "the reason matches %r, which it must not: %s" % (pattern.pattern[:30], reason[:120])
+        return True, "%s as wanted" % got
+    return check
+
+
+def lb_shell_check(command, want, fake, background=None, agent=None, names=(), lacks=(), scope=True):
+    """lb_call_check for a Bash call of `command`, with run_in_background set when `background` is given."""
+    tool_input = {"command": command}
+    if background is not None:
+        tool_input["run_in_background"] = background
+    return lb_call_check("Bash", tool_input, want, fake, agent=agent, names=names, lacks=lacks, scope=scope)
+
+
+for _command in ("swift test", "pytest -q", "swift build", "cargo test"):
+    lb_add("foreground %r at 5.1 per CPU (15 CPUs): refused by load-brake, names compile-queue run" % _command,
+           lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE, LB_CPU_WORD)))
+lb_add("background 'pytest -q' at 5.1 per CPU: refused by load-brake, names compile-queue run",
+       lb_shell_check("pytest -q", "deny", LB_SHELL_CPU_OVER, background=True, names=(LB_COMPILE_QUEUE, LB_CPU_WORD)))
+lb_add("an agent's 'pytest -q' at 5.1 per CPU: refused by load-brake, names compile-queue run",
+       lb_shell_check("pytest -q", "deny", LB_SHELL_CPU_OVER, agent=LB_AGENT, names=(LB_COMPILE_QUEUE, LB_CPU_WORD)))
+lb_add("foreground 'verdict pytest -q' at 5.1 per CPU: refused by load-brake, the verdict wrapper does not hide pytest",
+       lb_shell_check("verdict pytest -q", "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE,)))
+for _command in (LB_LOAD_SWEEP_CALL, "compile-queue run -- pytest -q", "merge --help", "bin/ci-job checks --plan",
+                 "bin/cheap-lints --diff main", "git status", "gh pr view 1"):
+    lb_add("%r at 5.1 per CPU: allowed, a recovery or tool command is never refused here" % _command,
+           lb_shell_check(_command, "allow", LB_SHELL_CPU_OVER))
+lb_add("an agent's 'bin/cheap-lints --diff main' at 5.1 per CPU: allowed",
+       lb_shell_check("bin/cheap-lints --diff main", "allow", LB_SHELL_CPU_OVER, agent=LB_AGENT))
+lb_add("'pytest -q' at 5.1 per CPU on linux (no CPU row): allowed, no load read",
+       lb_shell_check("pytest -q", "allow", lb_fake("linux", load5=76.5), scope=False))
+lb_add("'pytest -q' at 5.1 per CPU on win32 (no CPU row): allowed, no load read",
+       lb_shell_check("pytest -q", "allow", lb_fake("win32", load5=76.5), scope=False))
+lb_add("'pytest -q' at 4.9 per CPU (under the Busy limit): allowed",
+       lb_shell_check("pytest -q", "allow", LB_CPU_UNDER))
+lb_add("'pytest' named inside an echo string at 5.1 per CPU: allowed, a string is no command",
+       lb_shell_check('echo "run pytest"', "allow", LB_SHELL_CPU_OVER))
+lb_add("'pytest' after a # comment at 5.1 per CPU: allowed, a comment is no command",
+       lb_shell_check("echo hi # pytest -q", "allow", LB_SHELL_CPU_OVER))
+lb_add("'pytest' in a heredoc body at 5.1 per CPU: allowed, a body is no command",
+       lb_shell_check("cat <<'EOF'\npytest -q\nEOF", "allow", LB_SHELL_CPU_OVER))
+lb_add("'run pytest' inside a git commit message at 5.1 per CPU: allowed",
+       lb_shell_check('git commit -m "run pytest"', "allow", LB_SHELL_CPU_OVER))
+
+# CPU FULL (owner, 22:05 CST Dec 6 2026; decision machine-load-brake). At the Full limit (load-per-cpu-full-darwin, 10.0 per
+# CPU) a running agent's shell and file-write calls are refused, as at memory or disk Full. The orchestrator is never braked
+# here: its own calls are the recovery path. 151.5 on 15 CPUs is 10.1 per CPU; 148.5 is 9.9, over Busy but under Full.
+LB_CPU_FULL_AGENT_WRITES = (("Bash", {"command": "echo hi"}),
+                            ("Write", {"file_path": "{cwd}/notes.txt", "content": "a"}))
+for _tool, _given in LB_CPU_FULL_AGENT_WRITES:
+    lb_add("an agent's %s at 10.1 per CPU (15 CPUs): full, refused, names the CPU reading and tells the agent to stop" % _tool,
+           lb_call_check(_tool, _given, "deny", LB_CPU_FULL_OVER, agent=LB_AGENT, names=(LB_CPU_WORD, LB_STOP_AGENT)))
+    lb_add("the orchestrator's %s at 10.1 per CPU (15 CPUs): never braked, allowed" % _tool,
+           lb_call_check(_tool, _given, "allow", LB_CPU_FULL_OVER, scope=False))
+    lb_add("an agent's %s at 9.9 per CPU (15 CPUs): under Full, allowed" % _tool,
+           lb_call_check(_tool, _given, "allow", LB_CPU_FULL_UNDER, agent=LB_AGENT))
 
 # A LINT START AT THE FULL DISK. `merge --lane-lint` already refuses at a full disk inside the merge tool, before it makes
 # its lint tree (merge/test_lane_lint.py), so no guard case pins it here. A direct `bin/ci-job --lint` has no disk floor
