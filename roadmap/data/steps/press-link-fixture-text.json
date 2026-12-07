@@ -1,0 +1,12 @@
+{
+  "id": "press-link-fixture-text",
+  "title": "Re-point the press-link fixture text to a control the page still has",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-06T18:09:47-06:00",
+  "why": "Re-point the press-link fixture text to a control the page still has",
+  "note": "Ported once from docs/todo.md item 9 (owner approved the port 17:57 CST Dec 6 2026). Check at port: tests/guard/s26433-press-link.py:171 still says Take my pick.",
+  "source": "docs/todo.md at commit bc113357de, item 9"
+}

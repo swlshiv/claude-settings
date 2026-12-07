@@ -1,0 +1,12 @@
+{
+  "id": "file-lease-or-stack-ruling",
+  "title": "Plan and refuter: lease a busy file like a sim, or stack; one ruling",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-06T18:09:47-06:00",
+  "why": "Plan and refuter: lease a busy file like a sim, or stack; one ruling",
+  "note": "Ported once from docs/todo.md item 39 (owner approved the port 17:57 CST Dec 6 2026). Check at port: only a consultant pick No file lease in lists-one-line-per-item.md:46; resource-manager.md covers sims only.",
+  "source": "docs/todo.md at commit bc113357de, item 39"
+}

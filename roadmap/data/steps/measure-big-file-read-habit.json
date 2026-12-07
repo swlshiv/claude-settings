@@ -1,0 +1,12 @@
+{
+  "id": "measure-big-file-read-habit",
+  "title": "Measure how often lanes read a big file whole versus by section, from transcripts, and name the check that keeps it so",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-06T18:09:47-06:00",
+  "why": "Measure how often lanes read a big file whole versus by section, from transcripts, and name the check that keeps it so",
+  "note": "Ported once from docs/todo.md item 38 (owner approved the port 17:57 CST Dec 6 2026). Check at port: no measure on main; bin/outline PR 3939 only prints units.",
+  "source": "docs/todo.md at commit bc113357de, item 38"
+}

@@ -3,10 +3,10 @@
   "phase": "next",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-06T18:06:30-06:00",
+  "updatedAt": "2026-12-06T18:11:06-06:00",
   "id": "agent-model-cap-granted-round-4-row",
-  "title": "Decision agent-model-cap gets a round row for a granted round 4 (reviewer, round 4, sonnet, high) so no override is needed",
+  "title": "A round 4 under an owner grant may run haiku: the model rule and the record tool agree",
   "why": "Windows mail a98db1d6a199, 18:05 CST Dec 6: the spawn hook (agent-role-model) lifts a reviewer to sonnet only for rounds 1 to 3 and fix checks, so PR 4430's round 4 under his grant (item 1042 a) ran haiku; the record tool refuses a round 4 that ran haiku (a reviewer's round 4 runs sonnet). The two tools disagree.",
   "source": "Windows mail a98db1d6a199, taken 18:06 CST Dec 6; its read of decision agent-model-cap, not read by triage.",
-  "note": "Not started; no builder. Done looks like: decision agent-model-cap lists `reviewer | 4 | sonnet | high` for a round 4 under an owner grant, and the spawn hook and the record tool agree. It is a decision edit (its own record-writer PR) plus the hook row. First act: read decision agent-model-cap's round rows and hooks/ agent-role-model. Page item 1043 asks him whether PR 4430 waits for this or he types an override."
+  "note": "Not started; no builder. His words (owner, 18:08 CST Dec 6, relayed by the Mac diplomat; ruling own-1043-haiku-fine-round-4-three-fresh-rounds): haiku is fine for round 4. The record tool refuses a round 4 that did not run sonnet (Windows mail 933e20b842b4: no override lifts it; accepting haiku needs a merge-tool PR). So the first version of this step (add a reviewer round 4 sonnet row to decision agent-model-cap) is not what he said. Which fix applies waits on page item 1044: if he closes PR 4430 and reopens its work fresh at round 1, this step is not needed for PR 4430 and stays a todo for the rule gap; if he says no, the fix is a merge-tool PR so a granted round accepts haiku. First act: read decision agent-model-cap's round rows and the record tool's round 4 check; not read by triage."
 }

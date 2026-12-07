@@ -1,0 +1,12 @@
+{
+  "id": "whole-read-note-pre-read",
+  "title": "Note, never a refusal, when a session reads a long file whole, in reread_check.py --pre-read, pointing at bin/outline",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-06T18:09:47-06:00",
+  "why": "Note, never a refusal, when a session reads a long file whole, in reread_check.py --pre-read, pointing at bin/outline",
+  "note": "Ported once from docs/todo.md item 27 (owner approved the port 17:57 CST Dec 6 2026). Check at port: lists-one-line-per-item.md:69 Not built; bin/outline landed.",
+  "source": "docs/todo.md at commit bc113357de, item 27"
+}

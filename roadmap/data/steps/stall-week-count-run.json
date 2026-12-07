@@ -1,0 +1,12 @@
+{
+  "id": "stall-week-count-run",
+  "title": "Run the one-week stall count (agents over 30 min with no end notice, Nov 25 to Dec 2) and decide whether the stall guard stays",
+  "status": "blocked",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-06T18:09:47-06:00",
+  "why": "Run the one-week stall count (agents over 30 min with no end notice, Nov 25 to Dec 2) and decide whether the stall guard stays",
+  "note": "Ported once from docs/todo.md item 26 (owner approved the port 17:57 CST Dec 6 2026). Check at port: count not built; due Dec 2, overdue; consultant runs on owner start. Needs the owner to start the consultant.",
+  "source": "docs/todo.md at commit bc113357de, item 26"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "retired-names-read-glossary-not",
+  "title": "Retired-names scan also reads the GLOSSARY Not cells, with existing uses cleaned first",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-06T18:09:47-06:00",
+  "why": "Retired-names scan also reads the GLOSSARY Not cells, with existing uses cleaned first",
+  "note": "Ported once from docs/todo.md item 15 (owner approved the port 17:57 CST Dec 6 2026). Check at port: test_retired_names RETIRED_PATTERN lacks the GLOSSARY Not names; quick-rows-run-retired-names is a different act.",
+  "source": "docs/todo.md at commit bc113357de, item 15"
+}

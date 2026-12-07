@@ -1,0 +1,12 @@
+{
+  "id": "measure-model-step-down",
+  "title": "Measure one model step down per role against agent-model-cap's Measured part",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-06T18:09:47-06:00",
+  "why": "Measure one model step down per role against agent-model-cap's Measured part",
+  "note": "Ported once from docs/todo.md item 5 (owner approved the port 17:57 CST Dec 6 2026). Check at port: c201 folded into model-table-one-home which did not measure.",
+  "source": "docs/todo.md at commit bc113357de, item 5"
+}

@@ -1,0 +1,12 @@
+{
+  "id": "list-check-compliance-half",
+  "title": "List check, compliance-check half only (over 8 entries on one line, only on lists the PR adds to, off by default)",
+  "status": "todo",
+  "phase": "next",
+  "blockedBy": [],
+  "repo": "swlshiv/claude-settings",
+  "updatedAt": "2026-12-06T18:09:47-06:00",
+  "why": "List check, compliance-check half only (over 8 entries on one line, only on lists the PR adds to, off by default)",
+  "note": "Ported once from docs/todo.md item 28 (owner approved the port 17:57 CST Dec 6 2026). Check at port: no list check on main; decision says not built.",
+  "source": "docs/todo.md at commit bc113357de, item 28"
+}
