@@ -1178,6 +1178,22 @@ HANDOFF_WITH_PREMISES = (
     "note. Checked never.\n"
     "- P5 [assumed] Agent hooks accept a full model id. Source: none. Checked never.\n\n"
     "## Next steps\n- Go on.\n")
+# HANDOFF_WITH_PREMISES with each premise line's `Checked` stamp cut, as a handoff copy holds it
+# (strip_premise_stamps, decision precompact-handoff, item 19). Literal, so the expectation does not
+# rest on the function under test.
+HANDOFF_PREMISES_CUT = (
+    "# Handoff\n\n## Goal\nFix the handoff. Source: owner 2026-10-21.\n\n"
+    "## Working premises\n"
+    "- P1 [ruling] An audit Explore may run Opus. Source: owner 2026-10-21, "
+    "decisions/agent-model-cap.md.\n"
+    "- P2 [read] The guard denies only a Haiku model below the floor. Source: "
+    "hooks/guard.py:1577 at 73ed71a7.\n"
+    "- P3 [measured] test_handoff_wave2 passes on this branch. Source: verdict run "
+    "2026-10-21 14:02 CDT, at 9f1c2ab.\n"
+    "- P4 [notes] Lane A of c13 merged the config_watch fast exit. Source: roadmap c13 "
+    "note.\n"
+    "- P5 [assumed] Agent hooks accept a full model id. Source: none.\n\n"
+    "## Next steps\n- Go on.\n")
 NO_SECTION_MESSAGE = "no working premises section"
 NOTES_SENTENCE = "facts in the compaction summary are notes until checked"
 
@@ -1369,16 +1385,21 @@ def case_reorient_survives_undecodable_handoff():
     its handoff. The premises read as none or unreadable (or are read past the bad byte); the
     rest of the message stays whole. Three paths: compaction with and without a digest, and a
     fork (which lists every premise, and copies the named handoff to the session's own path: its
-    bytes whole, then one Inherited line, decision precompact-handoff, item 19)."""
+    premise stamps cut, then one Inherited line, decision precompact-handoff, item 19)."""
     base = HANDOFF_WITH_PREMISES.encode("utf-8")
+    cut = HANDOFF_PREMISES_CUT.encode("utf-8")
     variants = (
-        ("stray 0xff in the Goal", base.replace(b"Fix the handoff.", b"Fix the \xff handoff.")),
+        ("stray 0xff in the Goal", base.replace(b"Fix the handoff.", b"Fix the \xff handoff."),
+         cut.replace(b"Fix the handoff.", b"Fix the \xff handoff.")),
         ("cut multi-byte char in a premise line",
-         base.replace(b"passes on this branch.", b"passes on this branch \xe2\x82.")),
+         base.replace(b"passes on this branch.", b"passes on this branch \xe2\x82."),
+         cut.replace(b"passes on this branch.", b"passes on this branch \xe2\x82.")),
     )
-    for vi, (vtag, data) in enumerate(variants):
+    for vi, (vtag, data, want) in enumerate(variants):
         check("undecodable (%s): the test bytes are not UTF-8" % vtag,
               data != base and _not_utf8(data))
+        check("undecodable (%s): the cut expectation keeps the bad byte and no Checked stamp"
+              % vtag, _not_utf8(want) and b"Checked" not in want)
         for mi, mode in enumerate(("compaction, digest ok", "compaction, digest missing", "fork")):
             label = "%s, %s" % (vtag, mode)
             c = Case("badbyte%d%d" % (vi, mi))
@@ -1410,11 +1431,14 @@ def case_reorient_survives_undecodable_handoff():
                       c.prompt_path() in out and c.handoff_path() in out, why)
                 if mode == "fork":
                     copy = read_bytes(c.handoff_path())
-                    check("undecodable (%s): the session's own handoff is a copy of the named one, "
-                          "its bytes first, then one Inherited line" % label,
-                          copy is not None and copy.startswith(data)
-                          and copy[len(data):].lstrip(b"\n").startswith(b"Inherited ")
-                          and copy.count(b"Inherited ") == 1, why)
+                    tail = "copy tail=%r" % ((copy or b"")[-200:],)
+                    check("undecodable (%s): the session's own handoff is a copy of the named one "
+                          "with its premise stamps cut" % label,
+                          copy is not None and copy.startswith(want), tail)
+                    after = (copy or b"")[len(want):].lstrip(b"\n")
+                    check("undecodable (%s): the copy then holds one Inherited line" % label,
+                          after.startswith(b"Inherited ")
+                          and (copy or b"").count(b"Inherited ") == 1, tail)
                     check("undecodable (%s): names the handoff to read" % label, old in out, why)
                 else:
                     check("undecodable (%s): says summary facts are notes until checked" % label,
