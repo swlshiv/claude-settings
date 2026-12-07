@@ -64,7 +64,7 @@ LOCK_STUB = ("import os, subprocess, sys\n"
 
 # A stub merge.py for a case that imports it or runs it as a script: main(argv) prints argv and returns 7. The script block refuses
 # with exit 3, so a run that starts the file as a script fails with the named cause on stderr.
-GATE_STUB = ("import sys\n"
+HOLD_STUB = ("import sys\n"
              "def main(argv):\n"
              "    print('MAIN %r' % (argv,))\n"
              "    return 7\n"
@@ -540,13 +540,13 @@ class Launch(unittest.TestCase):
     # ---- the child a run starts is imported, not run as a script ----------------------------
     def test_dev_child_is_imported_not_run_as_a_script(self):
         # --dev runs the checkout's own merge.py through run. The script block refuses, so only an import reaches main.
-        put(os.path.join(self.co, "merge", "merge.py"), GATE_STUB)
+        put(os.path.join(self.co, "merge", "merge.py"), HOLD_STUB)
         rc, out, err = self.merge("--dev", "x")
         self.assertEqual((rc, out.strip()), (7, "MAIN ['x']"), err)
 
     def test_stable_child_is_imported_not_run_as_a_script(self):
         # The fresh tree at origin's stable runs through the same run, as an import: the script block refuses.
-        self.release("v2", body=GATE_STUB)
+        self.release("v2", body=HOLD_STUB)
         self.assertEqual(sh(self.bare, "git", "rev-parse", "refs/heads/stable", env=self.env), self.head(self.work), "FIXTURE stable is not at the GATE commit")
         rc, out, err = self.merge("x")
         self.assertEqual((rc, out.strip()), (7, "MAIN ['x']"), err)
@@ -574,7 +574,7 @@ class RunCommand(unittest.TestCase):
 
     def test_args_and_exit_code_come_back_from_main(self):
         # The child must import merge.py from the tree. The folder it starts in holds a decoy with its own main, which must not run.
-        tree = stub_tree(GATE_STUB)
+        tree = stub_tree(HOLD_STUB)
         decoy = scratch("run-decoy-")
         put(os.path.join(decoy, "merge.py"), DECOY_STUB)
         r = drive(decoy, tree, ARGS)
