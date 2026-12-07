@@ -1,0 +1,47 @@
+[
+  {
+    "item": { "id": "ranked-own-reason", "status": "open", "group": "release", "rank": 1, "rankWhy": "Blocks the release." },
+    "expect": "placed",
+    "why": "An open item with its own rank and a reason is placed."
+  },
+  {
+    "item": { "id": "shares-group-priority", "status": "open", "group": "release", "rank": 2, "rankWhy": "Shares the release group's priority." },
+    "expect": "placed",
+    "why": "The reason may name the group whose priority the item shares."
+  },
+  {
+    "item": { "id": "blank-reason", "status": "open", "group": "release", "rank": 2, "rankWhy": "" },
+    "expect": "not placed",
+    "why": "An empty reason is no reason."
+  },
+  {
+    "item": { "id": "spaces-reason", "status": "open", "group": "release", "rank": 2, "rankWhy": "   " },
+    "expect": "not placed",
+    "why": "A reason of spaces only is blank."
+  },
+  {
+    "item": { "id": "rank-no-reason", "status": "open", "group": "release", "rank": 3 },
+    "expect": "not placed",
+    "why": "A rank with no reason is not placed."
+  },
+  {
+    "item": { "id": "reason-no-rank", "status": "open", "group": "release", "rankWhy": "Matters most." },
+    "expect": "not placed",
+    "why": "A reason with no rank is not placed."
+  },
+  {
+    "item": { "id": "no-rank-no-reason", "status": "open", "group": "release" },
+    "expect": "not placed",
+    "why": "An open item with neither a rank nor a reason is not placed."
+  },
+  {
+    "item": { "id": "closed-no-placement", "status": "closed" },
+    "expect": "placed",
+    "why": "A closed item passes with no rank and no reason."
+  },
+  {
+    "item": { "id": "arbiter-ruling", "status": "closed", "arbiter": true },
+    "expect": "placed",
+    "why": "An arbiter ruling passes with no rank and no reason."
+  }
+]

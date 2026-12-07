@@ -17,7 +17,8 @@ Sizes: 390, 800 and 1280. `layout.py devices` prints `unknown`, so these are pag
 ## 2. Arrivals since placing, one line above the tiers, state `arrived` (pick), focus `#keyArrived`
 
 - One line for the whole page, never one per tier. It reads: "3 items arrived after the page writer placed this list at 13:40. Their place is not yet weighed against the rest:", then a link to each item, which jumps to its card.
-- What counts: each open item whose `added` is after `meta/page.placed`, ranked or not. An item ranked by its own write was still not weighed against the others.
+- What counts: each open item whose `added` is after `meta/page.placed`, ranked or not. An item ranked by its own write was still not weighed against the others. An item the line has named stays on it until reload, answered or not, so a Send moves no card. Session pick, undoable, pending the owner.
+- Under a Step or Repo filter the line counts and links only the arrived items the filter shows (Q7 changed, owner 18:07 CST Dec 6; the filter bar is Step and Repo, not Asked by and Lane).
 - Gain: the owner sees how fresh the order is, and which cards to read with care. Loss: one line at the top of the list.
 
 ## 3. Nothing arrived: no line, state `current` (pick), focus `#keyCurrent`
