@@ -10,7 +10,7 @@ A run stops or waits on time in three cases only:
 - **A named event.** The run waits for one named outside event, such as a CI run or a reply. A check-in that a session sets for that event spaces its checks and limits no run (decision `ci-wait-reads-run-status`, bullet "The fallback").
 - **A fixed limit.** An outsider imposes the number, or the owner picked it. Each one is a row in `hooks/limits.json`, read through `hooks/limits.py`. Decision `outsider-fixed-numbers` (the outsider fixed numbers) holds this rule.
 
-A number that the repo picks for itself is a fixed number. Decision `outsider-fixed-numbers` says a fixed number stops no run. The table under "Surviving time limits" lists each time number that stops or holds a run today, with its basis.
+A number that the repo picks for itself is a fixed number. Decision `outsider-fixed-numbers` says a fixed number stops no run. The table under "Surviving time limits" lists each time number this record found, with its basis.
 
 Scope: this record answers the question for every run. It sets no number, changes no code, and changes no row of `hooks/limits.json`. It adds no limit and removes none.
 
@@ -25,7 +25,7 @@ Each mark says how his words reached the record. TYPED means typed by him to the
 - **Dec 5 18:06 CST, the ledger push owed limit. RELAYED by the Mac lane** (Mac mail e2be407ca476, typed in the Mac lane's chat). His words: "3 hours for now but leave this as another stale manually set hand written time in that one table we keep of all the handwritten time limits".
 - **Dec 6 16:34 CST, relayed by the compaction-settings lane. RELAYED.** That lane's record gives his words as: "let windows know that that arbitray limit isn't to be there and for it to send a haiku agent on its whole transcript". The record says the lane relayed them to Windows through the diplomat. The lane's draft pull request 4464 and its mail 8f7fbf286be1 are not read here. This record makes no call to a service. The mail id was not found in the refs it searched.
 
-Paraphrase, not his words. The compaction-settings lane and roadmap step `no-time-caps-one-home` both say the goal this way: a run ends on a hang detector or a named event, and no new time limit goes in. This record checks each row against that paraphrase. The phrases are not his words, and this record does not quote them as his.
+Paraphrase, not his words. The compaction-settings lane says a run ends on a hang detector or a named event, and that no new time limit goes in. Roadmap step `no-time-caps-one-home` says a run stops only on a detected hang, a named event, or an outsider's number. This record checks each row against both, and quotes neither as his words. The phrases are not his words, and this record does not quote them as his.
 
 ## Rulings the table rests on
 
