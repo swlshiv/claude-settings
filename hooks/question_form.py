@@ -1405,7 +1405,7 @@ def is_waiting_page(tool_input, cwd, any_form=False) -> bool:  # glossary-ok: th
 #
 # The page turns off Unpark and Drop on a `meta/page.parked` line with no id of its own (page.html parkItems).
 PARK_RULE = "parked-line-id"
-PARK_REASON = ("The waiting page turns off Unpark and Drop on a parked line with no id, or with an id that another "
+PARK_REASON = ("The page turns off Unpark and Drop on a parked line with no id, or with an id that another "
                "line has. Give every line in this write its own slug id; a write that removes one line carries the "
                "ids of all the rest. (decision parked-line-id, a parked line carries its own id)")
 
