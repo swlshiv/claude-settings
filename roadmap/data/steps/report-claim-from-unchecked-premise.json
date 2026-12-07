@@ -3,10 +3,10 @@
   "phase": "next",
   "blockedBy": [],
   "status": "todo",
-  "updatedAt": "2026-12-06T12:40:00-06:00",
+  "updatedAt": "2026-12-07T06:11:42-06:00",
   "id": "report-claim-from-unchecked-premise",
   "title": "The report check flags a claim to the owner that matches a handoff premise whose stamp is \"Checked never\"",
   "why": "Sim Manager, 12:3x CST Dec 6 (relayed, not read first-hand): at 12:30 CST it told the owner \"the other repos refresh their pages at session start\". That came from a handoff premise marked \"Checked never\" (a refuter's read). The code says otherwise: the session-start hook only prints a \"page is behind main\" line (hooks/test_session_start.py, rule page-stale), and the writer must republish by hand. Harm: the owner trusts a false status.",
   "source": "Sim Manager message to triage, 12:3x CST Dec 6 (the Sim Manager's own mistake report).",
-  "note": "Guard idea (the Sim Manager's): the report check flags a claim in a report to the owner that matches a handoff premise whose stamp is \"Checked never\". Triage has the same exposure: premises P9 and P10 in its handoff read `notes`, Checked never. Open questions for a builder: how a claim is matched to a premise (by shared words is a guess), and the false-alarm cost on reports that cite a premise by name as unchecked. Related: rule verification-report-unknown-reads, step:judge-source-not-shown-unknown. Not started, no builder."
+  "note": "Not built. Ruled (own-1038-b-claim-check-refuses, 17:27 CST Dec 6): a report check refuses a cause sentence that carries neither `unchecked` nor `(measured <date>, <check>)`, once its false alarms are measured. Measured Dec 7 (lane lucidity relay, labelled by one agent, not re-read by triage): on the strict word match 2 of 15 hits were real, in 13 of 1607 reports; 8 of the 13 false hits are required agent model names and 1 is the `Handoff gave:` line, so skipping those leaves 2 real of 6. Page item 1055 asks him: ship it narrowed, warn only, or do not build. The lane builds nothing until he picks. First idea (the Sim Manager's): match a report claim to a handoff premise stamped `Checked never`. Related: rule verification-report-unknown-reads, step:judge-source-not-shown-unknown."
 }
