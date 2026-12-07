@@ -2121,8 +2121,8 @@ class CarriesData(unittest.TestCase):
 # not a list, meta not a dict), or a park answer with no readable `at`, prints `unknown: <what>` and exits 2: the mode
 # never calls such a thing clean or stale. Times are ISO strings with a Z, as the store writes them.
 NOW = "2026-11-05T13:10:00Z"
-PARKED_W = {"id": "windows-live-checks", "ref": "Step windows-live-checks, the Windows live checks", "note": "Triage removes this line."}
-PARKED_GONE = {"id": "no-such-item", "ref": "Step no-such-item, a line whose item is gone", "note": "Gone."}
+PARKED_W = {"id": "windows-live-checks", "ref": "Step windows-live-checks, the Windows live checks", "note": "Triage removes this line.", "at": "2026-10-20T09:00:00Z"}
+PARKED_GONE = {"id": "no-such-item", "ref": "Step no-such-item, a line whose item is gone", "note": "Gone.", "at": "2026-10-20T09:00:00Z"}
 
 
 def item_entry(item_id, status, **extra):
