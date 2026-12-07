@@ -713,6 +713,12 @@ class CitationTests(unittest.TestCase):
              'ROWS = [("alpha", "ls")]\nfor name, cmd in ROWS:\n    add("case %s" % name, cmd, "allow")\n'),
             ("a dict table that a loop registers through add",
              'ROWS = {"alpha": "ls"}\nfor name in ROWS:\n    add("case %s" % name, ROWS[name], "allow")\n'),
+            ("a dict table that a loop registers through .items()",
+             'ROWS = {"alpha": "ls"}\nfor name, cmd in ROWS.items():\n    add("case %s" % name, cmd, "allow")\n'),
+            ("a dict table that a loop registers through .values()",
+             'ROWS = {"alpha": "ls"}\nfor cmd in ROWS.values():\n    add("case %s" % cmd, cmd, "allow")\n'),
+            ("a dict table that a loop registers through .keys()",
+             'ROWS = {"alpha": "ls"}\nfor name in ROWS.keys():\n    add("case %s" % name, ROWS[name], "allow")\n'),
             ("an empty table that a loop registers through add",
              'ROWS = ()\nfor name in ROWS:\n    add("case %s" % name, "ls", "allow")\n'),
             ("a table that a loop reaches through a wrapper def",
@@ -721,7 +727,7 @@ class CitationTests(unittest.TestCase):
         )
         for label, src in rows:
             with self.subTest(case=label):
-                self.assertRegex(src, r"(?m)^for .+ in ROWS:", "scope: the table has a top-level loop")
+                self.assertRegex(src, r"(?m)^for .+ in ROWS(\.\w+\(\))?:", "scope: the table has a top-level loop")
                 problem = self.problem(src, "ROWS", exists_only=True)
                 self.assertIsNone(problem, "exists_only refused %s: %s" % (label, problem))
         with self.subTest(case="a table in a section file, cited by its own path"):
