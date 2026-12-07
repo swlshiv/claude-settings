@@ -695,6 +695,10 @@ class CitationTests(unittest.TestCase):
              'for name in ROWS:\n    show("case %s is refused" % name)\n', "ROWS"),
             ("a table bound inside a def", 'def build():\n    ROWS = (("alpha",),)\n    for name in ROWS:\n'
              '        add("case %s is refused" % name)\n', "ROWS"),
+            ("a table rebound after its literal to a call", 'ROWS = (("alpha",),)\nROWS = make()\n'
+             'for name in ROWS:\n    add("case %s is refused" % name)\n', "ROWS"),
+            ("a table iterated only inside an if", 'ROWS = (("alpha",),)\nif __name__ == "__main__":\n'
+             '    for name in ROWS:\n        add("case %s is refused" % name)\n', "ROWS"),
             ("a bare format string", formats, "case %s is refused"),
             ("a row's built name", formats, "case alpha is refused"),
         )
@@ -724,6 +728,8 @@ class CitationTests(unittest.TestCase):
             ("a table that a loop reaches through a wrapper def",
              'ROWS = (("alpha", "ls"),)\ndef case(name, cmd):\n    add(name, cmd, "allow")\n'
              'for name, cmd in ROWS:\n    case("case %s" % name, cmd)\n'),
+            ("a table bound once to a literal, iterated at top level, with no rebinding after it",
+             'ROWS = (("alpha",),)\nfor name in ROWS:\n    add("case %s is refused" % name)\n'),
         )
         for label, src in rows:
             with self.subTest(case=label):
