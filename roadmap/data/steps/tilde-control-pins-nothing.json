@@ -6,5 +6,6 @@
  "why": "The control `R=\"~/tilde~dir\"` (hooks/test_guard.py about 8417) denies because the folder is missing, not because the variable is unknown, so dropping either tilde arm in guard_core.py survives. Fix: point HOME at a real checkout folder in the control, and add `R=a:~/x` for the `:~` arm. Found by #2379 fix check (reviewer sonnet, 2026-11-11 07:39 CST). Test-only lane, after #2379 lands.",
  "source": "triage, from #2379 fix check comment 6797403064",
  "note": "Todo (lane glossary-step-statuses, 19:38 CST Nov 17, owner page item 941 a): the wait on #2379 is over, it merged to main.",
- "updatedAt": "2026-11-17T19:38:10-06:00"
+ "updatedAt": "2026-12-06T18:03:41-06:00",
+ "phase": "next"
 }

@@ -4,5 +4,7 @@
  "status": "todo",
  "repo": "shivinate7/claude-settings",
  "why": "Triage cd'd to ~/.claude/hooks twice on 2026-11-10 (16:3x and 17:08 CST). The shell reset cwd to /home/user, which broke worktree agent spawns until a cd back. A guard that refuses a cd out of the session's worktree, with the remedy to use git -C or an absolute path, stops it.",
- "source": "triage mistake 2026-11-10 17:08 CST"
+ "source": "triage mistake 2026-11-10 17:08 CST",
+ "phase": "next",
+ "updatedAt": "2026-12-06T18:03:41-06:00"
 }

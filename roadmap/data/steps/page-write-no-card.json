@@ -7,5 +7,6 @@
   "source": "retrospective session relay 19:03 and 19:05 CST Nov 10 (R21); plan restart-plan stage 3.12, commits 72bcfdb and 74ce03e; relays 19:14 and 19:15 CST (plan commits ab3eed2, be4f4f6)",
   "lane": "",
   "note": "Lane prose-unmapped-3 started 07:29 CST Nov 12 (coordinator fan-out, Sonnet, medium). Lane fan-prose-unmapped-3 left it unstarted (lane fan-prose-unmapped-3 11:05 CST Nov 12). Ready, no lane.",
-  "updatedAt": "2026-11-12T11:07:52-06:00"
+  "updatedAt": "2026-12-06T18:03:41-06:00",
+  "phase": "next"
 }
