@@ -1339,9 +1339,12 @@ lb_add("a Bash call whose agent_id is malformed reads no load under the worst re
 # call alike. Recovery and tool commands are never refused here: the verdict wrapper's sweep, a compile-queue run (which
 # waits inside), merge, git, `ci-job --lint` and `ci-job --plan`, cheap-lints --diff and gh. A `ci-job <job>` run of a job's
 # suites is heavy and is refused at Busy. A platform with no CPU row is never refused here.
-# The remedy names `compile-queue run`, which waits for the CPU and then runs the command.
+# The remedy names `compile-queue run`, which waits for the CPU and then runs the command. The one exception is a `ci-job <job>`
+# run: its remedy is the CI push (the web runs the job) or the wait, and it names no compile-queue run (LB_CI_PUSH).
 LB_SHELL_CPU_OVER = LB_CPU_OVER
 LB_COMPILE_QUEUE = re.compile(re.escape("compile-queue run"))
+LB_CI_PUSH = re.compile(r"\b[Pp]ush\b.*\bCI\b.*\bweb\b")
+LB_WAIT_LOAD = re.compile(r"[Ww]ait for the load to drop")
 LB_SHELL_RULE = re.compile(r"^load-brake: ")
 LB_LOAD_SWEEP_CALL = "verdict " + _lb_brake.LOAD_SWEEP.replace("<repo>", "{cwd}")
 
@@ -1380,14 +1383,16 @@ def lb_shell_check(command, want, fake, background=None, agent=None, names=(), l
 
 
 for _command in ("swift test", "pytest -q", "swift build", "cargo test"):
-    lb_add("foreground %r at 5.1 per CPU (15 CPUs): refused by load-brake, names compile-queue run" % _command,
-           lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE, LB_CPU_WORD)))
-lb_add("background 'pytest -q' at 5.1 per CPU: refused by load-brake, names compile-queue run",
-       lb_shell_check("pytest -q", "deny", LB_SHELL_CPU_OVER, background=True, names=(LB_COMPILE_QUEUE, LB_CPU_WORD)))
-lb_add("an agent's 'pytest -q' at 5.1 per CPU: refused by load-brake, names compile-queue run",
-       lb_shell_check("pytest -q", "deny", LB_SHELL_CPU_OVER, agent=LB_AGENT, names=(LB_COMPILE_QUEUE, LB_CPU_WORD)))
-lb_add("foreground 'verdict pytest -q' at 5.1 per CPU: refused by load-brake, the verdict wrapper does not hide pytest",
-       lb_shell_check("verdict pytest -q", "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE,)))
+    lb_add("foreground %r at 5.1 per CPU (15 CPUs): refused by load-brake, names compile-queue run, no CI push" % _command,
+           lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE, LB_CPU_WORD), lacks=(LB_CI_PUSH,)))
+lb_add("background 'pytest -q' at 5.1 per CPU: refused by load-brake, names compile-queue run, no CI push",
+       lb_shell_check("pytest -q", "deny", LB_SHELL_CPU_OVER, background=True, names=(LB_COMPILE_QUEUE, LB_CPU_WORD),
+                      lacks=(LB_CI_PUSH,)))
+lb_add("an agent's 'pytest -q' at 5.1 per CPU: refused by load-brake, names compile-queue run, no CI push",
+       lb_shell_check("pytest -q", "deny", LB_SHELL_CPU_OVER, agent=LB_AGENT, names=(LB_COMPILE_QUEUE, LB_CPU_WORD),
+                      lacks=(LB_CI_PUSH,)))
+lb_add("foreground 'verdict pytest -q' at 5.1 per CPU: refused by load-brake, the verdict wrapper does not hide pytest, no CI push",
+       lb_shell_check("verdict pytest -q", "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE,), lacks=(LB_CI_PUSH,)))
 for _command in (LB_LOAD_SWEEP_CALL, "compile-queue run -- pytest -q", "merge --help", "bin/ci-job checks --plan",
                  "bin/cheap-lints --diff main", "git status", "gh pr view 1"):
     lb_add("%r at 5.1 per CPU: allowed, a recovery or tool command is never refused here" % _command,
@@ -1407,12 +1412,17 @@ lb_add("'pytest' after a # comment at 5.1 per CPU: allowed, a comment is no comm
 lb_add("'pytest' in a heredoc body at 5.1 per CPU: allowed, a body is no command",
        lb_shell_check("cat <<'EOF'\npytest -q\nEOF", "allow", LB_SHELL_CPU_OVER))
 # CI JOB AND THE CPU BUSY LIMIT (owner, 22:05 CST Dec 6 2026, "every heavy command"). `ci-job <job>` runs a job's suites, so it is
-# heavy at Busy. `ci-job --lint` waits for the CPU inside itself, and `ci-job --plan` runs nothing: both are allowed.
-for _command in ("bin/ci-job checks", "bin/ci-job lane --pinned"):
-    lb_add("%r at 5.1 per CPU: refused by load-brake, names compile-queue run (a job's suites are heavy)" % _command,
-           lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE, LB_CPU_WORD)))
-lb_add("'bin/ci-job checks' in the background at 5.1 per CPU: refused by load-brake",
-       lb_shell_check("bin/ci-job checks", "deny", LB_SHELL_CPU_OVER, background=True, names=(LB_COMPILE_QUEUE,)))
+# heavy at Busy, and its remedy is the CI push (the web runs the job) or the wait, never compile-queue run (decision
+# machine-load-brake). `verdict` hides nothing, so `verdict bin/ci-job <job>` is the same run. `ci-job --lint` waits for the CPU
+# inside itself, and `ci-job --plan` runs nothing: both are allowed.
+LB_CI_JOB_NAMES = (LB_CI_PUSH, LB_WAIT_LOAD, LB_CPU_WORD)
+for _command in ("bin/ci-job checks", "bin/ci-job lane --pinned", "verdict bin/ci-job checks"):
+    lb_add("%r at 5.1 per CPU: refused by load-brake, names the CI push and the wait, not compile-queue run" % _command,
+           lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, names=LB_CI_JOB_NAMES, lacks=(LB_COMPILE_QUEUE,)))
+lb_add("'bin/ci-job checks' in the background at 5.1 per CPU: refused by load-brake, names the CI push and the wait, "
+       "not compile-queue run",
+       lb_shell_check("bin/ci-job checks", "deny", LB_SHELL_CPU_OVER, background=True, names=LB_CI_JOB_NAMES,
+                      lacks=(LB_COMPILE_QUEUE,)))
 for _command in ("bin/ci-job --lint", "bin/ci-job checks --lint", "bin/ci-job checks --plan"):
     lb_add("%r at 5.1 per CPU: allowed (the lint waits inside, and a plan runs nothing)" % _command,
            lb_shell_check(_command, "allow", LB_SHELL_CPU_OVER))
