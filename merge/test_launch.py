@@ -94,6 +94,13 @@ SHLEX_USER_STUB = ("import shlex, sys\n"
                    "    return 0\n"
                    "if __name__ == '__main__':\n"
                    "    sys.exit(main(sys.argv[1:]))\n")
+# A merge.py whose main prints the first entry of sys.path: the launcher must make the tree's merge folder that entry.
+PATH0_STUB = ("import sys\n"
+              "def main(argv):\n"
+              "    print('PATH0 %s' % sys.path[0])\n"
+              "    return 0\n"
+              "if __name__ == '__main__':\n"
+              "    sys.exit(main(sys.argv[1:]))\n")
 
 def scratch(prefix):
     """A new folder in this run's folder (test-temp-standard, lint/_test_temp.py)."""
@@ -584,6 +591,14 @@ class RunCommand(unittest.TestCase):
         self.assertEqual(r.returncode, 0, "the tree's merge.py must run to the end:\n" + r.stderr)
         self.assertIn("usage: merge", r.stdout, "scope: the tree's merge.py did not reach its main:\n" + r.stderr)
         self.assertNotIn("SHADOW", r.stdout, "the child loaded shlex.py from the run folder, not the stdlib:\n" + r.stdout)
+
+    def test_tree_folder_is_first_on_sys_path(self):
+        # The child's sys.path[0] is the tree's merge folder, so the tree's own imports resolve there before any other folder.
+        tree = stub_tree(PATH0_STUB)
+        r = drive(scratch("run-cwd-"), tree, ARGS)
+        self.assertEqual(r.returncode, 0, "the tree's merge.py must run to the end:\n" + r.stderr)
+        self.assertIn("PATH0 ", r.stdout, "scope: the tree's merge.py did not reach its main:\n" + r.stderr)
+        self.assertEqual(r.stdout, "PATH0 %s\n" % os.path.join(tree, "merge"), "the tree's merge folder must be sys.path[0] in the child:\n" + r.stderr)
 
 
 if __name__ == "__main__":
