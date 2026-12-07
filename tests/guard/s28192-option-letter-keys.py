@@ -102,8 +102,14 @@ def dbw(name, expected, slug, ops, cwd=PQ_REPO):
         tool="mcp__claude-artifacts__db_write", cwd=cwd, slug=slug, ops=ops)
 
 
-dbw("a db_write set of items/letter-keys keyed e2, a and c is denied, on the page's slug", "deny", DB_PAGE,
-    [ol_op("items/" + OL_DOC, ol_item(options=ol_keyed("e2", "a", "c")))])
+# The page writer's ops are set, update, merge and delete. A merge writes an item's fields as an update does, so each write
+# op of the deny row is judged the same way: the set row keeps its name, and the update and merge rows are its twins.
+for db_op in ("set", "update", "merge"):
+    dbw("a db_write %s of items/letter-keys keyed e2, a and c is denied, on the page's slug" % db_op, "deny", DB_PAGE,
+        [ol_op("items/" + OL_DOC, ol_item(options=ol_keyed("e2", "a", "c")), op=db_op)])
+# The control for the merge deny: a merge of keyed items is allowed, so a fix that refuses every merge fails here.
+dbw("a db_write merge of items/letter-keys keyed a, b and c is allowed, on the page's slug", "allow", DB_PAGE,
+    [ol_op("items/" + OL_DOC, ol_item(), op="merge")])
 dbw("the same set on the captured UUID slug, which no registry link holds, is denied as this repo's page", "deny", DB_UUID,
     [ol_op("items/" + OL_DOC, ol_item(options=ol_keyed("e2", "a", "c")))])
 dbw("a db_write set keyed a, b and c on the captured UUID slug is allowed", "allow", DB_UUID,
