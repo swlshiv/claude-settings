@@ -248,7 +248,7 @@ class Slots(LeaseCase):
         self.assertEqual(r.returncode, 1, "slot 2 is not refused at 5.0 per CPU (a 5-minute load of 50.00 on 10 CPUs)")
         self.assertEqual(r.stdout.strip(), "", "a refused duo take prints a slot")
 
-    def test_slot_2_is_granted_under_a_per_cpu_load_of_4_0(self):
+    def test_slot_2_is_granted_under_a_per_cpu_load_of_3_0(self):
         # 3.0 per CPU is under the limit, though the 5-minute load is 120.00.
         first, second = self.spawn(), self.spawn()
         self.set_ncpu(40)

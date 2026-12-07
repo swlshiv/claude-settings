@@ -470,7 +470,7 @@ class SharedCpuWaitTest(unittest.TestCase):
 
 class DiskRefusalTest(unittest.TestCase):
     """The queue's disk refusal (compile_queue.disk_refusal) reads the brake's disk floor on the home drive and the temp drive
-    (owner, 23:0x CST Dec 6 2026). A full temp drive refuses a take as a full home drive does; an unread drive counts as normal.
+    (owner, 22:58 CST Dec 6 2026). A full temp drive refuses a take as a full home drive does; an unread drive counts as normal.
     The drive reads are stood in through guard_load_brake._read_disk, so no case reads this host's disks."""
 
     def refusal(self, home, temp):

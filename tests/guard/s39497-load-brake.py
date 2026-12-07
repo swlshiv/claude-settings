@@ -1938,12 +1938,12 @@ LB_LONG = [line for n in range(200)                               # a 400-line t
            for line in (role_use("f%d" % n, "Bash", {"command": "ls"}), role_result("f%d" % n, "a.txt"))]
 
 
-# A LANE SESSION AT THE CPU LIMITS (owner, 22:05 CST Dec 6 2026). A lane session's own call is judged as the lane's own record
+# A LANE AT THE CPU LIMITS (owner, 22:05 CST Dec 6 2026). A lane's own call is judged as the lane's own record
 # says (LB_OWN, LB_LANE above). At CPU Full its shell and file write are refused as a running agent's are, and the refusal
 # tells the lane to end its turn and send the reading to its parent. At CPU Busy its heavy shell is refused like any caller's.
 # Its light calls are not braked by the CPU.
 def lb_lane_call_check(tool, tool_input, want, fake, names=(), scope=True):
-    """lb_call_check for a lane session's own call (LB_OWN, with the lane's transcript LB_LANE) under THE FAKE HOST `fake`."""
+    """lb_call_check for a lane's own call (LB_OWN, with the lane's transcript LB_LANE) under THE FAKE HOST `fake`."""
     def check():
         got, reason, side = lb_run(tool, {"mode": "judge", "fake": fake}, tool_input, own_env=LB_OWN, transcript=LB_LANE)
         if got == "error":
@@ -1961,16 +1961,16 @@ def lb_lane_call_check(tool, tool_input, want, fake, names=(), scope=True):
     return check
 
 
-lb_add("a lane session's Bash, 10.1 per CPU (15 CPUs): full, refused, names the CPU reading and tells the lane to end its turn",
+lb_add("a lane's Bash, 10.1 per CPU (15 CPUs): full, refused, names the CPU reading and tells the lane to end its turn",
        lb_lane_call_check("Bash", LB_LANE_BASH, "deny", LB_CPU_FULL_OVER, names=(LB_CPU_WORD,) + LB_LANE_REMEDY))
-lb_add("a lane session's Write, 10.1 per CPU (15 CPUs): full, refused, tells the lane to end its turn",
+lb_add("a lane's Write, 10.1 per CPU (15 CPUs): full, refused, tells the lane to end its turn",
        lb_lane_call_check("Write", {"file_path": "{cwd}/notes.txt", "content": "a"}, "deny", LB_CPU_FULL_OVER,
                           names=(LB_CPU_WORD, LB_LANE_REMEDY[0])))
-lb_add("a lane session's Bash, 9.9 per CPU (15 CPUs): under Full, allowed",
+lb_add("a lane's Bash, 9.9 per CPU (15 CPUs): under Full, allowed",
        lb_lane_call_check("Bash", LB_LANE_BASH, "allow", LB_CPU_FULL_UNDER))
-lb_add("a lane session's 'pytest -q', 5.1 per CPU (15 CPUs): heavy shell at Busy, refused by load-brake, names compile-queue run",
+lb_add("a lane's 'pytest -q', 5.1 per CPU (15 CPUs): heavy shell at Busy, refused by load-brake, names compile-queue run",
        lb_lane_call_check("Bash", {"command": "pytest -q"}, "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE, LB_CPU_WORD)))
-lb_add("a lane session's 'pytest -q', 4.9 per CPU: under Busy, allowed",
+lb_add("a lane's 'pytest -q', 4.9 per CPU: under Busy, allowed",
        lb_lane_call_check("Bash", {"command": "pytest -q"}, "allow", LB_CPU_UNDER))
 
 

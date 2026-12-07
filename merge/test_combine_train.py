@@ -1312,7 +1312,7 @@ class NoBuildThreshold(unittest.TestCase):
 
 # The verdict of combine_train.batch_verdict(members, measures): fold exactly when k * lint_seconds > lint_seconds + clash_rate * rebuild_seconds, with
 # k the count of members that hold no proof (decision session-tiers, item 2). A member is {"number": N, "proof": bool}; measures is the four inputs,
-# each a number or None (unknown). A load at or over the limit (4 per CPU, the 5-minute load average) goes alone. Any unknown goes alone, named.
+# each a number or None (unknown). A load at or over the limit (5 per CPU, the 5-minute load average) goes alone. Any unknown goes alone, named.
 MEASURE_NAMES = ("lint_seconds", "clash_rate", "rebuild_seconds", "load")
 
 
