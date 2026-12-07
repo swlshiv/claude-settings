@@ -225,6 +225,12 @@ role_model_allow("role-model: reviewer on sonnet with a Round 2 of 3 line is all
            "Round 2 of 3. Re-check the diff.")
 role_model_allow("role-model: reviewer on sonnet with a Round 3 of 3 line is allowed", "reviewer", "sonnet",
            "Round 3 of 3. Re-check the diff.")
+# A granted fourth pass runs on its round row's model, sonnet (decision agent-model-cap). Without that row the pass is refused
+# on sonnet. The control's line matches no marker, so the reviewer row refuses it with or without the row.
+role_model_allow("role-model: reviewer on sonnet with a granted Round 4 of 3 line is allowed",
+           "reviewer", "sonnet", "Round 4 of 3. Re-check the diff.")
+role_model_refuse("role-model: reviewer on sonnet with a Round 4 of 4 line is denied (no marker, the reviewer row stands)",
+          "reviewer", "sonnet", "Round 4 of 4. Re-check the diff.", carries=(ROLE_REMEDY, ROUND_MARKER) + FREE_ROUND_MARKERS)
 # The row reads a round line on line three too: the same scan the step-up reads.
 role_model_allow("role-model: reviewer on sonnet with a Round 2 of 3 line three is allowed", "reviewer", "sonnet",
            "Check the diff.\nThe lane is c204.\nRound 2 of 3. Re-check the diff.")
