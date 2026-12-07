@@ -8163,6 +8163,26 @@ class LaneLintDiskFloor(LaneFixture):
             merge.refuse_full_disk(self.co)
         return read
 
+    def test_a_full_temp_drive_alone_refuses_the_lane_lint_and_runs_one_sweep(self):  # a pin: main reads the temp drive too; its mutant is red
+        """The disk floor reads the home drive and the temp drive (the lint tree and its logs land in the temp folder). A full temp drive
+        with the home drive clear refuses the lane lint, and the safe sweep runs once for it. The drives are stood in through shutil."""
+        temp, sweeps = tempfile.gettempdir(), []
+
+        def usage(path):
+            free = REFUSE_GIB if path == temp else 50.0
+            return types.SimpleNamespace(total=int(DISK_GIB * GIB), used=int((DISK_GIB - free) * GIB), free=int(free * GIB))
+
+        def sweep_stand_in(root):
+            sweeps.append(root)
+            return True
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}), \
+                unittest.mock.patch.object(shutil, "disk_usage", side_effect=usage), \
+                unittest.mock.patch.object(merge, "run_safe_sweep", sweep_stand_in):
+            with self.assertRaises(merge.Stop, msg="refuse_full_disk let the lane lint go ahead with a full temp drive") as got:
+                merge.refuse_full_disk(self.co)
+        self.assertEqual(len(sweeps), 1, "the safe sweep ran %d time(s) for a full temp drive, want one" % len(sweeps))
+        self.assertRegex(str(got.exception), r"(?i)\bdisk\b", "the refusal does not name the disk: %s" % got.exception)
+
     def test_a_cloud_lane_lint_reads_the_home_drive_first_as_main_does_and_never_the_root(self):
         """The lane lint's guard reader reads the home folder's drive in a cloud session, as on main. The root folder is the cloud read
         of a start, and the lane lint takes no part in it."""
