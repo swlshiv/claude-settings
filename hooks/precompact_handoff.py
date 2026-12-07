@@ -179,12 +179,29 @@ def ensure_handoff_dir(session_id):
 SESSION_ID_RX = re.compile(r"[A-Za-z0-9_-]+")
 
 
+def strip_premise_stamps(text):
+    """`text` with the `Checked` stamp of each premise line cut off: the line's text from its last `Checked` or
+    `Re-checked` word to its end, and the space before it. A line with no stamp, and every other line, stay as they
+    are. The cut is the span premise_stamps reads, so stamp_changes('', result) equals stamp_changes('', text)."""
+    head = _premises_head().search(text)
+    if not head:
+        return text
+    for _pid, _kind, line in _premise_lines(text):
+        words = list(_STAMP_WORD.finditer(line))
+        at = text.find(line, head.end())
+        if words and at >= 0:
+            text = text[:at] + line[:words[-1].start()].rstrip(" \t") + text[at + len(line):]
+    return text
+
+
 def inherit_handoff(old_id, new_id, now=None):
-    """The one home of `handoff-inherit`: copy session `old_id`'s handoff to session `new_id`'s path, bytes whole,
-    and add one `Inherited` line to the copy naming both ids and the time. The files stay separate: Claude Code's
-    Write and Edit refuse a symlink path, and Write replaces a hard link with a new file, so no link lets two
-    sessions write one handoff (docs/decisions/precompact-handoff.md, item 19). The old file is never touched:
-    its mtime starts that session's digest span. Returns (ok, text). Refuses, and leaves every file as it was,
+    """The one home of `handoff-inherit`: copy session `old_id`'s handoff to session `new_id`'s path, add one
+    `Inherited` line to the copy naming both ids and the time, and drop the `Checked` stamp of each premise line
+    (strip_premise_stamps), so the new session's rewrite needs the read evidence an empty before-file needs. The copy
+    takes the old file's mtime; the old file is never touched (its mtime starts that session's digest span). The
+    files stay separate: Claude Code's Write and Edit refuse a symlink path, and Write replaces a hard link with a
+    new file, so no link lets two sessions write one handoff (docs/decisions/precompact-handoff.md, item 19).
+    Returns (ok, text). Refuses, and leaves every file as it was,
     on a bad id, the same id twice, a missing old handoff, or any entry already at the new path (a real file
     or a dangling link). Never raises."""
     if not (SESSION_ID_RX.fullmatch(old_id or "") and SESSION_ID_RX.fullmatch(new_id or "")):
@@ -199,8 +216,10 @@ def inherit_handoff(old_id, new_id, now=None):
     try:
         import local_time
         stamp = local_time.central_full(now if now is not None else local_time.clock())
+        source_stat = os.stat(old)
         with open(old, "rb") as f:
             data = f.read()
+        data = strip_premise_stamps(data.decode("utf-8", "surrogateescape")).encode("utf-8", "surrogateescape")
         line = ("Inherited %s: this handoff began as a copy of the handoff of session %s. Session %s owns "
                 "this file; session %s keeps its own.\n" % (stamp, old_id, new_id, old_id))
         data += (b"" if data.endswith(b"\n") or not data else b"\n") + line.encode("utf-8")
@@ -213,6 +232,10 @@ def inherit_handoff(old_id, new_id, now=None):
         except Exception:
             _remove(mine)
             raise
+        try:
+            os.utime(mine, ns=(source_stat.st_atime_ns, source_stat.st_mtime_ns))
+        except OSError:
+            pass  # the copy keeps its own mtime: only the digest span start is off
     except Exception as e:
         return False, "could not copy the handoff: %s" % e
     return True, "%s is now a copy of %s" % (mine, old)
@@ -843,10 +866,11 @@ def run_reorient_cleared(payload):
     if why:
         sys.stderr.write("precompact_handoff: no copy of %s: %s\n" % (old, why))
     print("This session started after /clear or a fork. Read %s first; it is the handoff of "
-          "the session this one follows. Then follow %s and rewrite your own handoff at %s "
-          "from it. Rewrite it whole; never append. Confirm checkout and branch before any "
-          "git write. Then continue the last task.%s"
-          % (old, prompt_path(), mine, premise_note(old, True)))
+          "the session this one follows. The copy was refused; `%s %s` copies it by hand. Then follow %s and "
+          "rewrite your own handoff at %s from it. Rewrite it whole; never append. Confirm checkout and "
+          "branch before any git write. Then continue the last task.%s"
+          % (old, os.path.join(config_dir(), "bin", "handoff-inherit"), old_id, prompt_path(), mine,
+             premise_note(old, True)))
     return 0
 
 
