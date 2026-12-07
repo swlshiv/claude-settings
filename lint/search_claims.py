@@ -620,31 +620,28 @@ def agent_searches(path):
 PRIOR_USE_MARK, PRIOR_RESULT_MARK = (PRIOR_FLAG + "").encode(), b"sources searched:"  # the bytes a line holds before it is parsed
 
 
-def _session_head(path):
-    """(session id, start epoch) of the transcript at `path`: the sessionId and the timestamp of its first records that
+def _session_head(handle):
+    """(session id, start epoch) of the transcript open as `handle`: the sessionId and the timestamp of its first records that
     carry them, read from the file's head. Either is None when no record there has it."""
     from _transcript import parse_utc_timestamp
     session, start = None, None
-    try:
-        with open(path, "rb") as handle:
-            for _ in range(50):
-                line = handle.readline()
-                if not line:
-                    break
-                try:
-                    rec = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(rec, dict):
-                    continue
-                if not session and isinstance(rec.get("sessionId"), str):
-                    session = rec["sessionId"]
-                if start is None and isinstance(rec.get("timestamp"), str):
-                    start = parse_utc_timestamp(rec["timestamp"])
-                if session and start is not None:
-                    break
-    except OSError:
-        pass
+    handle.seek(0)
+    for _ in range(50):
+        line = handle.readline()
+        if not line:
+            break
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(rec, dict):
+            continue
+        if not session and isinstance(rec.get("sessionId"), str):
+            session = rec["sessionId"]
+        if start is None and isinstance(rec.get("timestamp"), str):
+            start = parse_utc_timestamp(rec["timestamp"])
+        if session and start is not None:
+            break
     return session, start
 
 
@@ -665,46 +662,50 @@ def prior_run_searches(path, session=""):
     chunks, and a line is parsed only when it holds the flag (a call) or the sources line (a result), so a large transcript costs
     its bytes and no more; a caller that finds a backing run stops reading by ending the loop. A call pairs with its result by
     the tool_use id; a call with no result in the file backs nothing."""
-    from _transcript import _lines_backwards  # the one reader of a transcript's lines, last first
-    head_session, start = _session_head(path)
-    session = session or head_session
-    uses, results = {}, {}
-    for line in _lines_backwards(path):
-        if PRIOR_USE_MARK not in line and PRIOR_RESULT_MARK not in line:
-            continue
-        try:
-            rec = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(rec, dict) or not _in_session(rec, session, start):
-            continue
-        fresh = []
-        for use in tool_uses(rec):
-            data = use.get("input")
-            if (use.get("name") in ("Bash", "PowerShell") and isinstance(data, dict) and isinstance(data.get("command"), str)
-                    and ITEM_TOOL in data["command"] and PRIOR_FLAG in data["command"] and isinstance(use.get("id"), str)):
-                uses[use["id"]] = rec
-                fresh.append(use["id"])
-        for block in tool_results(rec):
-            if isinstance(block.get("tool_use_id"), str):
-                results[block["tool_use_id"]] = rec
-                fresh.append(block["tool_use_id"])
-        for tool_id in fresh:
-            if tool_id in uses and tool_id in results:
-                yield from [s for s in searches([uses.pop(tool_id), results.pop(tool_id)]) if s.sources]
+    from _transcript import lines_backwards_of  # the one reader of a transcript's lines, last first
+    with open(path, "rb") as handle:  # one open serves the head read and the backward read
+        head_session, start = _session_head(handle)
+        session = session or head_session
+        uses, results = {}, {}
+        for line in lines_backwards_of(handle):
+            if PRIOR_USE_MARK not in line and PRIOR_RESULT_MARK not in line:
+                continue
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(rec, dict) or not _in_session(rec, session, start):
+                continue
+            fresh = []
+            for use in tool_uses(rec):
+                data = use.get("input")
+                if (use.get("name") in ("Bash", "PowerShell") and isinstance(data, dict) and isinstance(data.get("command"), str)
+                        and ITEM_TOOL in data["command"] and PRIOR_FLAG in data["command"] and isinstance(use.get("id"), str)):
+                    uses[use["id"]] = rec
+                    fresh.append(use["id"])
+            for block in tool_results(rec):
+                if isinstance(block.get("tool_use_id"), str):
+                    results[block["tool_use_id"]] = rec
+                    fresh.append(block["tool_use_id"])
+            for tool_id in fresh:
+                if tool_id in uses and tool_id in results:
+                    yield from [s for s in searches([uses.pop(tool_id), results.pop(tool_id)]) if s.sources]
 
 
 def prior_run_in(path, backs, session=""):
     """True when a --prior-work run in the transcript at `path` backs: `backs(runs)` is true for the runs read so far, newest
     first, so the read ends at the first run that backs. An unreadable file adds nothing."""
     found = []
+    runs = prior_run_searches(path, session)
     try:
-        for run in prior_run_searches(path, session):
+        for run in runs:
             found.append(run)
             if backs(found):
                 return True
     except OSError:
         pass
+    finally:
+        runs.close()  # ends the read and closes the file
     return False
 
 
