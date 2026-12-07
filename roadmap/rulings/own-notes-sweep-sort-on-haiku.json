@@ -1,0 +1,11 @@
+{
+ "id": "own-notes-sweep-sort-on-haiku",
+ "at": "2026-12-06T20:33:35-06:00",
+ "title": "Windows' notes-sweep sort may run its agents on Haiku (process answer)",
+ "ruling": "Owner, 20:32 CST Dec 6, typed in the Mac-Windows diplomat's chat, answering Windows' ask for his own typed yes to the notes-sweep sort (about 116 read-only agents, results to the backlog-health lane): \"if it needs that many tell it to go on haiku\". The diplomat reads it as yes, agents on Haiku, and relayed it to Windows by mail 1ac6d4d91a50. Relayed by the diplomat (local_9723b333-434c-40c2-b9c2-3a8dcbf30db4). Process-only: it covers this sort's agents, not other spawns.",
+ "quote": "if it needs that many tell it to go on haiku",
+ "source": "Owner, typed in the diplomat's chat 20:32 CST Dec 6, relayed by the diplomat at 20:33 CST (a relay that quotes his words counts as his ruling). Process answer.",
+ "status": "open",
+ "supersedes_none": true,
+ "lands_in": "lane backlog-health, act 1 (notes sweep) of ruling own-backlog-q5-a-approve-all-acts; process-only, no record"
+}
