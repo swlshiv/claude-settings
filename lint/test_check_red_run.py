@@ -54,6 +54,8 @@ GUARD_TEXT = ('import os\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n'
               'SECTION_DIR = os.path.join(HERE, "..", "tests", "guard")\n')  # the runner's shape: a folder of section files
 PRE_ROLLOUT_CHECK = "# the check file before the Verified rollout\n"  # a check file with no Verified rollout in it
 ROLLOUT_MARKER = "verified-trailer-rollout-1"  # the string a check file holds once the Verified rollout landed
+CASE_ROLLOUT_MARKER = "case-trailer-rollout-1"  # the string a check file holds once the Case trailer rollout landed
+CASE_ROLLOUT_CHECK = "# the check file once the Case rollout landed: %s\n" % CASE_ROLLOUT_MARKER  # a check file that holds it
 # Runs lint/check_red_run.py by path. A `fail` run makes the git call named by argv[2] exit 128, a read git cannot
 # finish. A `count` run counts that call's starts. A grep counts only when it names the check file: that is a Verified read.
 # A watch of `any` counts every git start, so a Case read's cost is the starts it adds.
@@ -329,19 +331,27 @@ class CheckCase(Fixture):
                         "no line names %s with the cited %s:\n%s" % (sha[:7], cited, out))
 
     def test_new_case_with_none_is_flagged(self):
-        """`Red-run: none` is refused beside a new case, and beside no Case trailer when it changes test code (not a document)."""
-        # The last row: a Markdown file under a test folder is a document, not test code, so no Case trailer is owed.
-        rows = (("Case: new: none covers widget resolution", None, TEST_TEXT, True, "a new case with Red-run none passed"),
-                (None, None, TEST_TEXT, True, "a Red-run none with no Case trailer passed"),
+        """`Red-run: none` is refused beside a new case, and beside no Case trailer when it changes test code (not a document).
+        The parent's check file decides the last two rows: a parent that lacks the Case rollout marker is not judged."""
+        # The third row: a Markdown file under a test folder is a document, not test code, so no Case trailer is owed.
+        rows = (("Case: new: none covers widget resolution", None, TEST_TEXT, True, "a new case with Red-run none passed", None),
+                (None, None, TEST_TEXT, True, "a Red-run none with no Case trailer passed", None),
                 (None, "tests/fixture/notes.md", "# Fixture notes\n\nfixture text\n", False,
-                 "a Markdown file under a test folder with Red-run none and no Case trailer failed"))
-        for case, rel, text, must_fail, cause in rows:
-            with self.subTest(case=case, rel=rel):
-                self.base()
+                 "a Markdown file under a test folder with Red-run none and no Case trailer failed", None),
+                (None, None, TEST_TEXT, True,
+                 "a Red-run none with no Case trailer over a parent that holds the Case marker passed", CASE_ROLLOUT_CHECK),
+                (None, None, TEST_TEXT, False,
+                 "a Red-run none with no Case trailer over a parent without the Case marker failed", PRE_ROLLOUT_CHECK))
+        for case, rel, text, must_fail, cause, parent in rows:
+            with self.subTest(case=case, rel=rel, cause=cause):
+                self.base(check_text=parent)
+                if parent is not None:
+                    self.assertEqual(CASE_ROLLOUT_MARKER in self.git("show", self.base_sha + ":" + CHECK_REL), parent == CASE_ROLLOUT_CHECK,
+                                     "scope: the parent's check file holds the Case marker only in the marked row")
                 rel = rel or self.new_test_path()
                 sha = self.commit("add widget tests", {rel: text},
                                   red="Red-run: none: skipped the red run", case=case)
-                rc, out = self.lint()
+                rc, out = self.lint(script=MODULE)
                 self.assertNotIn("Traceback", out, out)
                 flagged = any("FAIL" in line and sha[:7] in line and "Case" in line for line in out.splitlines())
                 if must_fail:
