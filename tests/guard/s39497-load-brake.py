@@ -18,7 +18,8 @@ import override as _lb_override  # the offer line's one home (hooks/override.py)
 # The refusal names the reading that tripped it. A read that fails, or a reading left unread, counts as normal.
 # CPU CONTRACT (the names the CPU cases below pin). load_verdict(caller) in hooks/guard_load_brake.py returns a dict:
 # "cpu" is "over" or "ok", and "action" is the caller's word for an over CPU. Callers: "agent" (Agent, Task and Workflow
-# starts), "lint" (a background lint start), "combine", "compile-queue", "sim-lease", "session-start". Actions:
+# starts), "lint" (a background lint start), "ready-checks" (the ready checks of merge --ready), "combine", "compile-queue",
+# "sim-lease", "session-start". Actions:
 # "refuse", "wait", "merge alone". read_load() carries the CPU in its one reading: os.getloadavg index 1 (the
 # 5-minute value) divided by os.cpu_count(). The verdict judges that reading. Over is at or above the limit (4.0).
 # A platform with no row (win32, linux) reads CPU "ok". A reading dict with no CPU key counts as CPU normal, so every
@@ -839,7 +840,7 @@ lb_add("the reader returns no cpu_pct key on linux", lb_reader_fake(lb_fake("lin
 # The caller names and actions are the CPU CONTRACT in the header.
 LB_CPU_ROW = "load-per-cpu-darwin"
 LB_CPU_LIMIT = 4.0
-LB_CALLER_ACTIONS = (("agent", "refuse"), ("lint", "wait"), ("combine", "merge alone"),
+LB_CALLER_ACTIONS = (("agent", "refuse"), ("lint", "wait"), ("ready-checks", "wait"), ("combine", "merge alone"),
                    ("compile-queue", "wait"), ("sim-lease", "wait"))
 LB_CPU_OVER = lb_fake("darwin", load5=61.5)            # 4.1 per CPU on 15 CPUs
 LB_CPU_UNDER = lb_fake("darwin", load5=59.0)           # 3.93 per CPU
@@ -960,8 +961,131 @@ lb_add("the limit is read from the limits file: a row of 3.0 judges 3.5 per CPU 
 lb_add("hooks/limits.json holds the darwin CPU row load-per-cpu-darwin at 4.0", lb_real_row_check)
 lb_add("the darwin CPU row is owner-picked, owner-ruling kind, cites 18:02 and 18:03 CST Dec 3 2026, and names darwin",
        lb_real_cite_check)
-lb_add("actions by caller from one table: over the CPU limit, agent refuses, lint waits, combine merges alone, "
+lb_add("actions by caller from one table: over the CPU limit, agent refuses, lint and ready-checks wait, combine merges alone, "
        "compile-queue and sim-lease wait", lb_table_check)
+
+
+# THE CALLER NAMES (decision machine-load-brake: the one table CPU_ACTIONS and the one line that says who reads the CPU). A
+# caller name is the string a judge or wait call passes as its caller. The names come from the parser (ast), so a name in a
+# comment, a docstring, a multi-line string or beside a lone quote is no caller. A caller passed as a variable is no literal.
+# The three rows session-start, agent and sim-lease are exempt from the two checks that need a literal caller in the code and
+# a line in the decision; every other row must have both.
+LB_CALLER_ARGS = {"judge_cpu": 1, "judge_reading": 1, "load_verdict": 0, "wait_for_cpu": 0}  # the index of the caller argument
+LB_CALLER_EXEMPT = ("session-start", "agent", "sim-lease")
+LB_WHO_READS = "Who reads the CPU today."  # the lead of the decision's line that names each reader
+
+
+def lb_cpu_literal_callers(source):
+    """(line, caller name) for each judge or wait call in `source` whose caller argument is a string literal, read by ast. Raises
+    SyntaxError for a source that does not parse."""
+    import ast
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        callee = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
+        index = LB_CALLER_ARGS.get(callee)
+        if index is None:
+            continue
+        arg = node.args[index] if len(node.args) > index else next((k.value for k in node.keywords if k.arg == "caller"), None)
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            found.append((node.lineno, arg.value))
+    return found
+
+
+def lb_cpu_callers_in_tree(root):
+    """-> (callers, problems): (file, line, name) for each literal caller in the product code under `root` (.py files outside the
+    test folders and test files, and bin/ scripts that are Python), and each file that names a judge but does not parse."""
+    callers, problems = [], []
+    skip = {".git", ".claude", "node_modules", "tests", "testing", "docs"}
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in skip]
+        for name in filenames:
+            path = os.path.join(dirpath, name)
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
+            if name.startswith("test_") or name.endswith("_test.py"):
+                continue
+            if not name.endswith(".py"):
+                # a bin/ script with no extension is product code when its first line is a Python interpreter line
+                if not (rel.startswith("bin/") and "." not in name):
+                    continue
+                with open(path, encoding="utf-8", errors="replace") as handle:
+                    if "python" not in handle.readline():
+                        continue
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                text = handle.read()
+            if not any(word in text for word in LB_CALLER_ARGS):
+                continue
+            try:
+                found = lb_cpu_literal_callers(text)
+            except SyntaxError:
+                problems.append(rel)
+                continue
+            callers += [(rel, line, caller) for line, caller in found]
+    return callers, problems
+
+
+def lb_cpu_rows():
+    import guard_load_brake
+    return list(guard_load_brake.CPU_ACTIONS)
+
+
+def lb_caller_names_check():
+    """Every literal caller name in the code is a CPU_ACTIONS row, so a caller the table lacks gets no word when the CPU is over."""
+    callers, problems = lb_cpu_callers_in_tree(REPO)
+    if problems:
+        return False, "cannot parse, so no caller is read from: %s" % ", ".join(problems)
+    rows = set(lb_cpu_rows())
+    unknown = sorted({"%s:%d %s" % (f, n, c) for f, n, c in callers if c not in rows})
+    return not unknown, "caller names with no CPU_ACTIONS row: %s" % "; ".join(unknown)
+
+
+def lb_caller_used_check():
+    """Each row but session-start, agent and sim-lease is passed as a literal caller in the code. A row no call names is dead."""
+    callers, problems = lb_cpu_callers_in_tree(REPO)
+    if problems:
+        return False, "cannot parse, so no caller is read from: %s" % ", ".join(problems)
+    used = {c for _, _, c in callers}
+    dead = [r for r in lb_cpu_rows() if r not in LB_CALLER_EXEMPT and r not in used]
+    return not dead, "CPU_ACTIONS rows no code passes as a caller: %s" % ", ".join(dead)
+
+
+def lb_caller_documented_check():
+    """Each row but session-start, agent and sim-lease is named in the decision's "Who reads the CPU today." line, quoted or in
+    backticks: that line is the one list of who reads the CPU (docs/decisions/machine-load-brake.md)."""
+    with open(os.path.join(REPO, "docs", "decisions", "machine-load-brake.md"), encoding="utf-8") as handle:
+        lines = [line for line in handle if line.startswith("- **" + LB_WHO_READS)]
+    if len(lines) != 1:
+        return False, "the decision has %d 'Who reads the CPU today.' lines, want one" % len(lines)
+    line = lines[0]
+    missing = [r for r in lb_cpu_rows() if r not in LB_CALLER_EXEMPT and '"%s"' % r not in line and "`%s`" % r not in line]
+    return not missing, "the 'Who reads the CPU today.' line does not name: %s" % ", ".join(missing)
+
+
+def lb_caller_scanner_check():
+    """The caller scan reads the parser's view. A name in a comment, a docstring, a multi-line string, or in a string beside a
+    lone quote is no caller; the one real call is the only caller found."""
+    source = (
+        '# judge_cpu(0.1, "comment-row")\n'
+        'def f():\n'
+        '    """judge_cpu(0.1, "docstring-row")"""\n'
+        '    text = """\n'
+        'judge_cpu(0.1, "multiline-row")\n'
+        '"""\n'
+        '    note = "it\'s judge_cpu(0.1, \'lone-quote-row\')"\n'
+        '    return judge_cpu(0.1, "real-row")\n'
+    )
+    got = [name for _, name in lb_cpu_literal_callers(source)]
+    return got == ["real-row"], "the caller scan found %s, want only real-row" % got
+
+
+lb_add("every literal CPU caller name in the code is a CPU_ACTIONS row", lb_caller_names_check)
+lb_add("every CPU_ACTIONS row but session-start, agent and sim-lease is passed as a caller in the code", lb_caller_used_check)
+lb_add("every CPU_ACTIONS row but session-start, agent and sim-lease is named in the decision's 'Who reads the CPU today.' line",
+       lb_caller_documented_check)
+lb_add("the caller scan reads the parser's view: a comment, a docstring, a multi-line string and a lone quote name no caller",
+       lb_caller_scanner_check)
 for tool in ("Agent", "Task", "Workflow"):
     lb_add("%s start on darwin at 4.1 per CPU (15 CPUs): refused, the CPU is over" % tool,
            lb_decision_check(tool, None, "deny", background=True, fake=LB_CPU_OVER))
