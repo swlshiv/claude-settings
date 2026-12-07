@@ -94,7 +94,8 @@ REMEDY = (
     "`git cherry-pick <sha>..<old head>`, `git push -u origin <new branch>`, "
     "then open a replacement PR.",
 )
-CASE_REMEDY = ("check_red_run: a Case trailer names a case that exists in the commit's parent: `Case: extended <path>::<case>`, "
+CASE_REMEDY = ("check_red_run: a Case trailer names a case that exists in the commit's parent, or a table a loop there registers cases from: "
+               "`Case: extended <path>::<case-or-table>`, "
                "or `Case: new: none covers <behaviour>` with a real Red-run line.")
 
 
