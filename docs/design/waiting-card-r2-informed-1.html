@@ -129,6 +129,7 @@ body.narrow #stage { width: 390px; border: 1px solid var(--line); border-radius:
 .stk .what { font-weight: 400; color: var(--muted); min-width: 0; }
 .newmark { display: inline-flex; align-items: center; padding: 0 8px; min-height: 22px; border-radius: 99px; background: var(--good-soft); color: var(--good); font-weight: 700; font-size: 13px; }
 
+.stakewrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .title { font: 700 clamp(18px, 1.9cqi, 20px)/1.3 var(--body); max-width: 60ch; }
 .stake { display: flex; gap: 10px; align-items: baseline; padding: 6px 12px; border-radius: 8px; font-size: 15px; width: fit-content; max-width: 100%; }
 .stake.holds { background: var(--holds); color: var(--on-holds); font-weight: 600; }
@@ -449,7 +450,7 @@ const SENT = S => S.s === "sent" ? [912, 915, 408] : [];
 /* ---------- Drawing ---------- */
 function stopsN(it) { return it.stops ? it.stops.length : 0; }
 function stakeTop(it, maxStops, inGroup) {
-  const id = it.n === 912 ? ' id="stake-912"' : "";
+  const id = "";
   if (S.stake !== "bar") {
     // Today's form: the reason in words in the top row, the stake sentence on a line under the title.
     if (it.holds && !inGroup) return '<span class="stk holds"' + id + ">" + g("holds") + "<b>stops " + stopsN(it) + "</b></span>";
@@ -496,6 +497,8 @@ function row(id, maxStops, inGroup) {
   const it = ITEMS[id], pk = picks()[id], L = S.lab === "on" && id === 912;
   const marked = !!pk;
   let h = '<article class="row' + (marked ? " marked" : "") + '" id="item-' + id + '" aria-labelledby="t-' + id + '">';
+  // The stake choice's focus frames the top row, the title and today's stake line, so both options' pictures hold what differs.
+  if (id === 912) h += '<div class="stakewrap" id="stake-912">';
   h += '<div class="top"><span class="num">No. ' + it.n + "</span>" + stakeTop(it, maxStops, inGroup) + (it.replied ? '<span class="newmark">New reply</span>' : "") +
     "<span>waited " + esc(it.waited) + "</span>" + (it.minutes ? "<span>" + esc(it.minutes) + "</span>" : "") + (it.alone ? "<span>Stands alone</span>" : "") + (it.repo ? "<span>about " + esc(it.repo) + "</span>" : "") + "</div>";
   if (L && S.stake === "bar") h += lab("new", "the stake as a bar in the top row; its length is what the answer stops");
@@ -504,6 +507,7 @@ function row(id, maxStops, inGroup) {
     if (it.holds && !inGroup) h += '<p class="stake holds">' + g("holds") + "<span>" + esc(it.holds) + "</span></p>";
     if (it.by) h += '<p class="stake due">' + g("due") + "<span>Answer by " + esc(it.by) + ".</span></p>";
   }
+  if (id === 912) h += "</div>";
   if (L) h += lab(S.bg === "full" ? "new" : "today", S.bg === "full" ? "background in full, under the question" : "background clamps to three lines; More context opens it in place");
   h += background(it);
   if (it.lastAnswer) {
