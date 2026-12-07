@@ -201,9 +201,9 @@ def call(name, *args):
         return ("RAISED", "%s: %s" % (type(exc).__name__, exc))
 
 
-def guard_hit(op, entry):
+def guard_hit(op, entry, cwd=PAGE_REPO):
     try:
-        return guard.data_tool_hit(dict(entry, url=PAGE_URL, action=op), PAGE_REPO)
+        return guard.data_tool_hit(dict(entry, url=PAGE_URL, action=op), cwd)
     except Exception as exc:  # a crash is a wrong verdict, shown by name, as call() shows it
         return ("RAISED", "%s: %s" % (type(exc).__name__, exc))
 
@@ -219,10 +219,12 @@ def verdict(name, got, want):
     check(name, ok, "want %s naming %r, got %r" % ("/".join(rules), fragment, got))
 
 
-def page(name, op, entry, want):
-    """One page write judged by item_hit and by the guard. Both must give the verdict."""
-    verdict("page item_hit: " + name, call("item_hit", op, entry), want)
-    verdict("page guard: " + name, guard_hit(op, entry), want)
+def page(name, op, entry, want, cwd=None):
+    """One page write judged by item_hit and by the guard. Both must give the verdict. `cwd` is the checkout the write is judged
+    at (the steps a home is read from); None is the page's fixture repo, as before."""
+    args = (op, entry) if cwd is None else (op, entry, cwd)
+    verdict("page item_hit: " + name, call("item_hit", *args), want)
+    verdict("page guard: " + name, guard_hit(op, entry, PAGE_REPO if cwd is None else cwd), want)
 
 
 def chat(name, box, want):
@@ -1119,11 +1121,11 @@ def case_chat_reasons_name_a_remedy_and_no_page_field():
 # One table of page reasons: guard.py prints the text of question_form.PAGE_REASONS, so a change to the
 # table shows in the refusal. The guard runs in this process with the table's text marked, and the mark
 # must reach the printed reason; a guard that prints its own copy of the text does not show it.
-def printed_reason(tool_input):
+def printed_reason(tool_input, cwd=PAGE_REPO):
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         try:
-            guard.judge({"tool_name": "ArtifactData", "tool_input": tool_input, "cwd": PAGE_REPO})
+            guard.judge({"tool_name": "ArtifactData", "tool_input": tool_input, "cwd": cwd})
         except SystemExit:
             pass
     text = out.getvalue().strip()
@@ -4431,6 +4433,184 @@ def case_item_placed_agrees_with_the_shared_case_file():
                placed_item(**{k: v for k, v in item.items() if k != "id"}), want, doc_id=str(item["id"]))
 
 
+# ------------------------------------------------------------------ item-home-step: an open item's home names a roadmap step
+#
+# Rule item-home-step (HOME_RULE), beside stops_hit. An open decision or task `set` is refused when its `home` names no step of the
+# checkout's roadmap and its `added` is after the cutoff. An `added` that is present but unreadable, or valid ISO without seconds, is
+# parsed as an instant and judged as new. A `set` with no `added` key passes: a known gap, since the writer's skill step names `added`
+# on every set and no rule requires it (recorded as a note, not a debt). An update that carries `home` is judged only when its `added`
+# is after the cutoff; an update with no `added` passes, since the stored `added` is unseen. `added` is compared as an instant, so an
+# offset form (`-06:00`) counts. The steps are the ones the `roadmap` ref holds at
+# roadmap/data/steps, read at the checkout the write is judged at (cwd). A home names a step as stale_pages.py reads it: `step <id>` (the
+# keyword in any case), a bare step id, or a mixed home (`decision X; step Y`) with one step in it. A repo with no roadmap takes a
+# `decision <slug>`, `debt <slug>` or `todo <slug>` home. An item added before the cutoff is never judged, so export_page.py --rebuild
+# of old items passes. The fixture is home_repo(steps): its origin is the page's repo, so an item that names PAGE_REPO_NAME
+# passes the cross-repo rule, and the only refusal a case sees is this rule's.
+# An item whose `repo` is another repo is not judged here: its home names a step of THAT repo's roadmap, which this checkout does not
+# read. The rule judges an item whose `repo` is this page's repo (compared in lower case), or one with no `repo` (the cross-repo rule
+# refuses that one). Decision cross-repo-question-checked; SKILL.md, the `repo` and `checked_with` bullets.
+
+HOME_RULE = "item-home-step"
+HOME_NEW = "2099-01-01T00:00:00Z"  # after any cutoff the rule uses, so the item is judged
+HOME_OLD = "2000-01-01T00:00:00Z"  # before any cutoff, so the item is not judged
+HOME_REMEDY = ("file the step first", "name the record", "no roadmap")  # what the refusal's remedy says
+HOME_STEPS = {"live-step": "A step that is open.", "done-step": "A step that is done."}  # step id -> note, as make_repo writes it
+HOME_NOW = "2026-12-07T01:00:00+00:00"  # LOCAL_TIME_NOW, the clock the guard reads: after HOME_CUTOFF, so no case reads the real date
+HOME_NOW_ADDED = "2026-12-07T01:00:00Z"  # an item added at HOME_NOW, in the form the page writes
+OTHER_HOME_REPO = "swlshiv/banchi"  # another repo, whose roadmap names the step below; this checkout has no such step
+OTHER_HOME = "step adopt-shared-cite-checks"
+
+
+def home_repo(steps=None):
+    """A checkout whose `roadmap` ref holds `steps` (id -> note). No steps makes a repo with no roadmap. Its origin is the page's repo
+    (tcj.PAGE_ORIGIN_URL, which names PAGE_REPO_NAME), so `_page_repo` reads it: without an origin the page's repo is unknown, and
+    an item of this repo is not told from another."""
+    repo = tcj.make_repo("home-steps" if steps else "home-no-roadmap", steps=steps)
+    if not tcj.git(repo, "remote").stdout.strip():
+        tcj.git(repo, "remote", "add", "origin", tcj.PAGE_ORIGIN_URL)
+    return repo
+
+
+def home_item(home=None, added=HOME_NEW, repo=PAGE_REPO_NAME, **over):
+    """An open decision as the page holds it. `home` is set when given and left out when None. Its `repo` is the page's repo unless
+    a case names another (`repo` is a parameter, so `over` never repeats it)."""
+    item = page_item(repo=repo, added=added, **over)
+    if home is None:
+        item.pop("home", None)
+    else:
+        item["home"] = home
+    return item
+
+
+def without_added(item):
+    """The item with no `added` key: a set as a writer sends it before the time is stamped."""
+    item.pop("added", None)
+    return item
+
+
+def case_home_step_refused_when_the_home_names_no_step():
+    """On a roadmap repo, an open decision or task set whose home names no step is refused, and so is an update that sets such a
+    home on a new item. The live step is the scope: a home that names it passes in the same case."""
+    repo = home_repo(HOME_STEPS)
+    page("scope: a home that names a live step passes on a roadmap repo", "set", entry_of(home_item("step live-step")), None, cwd=repo)
+    homes = [("an empty home", ""), ("no home", None), ("a missing step as step <id>", "step no-such"),
+             ("a bare id that is no step", "no-such"), ("a step id that starts a real one", "step live"),
+             ("prose naming no step", "see the waiting page"), ("a decision id", "decision quartz-slug"),
+             ("a debt id", "debt quartz-debt"), ("a todo id", "todo quartz-todo"),
+             ("a mixed home with no step in it", "decision quartz-slug; step no-such")]
+    for label, home in homes:
+        page("open decision, %s, is refused" % label, "set", entry_of(home_item(home)), (HOME_RULE, None), cwd=repo)
+    page("open task with a missing step is refused", "set",
+         entry_of(task_item(["Merge the batch"], repo=PAGE_REPO_NAME, added=HOME_NEW, home="step no-such")), (HOME_RULE, None), cwd=repo)
+    page("update that sets a missing step on a new item is refused", "update",
+         entry_of({"home": "step no-such", "added": HOME_NEW}), (HOME_RULE, None), cwd=repo)
+    # A set with an `added` that is present but unreadable is judged as new (the no-`added` set is a known gap, pinned as a pass in
+    # case_home_step_passes_when_the_home_names_a_step).
+    page("open decision with an unreadable added, a prose home, is refused", "set",
+         entry_of(home_item("see the waiting page", added="garbage")), (HOME_RULE, None), cwd=repo)
+    page("open decision with an added that has no seconds, a prose home, is refused", "set",
+         entry_of(home_item("see the waiting page", added="2026-12-07T01:00Z")), (HOME_RULE, None), cwd=repo)
+    # The control for the cross-repo pass in case_home_step_passes_when_the_home_names_a_step: the same home on this page's own repo,
+    # written in another case, is refused in this run.
+    page("own repo: the other repo's home, on this page's repo, is refused", "set",
+         entry_of(home_item(OTHER_HOME)), (HOME_RULE, None), cwd=repo)
+    page("own repo written in capitals is still this page's repo: the home is refused", "set",
+         entry_of(home_item(OTHER_HOME, repo="Swlshiv/Claude-Settings")), (HOME_RULE, None), cwd=repo)
+
+
+def case_home_step_passes_when_the_home_names_a_step():
+    """A home that names a step in the roadmap passes in each form: `step <id>` in any case, a bare id, a done step, a mixed home with
+    a step in it, and a task. A closed item, and an update that carries no home, are not judged."""
+    repo = home_repo(HOME_STEPS)
+    for label, home in (("step <id>", "step live-step"), ("the keyword in capitals", "Step live-step"), ("a bare step id", "live-step"),
+                        ("a done step", "step done-step"), ("a mixed home with a step in it", "decision quartz-slug; step live-step"),
+                        ("a mixed home with the step second", "step no-such; live-step")):
+        page("open decision, %s, passes" % label, "set", entry_of(home_item(home)), None, cwd=repo)
+    page("open task whose home names a step passes", "set",
+         entry_of(task_item(["Merge the batch"], repo=PAGE_REPO_NAME, added=HOME_NEW, home="step live-step")), None, cwd=repo)
+    page("closed item whose home names no step passes", "set",
+         entry_of(home_item("step no-such", status="closed", closed=HOME_NEW)), None, cwd=repo)
+    page("update that carries no home passes", "update", entry_of({"title": "Reworded"}), None, cwd=repo)
+    page("open decision with no added and a live step passes", "set", entry_of(without_added(home_item("step live-step"))), None, cwd=repo)
+    # An item on another repo is not judged for its home here: its home names that repo's step, so a step this checkout lacks passes.
+    # The cross-repo rule still judges its checked_with (CHECKED is session-shaped, so it passes too).
+    for label, home in (("a step of that repo, which this checkout lacks", OTHER_HOME), ("a bare id that is no step here", "adopt-shared-cite-checks"),
+                        ("prose", "see the banchi roadmap")):
+        page("open decision on another repo, %s, passes" % label, "set",
+             entry_of(home_item(home, repo=OTHER_HOME_REPO, checked_with=CHECKED)), None, cwd=repo)
+    page("open task on another repo whose home names no step here passes", "set",
+         entry_of(task_item(["Merge the batch"], repo=OTHER_HOME_REPO, checked_with=CHECKED, added=HOME_NEW, home=OTHER_HOME)), None, cwd=repo)
+    page("update that carries another repo, checked_with and a home naming no step here passes", "update",
+         entry_of({"repo": OTHER_HOME_REPO, "checked_with": CHECKED, "home": OTHER_HOME, "added": HOME_NEW}), None, cwd=repo)
+    # KNOWN GAP, pinned so it is on record: a set with no `added` key passes even with a prose home. The writer's skill step names
+    # `added` on every set and no rule requires it, so the item is not judged. Recorded as a note, not a debt. A fix that judges such a
+    # set turns this case red, and it is then re-pointed.
+    page("KNOWN GAP: an open decision with no added key and a prose home passes", "set",
+         entry_of(without_added(home_item("see the waiting page"))), None, cwd=repo)
+
+
+def case_home_step_judges_only_items_added_after_the_cutoff():
+    """An item added before the cutoff is not judged: an export of old items with no home, or a missing step, passes. The new item
+    with a missing step is the scope of the case, refused in the same run."""
+    repo = home_repo(HOME_STEPS)
+    page("scope: a new item with a missing step is refused", "set", entry_of(home_item("step no-such")), (HOME_RULE, None), cwd=repo)
+    page("an item added before the cutoff with no home passes", "set", entry_of(home_item(None, added=HOME_OLD)), None, cwd=repo)
+    page("an item added before the cutoff with a missing step passes", "set",
+         entry_of(home_item("step no-such", added=HOME_OLD)), None, cwd=repo)
+    page("an update that sets a missing step and an old added passes", "update",
+         entry_of({"home": "step no-such", "added": HOME_OLD}), None, cwd=repo)
+    page("an update that sets a prose home and no added passes, since the stored added is unseen", "update",
+         entry_of({"home": "see the waiting page"}), None, cwd=repo)
+    # An offset form is an instant: 2026-12-06T19:00:28-06:00 is 01:00:28Z, after the cutoff, and 2026-12-06T17:00:00-06:00 is 23:00Z, before it.
+    page("an item added after the cutoff in a -06:00 offset, with a missing step, is refused", "set",
+         entry_of(home_item("step no-such", added="2026-12-06T19:00:28-06:00")), (HOME_RULE, None), cwd=repo)
+    page("an item added before the cutoff in a -06:00 offset, with a missing step, passes", "set",
+         entry_of(home_item("step no-such", added="2026-12-06T17:00:00-06:00")), None, cwd=repo)
+
+
+def case_home_step_no_roadmap_takes_the_record_forms():
+    """A repo with no roadmap takes a decision, debt or todo home, read as the record name `<word> <slug>` whole: a home with more
+    words around it is no record. An empty home and prose that names no step are refused there too, and so is prose that starts with
+    a record word. The refused prose is the scope of the case."""
+    repo = home_repo(None)
+    page("no roadmap: prose naming no step is refused", "set", entry_of(home_item("see the waiting page")), (HOME_RULE, None), cwd=repo)
+    page("no roadmap: an empty home is refused", "set", entry_of(home_item("")), (HOME_RULE, None), cwd=repo)
+    for label, home in (("decision needed from owner", "decision needed from owner"), ("the debt review", "waiting on the debt review"),
+                        ("the todo list", "todo list from the chat")):
+        page("no roadmap: prose with a record word, %s, is refused" % label, "set", entry_of(home_item(home)), (HOME_RULE, None), cwd=repo)
+    page("no roadmap: a decision home passes", "set", entry_of(home_item("decision quartz-slug")), None, cwd=repo)
+    page("no roadmap: a debt home passes", "set", entry_of(home_item("debt quartz-debt")), None, cwd=repo)
+    page("no roadmap: a todo home passes", "set", entry_of(home_item("todo quartz-todo")), None, cwd=repo)
+    # The absent branch of home_step_hit judges the same way: an item on another repo is not judged for its home, prose included.
+    page("no roadmap: prose on an item of another repo passes", "set",
+         entry_of(home_item("see the banchi roadmap", repo=OTHER_HOME_REPO, checked_with=CHECKED)), None, cwd=repo)
+    page("no roadmap: prose on this page's repo is still refused", "set", entry_of(home_item("see the banchi roadmap")), (HOME_RULE, None), cwd=repo)
+    for label, home in (("decision lease", "decision lease"), ("debt notes-sweep", "debt notes-sweep"), ("todo port", "todo port")):
+        page("no roadmap: the record %s passes" % label, "set", entry_of(home_item(home)), None, cwd=repo)
+
+
+def case_home_step_reason_names_the_remedy():
+    """The refusal's remedy says to file the step first, or to name the record where the repo has no roadmap. It names no step file
+    path: roadmap/data/steps is a guarded write (rule git-remedy-never-names-target). guard.py prints the table's text."""
+    table = getattr(question_form, "PAGE_REASONS", None) or {}
+    text = table.get(HOME_RULE)
+    check("home reason: PAGE_REASONS holds the item-home-step text", isinstance(text, str) and bool(text),
+          "no PAGE_REASONS entry for %s" % HOME_RULE)
+    if not isinstance(text, str):
+        return
+    for fragment in HOME_REMEDY:
+        check("home reason: the text says %r" % fragment, fragment in text.lower(), text)
+    check("home reason: the text names no step file path", "data/steps" not in text and "roadmap/data" not in text, text)
+    repo = home_repo(HOME_STEPS)
+    tool_input = {"url": PAGE_URL, "action": "set", "collection": "items", "doc_id": DOC,
+                  "data": home_item("step no-such", added=HOME_NOW_ADDED)}
+    with mock.patch.dict(os.environ, {"LOCAL_TIME_NOW": HOME_NOW}):  # the clock rule reads this: `added` is not ahead of it
+        rule = guard.data_tool_hit(dict(tool_input), repo)[0]
+        check("home reason: the refused home has the item-home-step rule", rule == HOME_RULE, "rule %r" % (rule,))
+        printed = printed_reason(tool_input, repo)
+    check("home reason: the refusal prints the table's text", text in printed, printed[:200])
+
+
 # ------------------------------------------------------------------ a decision states its recommendation, why, and what waits
 #
 # Rule question-form (decision question-form, the page's card). An open decision set or update shows a
@@ -5241,6 +5421,11 @@ def main():
                  case_item_placed_update_judged_by_the_fields_it_carries, case_item_placed_batch_judged_per_write,
                  case_item_placed_refusal_text, case_item_placed_agrees_with_the_shared_case_file,
                  case_item_placed_str_replace_on_rankwhy, case_item_placed_set_without_added_is_judged,
+
+
+                 case_home_step_refused_when_the_home_names_no_step, case_home_step_passes_when_the_home_names_a_step,
+                 case_home_step_judges_only_items_added_after_the_cutoff, case_home_step_no_roadmap_takes_the_record_forms,
+                 case_home_step_reason_names_the_remedy,
                  case_git_read_makes_one_git_call_with_a_timeout, case_git_read_ends_the_whole_tree_on_timeout,
                  case_fetch_remote_makes_one_fetch_with_a_timeout, case_fetch_remote_ends_the_whole_tree_on_timeout,
                  case_git_read_on_the_fallback_passes_no_tree_key):

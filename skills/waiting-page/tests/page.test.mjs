@@ -11151,8 +11151,8 @@ test("page-filter-bar: a filter narrows the list, and a group with one matching 
   assert.match(flat(await page.locator("p.fcount").innerText()), /Showing 1 of 3\./, "the count bar does not say Showing 1 of 3 under a step c1 filter");
   const heads = await subheads(page);
   assert.equal(heads.length, 1, `the page draws ${heads.length} repo heads, not the one repo the items are in`);
-  const counts = { tier: Number(await page.locator("#th-calm .ct").textContent()), rail: Number(await page.locator('#rail a.ov-head[href="#tier-calm"] .ct').textContent()), repo: heads[0].count };
-  assert.deepEqual(counts, { tier: 1, rail: 1, repo: 1 }, "a count under a step c1 filter counts the group mate the filter draws as outside, not only the 1 card it shows");
+  const counts = { band: Number(await page.locator("#th-calm .ct").textContent()), rail: Number(await page.locator('#rail a.ov-head[href="#tier-calm"] .ct').textContent()), repo: heads[0].count };
+  assert.deepEqual(counts, { band: 1, rail: 1, repo: 1 }, "a count under a step c1 filter counts the group mate the filter draws as outside, not only the 1 card it shows");
 });
 
 // A filter that would change nothing is absent, not disabled. Scope first: a page whose open items differ in step and in repo draws the Step
@@ -11307,6 +11307,31 @@ test("page-filter-bar: under filters that match no open item the page draws one 
   await clears.first().click();
   await need(card(page, C1), `No. ${C1.n} is not drawn once the filters are cleared`);
   assert.match(flat(await page.locator("p.fcount").innerText()), /Showing all 2\./, "the count bar does not show all 2 after Clear filters");
+});
+
+// Answering the last open item under a Step filter emptied the bar and its Clear filters button, but the filter stayed set: the answered item
+// outside it was drawn nowhere, with no control to show it again. The outcome: every answered item is drawn, and a hidden one has a Clear filters button.
+test("page-filter-bar: under a Step filter, once the last open item is answered, every answered item is drawn or has a Clear filters button to show it", async (t) => {
+  const A = mk("ans-a", 200, { home: "c1", repo: "acme/alpha" }), B = mk("ans-b", 201, { home: "c2", repo: "acme/alpha" });
+  const page = await open(t, { items: [A, B] }); if (!page) return;
+  const clear = page.getByRole("button", { name: "Clear filters", exact: true });
+  const drawn = (it) => page.evaluate(({ id, n }) => !!document.getElementById("item-" + id) || !!document.getElementById("line-" + n), it);
+  await pickFilter(filterOf(page, "Step"), "c1");
+  await choose(page, A, "a"); await send(page);
+  await page.waitForFunction((id) => !!window.__answers()[id], A.id);
+  await pickFilter(filterOf(page, "Step"), "c2");
+  // Control, green on the old code: with B still open under the step c2 filter, the bar draws its Clear filters button.
+  assert.equal(await clear.count(), 1, "control: with B open under a step c2 filter the page draws no Clear filters button");
+  await choose(page, B, "a"); await send(page);
+  await page.waitForFunction((id) => !!window.__answers()[id], B.id);
+  await card(page, B).locator(".receipt").waitFor();
+  // Scope first: both answers are saved and B is drawn, so a missing A is the step c2 filter's doing, not a failed save.
+  assert.equal(await drawn(B), true, `No. ${B.n}, answered at step c2, is not drawn under the step c2 filter`);
+  if (!(await drawn(A))) {
+    assert.equal(await clear.count(), 1, `No. ${A.n}, answered at step c1, is hidden by the step c2 filter, and no Clear filters button is drawn to show it again`);
+    await clear.click();
+  }
+  assert.equal(await drawn(A), true, `No. ${A.n}, answered at step c1, is still not drawn after Clear filters`);
 });
 
 // An item with no home, or an empty one, draws no Lands in line. The card never reads "Lands in undefined." or "Lands in .".

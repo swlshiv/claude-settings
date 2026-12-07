@@ -14,7 +14,7 @@ Tokens: page.html's `:root` block, copied word for word. The repo has no `tokens
 - An old item from before the guard's cutoff (No. 12 in `unplaced`) draws the same way. The page does not know the cutoff.
 - Gain: the owner sees which items the page writer has not judged. Loss: one more box on unplaced cards.
 
-## 2. "Ask to place" (hide: "Ask to place"), state `askplace`, focus `#placeAskPlace`. Owner grant: yes
+## 2. "Ask to place" (hide: "Ask to place"), state `askplace`, focus `#placeAskPlace`. Owner grant: yes (ruled out, item 1037: not built)
 
 - A button in the warning puts a placement request to the page writer in the Ask box. It does not send.
 - Gain: the warning leads on (ux-no-dead-end). Loss: a control inside a warning; on a phone the card grows by about 90 px.

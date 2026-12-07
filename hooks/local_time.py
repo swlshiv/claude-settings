@@ -23,14 +23,15 @@ Plain stdout is context for UserPromptSubmit. SubagentStart takes context only a
 The US rule is coded here, not read from zoneinfo: Windows Python often has no tz database.
 Advisory, fail-open: any error prints one stderr line and exits 0.
 
-This hook is also the owner feedback inbox's capture (decision owner-feedback-inbox). Every
-UserPromptSubmit prompt is appended verbatim to <config dir>/handoffs/<session_id>.inbox.md, with its
-Central time, in a backtick fence longer than any backtick run in the text. No word opens or closes
-capture. A notice or an agent hand-back (a prompt that starts with a shared_names.MACHINE_TAGS
-entry) is never saved. Nor is a prompt that is only a bash-input echo (`<bash-input>`, `<bash-stdout>`
-and `<bash-stderr>` records, the trace a `!` command leaves): it holds no word of the owner's own. A paste-only prompt is saved, since
-the owner may send a paste as the message. A tag quoted in owner words, or owner words beside a record, keep the whole prompt
-(decision owner-feedback-inbox).
+This hook is also the owner feedback inbox's capture (decision owner-feedback-inbox). Each UserPromptSubmit prompt that
+passes the skips below is appended verbatim to <config dir>/handoffs/<session_id>.inbox.md, with its Central time, in a
+backtick fence longer than any backtick run in the text. No word opens or closes capture. Three prompts are never saved.
+A notice or an agent hand-back (a prompt that starts with a shared_names.MACHINE_TAGS entry). A prompt that is only a
+bash-input echo (`<bash-input>`, `<bash-stdout>` and `<bash-stderr>` records, the trace a `!` command leaves): it holds no
+word of the owner's own. A session's own timed check-in (is_harness_prompt): its own transcript record (payload
+transcript_path) is not an owner's typed turn, and no user or assistant record follows it. A paste-only prompt is saved,
+since the owner may send a paste as the message. A tag quoted in owner words, or owner words beside a record, keep the whole
+prompt (decision owner-feedback-inbox). A prompt whose record cannot be found or read is saved.
 After a save, capture writes `<session_id>.inbox.repo` once, when the payload cwd is inside a git
 repo (a `.git` found by walking up; no process starts): the real path of the cwd. The Stop guard reads
 it to find other sessions' inboxes of the same repo (decision owner-feedback-inbox, "Repeats"). Cost:
@@ -173,10 +174,10 @@ def override_line(result):
     if kind in ("opus", "model"):
         roles = " and ".join(result[2]) if isinstance(result[2], list) else result[2]  # one role, or a list of 2 or more
         held = result[4]
-        ends = ("the next report or %s, whichever comes first" if result[3] else "%s") % central_hhmm(until)
+        ends = ("the next report or your next prompt, at %s at the latest" if result[3] else "%s") % central_hhmm(until)
         who = "%s agents" % roles if roles else "every agent"
-        return ("Model override: %s run on %s until %s. Each reply until then carries the line `Model %s is on for "
-                "<why>; say \"no %s\" to end it.` (the turn-end check)." % (who, held, ends, held, held))
+        return ("Model override: %s run on %s until %s. Each reply that starts agents until then carries the line `Model %s "
+                "is on for <why>; say \"no %s\" to end it.` (the turn-end check)." % (who, held, ends, held, held))
     rule = result[2] if len(result) > 2 else None  # a scoped grant names its rule
     if kind == "once":
         if rule:
@@ -296,6 +297,25 @@ def is_bash_input_echo(prompt):
     return _only_blocks("bash-input|bash-stdout|bash-stderr", prompt)
 
 
+def is_harness_prompt(prompt, transcript):
+    """True when the prompt is a session's own timed check-in (or other harness turn): its own record in the transcript at
+    path `transcript` is not an owner's typed turn (override._owner_text: isMeta, promptSource "system", turnOrigin
+    "scheduled"), and no user or assistant record follows it. The record is the last one in the transcript's tail whose
+    words equal the prompt (override._own_record). A later conversation record means the hook is running for another
+    prompt whose own record is not on disk yet, and the match is an old record: that prompt is the owner's, so it is saved.
+    Attachment, queue-operation and hook records after the check-in do not count. Unknown is False, so the owner's words
+    are saved: no path, an unreadable transcript, no matching record, or any error. Cost: one read of the transcript's
+    last MiB (override._tail_scan gives the records and the last conversation offset from that one read)."""
+    try:
+        import override  # imported here, as grant_override does: the module loads only for an ordinary prompt
+        found, last = override._tail_scan(transcript)
+        at = override._own_record(found, override._typed(prompt))
+        rec = next((r for pos, r in found if pos == at), None) if at is not None else None
+        return rec is not None and last == at and override._owner_text(rec) is None
+    except Exception:
+        return False
+
+
 def capture(raw, stamp):
     """Saves one owner prompt to the inbox. `raw` is the hook's stdin as bytes."""
     hook = json.loads(raw.decode("utf-8"))
@@ -311,6 +331,8 @@ def capture(raw, stamp):
         return  # a notice is not an owner message
     if is_bash_input_echo(prompt):
         return
+    if is_harness_prompt(prompt, hook.get("transcript_path")):
+        return  # a session's own timed check-in is no owner message
     err = save_message(paths[0], stamp, prompt)
     if err is not None:
         print(not_saved("message", err))

@@ -265,18 +265,12 @@ sh("ln: a hard link over a directory name is not symbolic", "ln /opt/tool/x real
 # run_in_background, so the backgrounded cases use add(), the form the background-end section uses.
 TAIL_BG_UNTIL = "Lane lint in the background. until: the lint prints its verdict"
 
-# THE TIME LIMIT OF A BACKGROUND LANE LINT (rule check-timeout). The lint waits for a pushed head and then runs
-# one ci-job under LINT_SECONDS, so a call's limit must exceed both or the limit ends the run before its verdict.
-# The bound is read from the merge tool, never copied. The check-tail allow rows below set the limit too: they
-# pin check-tail, not the limit, so the limit is set only to let them pass.
-import guard_merge  # the one home of merge_module (hooks/guard_merge.py)
-MERGE_TOOL = guard_merge.merge_module()
-if MERGE_TOOL is None:
-    sys.exit("fixture setup failed: merge/merge.py does not load, so the lane-lint time limit has no bound")
-CHECK_TIMEOUT_MS = (MERGE_TOOL.LINT_SECONDS + MERGE_TOOL.PUSHED_HEAD_WAIT_MINUTES * 60) * 1000
+# THE TIME LIMIT OF A LANE LINT (rule check-timeout). A lane lint that sets any time limit is refused, in the background
+# and in the foreground: the merge tool's lint bound is gone (decision ci-job-caps), so no limit is safe to set. The
+# check-tail allow rows below pin check-tail, not the limit, so they run with no limit.
 CHECK_TIMEOUT_RULE = "check-timeout"
 CHECK_TIMEOUT_LINT = "merge --lane-lint 3270 --touched-tests"  # the incident's run
-CHECK_TIMEOUT_LOW_MS = 590000  # the limit the incident run had, under the bound
+CHECK_TIMEOUT_LOW_MS = 590000  # the limit the incident run had
 
 add("check-tail: the incident line, backgrounded, is refused", "deny",
     "check-tail", cwd=NOGIT, run_in_background=True, description=TAIL_BG_UNTIL,
@@ -312,23 +306,23 @@ add("verdict-pipe: the incident line through verdict piped to tail, backgrounded
     "verdict-pipe", cwd=NOGIT, run_in_background=True, description=TAIL_BG_UNTIL,
     command="~/.claude/bin/verdict ~/.claude/bin/merge --lane-lint 1476 2>&1 | tail -8")
 add("check-tail: the incident line through verdict with no pipe, backgrounded, is allowed", "allow",
-    cwd=NOGIT, run_in_background=True, timeout=CHECK_TIMEOUT_MS, description=TAIL_BG_UNTIL,
+    cwd=NOGIT, run_in_background=True, description=TAIL_BG_UNTIL,
     command="~/.claude/bin/verdict ~/.claude/bin/merge --lane-lint 1476 2>&1")
 add("verdict-pipe: a python3 verdict wrapper piped to tail, backgrounded, is refused", "deny",
     "verdict-pipe", cwd=NOGIT, run_in_background=True, description=TAIL_BG_UNTIL,
     command="python3 ~/.claude/bin/verdict merge --lane-lint 1476 | tail -3")
 add("check-tail: a python3 verdict wrapper with no pipe, backgrounded, is allowed", "allow",
-    cwd=NOGIT, run_in_background=True, timeout=CHECK_TIMEOUT_MS, description=TAIL_BG_UNTIL,
+    cwd=NOGIT, run_in_background=True, description=TAIL_BG_UNTIL,
     command="python3 ~/.claude/bin/verdict merge --lane-lint 1476")
 add("check-tail: wait-pid piped to tail, backgrounded, is allowed", "allow",
     cwd=NOGIT, run_in_background=True, description=TAIL_BG_UNTIL,
     command="~/.claude/bin/wait-pid 1836 2>&1 | tail -3")
 add("check-tail: output kept in a file, then grep piped to tail, backgrounded, is allowed",
-    "allow", cwd=NOGIT, run_in_background=True, timeout=CHECK_TIMEOUT_MS, description=TAIL_BG_UNTIL,
+    "allow", cwd=NOGIT, run_in_background=True, description=TAIL_BG_UNTIL,
     command="~/.claude/bin/merge --lane-lint 1476 > /tmp/x/lanelint.log 2>&1; echo \"rc=$?\"; "
             "grep -E '^(PASS|FAIL)' /tmp/x/lanelint.log | tail -15")
 add("check-tail: merge --lane-lint piped to tee, backgrounded, is allowed", "allow",
-    cwd=NOGIT, run_in_background=True, timeout=CHECK_TIMEOUT_MS, description=TAIL_BG_UNTIL,
+    cwd=NOGIT, run_in_background=True, description=TAIL_BG_UNTIL,
     command="merge --lane-lint 1476 2>&1 | tee run.out")
 add("check-tail: a tee between the check and grep and tail, backgrounded, is refused", "deny",
     "check-tail", cwd=NOGIT, run_in_background=True, description=TAIL_BG_UNTIL,
@@ -356,7 +350,7 @@ add("check-tail: merge --lane-lint through Out-File with nothing after it, backg
     "allow", cwd=NOGIT, run_in_background=True, description=TAIL_BG_UNTIL,
     command="merge --lane-lint 7 | Out-File lint.log")
 add("check-tail: merge --lane-lint through tee with nothing after it, backgrounded, is allowed", "allow",
-    cwd=NOGIT, run_in_background=True, timeout=CHECK_TIMEOUT_MS, description=TAIL_BG_UNTIL,
+    cwd=NOGIT, run_in_background=True, description=TAIL_BG_UNTIL,
     command="merge --lane-lint 7 2>&1 | tee lint.log")
 add("check-tail: grep naming the script, piped to tail, backgrounded, is allowed", "allow",
     cwd=NOGIT, run_in_background=True, description=TAIL_BG_UNTIL,
@@ -593,7 +587,7 @@ sh("check-tail: merge --lane-lint piped to a redirect word, then tail, is refuse
 # The same skip reads the file writer past a redirect word. tee keeps every byte, so the call is allowed.
 # Without the skip, the redirect word is read as the filter, and the call is refused.
 add("check-tail: merge --lane-lint piped to a redirect word, then tee, backgrounded, is allowed", "allow",
-    cwd=NOGIT, run_in_background=True, timeout=CHECK_TIMEOUT_MS, description=TAIL_BG_UNTIL,
+    cwd=NOGIT, run_in_background=True, description=TAIL_BG_UNTIL,
     command="merge --lane-lint 7 | 2>/dev/null tee lint.log")
 # A commit or a push inside `$(...)` is a follow-up of a lint piped to tail before it, as a commit outside is.
 sh("check-tail: a lint piped to tail, then && out=$(commit) in a substitution, is refused",
@@ -955,8 +949,8 @@ add("check-tail: another repo, cd lint, then ./own_check.py piped to tail, then 
 # The control: another repo's `-m pytest` names no script in its lint/, so it is allowed.
 add("check-tail: another repo, cd lint, then python3 -m pytest piped to tail, then && commit, is allowed",
     "allow", cwd=OWN_REPO, command="cd lint && python3 -m pytest | tail -3 && git commit -m x")
-add("check-tail: a verdict call with no pipe, backgrounded with the limit, is allowed", "allow",
-    cwd=NOGIT, run_in_background=True, timeout=CHECK_TIMEOUT_MS, description=TAIL_BG_UNTIL,
+add("check-tail: a verdict call with no pipe, backgrounded, is allowed", "allow",
+    cwd=NOGIT, run_in_background=True, description=TAIL_BG_UNTIL,
     command="verdict merge --lane-lint 1476")
 # `merge --release-check` prints one verdict line per pull request, so tail or head cuts it like a lint verdict.
 # The lane-lint row is the control: its refusal is the one these rows must match.
