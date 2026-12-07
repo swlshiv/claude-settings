@@ -19,14 +19,15 @@ Mods covers the mods and plugins that change Claude's interface or behaviour. A 
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+Built from store commit afcb5f586c5c9220b03a9ca0d6c281005efdcf0f
 
-Built from records commit 5ec8a2963bb105f4d0fb7884046e336d8b149ff7
+Built from records commit 5ba20437d1b273ff338397a907c5ace3a7c250b7
 
 - owner, 2026-11-11T13:36:00-06:00: `"r41 yes on all; tell me how my mods and skills work ... are they even good to keep around anymore, are they under the right folders/locations; no transcript; i also frankly dont see some mods that i do see on local claude like the weather context thing"` — store r41, step decision-watch-finds-transcript
 - record, 2026-10-14: decision-watch runs as a mod, on the app's own login, ruling text: `The decision watch runs as a mod on the app's own login, so an expired CLI login no longer silences it.` — decision-watch-mod-limits, no step
 - record, no date: session-board keeps small records, ruling text: `` The session-board mod (`mods/session-board`, commands `/board` and `/safe-stop`) gives one view of all sessions and a safe stopping point, with no typing of… `` — session-board-mod-limits, no step
 - record, no date: plain-diff sends a diff to a model only past the secret filter, ruling text: `` The plain-diff mod (`mods/plain-diff`, command `/plain-diff`) sends a diff to `$.model.complete` only for a file that passes the secret filter. `` — plain-diff-mod-limits, no step
+- record, no date: start-lane starts a session from installed code, so a woken turn can start a lane, ruling text: `` The start-lane mod (`mods/start-lane`, tool `start_lane`) gives the Coordinator one tool that starts a session by calling the desktop app's `start_session` tool… `` — start-lane-mod, no step
 - record, no date: Mods on the deferred list, with status and reason, ruling text: `These mods stay deferred recordings on the repo.` — mods-deferred-table, no step
 - record, no date: Mods install from the claude-settings GitHub marketplace, with no installer step, ruling text: `` The shared `settings.json` declares one marketplace, `claude-settings`, from the GitHub repo `swlshiv/claude-settings`, with `autoUpdate` set to true. `` — mods-install-via-marketplace, no step
 - record, no date: Mods make model calls with `$.model.complete`, with no CLI key, ruling text: `No CLI API key for headless runs.` — mods-no-cli-key-headless, no step
