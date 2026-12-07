@@ -95,8 +95,9 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_precompact_handoff import (  # noqa: E402
-    HANDOFF_WITH_PREMISES, RUN_FOLDER, checkpoint_clock, ids_in, put, put_bytes, set_checkpoint_mtime, transcript_line,
-    write_transcript)
+    HANDOFF_WITH_PREMISES, PLAN_LINE, PLAN_PATH, PLAN_POINTER, PLAN_SLUG, PLAN_TITLE, RUN_FOLDER, check_out_plan,
+    checkpoint_clock, commit_record, ids_in, put, put_bytes, put_record_plan, record_name, record_ref,
+    set_checkpoint_mtime, transcript_line, write_transcript)
 
 PRECOMPACT = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
     HERE, "precompact_handoff.py")
@@ -4682,11 +4683,13 @@ def case_step_missing_id_is_refused():
 
 
 def case_precompact_state_holds_step_and_lane_ids():
-    """Fails on the old code. PreCompact keeps the handoff's step: and lane: ids in state.json, as it keeps #N and fb- ids."""
+    """Fails on the old code. PreCompact keeps the handoff's step:, lane: and plan: ids in state.json, as it keeps #N and fb-
+    ids. The plan is on disk, so the id is one a rewrite may not drop (the plan cases below)."""
     c = Case("state-step-lane")
     try:
+        put_record_plan(c.proj)
         put(c.handoff(SID), full_handoff(work=["- `step:foo-bar` open step with its own words here",
-                                               "- `lane:lane-one` lane with its own words here"]))
+                                               "- `lane:lane-one` lane with its own words here", PLAN_LINE]))
         write_transcript_at(c, [rec("user", [{"type": "text", "text": "hello"}])])
         pre = pre_compact_at(c, SID)
         if not step("PreCompact exits 0", exit_why(pre)):
@@ -4695,7 +4698,7 @@ def case_precompact_state_holds_step_and_lane_ids():
         if not step("state.json records a good digest run (ok true)",
                     "" if (json_or_none(raw) or {}).get("ok") is True else "state.json: %r" % tail(raw, 120)):
             return
-        for token in ("step:foo-bar", "lane:lane-one"):
+        for token in ("step:foo-bar", "lane:lane-one", PLAN_POINTER):
             step("state.json holds the baseline id %s" % token, "" if token in raw else "state.json lacks %s" % token)
     finally:
         c.cleanup()
@@ -4994,6 +4997,248 @@ def run_case(case):
     case()
 
 
+# --------------------------------------------------------------------------- plan pointers
+# The guard refuses an Agent or Task spawn by the main session whose brief names a plan the handoff points at, while the
+# session has not read that plan since the last compaction, or has read a version of it that has changed since. A Read of
+# the plan stamps it as read, and so does a bare `git show <ref>:<path>` (no pipe, no redirect). The reorient print after a
+# compaction stamps each pointed plan as seen. A plan that is not on disk owes no read. A spawn whose payload carries
+# agent_id passes. The seams: guard.py through guard_call, one PreToolUse payload per call, for the spawn and the Bash read;
+# precompact_handoff.py --reorient for the print. The Bash read's seam is this file's assumption, not the brief's.
+PLAN_SPAWN = {"description": "restart", "prompt": "Restart the reread slice. Read %s first." % PLAN_PATH}
+# A Task spawn gets the Prior work line by hand: guard_proc adds it to Agent calls only, and without it the
+# spawn-searches-existing-builds rule refuses the Task before any plan rule can speak.
+PLAN_TASK = dict(PLAN_SPAWN, prompt=PLAN_SPAWN["prompt"] + "\n" + PRIOR_WORK_DEFAULT)
+def git_show(root, pipe=""):
+    """The bare read of the plan on the record ref, as a session runs it: git show <ref>:<path>, plus any pipe."""
+    return "git show origin/%s:%s%s" % (record_name(root), PLAN_PATH, pipe)
+
+
+def plan_refused(got):
+    """'' when the guard refused the spawn and the reason names the plan's slug."""
+    if got[0] != "deny":
+        return "%s: %s, want a refusal that names %s" % (got[0], got[1][:80], PLAN_SLUG)
+    return "" if PLAN_SLUG in got[1] else "the refusal does not name %s: %s" % (PLAN_SLUG, got[1][:80])
+
+
+def plan_path(c):
+    """The checked-out copy of the plan under the session's project folder."""
+    return os.path.join(c.proj, PLAN_PATH)
+
+
+def reorient_at(c, sid):
+    """SessionStart after a compaction: the reorient print."""
+    return c.run(PRECOMPACT, "--reorient", {"session_id": sid, "hook_event_name": "SessionStart",
+                                            "source": "compact", "cwd": c.proj})
+
+
+def start_plan_case(c, label, precompact=False):
+    """The shared opening: an optional PreCompact, a handoff that names the plan, PostCompact, the handoff's Read, and the
+    audit's settle (an Audit: spawn, then a call with no transcript that opens the hold). The plan is the caller's to put.
+    True when every step held."""
+    if precompact:
+        write_transcript_at(c, [rec("user", [{"type": "text", "text": "hello"}])])
+        if not step("%s: PreCompact exits 0" % label, exit_why(pre_compact_at(c, SID))):
+            return False
+    put(c.handoff(SID), full_handoff(work=[PLAN_LINE]))
+    post = c.post_compact(SID)
+    if not step("%s: --post-compact exits 0" % label, exit_why(post)):
+        return False
+    rd = c.read(SID, c.handoff(SID))
+    if not step("%s: the Read of the handoff exits 0" % label, exit_why(rd)):
+        return False
+    if not step("%s: the Audit: spawn is allowed" % label, allowed_why(guard_call(c, SID, "Agent", AUDIT_SPAWN))):
+        return False
+    return step("%s: the next call, with no transcript to read, opens the audit hold" % label,
+                allowed_why(guard_call(c, SID, "Bash", BASH)))
+
+
+def case_plan_unread_refuses_an_agent_or_task_spawn():
+    """After a compaction, a plan the handoff points at is owed a read: the main session's Agent or Task spawn that names
+    it is refused, and the reason names the plan. A spawn that names no plan is allowed (the scope, checked first)."""
+    c = Case("plan-unread")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "plan unread"):
+            return
+        step("a spawn that names no plan is allowed", allowed_why(guard_call(c, SID, "Agent", PLAIN_SPAWN)))
+        step("an Agent spawn that names the unread plan is refused, and the reason names the plan",
+             plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+        step("a Task spawn that names the unread plan is refused, and the reason names the plan",
+             plan_refused(guard_call(c, SID, "Task", PLAN_TASK)))
+    finally:
+        c.cleanup()
+
+
+def case_plan_read_with_the_read_tool_clears_the_debt():
+    """A Read of the plan stamps it as read: the spawn that names it is refused before the Read and allowed after it."""
+    c = Case("plan-read")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "plan read"):
+            return
+        step("before the plan is read, the spawn that names it is refused",
+             plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+        check_out_plan(c.proj)
+        rp = c.read(SID, plan_path(c))
+        step("the Read of the plan exits 0 and denies nothing",
+             "" if read_allowed(rp) else "rc=%r out=%r" % (rp.returncode, tail(rp.stdout)))
+        step("after the Read, the spawn that names the plan is allowed", allowed_why(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+    finally:
+        c.cleanup()
+
+
+def case_plan_changed_after_its_read_is_refused_again():
+    """The stamp is the plan's text: a plan changed after its Read is owed a read again, so the spawn that names it is refused."""
+    c = Case("plan-changed")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "plan changed"):
+            return
+        check_out_plan(c.proj)
+        rp = c.read(SID, plan_path(c))
+        if not step("the Read of the plan exits 0 and denies nothing",
+                    "" if read_allowed(rp) else "rc=%r out=%r" % (rp.returncode, tail(rp.stdout))):
+            return
+        step("after the Read, the spawn that names the plan is allowed", allowed_why(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+        commit_record(c.proj, {PLAN_PATH: "# %s\n\nA changed body the reader has not seen.\n" % PLAN_TITLE}, record_ref(c.proj))
+        step("after the plan changed, the spawn that names it is refused", plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+    finally:
+        c.cleanup()
+
+
+def case_plan_spawn_from_an_agent_passes_and_clears_nothing():
+    """A spawn whose payload carries agent_id passes while the main session owes the read; it clears nothing, so the main
+    session's spawn that names the plan is still refused after it."""
+    c = Case("plan-agent")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "plan agent"):
+            return
+        step("a spawn whose payload carries agent_id and names the unread plan is allowed",
+             allowed_why(guard_call(c, SID, "Agent", PLAN_SPAWN, agent_id=AGENT_ID)))
+        step("then the main session's spawn that names the plan is still refused",
+             plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+    finally:
+        c.cleanup()
+
+
+def case_plan_removed_after_the_compaction_clears_the_debt():
+    """A plan the handoff names that is no longer on disk owes no read: once it is gone its spawn is allowed (no lock-up)."""
+    c = Case("plan-removed")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "plan removed"):
+            return
+        step("while the plan is on disk, the spawn that names it is refused",
+             plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+        commit_record(c.proj, {PLAN_PATH: None}, record_ref(c.proj))
+        step("once the plan is gone, the spawn that names it is allowed", allowed_why(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+    finally:
+        c.cleanup()
+
+
+def case_plan_reorient_print_stamps_the_plan_as_seen():
+    """The reorient print after a compaction stamps each pointed plan as seen: before the print the spawn that names the plan
+    is refused, and after it the spawn is allowed, with no Read of the plan."""
+    c = Case("plan-stamp")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "reorient stamp", precompact=True):
+            return
+        step("before the reorient print, the spawn that names the plan is refused",
+             plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+        ro = reorient_at(c, SID)
+        if not step("--reorient exits 0", exit_why(ro)):
+            return
+        step("after the reorient print, the spawn that names the plan is allowed, with no Read of the plan",
+             allowed_why(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+    finally:
+        c.cleanup()
+
+
+def case_plan_bare_git_show_stamps_the_plan_as_read():
+    """A bare `git show <ref>:<path>` is a read of the plan at that ref: the spawn that names the plan is allowed after it."""
+    c = Case("plan-gitshow")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "git show"):
+            return
+        step("before any read, the spawn that names the plan is refused", plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+        step("the bare git show of the plan is allowed", allowed_why(guard_call(c, SID, "Bash", {"command": git_show(c.proj)})))
+        step("after the bare git show, the spawn that names the plan is allowed",
+             allowed_why(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+    finally:
+        c.cleanup()
+
+
+def case_plan_piped_git_show_stamps_nothing():
+    """A git show with a pipe is not a read: the spawn that names the plan stays refused after it."""
+    c = Case("plan-piped")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "piped git show"):
+            return
+        step("before any read, the spawn that names the plan is refused", plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+        step("the piped git show is allowed (the guard lets the call run)",
+             allowed_why(guard_call(c, SID, "Bash", {"command": git_show(c.proj, " | head -n 3")})))
+        step("after the piped git show, the spawn that names the plan is still refused",
+             plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+    finally:
+        c.cleanup()
+
+
+def case_plan_pointer_dropped_by_a_rewrite_is_refused_while_the_plan_exists():
+    """A rewrite that drops a plan pointer whose plan is still on disk is refused at Stop, and the block names the plan."""
+    c = Case("plan-drop")
+    try:
+        put_record_plan(c.proj)
+        f = rewrite_flow(c, SID, (), reply=NO_LIST, full=True, baseline_text=full_handoff(work=[PLAN_LINE]),
+                         rewrite_text=full_handoff(work=[job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops the plan pointer is refused at Stop, and the block names the plan",
+             rewrite_block_why(f["stop"], PLAN_POINTER))
+    finally:
+        c.cleanup()
+
+
+def case_plan_pointer_dropped_once_the_plan_is_gone_passes():
+    """GREEN control: the same drop passes Stop once the plan has gone from disk before Stop."""
+    c = Case("plan-drop-gone")
+    try:
+        put_record_plan(c.proj)
+        f = rewrite_flow(c, SID, (), reply=NO_LIST, full=True, baseline_text=full_handoff(work=[PLAN_LINE]),
+                         rewrite_text=full_handoff(work=[job_line(JOB_NEW)]),
+                         before_stop=lambda cc: commit_record(cc.proj, {PLAN_PATH: None}, record_ref(cc.proj)))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("with the plan gone at Stop, the rewrite that drops its pointer passes Stop",
+             "" if passes(f["stop"]) else "Stop blocked: %r" % tail(f["stop"].stdout))
+    finally:
+        c.cleanup()
+
+
+def case_plan_pointer_line_needs_words_beside_it():
+    """A plan pointer with no words beside it is refused by handoff-item-desc at the rewrite's Write. The same line with its
+    description is allowed (GREEN control, second)."""
+    for label, line, allowed in (("bare", "- `%s`" % PLAN_POINTER, False), ("described", PLAN_LINE, True)):
+        c = Case("plan-desc-" + label)
+        try:
+            put_record_plan(c.proj)
+            f = rewrite_flow(c, SID, (), reply=NO_LIST, full=True, baseline_text=full_handoff(work=[PLAN_LINE]),
+                             rewrite_text=full_handoff(work=[line, job_line(JOB_NEW)]))
+            if not step("%s: the compaction and the Read exit 0" % label, exit_why(f["post"]) or exit_why(f["read"])):
+                continue
+            verdict = guard_verdict(f["write"])[:2]
+            if allowed:
+                step("%s: the Write that leaves the line is allowed" % label, allowed_why(verdict))
+            else:
+                step("%s: the Write that leaves the bare plan line is refused by handoff-item-desc" % label,
+                     refused_by(verdict, "handoff-item-desc"))
+        finally:
+            c.cleanup()
+
+
 def main() -> int:
     # Line buffering on both streams: each PASS, FAIL and case line reaches the CI log as it prints, so a hang names its case.
     sys.stdout.reconfigure(line_buffering=True)
@@ -5182,6 +5427,17 @@ def main() -> int:
     run_case(case_step_hyphen_slug_is_not_held_by_its_prefix)
     run_case(case_step_missing_id_is_refused)
     run_case(case_precompact_state_holds_step_and_lane_ids)
+    run_case(case_plan_unread_refuses_an_agent_or_task_spawn)
+    run_case(case_plan_read_with_the_read_tool_clears_the_debt)
+    run_case(case_plan_changed_after_its_read_is_refused_again)
+    run_case(case_plan_spawn_from_an_agent_passes_and_clears_nothing)
+    run_case(case_plan_removed_after_the_compaction_clears_the_debt)
+    run_case(case_plan_reorient_print_stamps_the_plan_as_seen)
+    run_case(case_plan_bare_git_show_stamps_the_plan_as_read)
+    run_case(case_plan_piped_git_show_stamps_nothing)
+    run_case(case_plan_pointer_dropped_by_a_rewrite_is_refused_while_the_plan_exists)
+    run_case(case_plan_pointer_dropped_once_the_plan_is_gone_passes)
+    run_case(case_plan_pointer_line_needs_words_beside_it)
     run_case(case_audit_brief_asks_for_step_and_lane_ids)
     run_case(case_fb_suffix_holds_its_feedback_id)
     run_case(case_lease_brake_holds_lease_at_stop)
