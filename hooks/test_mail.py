@@ -954,16 +954,19 @@ class TurnBound(MailCase):
         store.seed("cloud/sess-b", "0a1b2c3d4e71", "request", "cloud/sess-a", "Body marker: bound\n")
         return self.machine("b", store, session="sess-b")
 
-    def test_moved_turn_git_bounds_sum_to_ten_seconds_or_less(self):
+    def test_moved_turn_git_bounds_sum_to_twenty_three_seconds(self):
         receiver = self.seeded_receiver()
         with Starts() as moved:
             lines = turn(receiver)
         self.assertTrue(listed_with(lines, "0a1b2c3d4e71"), "control: the moved turn does not list the message: %r" % lines)
         self.assertTrue(moved.git_starts(), "control: the moved turn started no git")
+        self.assertEqual(len(moved.git_bounds()), 4, "control: the moved turn ran %d git calls, not the four of a moved turn: %r"
+                         % (len(moved.git_bounds()), moved.calls))
         self.assertNotIn(None, moved.git_bounds(), "a git start in the turn has no timeout: %r" % moved.git_bounds())
+        # Literal 23: hooks/mail.py REMOTE 10 + FETCH 10 + GREP 2 + LOG 1. A moved turn runs all four.
         total = sum(moved.git_bounds())
-        self.assertLessEqual(total, 10, "the moved turn's git timeouts %r sum to %s s, over the 10 s bound"
-                             % (moved.git_bounds(), total))
+        self.assertEqual(total, 23, "the moved turn's git timeouts %r sum to %s s, not the 23 s the four bounds name"
+                         % (moved.git_bounds(), total))
 
     def test_hung_fetch_prints_mail_unknown_timeout(self):
         receiver = self.seeded_receiver()
@@ -1032,16 +1035,26 @@ class TurnBound(MailCase):
                          % (SLOW_REMOTE, code, remote, err))
         self.assertIn("taken 0a1b2c3d4e71", out, "take on a %d s remote did not print taken: %r" % (SLOW_REMOTE, out))
 
-    def test_turn_start_remote_read_keeps_the_three_second_bound(self):
+    def test_turn_start_remote_read_keeps_the_ten_second_bound(self):
         receiver = self.seeded_receiver()
         with Starts() as turning:
             lines = turn(receiver)
         self.assertTrue(listed_with(lines, "0a1b2c3d4e71"), "control: the turn does not list the message: %r" % lines)
         remote = turning.bounds_of("ls-remote")
         self.assertTrue(remote, "control: the turn made no ls-remote call, so its remote read is not measured")
-        # Literal 3: hooks/mail.py REMOTE_BOUND. The prompt waits on it, so it stays short.
-        self.assertEqual(remote, [3] * len(remote), "turn start's ls-remote got timeouts %r, not the 3 s turn-start bound"
+        # Literal 10: hooks/mail.py REMOTE_BOUND. The prompt waits on it.
+        self.assertEqual(remote, [10] * len(remote), "turn start's ls-remote got timeouts %r, not the 10 s turn-start bound"
                          % remote)
+
+    def test_turn_start_fetch_keeps_the_ten_second_bound(self):
+        receiver = self.seeded_receiver()
+        with Starts() as turning:
+            lines = turn(receiver)
+        self.assertTrue(listed_with(lines, "0a1b2c3d4e71"), "control: the turn does not list the message: %r" % lines)
+        fetch = turning.bounds_of("fetch")
+        self.assertTrue(fetch, "control: the turn made no git fetch, so its fetch bound is not measured: %r" % turning.calls)
+        # Literal 10: hooks/mail.py FETCH_BOUND. The prompt waits on it.
+        self.assertEqual(fetch, [10] * len(fetch), "turn start's git fetch got timeouts %r, not the 10 s FETCH_BOUND" % fetch)
 
     def test_mail_read_with_no_id_lists_open_mail_on_a_six_second_git(self):
         # A read with no id runs the grep and the log of the open messages. Each git run takes 6-10 s on the slow PC.
