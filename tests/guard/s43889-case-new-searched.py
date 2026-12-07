@@ -27,6 +27,7 @@ CNS_NOROOT_OUT = "0 hits in tests/guard for zzqxw"
 CNS_LINT_CMD = 'bin/item-search --in lint "new case"'  # the lint folder is a store whose files are tests only in part
 CNS_LINT_TEST = os.path.join(CNS_DIR, "lint-test-hits.jsonl")  # that search, whose printed hit lines name a test file
 CNS_LINT_NO_TEST = os.path.join(CNS_DIR, "lint-no-test-hits.jsonl")  # that search, whose printed hit lines name no test file
+CNS_LINT_TEST_CRLF = os.path.join(CNS_DIR, "lint-test-crlf.jsonl")  # that search again, its printed lines CRLF as on Windows
 CNS_LINT_TEST_OUT = ("lint/test_check_red_run.py:1061: # a new case is pinned by CaseNewCaptureCase\n"
                      "2 hits in docs/decisions, docs/debts, docs/notes, docs/todo.md, lint for new case")
 CNS_LINT_NO_TEST_OUT = ("docs/decisions/case-new-searched.md:18: a new case is pinned by the guard\n"
@@ -78,6 +79,7 @@ def write_cns_transcripts():
                         (CNS_AGENT_FILE, cns_searched("a1", CNS_TESTS_CMD, CNS_TESTS_OUT)),
                         (CNS_LINT_TEST, cns_searched("l1", CNS_LINT_CMD, CNS_LINT_TEST_OUT)),
                         (CNS_LINT_NO_TEST, cns_searched("l2", CNS_LINT_CMD, CNS_LINT_NO_TEST_OUT)),
+                        (CNS_LINT_TEST_CRLF, cns_searched("l3", CNS_LINT_CMD, CNS_LINT_TEST_OUT, eol="\r\n")),
                         (CNS_CAP_LINT, cns_searched("c1", CNS_LINT_CMD, CNS_CAP_LINT_OUT)),
                         (CNS_CAP_LINT_CRLF, cns_searched("c3", CNS_LINT_CMD, CNS_CAP_LINT_OUT, eol="\r\n")),
                         (CNS_ABS_LINT, cns_searched("b1", CNS_ABS_LINT_CMD, CNS_ABS_LINT_OUT)),
@@ -86,7 +88,7 @@ def write_cns_transcripts():
             handle.write("\n".join(lines) + "\n")
 
 
-lazy_fixture([CNS_UNSEARCHED, CNS_AGENT, CNS_DOCS, CNS_NOROOT, CNS_HITS, CNS_AGENT_FILE, CNS_LINT_TEST, CNS_LINT_NO_TEST,
+lazy_fixture([CNS_UNSEARCHED, CNS_AGENT, CNS_DOCS, CNS_NOROOT, CNS_HITS, CNS_AGENT_FILE, CNS_LINT_TEST, CNS_LINT_NO_TEST, CNS_LINT_TEST_CRLF,
               CNS_CAP_LINT, CNS_CAP_LINT_CRLF, CNS_CAP_DOCS, CNS_ABS_LINT, CNS_REPO, CNS_REPO_TEST, CNS_REPO_SRC, CNS_REPO_DOC],
              write_cns_transcripts)
 
@@ -146,6 +148,9 @@ cns_allow("an item-search over lint whose hit lines name a test file, with the b
 # The same search with the folder named by its absolute path: the hit lines still name the test file by its repo-relative path.
 cns_allow("an item-search over lint whose hit lines name a test file, with an absolute --in label, is allowed", CNS_ABS_LINT,
           CNS_NEW_LINE, cwd=CNS_REPO)
+# Uncapped, so the count line is the one that must read with CRLF ends: the test hit is then found as the LF row finds it.
+cns_allow("an item-search over lint, CRLF line ends, whose hit lines name a test file, is allowed", CNS_LINT_TEST_CRLF,
+          CNS_NEW_LINE)
 # A capped search printed at most 40 hit lines, so the test-folder hit may be one it left out: the folder is read from the tree.
 cns_allow("a capped item-search over lint, whose shown hits are all docs, is allowed when lint holds a test file", CNS_CAP_LINT,
           CNS_NEW_LINE, cwd=CNS_REPO)
