@@ -30144,9 +30144,15 @@ class ModelStarted(BaseException):
     """Raised when a test would start `claude -p`. A BaseException, so the judge's `except Exception` cannot turn it into UNKNOWN."""
 
 
+def is_claude_start(args):
+    """True when args starts `claude`, judged by the program's base name: decision_watch._program hands a full path when claude is on PATH,
+    and a bare-name match misses that start."""
+    return bool(args) and os.path.splitext(os.path.basename(str(args[0])))[0] == "claude"
+
+
 def guarded_run(args, **kwargs):
     """decision_watch._nowindow.run with `claude` refused: a test that tries it fails with ModelStarted."""
-    if args and os.path.splitext(os.path.basename(str(args[0])))[0] == "claude":
+    if is_claude_start(args):
         raise ModelStarted("a test started `claude -p`: patch decision_watch.invoke_model, or opt in to REAL_INVOKE_MODEL")
     return REAL_RUN(args, **kwargs)
 
@@ -30245,7 +30251,7 @@ class ProseJudgeFixture(Env):
         real_run, claude_calls = decision_watch._nowindow.run, []
 
         def run(args, **kwargs):
-            if args and args[0] == "claude":
+            if is_claude_start(args):
                 claude_calls.append(args)
                 return answer(args)
             return real_run(args, **kwargs)
@@ -30514,7 +30520,7 @@ class ProseJudge(ProseJudgeFixture):
         seen, scratch = [], tempfile.mkdtemp(dir=self.t)
 
         def run(args, **kwargs):
-            if args and args[0] == "claude":
+            if is_claude_start(args):
                 seen.append(kwargs.get("timeout"))
                 return types.SimpleNamespace(returncode=0, stdout=json.dumps({"result": '{"verdict": "ALLOW"}'}), stderr="")
             return REAL_RUN(args, **kwargs)
@@ -30523,6 +30529,22 @@ class ProseJudge(ProseJudgeFixture):
             REAL_INVOKE_MODEL("probe")
         self.assertEqual(decision_watch.MODEL_TIMEOUT, 120, "decision_watch.MODEL_TIMEOUT is not 120 s")
         self.assertEqual(seen, [120], "the caller with no timeout ran claude under %s s, want MODEL_TIMEOUT 120 s" % seen)
+
+    def test_a_claude_start_by_full_path_is_answered_by_the_fake(self):
+        # decision_watch._program hands a full path when claude is on PATH, so the fake must answer that start too. Scope first: under
+        # the patch, _program returns the full path for claude; then the case reads what the fake answered.
+        full = os.path.join(self.t, "bin", "claude")
+        real_program = decision_watch._program
+        reply = json.dumps({"verdicts": [{"path": PROSE, "line": 3, "verdict": "holds", "why": "the cited file agrees"}]})
+        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
+        with unittest.mock.patch.object(decision_watch, "_program", lambda name, env: full if name == "claude" else real_program(name, env)):
+            self.assertEqual(decision_watch._program("claude", {}), full, "scope: _program does not return the full path for claude")
+            try:
+                claude_calls, rc, out = self.real_judge(reply)
+            except ModelStarted as refused:  # the guard refused the start: the fake did not answer it
+                self.fail("the fake did not answer a claude start by full path: the guard refused it (%s)" % refused)
+        self.assertEqual(len(claude_calls), 1, "claude starts: %d, want 1: the fake did not answer the full-path start" % len(claude_calls))
+        self.assertEqual(claude_calls[0][0], full, "the fake answered a start that is not the full path")
 
     def test_two_lines_that_name_the_same_window_show_it_once_in_one_call(self):
         # Two lines of PROSE name run_all in NAMED, the same window of that file. One call holds both lines, and the window's row xs012
