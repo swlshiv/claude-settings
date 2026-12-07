@@ -6,8 +6,8 @@ The start-lane mod (`mods/start-lane`, tool `start_lane`) gives the Coordinator 
 
 - Inputs: The same as `start_session`: title, prompt, background, context, use_worktree, branch_name, source_branch, model, effort, name, permission_mode, wake_when_done. Any other key is dropped.
 - Initiation: Always `user_asked`. It is not an input, and no input can change it.
-- Result: The app's text, as it came, as a string. A refusal comes back as the app's text.
-- One call: The tool never retries on a refusal, and never retries after an error, because an error can follow a start. It never throws: a failed start returns the error text as a string.
+- Result: A started session returns the app's text, as it came, as `{ result: <string> }`. An error returns `{ deny: <text> }`, which the model reads as an error result, so the audit and the session board count it as a failed call. An error is a result the app marks `isError`, a result text that begins "Not started:", or a thrown error (text "start_lane: the start failed: <message>").
+- One call: The tool never retries on a refusal, and never retries after an error, because an error can follow a start. It never throws.
 
 ## Owner pick
 
@@ -33,7 +33,7 @@ Not covered:
 
 - The guards that match the exact tool name `mcp__ccd_session__start_session` do not see a `start_lane` call: the machine load brake (`machine-load-brake`), the post-call start audit (`start-checks-after-call`), the session-board usage brake at 90% and the session-board started-session count that holds the question box (`session-board-mod-limits`). A lane started through `start_lane` is not counted by those checks. This record does not change them.
 - The app's lineage reason (a session started by another session cannot start one) may or may not apply to a start made by installed code. Unmeasured.
-- The shape of the answer to the model (a string in `result`) is unmeasured end to end until the Coordinator runs it.
+- The shape of the answer to the model (`{ result }` string, `{ deny }` on error) is unmeasured end to end until the Coordinator runs it. Whether the audit and the session board read a `{ deny }` call as an error is unmeasured.
 
 ## Why
 
