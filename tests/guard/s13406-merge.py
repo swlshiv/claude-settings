@@ -677,6 +677,21 @@ for _command in (
     "python3 /abs/path/merge/merge.py 4485 --confirm",
     "cd x && python3 merge/merge.py 4485 --ready",
     "uv run merge/merge.py 4485",
+    # The script run without python, from a relative, absolute or cd-ed path
+    "./merge/merge.py 4485 --ready",
+    "merge/merge.py 4485 --ready",
+    "/abs/path/merge/merge.py 4485 --ready",
+    "cd merge && python3 merge.py 4485 --ready",
+    # An interpreter flag before the script: the flag's value is no script
+    "python3 -X dev merge/merge.py 4485 --ready",
+    "python3 -W ignore merge/merge.py 4485 --ready",
+    # A wrapper in front of python: env, a variable assignment, nohup, timeout, command, bash -c
+    "env FOO=1 python3 merge/merge.py 4485",
+    "FOO=1 python3 merge/merge.py 4485",
+    "nohup python3 merge/merge.py 4485",
+    "timeout 600 python3 merge/merge.py 4485",
+    "command python3 merge/merge.py 4485",
+    'bash -c "python3 merge/merge.py 4485 --ready"',
 ):
     sh("merge-bare-call: %s is refused" % _command, _command, "deny", BARE_RULE, cwd=NOGIT,
        carries=BARE_REMEDY, lacks=BARE_LACKS, **BARE_ENV)
@@ -690,14 +705,9 @@ for _command in (
     "python3 merge/test_merge.py",
     "python3 merge/test_launch.py",
     "grep -n x merge/merge.py",
+    "cat merge/merge.py",
 ):
     sh("merge-bare-call: %s is allowed" % _command, _command, "allow", cwd=NOGIT, **BARE_ENV)
-
-# Known gap, pinned as it stands: an interpreter flag before the script. _merge_tool_call takes the first token that does not start
-# with `-` as the script, so the flag's value (`dev`) is read as the script and the call is no bare script call. When the rule learns
-# to skip the flag's value, this case goes red: flip its verdict to deny and name the fix in the commit.
-sh("merge-bare-call: known gap, not refused: python3 -X dev merge/merge.py 4485 --ready is allowed",
-   "python3 -X dev merge/merge.py 4485 --ready", "allow", cwd=NOGIT, **BARE_ENV)
 
 
 # =========================================================================== 5e. the merge role record
