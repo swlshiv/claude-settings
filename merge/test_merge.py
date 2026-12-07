@@ -30524,6 +30524,22 @@ class ProseJudge(ProseJudgeFixture):
         self.assertEqual(decision_watch.MODEL_TIMEOUT, 120, "decision_watch.MODEL_TIMEOUT is not 120 s")
         self.assertEqual(seen, [120], "the caller with no timeout ran claude under %s s, want MODEL_TIMEOUT 120 s" % seen)
 
+    def test_a_claude_start_by_full_path_is_answered_by_the_fake(self):
+        # decision_watch._program hands a full path when claude is on PATH, so the fake must answer that start too. Scope first: under
+        # the patch, _program returns the full path for claude; then the case reads what the fake answered.
+        full = os.path.join(self.t, "bin", "claude")
+        real_program = decision_watch._program
+        reply = json.dumps({"verdicts": [{"path": PROSE, "line": 3, "verdict": "holds", "why": "the cited file agrees"}]})
+        self.setup_range({PROSE: CITE_DOC}, {BACKING: BACKING_TEXT})
+        with unittest.mock.patch.object(decision_watch, "_program", lambda name, env: full if name == "claude" else real_program(name, env)):
+            self.assertEqual(decision_watch._program("claude", {}), full, "scope: _program does not return the full path for claude")
+            try:
+                claude_calls, rc, out = self.real_judge(reply)
+            except ModelStarted as refused:  # the guard refused the start: the fake did not answer it
+                self.fail("the fake did not answer a claude start by full path: the guard refused it (%s)" % refused)
+        self.assertEqual(len(claude_calls), 1, "claude starts: %d, want 1: the fake did not answer the full-path start" % len(claude_calls))
+        self.assertEqual(claude_calls[0][0], full, "the fake answered a start that is not the full path")
+
     def test_two_lines_that_name_the_same_window_show_it_once_in_one_call(self):
         # Two lines of PROSE name run_all in NAMED, the same window of that file. One call holds both lines, and the window's row xs012
         # is in that call once: lines that name one window share one copy of it.
