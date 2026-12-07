@@ -78,7 +78,7 @@ SHORT = 7
 # Seconds for one local git read.
 GIT_TIMEOUT = 10
 # The bound of one installer run is the limits row INSTALL_ROW, read in install_timeout; CLAUDE_SETTINGS_REINSTALL_TIMEOUT
-# replaces it. Budget: that bound, plus up to 8 local git reads of GIT_TIMEOUT each (a read takes milliseconds unless git
+# replaces it. Budget: that bound, plus up to 9 local git reads of GIT_TIMEOUT each (a read takes milliseconds unless git
 # hangs), plus TERM_GRACE, must stay under the hook's own timeout in settings.json, the command-hook-timeout row. The harness
 # ends the advisory hook past it.
 INSTALL_ROW = "stale-install-run-seconds"
