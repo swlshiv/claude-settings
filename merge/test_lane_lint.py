@@ -3930,6 +3930,18 @@ def missing_from_lint_tree(rels):
     return unittest.mock.patch.object(merge, "add_worktree", add_worktree_without)
 
 
+# The file merge starts for a real ci-job copy: the copy runs under the CPU wait's stand-in (testing/cpu_wait.py start_quiet), which
+# a child process needs for itself, since a patch in the test process does not reach it. %s: testing/, the copy, the copy again.
+CI_JOB_STAND_IN = (
+    "import runpy, sys\n"
+    "sys.path.insert(0, %r)\n"
+    "import cpu_wait\n"
+    "cpu_wait.start_quiet()\n"
+    "sys.argv = [%r, *sys.argv[1:]]\n"
+    "runpy.run_path(%r, run_name='__main__')\n"
+)
+
+
 class BatchLintFlags(tm.Env):
     """`merge --lane-lint <batch>` runs the real bin/ci-job on the batch's checks job: each of its four lint CI steps runs once, with the argv checks.yml gives it."""
 
@@ -3953,7 +3965,8 @@ class BatchLintFlags(tm.Env):
 
     def copy_ci_job(self):
         """A copy of bin/ci-job in <t>/ci/bin, with a logging ste-changed beside it: ci-job runs its STE CI step as the file beside its
-        own BIN, never the one in the fixture. ci-job imports hooks and lint from the folder above BIN, and runs verdict beside itself."""
+        own BIN, never the one in the fixture. ci-job imports hooks and lint from the folder above BIN, and runs verdict beside itself.
+        -> a file that runs the copy under the CPU wait's stand-in (CI_JOB_STAND_IN): merge starts it as a child, where a patch here does not reach."""
         bin_dir = os.path.join(self.t, "ci", "bin")
         os.makedirs(bin_dir)
         shutil.copy2(os.path.join(REPO, "bin", "ci-job"), bin_dir)
@@ -3963,7 +3976,11 @@ class BatchLintFlags(tm.Env):
         self.ste_path = os.path.join(bin_dir, "ste-changed")
         tm.put(self.ste_path, "#!/usr/bin/env python3\n" + CALL_STUB % self.call_log("ste-changed"))
         os.chmod(self.ste_path, 0o755)
-        return os.path.join(bin_dir, "ci-job")
+        copy = os.path.join(bin_dir, "ci-job")
+        standin = os.path.join(self.t, "stand-in", "ci-job")
+        os.makedirs(os.path.dirname(standin))
+        tm.put(standin, CI_JOB_STAND_IN % (os.path.join(REPO, "testing"), copy, copy))
+        return standin
 
     def push_batch(self, branch, skip=(), found=None):
         """Push `branch` to origin: one commit on main holding checks.yml's checks job (`found`, else the four lint CI steps) and a

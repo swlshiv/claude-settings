@@ -104,13 +104,14 @@ ENV.pop("CI_JOB_NO_CACHE", None)  # the rerun cache's knob: a case sets it, and 
 ENV["XDG_CACHE_HOME"] = os.path.join(RUN_FOLDER, "xdg-cache")  # the rerun cache's store: no case writes the real ~/.cache
 ENV.pop("VERDICT_HANG_SECONDS", None)  # ci-job's 600 s default is what the hang-stop cases read: a caller's value, from a CI step, must not leak in
 # THE CPU WAIT, STOOD IN (testing/cpu_wait.py). A --lint run waits for the CPU as the caller `lint`, and a live wait reads this host's
-# load with no time cap. Every run of bin/ci-job that a case starts without its own launcher runs under WAIT_LAUNCHER: the wait
-# records its caller into the run's cpu-waits.txt and returns at once. A child process the run starts is not patched, so no step
-# runs the wait.
+# load with no time cap. Every run of bin/ci-job that a case starts runs under WAIT_PATCH, whether the case takes a launcher of its
+# own or none: the wait records its caller into the run's cpu-waits.txt and returns at once. A case's own launcher runs after the
+# stand-in, so no launcher drops it. A child process the run starts is not patched, so no step runs the wait.
 TESTING_DIR = os.path.abspath(os.path.join(HERE, "..", "testing"))
 WAITS_FILE = "cpu-waits.txt"
-WAIT_LAUNCHER = (
-    "import runpy, sys\n"
+RUNNER_TAIL = "import runpy, sys; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')\n"  # the script named first, then its argv
+WAIT_PATCH = (
+    "import sys\n"
     "from unittest import mock\n"
     "sys.path.insert(0, %r)\n"
     "import cpu_wait, guard_load_brake\n"
@@ -120,8 +121,6 @@ WAIT_LAUNCHER = (
     "            f.write(caller + '\\n')\n"
     "        return super().__call__(caller, *args, **kwargs)\n"
     "mock.patch.object(guard_load_brake, 'wait_for_cpu', _Recorder()).start()\n"
-    "sys.argv = sys.argv[1:]\n"
-    "runpy.run_path(sys.argv[0], run_name='__main__')\n"
 )
 # Windows: a stand-in named with no extension is never run for `git` or `pipx`, since CreateProcess starts only .exe files.
 EXTENSIONLESS_STAND_IN_SKIP = "an extensionless stand-in on PATH cannot shadow git.exe or pipx.exe under CreateProcess"
@@ -158,17 +157,21 @@ NOT_RUN = re.compile(r"^not run(?! locally)\b")  # a step --lint does not run: i
 
 
 class CpuWaitRecord:
-    """The CPU wait of a case's ci-job runs, stood in (WAIT_LAUNCHER). A mixin with no test methods, so a class that takes it
+    """The CPU wait of a case's ci-job runs, stood in (WAIT_PATCH). A mixin with no test methods, so a class that takes it
     runs only its own cases: wait_launch is the launcher the runs take, and waits is the callers the wait recorded."""
 
-    def wait_launch(self):
-        """The launcher that stands in the CPU wait for this case's runs (WAIT_LAUNCHER). Its record, WAITS_FILE, sits in a folder of
-        its own, outside the throwaway repo, so no run's diff reads it."""
+    def wait_patch(self):
+        """WAIT_PATCH for this case's runs. Its record, WAITS_FILE, sits in a folder of its own, outside the throwaway repo, so no
+        run's diff reads it."""
         if not hasattr(self, "waits_path"):
             folder = tempfile.mkdtemp(prefix="cijob_waits_", dir=RUN_FOLDER)
             self.addCleanup(shutil.rmtree, folder, True)
             self.waits_path = os.path.join(folder, WAITS_FILE)
-        return ("-c", WAIT_LAUNCHER % (TESTING_DIR, self.waits_path))
+        return WAIT_PATCH % (TESTING_DIR, self.waits_path)
+
+    def wait_launch(self):
+        """The launcher of a run that takes none of its own: the stand-in, then the script."""
+        return ("-c", self.wait_patch() + RUNNER_TAIL)
 
     def waits(self):
         """The callers the CPU wait recorded in this case's runs, in call order: [] when no wait ran."""
@@ -201,8 +204,11 @@ class Job(CpuWaitRecord, unittest.TestCase):
         before the script, such as `-c` with a launcher's code. job: the job the steps belong to; other: the steps of a second
         job named `other` (by default one step that exits 1), which runs on other_runner; extra: more jobs, each (name, runner,
         steps)."""
-        if not launch:  # the CPU wait is stood in for every run (WAIT_LAUNCHER); a case's own launcher names its own stand-ins
+        if not launch:  # the CPU wait is stood in for every run: the run's own launcher, or wait_launch's
             launch = self.wait_launch()
+        else:  # a case's own launcher is ("-c", code) ending in RUNNER_TAIL; the stand-in runs before its code, so it cannot drop the wait
+            assert launch[0] == "-c", "a case's launcher is ('-c', code): %r" % (launch,)
+            launch = ("-c", self.wait_patch() + launch[1])
         path = os.path.join(self.root, "wf.yml")
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(workflow(*steps, job=job, other=other, other_runner=other_runner, extra=extra))
@@ -1445,7 +1451,7 @@ class LintFamily(LintFamilyFixture):
 class CpuWait(LintFamilyFixture):
     """bin/ci-job --lint waits for the CPU once, as the caller `lint` (owner, 19:01 CST Dec 6 2026, "Lint and ready checks wait on
     CPU", and "every lint start waits: approved"; decision machine-load-brake). A --plan run and a run with no --lint do not wait.
-    A family run waits once for the whole run, not once per family job. The wait is the stand-in of WAIT_LAUNCHER."""
+    A family run waits once for the whole run, not once per family job. The wait is the stand-in of WAIT_PATCH."""
 
     def test_a_lint_run_waits_once_as_lint(self):  # red on the old code: ci-job makes no CPU wait
         rc, lines, out = self.run_job(step("probe", "true"), args=("--lint",))
@@ -1560,7 +1566,7 @@ class TokenValue(unittest.TestCase):
 
 def launcher(patch):
     """A `python3 -c` launcher: the code in `patch` runs first, then ci-job runs in this process with the argv it was given."""
-    return patch + "\nimport runpy, sys; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')\n"
+    return patch + "\n" + RUNNER_TAIL
 
 
 # Runs ci-job with tool lookup stubbed to find every command, so a plan reads the same with or without pipx installed.
@@ -4405,7 +4411,7 @@ def state_of(lines, name):
     return None
 
 
-class RerunCache(unittest.TestCase):
+class RerunCache(CpuWaitRecord, unittest.TestCase):
     """The rerun cache of the lane job. A step that passed is saved under its name, the files it reads and the tool version,
     and a rerun at the same key runs no saved step and prints PASS (cached). A failed or unknown step is never saved. An edit to
     a script, a rename, or a corrupt saved result misses. A changed ambient variable, a changed tool file ci-job runs, or a changed
@@ -4491,7 +4497,8 @@ class RerunCache(unittest.TestCase):
                "CI_JOB_LINT_WORKERS": self.workers, "HOME": self.home, "XDG_CACHE_HOME": os.path.join(self.home, "cache"),
                "XDG_STATE_HOME": os.path.join(self.home, "state"), "TMPDIR": self.tmp, "TEMP": self.tmp, "TMP": self.tmp,
                **(ambient or {})}
-        done = subprocess.run([sys.executable, script, "lane", "--lint", "--workflow", wf, *args], cwd=root or self.root,
+        launch = self.wait_launch()  # the CPU wait is stood in: a --lint run waits for the CPU as the caller `lint`, as every run here does
+        done = subprocess.run([sys.executable, *launch, script, "lane", "--lint", "--workflow", wf, *args], cwd=root or self.root,
                               capture_output=True, text=True, env=env, timeout=120)
         ran = []
         if os.path.exists(runs):
@@ -4958,7 +4965,7 @@ class RerunCache(unittest.TestCase):
         os.utime(path, (when, when))
 
 
-class SuiteCarry(unittest.TestCase):
+class SuiteCarry(CpuWaitRecord, unittest.TestCase):
     """The carry of a suite step's saved pass across a commit. A suite CI step whose saved pass comes from head A is served at head B
     when no suite that the selector picks for the files changed from A to B is the step's own, so the step prints PASS (carried) and its
     command does not run. Each case runs the step at A, where it passes and is saved, then commits B. Before the carry run, each case checks
