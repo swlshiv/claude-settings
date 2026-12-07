@@ -1,17 +1,18 @@
 {
   "added": "2026-12-07T13:58:19-06:00",
-  "context": "Goal: a git call from a hook on Windows either works or fails quietly, and never opens a sign-in window.\nProblem (rule): each git call from a hook on Windows tries to open a sign-in window and fails in under a second, and you asked what turning the manager off would break.\nBased on (measured): the Windows Sim Manager at 13:34 CST Dec 7, relayed: the manager is set only in Git for Windows' system config, has no stored github.com login, and each hook call exits 128 in 0.7 s.\nBased on (assumed): turning it off for hook calls alone breaks nothing else; the mail did not list what relies on it.\nDeparts from: main \u2014 hooks on Windows call git with the manager on, and only the mail check skips it (a draft change) \u2014 options a and b change what every hook call does, and option c adds a skip to each check that needs one.\nWaiting on: nothing stopped; the Windows lane builds nothing on this until you pick.",
+  "context": "Goal: a git call from a hook on Windows either works or fails quietly, and never opens a sign-in window.\nProblem (rule): each hook git call on Windows fails in under a second while the manager tries to open a sign-in window, and the fix changes how git behaves on your PC, so the pick is yours.\nBased on (measured): the Windows Sim Manager read the manager's account list at 14:29 CST Dec 7, relayed: it holds three stored GitHub accounts, so it has a login and \"sign in once\" does not apply.\nBased on (measured): the same session at 13:34 CST Dec 7: the sign-in window came from its own probe, and each hook call exited 128 in 0.7 s.\nBased on (assumed): the cause is an account picker because three accounts are stored; nobody has checked it. Turning the manager off for hook calls alone breaks nothing else; the Windows Sim Manager did not list what relies on it.\nDeparts from: main \u2014 hooks on Windows call git with the manager on, and only the mail check skips it (a draft change) \u2014 options a and b change what every hook call does, and option c adds a skip to each check that needs one.\nWaiting on: nothing stopped; the Windows lane builds nothing on this until you pick.",
   "home": "step win-gcm-prompt-in-hooks",
   "kind": "decision",
   "n": 1059,
   "options": [
     {
       "gain": "No failures and no window; the manager keeps working for your own git use.",
-      "how": "You sign in by hand on the Windows PC; hook git calls then succeed through the manager.",
+      "how": "Git config names the account, so the manager picks it with no window; the cause is an unchecked guess.",
       "id": "sign-in-once",
       "key": "a",
-      "label": "Sign in once to github.com in the manager",
-      "lose": "One hand login, and a stored token on that PC."
+      "label": "Name the one GitHub account the manager uses for hooks (credential.username)",
+      "lose": "If the picker was not the cause, the failure stays; one account name to keep right.",
+      "note": "Now means: name the account, not sign in once. The manager already holds three logins."
     },
     {
       "gain": "No window ever opens in a hook; your own git use is untouched.",
@@ -41,7 +42,7 @@
     {
       "id": "sign-in-once",
       "key": "a",
-      "label": "Sign in once to github.com in the manager"
+      "label": "Name the one GitHub account the manager uses for hooks (credential.username)"
     },
     {
       "id": "off-for-hooks",
@@ -55,6 +56,6 @@
     }
   ],
   "status": "open",
-  "title": "How should Windows hooks treat Git Credential Manager: sign in once, turn it off for hooks, or skip it per check?",
+  "title": "How should Windows hooks treat Git Credential Manager: name the account, turn it off for hooks, or skip it per check?",
   "why": "It is reversible, touches only hook calls, and ends the failures without a hand login."
 }
