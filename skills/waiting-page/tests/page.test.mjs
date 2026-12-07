@@ -9842,6 +9842,43 @@ test("a stored park draft whose entry is gone is pruned on load, and a later ent
   assert.equal(await page.locator("#send").isDisabled(), true, "a later entry with the same id is ready to send");
 });
 
+// ---------------------------------------------------------------- parked lines: the date and the signal
+// A dated parked line shows its age, "Parked N days (since <day>)", and the writer's signal as a chip: "Pressing" when its step
+// changed after the park (a triangle), "Covered" when other work covers it (a tick). An undated line says "No date" and shows no
+// age. A dated line with no signal shows its age and no word that calls it stale: age is information, never a verdict. The clock
+// is fixed, so the age is exact. Selectors follow docs/design/page-parked-dated.html (.pk-meta, .age, .pk-sig, .g.due, .g.done).
+const PK_AT = "2026-11-24T18:00:00Z", PK_CLOCK = "2026-12-06T18:00:00Z"; // PK_CLOCK is 12 days after PK_AT
+const PK_PRESS = { id: "sync-hourly", ref: "Hourly sync runs", note: "Revisit once the sync step lands.", at: PK_AT, step: "sync-step", signal: "parked-pressing" };
+const PK_COVER = { id: "ledger-reread", ref: "Ledger re-read check", note: "Move it with the ledger.", at: PK_AT, step: "group-plans-to-record-branch", signal: "parked-swallowed" };
+const PK_UNDATED = { id: "digest-email", ref: "Weekly digest email", note: "Keep it until someone asks.", signal: "parked-undated" };
+const PK_PLAIN = { id: "mirror-retry", ref: "Mirror retry policy", note: "Wait for the next outage report.", at: PK_AT };
+for (const width of [1280, 390]) {
+  test(`a parked line shows its age and signal chip, and an undated line says No date, at ${width} wide`, async (t) => {
+    const page = await open(t, { items: [DECISION], meta: { writer: "triage", parked: [PK_PRESS, PK_COVER, PK_UNDATED, PK_PLAIN] }, viewport: { width, height: 900 }, clock: PK_CLOCK }); if (!page) return;
+    await parkLoaded(page);
+    const press = parkLine(page, PK_PRESS);
+    await need(press.locator(".pk-meta .age"), "the dated parked line shows no age row (.pk-meta .age)");
+    assert.equal((await press.locator(".age").textContent()).trim(), "Parked 12 days (since Nov 24)", "the dated parked line's age is not 12 days since its park day");
+    await need(press.locator(".pk-sig"), "the pressing parked line shows no signal chip (.pk-sig)");
+    assert.match(await press.locator(".pk-sig").textContent(), /Pressing/, "the pressing signal chip does not say Pressing");
+    await need(press.locator(".pk-sig .g.due"), "the pressing chip has no triangle glyph (.g.due), so it rests on colour alone");
+    const chip = await press.locator(".pk-sig").boundingBox();
+    assert.ok(chip && chip.x + chip.width <= width, `the pressing chip runs past the ${width} px viewport`);
+    const cover = parkLine(page, PK_COVER);
+    await need(cover.locator(".pk-sig .g.done"), "the covered parked line has no tick glyph (.g.done), so it rests on colour alone");
+    assert.match(await cover.locator(".pk-sig").textContent(), /Covered/, "the covered signal chip does not say Covered");
+    const undated = parkLine(page, PK_UNDATED);
+    assert.equal(await undated.locator(".age").count(), 0, "an undated parked line shows an age");
+    assert.match(await undated.locator(".pk-meta").textContent(), /No date/, "an undated parked line does not say No date");
+    const plain = parkLine(page, PK_PLAIN);
+    await need(plain.locator(".pk-meta .age"), "a dated parked line with no signal shows no age row");
+    assert.equal(await plain.locator(".pk-sig").count(), 0, "a parked line with no signal shows a signal chip");
+    assert.doesNotMatch(await page.locator(".parked").textContent(), /stale/i, "the parked block calls a line stale; age is information only");
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(overflow <= 0, `the page scrolls sideways by ${overflow} px at ${width} wide`);
+  });
+}
+
 // ---------------------------------------------------------------- Park on every open card (page-park-any-item)
 
 // A Park press sits in .alts on an open card: after None of these on a decision, after Mark done on a task. A press stages
