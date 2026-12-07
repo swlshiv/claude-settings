@@ -4184,8 +4184,8 @@ MUTATIONS = [
     # The drops-lines-trailer push refusal (decision silent-undo-check-design), read by octopus_push_hit in hooks/guard_merge.py.
     # Each row kills on the case that names its piece, so the case name is the proof of the cause.
     ('drops-lines-trailer: the push range is read without excluding the remote\'s refs, so a misplaced commit the remote holds is refused',
-     'source, "--not", refs, "--")',
-     'source, "--")',
+     '"--format=" + _RANGE_FORMAT, source, "--not", refs,',
+     '"--format=" + _RANGE_FORMAT, source,',
      "guard", "drops-lines-trailer: a push of a topic that merges origin/main, whose misplaced commit origin/main already holds is allowed"),
     ('drops-lines-trailer: a misplaced line whose path a parsed trailer names is still refused, so the same-path exemption is gone',
      'refused = [path for path in unread if path is None or path not in named]',
