@@ -3,10 +3,10 @@
   "phase": "next",
   "blockedBy": [],
   "status": "done",
-  "updatedAt": "2026-12-07T03:25:28-06:00",
+  "updatedAt": "2026-12-07T03:29:56-06:00",
   "id": "merge-bare-call-runs-stale-copy",
   "title": "Nothing refuses a bare `python3 merge/merge.py`, which runs the worktree's own possibly old copy of the merge tool",
   "why": "A lane ran the merge tool by hand 13 times from an old worktree and read a time limit that main had already removed; the launcher fetches origin/stable each run, a bare call does not.",
   "source": "Coordinator message to triage, 19:2x CST Dec 6 (relay; its measures and its investigation agent a52ad68d0e8659149 not read by triage)",
-  "note": "Done: landed in #4490 (merge 09efa82316, 00:51 CST Dec 7). A guard refuses a bare merge/merge.py call (ruling own-1050-a-refuse-bare-merge-py-for-now, \"for now\"). Before option b is considered, the merged pull requests are to be checked on whether cloud sessions need merge.py run as a script (his 21:05 CST Dec 6 ask; triage holds no record that this check ran). Left-over forms and a stale README line: step merge-bare-call-cd-dot-slash."
+  "note": "Done: landed in #4490 (merge 09efa82316, 00:51 CST Dec 7). A guard refuses a bare merge/merge.py call (ruling own-1050-a-refuse-bare-merge-py-for-now, \"for now\"). Check he asked for, result (Coordinator relay of an Explore agent's code reads, 03:29 CST Dec 7; not re-read by triage): cloud sessions do NOT need merge.py run as a script. They go through the merge shim and merge/launch.py, which imports it (#4485), and merge/cloud_allow.json names only shim forms, so #4490 refuses no call a cloud session must type. Option b would break two other script callers: janitor/sweep.py (daily job and manual run) and lint/check_ledger.py (reached from bin/push-ledger; unknown whether a cloud session runs it). Option b must also land after the import launcher reaches every checkout. Not checked: tests that spawn merge.py, and a live cloud run. Left-over forms and a stale README line: step merge-bare-call-cd-dot-slash."
 }
