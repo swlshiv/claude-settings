@@ -4144,6 +4144,8 @@ def judge(payload) -> None:
             refuse(tool, "deny", "item-field-rendered", question_form.PAGE_REASONS["item-field-rendered"], matched)
         if rule == "stops-named-in-holds":
             refuse(tool, "deny", "stops-named-in-holds", question_form.PAGE_REASONS["stops-named-in-holds"], matched)
+        if rule == "item-placed":
+            refuse(tool, "deny", "item-placed", question_form.n_lead(matched) + question_form.PAGE_REASONS["item-placed"], matched)
         if rule == "question-checked-with-repo":
             refuse(tool, "deny", "question-checked-with-repo", question_form.PAGE_REASONS["question-checked-with-repo"], matched)
         if rule == "option-labels-match-chat":

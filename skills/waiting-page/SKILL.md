@@ -83,7 +83,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
     never seen. The page works this out once at load and keeps it; a reload works it out again. A seen card keeps every answer part open (options, or steps, command and links; the ready
     line; Mark done; None of these; the note box), under a divider that reads "Asked before". An item the owner
     still owes never folds. It folds only once answered (see "Answered" below).
-  - `rankWhy` (one plain sentence) is the reason for the item's `rank`. An open item is placed when it has its own `rank` and a `rankWhy` that is not blank; the reason may say the item shares its group's priority. The page draws `rankWhy` as a muted line under the title ("Why here"). An open item with no rank, or a rank with no reason, shows a dashed "Not placed" box on its card that names what is missing. The box blocks nothing, and Send still works. A closed item and an arbiter ruling are never asked to be placed. The one rule is `placementProblem` in `page.html`; its cases are in `tests/placement_cases.json`.
+  - `rankWhy` (one plain sentence) is the reason for the item's `rank`. An open item is placed when it has its own `rank` and a `rankWhy` that is not blank; the reason may say the item shares its group's priority. The page draws `rankWhy` as a muted line under the title ("Why here"). An open item with no rank, or a rank with no reason, shows a dashed "Not placed" box on its card that names what is missing. The box blocks nothing, and Send still works. A closed item and an arbiter ruling are never asked to be placed. The page's rule is `placementProblem` in `page.html`. The write guard (rule `item-placed`) reads the `placementForms` block there and refuses a new open item with no placement, and an update that sets `rank` without `rankWhy` or removes or blanks either. Both pass the cases in `tests/placement_cases.json`.
   - `alone` (boolean `true`) marks an item that goes with no group, so a reader can tell "judged, and it stands alone" from "never judged". `group` and `alone` are optional: placement needs `rank` with `rankWhy` only. The page marks the card "Stands alone".
     An item that arrives after load is new, and so is any group that gains a member after load. It sorts first in its
     tier, ahead of the other new items. A group is an arrival while any member is. The page keeps the set of ids
@@ -266,7 +266,7 @@ extras key `page-writer`; the pick guard uses it when the transcript has no `met
   to its parent in the same turn, and the page writer writes the item ("Add an item", step 0). Not built: the route from a lane to triage.
   `owner` stays the session that asked. It reads its own answer at its wake, so nobody relays answers.
 - The writer ranks. The fact tiers are the base: Blocking, Upcoming and Whenever. Never
-  write a tier. Inside a tier the writer sets `rank` on each item, judged against every open item on
+  write a tier. Inside a tier the writer sets `rank` and `rankWhy` on each item (a write that sets `added` carries both), judged against every open item on
   the page, not only its own. It re-ranks when it adds, updates or closes an item. A close by
   another session needs no re-rank. The writer re-ranks at its next add or update.
 

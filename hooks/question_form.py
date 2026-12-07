@@ -56,6 +56,7 @@ import math
 import os
 import re
 import sys
+from datetime import datetime
 from html.parser import HTMLParser
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -1281,6 +1282,9 @@ def item_hit(op, entry, cwd="", session_id=None):
     hit = stops_hit(op, data)
     if hit:
         return STOPS_RULE, hit
+    hit = placed_hit(op, entry, data)
+    if hit:
+        return PLACED_RULE, hit
     hit = port_item_hit(op, data)
     if hit:
         return "port-question", hit
@@ -1933,15 +1937,14 @@ ITEM_FIELD_REASON = ("The waiting page draws only the top-level item fields that
                      "(decision item-field-rendered, a waiting item names only fields the page draws)")
 
 
-def _item_fields(path):
-    """The list in the page's itemFields block, found with an HTML parser (script text is data, so a
-    string or a template literal holds no block). None when the file, the block or the list does not read,
-    and when the list is empty: a block that names no field is not a list to judge by."""
+def _page_block(path, block_id):
+    """The JSON in the page's <script> block `block_id`, found with an HTML parser (script text is data, so a
+    string or a template literal holds no block). None when the file, the block or its JSON does not read."""
     class Block(HTMLParser):
         text, done = None, False
 
         def handle_starttag(self, tag, attrs):
-            if tag == "script" and self.text is None and dict(attrs).get("id") == "itemFields":
+            if tag == "script" and self.text is None and dict(attrs).get("id") == block_id:
                 self.text = []
 
         def handle_data(self, data):
@@ -1957,9 +1960,15 @@ def _item_fields(path):
             block = Block()
             block.feed(f.read())
             block.close()
-        fields = json.loads("".join(block.text or []))
+        return json.loads("".join(block.text or []))
     except Exception:
         return None
+
+
+def _item_fields(path):
+    """The list in the page's itemFields block. None when it does not read, and when the list is empty: a block
+    that names no field is not a list to judge by."""
+    fields = _page_block(path, "itemFields")
     return fields if isinstance(fields, list) and fields and all(isinstance(x, str) for x in fields) else None
 
 
@@ -2008,8 +2017,8 @@ N_REASON = ("An item's `n` is a number such as 929, not the text \"929\". The pa
 
 
 def n_lead(matched) -> str:
-    """The write to fix first, ahead of the n correction: the item id and what its n is, from `matched`. A batch holds
-    up to 50 writes, so the posted reason must say which one. guard.py joins it to PAGE_REASONS["item-n-number"], so
+    """The write to fix first, ahead of a correction: the item id and what is wrong in it, from `matched`. A batch holds
+    up to 50 writes, so the posted reason must say which one. guard.py joins it to a PAGE_REASONS text, so
     the refusal audit still reads that subscript at the call."""
     found = str(matched)
     if found.endswith(N_MARK):
@@ -2207,9 +2216,71 @@ def stops_hit(op, data) -> str:
     return ""
 
 
+# ------------------------------------------------------------------ an open item is placed
+#
+# Decision lucidity-design (Placement): an open item says where it sits and why, at the write. The page's
+# placementForms block is the one list of the fields that place an item; tests/placement_cases.json ties this
+# rule to the page's placementProblem.
+PLACED_RULE = "item-placed"
+# A `set` is judged only for an item added after this. `export_page.py --rebuild` and `--merge` send stored
+# items as `set`, and page recovery must not depend on items written before the rule.
+PLACED_FROM = "2026-12-07T12:00:00-06:00"
+PLACED_REASON = ("An open item on the waiting page is placed by its own `rank`, a number, and `rankWhy`, one "
+                 "sentence that says why it sits there (it may say it shares its group's priority). Write both in "
+                 "the same call. (decision lucidity-design, an open item is placed)")
+_PLACEMENT_KINDS = {"number": page_number, "text": _filled}
+
+
+def _placement_forms(path):
+    """The forms in the page's placementForms block, each {field: kind}. None when the block does not read or
+    names a kind this rule cannot judge."""
+    forms = _page_block(path, "placementForms")
+    if not (isinstance(forms, list) and forms and all(
+            isinstance(f, dict) and f and all(k in tuple(_PLACEMENT_KINDS) for k in f.values()) for f in forms)):
+        return None
+    return forms
+
+
+def _added_after_cutoff(added) -> bool:
+    """True when `added` is an ISO time after PLACED_FROM. A time that does not read is not judged. The stdlib
+    parses it here, since a judged item write must not need the skills folder."""
+    try:
+        at = datetime.fromisoformat(str(added).replace("Z", "+00:00")).timestamp()
+    except (ValueError, OverflowError, OSError):
+        return False
+    return at > datetime.fromisoformat(PLACED_FROM).timestamp()
+
+
+def placed_hit(op, entry, data) -> str:
+    """The matched text when this write leaves an open item unplaced, else "". A closed item and an arbiter ruling
+    pass. A `set` is the whole item, so it fills one form. An `update` is judged by the fields it carries, since
+    the stored item is unseen: none is removed or blanked, and a new number carries its reason. A page with no
+    readable block reads as unknown, and the write passes."""
+    if op not in ("set", "update") or not isinstance(data, dict):
+        return ""
+    if data.get("status") == "closed" or data.get("arbiter") is True:
+        return ""
+    if op == "set" and not _added_after_cutoff(data.get("added")):
+        return ""
+    forms = _placement_forms(os.environ.get(ITEM_FIELDS_SEAM) or install_path(*ITEM_FIELDS_PAGE_PARTS))
+    if forms is None:
+        return ""
+    misses = []
+    for form in forms:
+        if op == "update" and not any(field in data for field in form):
+            return ""
+        whole = op == "set" or any(kind == "number" and field in data for field, kind in form.items())
+        miss = [field for field, kind in form.items()
+                if (whole or field in data) and not _PLACEMENT_KINDS[kind](data.get(field))]
+        if not miss:
+            return ""
+        misses.append(" and ".join(miss))
+    return "item %s: not placed, needs %s" % (str(entry.get("doc_id") or "?")[:80], ", or ".join(misses))
+
+
 # ------------------------------------------------------------------ the reasons, one table per surface
 
-PAGE_REASONS = {STOPS_RULE: STOPS_REASON,"port-question": PORT_REASON, "uniform-pick": WIDENS_REASON, "press-link": PRESS_LINK_REASON,
+PAGE_REASONS = {STOPS_RULE: STOPS_REASON, PLACED_RULE: PLACED_REASON, "port-question": PORT_REASON, "uniform-pick": WIDENS_REASON, "press-link": PRESS_LINK_REASON,
                 "command-in-item": COMMAND_REASON, "gh-login-switch": GH_LOGIN_REASON,
                 "task-names-check": TASK_REASON, WHY_RULE: WHY_CITED_REASON, CROSS_REPO_RULE: CROSS_REPO_REASON,
                 FORM_RULE: PAGE_FORM_REASON, STAKE_RULE: STAKE_REASON, "item-field-rendered": ITEM_FIELD_REASON,
