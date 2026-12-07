@@ -1,0 +1,1013 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waiting on you</title>
+<style>
+/* Tokens. Steps and radius from the house tokens; colours chosen here, named by role. */
+:root {
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px;
+  --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px;
+  --space-fluid-3-6: clamp(var(--space-3), 2cqi + 4px, var(--space-6));
+  --radius: 8px;
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-read: ui-serif, "New York", Georgia, serif;
+  --font-code: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --fs-1: 0.75rem; --fs-2: 0.8125rem; --fs-3: 0.875rem; --fs-4: 1rem;
+  --fs-5: 1.0625rem; --fs-6: 1.25rem; --fs-7: 1.625rem;
+
+  --c-page: #E3E7ED; --c-surface: #F5F7FA; --c-raised: #FFFFFF; --c-sunk: #EBEFF4;
+  --c-text: #141922; --c-muted: #535C6D; --c-faint: #8A93A3; --c-rule: #D3D9E2;
+  --c-accent: #0A6878; --c-accent-ink: #FFFFFF; --c-accent-soft: #DCEEF0;
+  --c-stop: #C42B2B; --c-stop-soft: #FBE7E5;
+  --c-due: #9E5C00; --c-due-soft: #FCEFD8;
+  --c-wait: #727B8C;
+  --c-go: #15764A; --c-go-soft: #DDF2E6;
+  --c-focus: #0A6878;
+  --c-new: #7A4FD0;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --c-page: #0B0D11; --c-surface: #14171D; --c-raised: #1C2028; --c-sunk: #101318;
+    --c-text: #E5E8EE; --c-muted: #A0A8B7; --c-faint: #6E7788; --c-rule: #2C323D;
+    --c-accent: #52C1CF; --c-accent-ink: #08262B; --c-accent-soft: #15343A;
+    --c-stop: #FF7168; --c-stop-soft: #3A1D1C;
+    --c-due: #EBA845; --c-due-soft: #3A2C14;
+    --c-wait: #8C95A5;
+    --c-go: #52CC8E; --c-go-soft: #163526;
+    --c-focus: #52C1CF; --c-new: #B79BFF;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --c-page: #0B0D11; --c-surface: #14171D; --c-raised: #1C2028; --c-sunk: #101318;
+  --c-text: #E5E8EE; --c-muted: #A0A8B7; --c-faint: #6E7788; --c-rule: #2C323D;
+  --c-accent: #52C1CF; --c-accent-ink: #08262B; --c-accent-soft: #15343A;
+  --c-stop: #FF7168; --c-stop-soft: #3A1D1C;
+  --c-due: #EBA845; --c-due-soft: #3A2C14;
+  --c-wait: #8C95A5;
+  --c-go: #52CC8E; --c-go-soft: #163526;
+  --c-focus: #52C1CF; --c-new: #B79BFF;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { font-size: 100%; }
+body {
+  margin: 0; background: var(--c-page); color: var(--c-text);
+  font-family: var(--font-ui); font-size: var(--fs-3); line-height: 1.45;
+  min-height: 100svh;
+}
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+h1, h2, h3, p, ol, ul, dl, dd, figure, fieldset { margin: 0; }
+ol, ul { padding: 0; }
+fieldset { border: 0; padding: 0; min-width: 0; }
+
+/* Mockup chrome: not part of the screen. */
+.banner {
+  display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center;
+  padding: var(--space-2) var(--space-4); background: var(--c-due-soft); color: var(--c-text);
+  border-bottom: 2px dashed var(--c-due); font-size: var(--fs-2);
+}
+.banner strong { font-size: var(--fs-3); }
+.banner .kind { margin-inline-start: auto; font-weight: 600; }
+.mock-bar {
+  display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center;
+  padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--c-rule);
+  background: var(--c-sunk); font-size: var(--fs-2);
+}
+.mock-set { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
+.mock-set > span { color: var(--c-muted); padding-inline-end: var(--space-1); }
+.mbtn {
+  border: 1px solid var(--c-rule); background: var(--c-raised); border-radius: var(--radius);
+  padding: var(--space-1) var(--space-2); min-height: 28px; font-size: var(--fs-2);
+}
+.mbtn[aria-pressed="true"] { background: var(--c-text); color: var(--c-surface); border-color: var(--c-text); }
+.mtab { display: inline-flex; border: 1px solid var(--c-rule); border-radius: var(--radius); overflow: hidden; }
+.mtab .mbtn { border: 0; border-radius: 0; }
+.mtab .mbtn + .mbtn { border-inline-start: 1px solid var(--c-rule); }
+.mock-bar select { font: inherit; padding: var(--space-1); border-radius: var(--radius); border: 1px solid var(--c-rule); background: var(--c-raised); color: var(--c-text); }
+
+.stage { padding: var(--space-4); display: flex; justify-content: center; }
+@media (max-width: 600px) {
+  .banner .kind ~ span { display: none; }
+  .mock-bar { flex-wrap: nowrap; overflow-x: auto; }
+  .mock-set { flex: none; }
+  .stage { padding: var(--space-2) 0; }
+}
+.frame { width: 100%; max-width: 90rem; }
+.stage[data-device="phone"] .frame { width: 390px; max-width: 390px; }
+.frame-cap { font-size: var(--fs-1); color: var(--c-muted); padding-block-end: var(--space-1); }
+
+/* New: annotations, toggled from the mockup bar. */
+.new { position: relative; outline: 2px dashed var(--c-new); outline-offset: 3px; border-radius: var(--radius); }
+.new > .new-tag {
+  position: absolute; inset-block-start: -11px; inset-inline-end: 8px; z-index: 3;
+  font-size: var(--fs-1); line-height: 1; padding: 3px 6px; border-radius: 4px;
+  background: var(--c-new); color: var(--c-raised); white-space: nowrap; pointer-events: none;
+}
+body.no-ann .new { outline: 0; }
+body.no-ann .new-tag { display: none; }
+
+/* The screen. */
+.app {
+  container-type: inline-size; container-name: app;
+  background: var(--c-surface); border: 1px solid var(--c-rule); border-radius: var(--radius);
+  min-height: 80svh; display: flex; flex-direction: column;
+}
+.app-body { flex: 1; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-fluid-3-6); padding-block-end: var(--space-6); }
+.app-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-4); }
+.app-head h1 { font-size: var(--fs-7); line-height: 1.15; letter-spacing: -0.01em; font-weight: 700; }
+.app-sum { color: var(--c-muted); font-size: var(--fs-4); }
+.app-sum b { color: var(--c-text); font-weight: 600; }
+.head-aside { margin-inline-start: auto; display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; color: var(--c-muted); font-size: var(--fs-2); }
+.legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); color: var(--c-muted); font-size: var(--fs-2); }
+.legend span { display: inline-flex; align-items: center; gap: var(--space-1); }
+
+.gl { flex: none; display: block; }
+.gl--lg { width: 22px; height: 22px; }
+
+.strip {
+  display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center;
+  padding: var(--space-3) var(--space-4); border-radius: var(--radius);
+  background: var(--c-sunk); border: 1px dashed var(--c-faint);
+}
+.strip p { flex: 1 1 18rem; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: 36px; padding: var(--space-2) var(--space-4); border-radius: var(--radius);
+  border: 1px solid var(--c-rule); background: var(--c-raised); font-weight: 600;
+}
+.btn--main { background: var(--c-accent); color: var(--c-accent-ink); border-color: var(--c-accent); }
+.btn--main[aria-disabled="true"] { background: var(--c-sunk); color: var(--c-muted); border-color: var(--c-rule); cursor: not-allowed; }
+.why { position: relative; }
+.why[aria-disabled="true"]:hover::after, .why[aria-disabled="true"]:focus-visible::after {
+  content: attr(data-why); position: absolute; inset-block-end: calc(100% + 8px); inset-inline-end: 0;
+  background: var(--c-text); color: var(--c-surface); font-weight: 400; font-size: var(--fs-2);
+  padding: var(--space-1) var(--space-2); border-radius: 4px; white-space: nowrap;
+}
+
+/* States */
+.state { display: flex; flex-direction: column; gap: var(--space-3); align-items: flex-start; padding: var(--space-8) var(--space-4); max-width: 36rem; }
+.state h2 { font-size: var(--fs-6); }
+.state details { color: var(--c-muted); font-size: var(--fs-2); }
+.state code { font-family: var(--font-code); }
+.skel { background: var(--c-sunk); border-radius: 4px; height: 12px; }
+.skel-row { display: grid; grid-template-columns: 16px 1fr 8rem 10rem; gap: var(--space-4); align-items: center; height: 52px; border-bottom: 1px solid var(--c-rule); }
+
+/* Shared reader: question above answers. */
+.reader { display: flex; flex-direction: column; gap: var(--space-5); max-width: 62rem; }
+.rd-head { display: flex; flex-direction: column; gap: var(--space-2); }
+.rd-title { display: flex; gap: var(--space-2); align-items: flex-start; font-size: var(--fs-6); line-height: 1.25; }
+.rd-title .gl { margin-block-start: 3px; }
+.meta-row { display: flex; flex-wrap: wrap; gap: var(--space-2); font-size: var(--fs-2); }
+.meta { padding: 2px var(--space-2); border-radius: 4px; background: var(--c-sunk); color: var(--c-muted); }
+.meta--stop { background: var(--c-stop-soft); color: var(--c-text); }
+.meta--due { background: var(--c-due-soft); color: var(--c-text); }
+.rd-problem { font-size: var(--fs-5); font-weight: 600; line-height: 1.4; max-width: 44rem; }
+.prose { display: flex; flex-direction: column; gap: var(--space-3); font-family: var(--font-read); font-size: var(--fs-5); line-height: 1.6; max-width: 40rem; }
+.prose ul, .prose ol { padding-inline-start: var(--space-6); display: flex; flex-direction: column; gap: var(--space-1); }
+.prose pre { margin: 0; font-family: var(--font-code); font-size: var(--fs-2); line-height: 1.5; background: var(--c-sunk); padding: var(--space-3); border-radius: var(--radius); overflow-x: auto; }
+.rd-keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: var(--space-3); max-width: 62rem; }
+.key { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); border-radius: var(--radius); background: var(--c-sunk); }
+.key h4 { margin: 0; font-size: var(--fs-2); color: var(--c-muted); font-weight: 600; }
+.key ul { padding-inline-start: var(--space-4); display: flex; flex-direction: column; gap: var(--space-1); }
+.thread { display: flex; flex-direction: column; gap: var(--space-2); max-width: 44rem; }
+.bubble { padding: var(--space-2) var(--space-3); border-radius: var(--radius); }
+.bubble--you { background: var(--c-accent-soft); align-self: flex-start; }
+.bubble--reply { background: var(--c-sunk); align-self: flex-start; margin-inline-start: var(--space-6); }
+.bubble small { display: block; color: var(--c-muted); font-size: var(--fs-1); }
+
+.opts { display: flex; flex-direction: column; gap: var(--space-3); }
+.opts-head { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: baseline; }
+.opts-head h4 { margin: 0; font-size: var(--fs-4); }
+.opts-head p { color: var(--c-muted); font-size: var(--fs-2); }
+.opt-grid { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); }
+.opt {
+  display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--c-rule); border-radius: var(--radius); background: var(--c-raised); cursor: pointer;
+}
+.opt:hover { border-color: var(--c-faint); }
+.opt.is-on { border-color: var(--c-go); box-shadow: inset 0 0 0 1px var(--c-go); background: var(--c-go-soft); }
+.opt.is-rec { border-color: var(--c-accent); }
+.opt-top { display: flex; gap: var(--space-2); align-items: center; }
+.opt-top input { accent-color: var(--c-go); width: 18px; height: 18px; margin: 0; }
+.opt-name { font-weight: 700; font-size: var(--fs-4); }
+.rec { margin-inline-start: auto; font-size: var(--fs-1); font-weight: 600; color: var(--c-accent); white-space: nowrap; }
+.opt-does { color: var(--c-text); }
+.gl-list { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--fs-2); }
+.gl-list div { display: grid; grid-template-columns: 16px 1fr; gap: var(--space-1); }
+.plus { color: var(--c-go); font-weight: 800; }
+.minus { color: var(--c-stop); font-weight: 800; }
+.rec-why { font-size: var(--fs-2); color: var(--c-muted); border-inline-start: 3px solid var(--c-accent); padding-inline-start: var(--space-2); }
+.pic { border-radius: var(--radius); background: var(--c-sunk); padding: var(--space-3); display: flex; justify-content: center; }
+.pic svg { width: 112px; height: 112px; color: var(--c-text); }
+.opt-row { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-start; }
+.opt--none { flex-direction: row; align-items: center; flex: 0 1 auto; }
+.note-box { display: flex; flex-direction: column; gap: var(--space-1); flex: 1 1 20rem; font-size: var(--fs-2); color: var(--c-muted); }
+.note-box textarea { min-height: 64px; resize: vertical; padding: var(--space-2); border-radius: var(--radius); border: 1px solid var(--c-rule); background: var(--c-raised); font-size: var(--fs-3); color: var(--c-text); }
+.rd-status { font-size: var(--fs-3); color: var(--c-go); font-weight: 600; min-height: 1.45em; }
+.rd-status.is-hint { color: var(--c-muted); font-weight: 400; }
+
+/* Chores */
+.steps { padding-inline-start: var(--space-6); display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--fs-4); max-width: 44rem; }
+.cmd { display: flex; gap: var(--space-2); align-items: stretch; max-width: 44rem; }
+.cmd code { flex: 1; min-width: 0; font-family: var(--font-code); font-size: var(--fs-2); background: var(--c-sunk); padding: var(--space-2) var(--space-3); border-radius: var(--radius); overflow-wrap: anywhere; display: flex; align-items: center; }
+.links { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.links a { color: var(--c-accent); }
+
+/* Shared send tray */
+.foot { position: sticky; inset-block-end: 0; z-index: 4; display: flex; flex-direction: column; background: var(--c-raised); border-block-start: 1px solid var(--c-rule); border-end-start-radius: var(--radius); border-end-end-radius: var(--radius); }
+.tray { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-3) var(--space-fluid-3-6); }
+.tray-list { flex: 1 1 20rem; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: center; min-width: 0; }
+.tray-empty { color: var(--c-muted); }
+.tchip { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 16rem; padding: 2px 2px 2px var(--space-2); border-radius: var(--radius); background: var(--c-go-soft); font-size: var(--fs-2); }
+.tchip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tchip button { border: 0; background: transparent; width: 24px; height: 24px; border-radius: 4px; color: var(--c-muted); }
+.tray-act { display: flex; align-items: center; gap: var(--space-3); margin-inline-start: auto; }
+.flash { font-size: var(--fs-3); font-weight: 600; color: var(--c-go); }
+.flash.is-bad { color: var(--c-stop); }
+.keys { width: 100%; color: var(--c-faint); font-size: var(--fs-1); }
+.keys kbd { font-family: var(--font-code); font-size: var(--fs-1); border: 1px solid var(--c-rule); border-radius: 4px; padding: 0 4px; color: var(--c-muted); }
+.tabbar { display: none; }
+
+/* ---------- Concept: Sheet ---------- */
+.sh-cols, .sh-row { display: grid; grid-template-columns: minmax(0, 1fr) 8rem 10rem minmax(14rem, 28rem); gap: var(--space-4); align-items: center; }
+.sh-cols { padding: 0 var(--space-2) var(--space-1); color: var(--c-muted); font-size: var(--fs-1); border-bottom: 1px solid var(--c-rule); }
+.sh-grp { display: flex; flex-direction: column; }
+.sh-grp-h { display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-3); font-weight: 700; padding: var(--space-3) var(--space-2) var(--space-1); }
+.sh-grp-h .n { color: var(--c-muted); font-weight: 400; }
+.sh-row { padding: var(--space-1) var(--space-2); min-height: 44px; border-bottom: 1px solid var(--c-rule); }
+.sh-row:hover { background: var(--c-sunk); }
+.sh-row.is-cursor { box-shadow: inset 3px 0 0 var(--c-accent); background: var(--c-sunk); }
+.sh-row.is-open { background: var(--c-accent-soft); }
+.sh-main { display: flex; align-items: center; gap: var(--space-2); min-width: 0; text-align: start; border: 0; background: transparent; padding: var(--space-1) 0; }
+.sh-text { display: flex; flex-direction: column; min-width: 0; }
+.sh-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sh-prob { color: var(--c-muted); font-size: var(--fs-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sh-cell { font-size: var(--fs-2); color: var(--c-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-cell b { color: var(--c-text); font-weight: 500; }
+.sh-picks { display: flex; flex-wrap: wrap; gap: var(--space-1); justify-content: flex-start; }
+.chip {
+  display: inline-flex; align-items: center; gap: 3px; min-height: 28px; padding: 2px var(--space-2);
+  border-radius: var(--radius); border: 1px solid var(--c-rule); background: var(--c-raised); font-size: var(--fs-2);
+  max-width: 11rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.chip:hover { border-color: var(--c-faint); }
+.chip.is-on { background: var(--c-go-soft); border-color: var(--c-go); font-weight: 600; }
+.chip.is-rec { border-color: var(--c-accent); }
+.chip--icon { width: 28px; padding: 0; justify-content: center; color: var(--c-muted); }
+.star { color: var(--c-accent); }
+.sh-reader { padding: var(--space-5) var(--space-4) var(--space-6) var(--space-8); border-bottom: 1px solid var(--c-rule); background: var(--c-surface); }
+.sh-done { border-top: 1px solid var(--c-rule); }
+.sh-done > summary { list-style: none; cursor: pointer; }
+.sh-done > summary::-webkit-details-marker { display: none; }
+.sh-done > summary::before { content: "+"; color: var(--c-muted); width: 16px; text-align: center; }
+.sh-done[open] > summary::before { content: "\2212"; }
+.ans-pick { font-size: var(--fs-2); }
+.ans-pick b { font-weight: 600; }
+
+/* ---------- Concept: Line board ---------- */
+.bd { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(36rem, 100%), 1fr)); column-gap: var(--space-8); }
+.track { display: flex; flex-direction: column; gap: var(--space-2); padding-block: var(--space-3) var(--space-4); border-bottom: 1px solid var(--c-rule); min-width: 0; }
+.track.has-gate { grid-column: 1 / -1; }
+.track-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
+.track-label h2 { font-size: var(--fs-4); font-weight: 700; }
+.track-label p { color: var(--c-muted); font-size: var(--fs-2); }
+.line { list-style: none; display: flex; flex-wrap: wrap; row-gap: var(--space-4); }
+.stn { flex: 0 0 9.5rem; position: relative; }
+.stn::before { content: ""; position: absolute; inset-inline: 0; inset-block-start: 10px; height: 3px; background: var(--c-rule); }
+.stn.is-clear::before { background: var(--c-go); }
+.stn-btn { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); width: 100%; padding: 0 var(--space-3) var(--space-1) 0; border: 0; background: transparent; text-align: start; }
+.stn-dot { display: grid; place-items: center; width: 23px; height: 23px; border-radius: 50%; background: var(--c-surface); }
+.stn-title { font-size: var(--fs-2); font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.stn-due { font-size: var(--fs-1); color: var(--c-due); font-weight: 600; }
+.stn-btn:hover .stn-title { text-decoration: underline; }
+.stn.is-open .stn-dot { box-shadow: 0 0 0 3px var(--c-accent); }
+.stn.is-open .stn-title { color: var(--c-accent); }
+.terminus { flex: 0 0 auto; display: flex; gap: var(--space-2); align-items: flex-start; padding-inline-start: 0; }
+.term-bar { width: 6px; height: 23px; border-radius: 3px; background: var(--c-text); }
+.term-text { display: flex; flex-direction: column; font-size: var(--fs-2); max-width: 12rem; }
+.term-text b { font-weight: 700; }
+.term-text span { color: var(--c-muted); }
+.track--unknown .stn::before { background: repeating-linear-gradient(90deg, var(--c-faint) 0 6px, transparent 6px 10px); }
+.gate { grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5) var(--space-5) var(--space-6); border-radius: var(--radius); background: var(--c-raised); border: 1px solid var(--c-rule); border-block-start: 3px solid var(--c-accent); }
+.gate-nav { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; font-size: var(--fs-2); color: var(--c-muted); }
+.gate-nav .btn { min-height: 28px; padding: 2px var(--space-3); font-weight: 500; font-size: var(--fs-2); }
+.gate-nav .sp { margin-inline-start: auto; }
+.mini-line { display: none; }
+.bd-done { padding-block: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.bd-done h2 { font-size: var(--fs-3); color: var(--c-muted); font-weight: 600; }
+.done-line { list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.done-line button { display: inline-flex; align-items: center; gap: var(--space-1); border: 1px solid var(--c-rule); background: transparent; border-radius: var(--radius); padding: 2px var(--space-2); font-size: var(--fs-2); color: var(--c-muted); min-height: 28px; }
+
+/* ---------- Phone layout: the app reads its own box. ---------- */
+@container app (max-width: 40rem) {
+  .app-head h1 { font-size: var(--fs-6); }
+  .app-sum { font-size: var(--fs-3); width: 100%; }
+  .head-aside { margin-inline-start: 0; }
+  .sh-cols { display: none; }
+  .sh-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "main main" "meta pick"; gap: 2px var(--space-2); padding: var(--space-2); }
+  .sh-main { grid-area: main; align-items: flex-start; }
+  .sh-main .gl { margin-block-start: 3px; }
+  .sh-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .sh-prob { display: none; }
+  .sh-stream { display: none; }
+  .sh-when { grid-area: meta; padding-inline-start: 24px; }
+  .sh-picks { grid-area: pick; justify-content: flex-end; }
+  .sh-picks .chip:not(.is-rec):not(.is-on):not(.chip--keep) { display: none; }
+  .sh-picks .chip--icon:not(.chip--keep) { display: none; }
+  .tabbar { display: grid; grid-template-columns: 1fr 1fr; border-block-start: 1px solid var(--c-rule); }
+  .tabbar button { border: 0; background: transparent; min-height: 52px; font-size: var(--fs-2); color: var(--c-muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+  .tabbar button[aria-current="page"] { color: var(--c-accent); font-weight: 700; }
+  .tray { padding: var(--space-2) var(--space-3); gap: var(--space-2); }
+  .tray-list { flex-basis: 100%; flex-wrap: nowrap; overflow-x: auto; }
+  .tray-act { width: 100%; justify-content: space-between; margin: 0; }
+  .tray-act .btn--main { margin-inline-start: auto; }
+  .tray-act .btn--main { min-height: 48px; min-width: 9rem; }
+  .keys { display: none; }
+  .reader { gap: var(--space-4); }
+  .rd-title { font-size: var(--fs-5); }
+  .prose { font-size: var(--fs-4); }
+  .opt-grid { grid-template-columns: 1fr; }
+  .back { display: flex; gap: var(--space-2); align-items: center; }
+  .track { grid-template-columns: 1fr; gap: var(--space-2); padding-block: var(--space-3); }
+  .track-label { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
+  .line { flex-direction: column; row-gap: 0; }
+  .stn { flex: none; }
+  .stn::before { inset-inline: auto; inset-inline-start: 10px; inset-block: 0; width: 3px; height: auto; }
+  .stn:first-child::before { inset-block-start: 11px; }
+  .stn-btn { flex-direction: row; align-items: flex-start; gap: var(--space-3); padding: 0 0 var(--space-3) 0; min-height: 44px; }
+  .stn-text { display: flex; flex-direction: column; gap: 2px; padding-block-start: 2px; }
+  .terminus { padding-inline-start: 9px; align-items: center; }
+  .mini-line { display: flex; gap: 0; overflow-x: auto; padding-block: var(--space-2); }
+  .mini-line button { position: relative; flex: 0 0 auto; display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: transparent; }
+  .mini-line button::before { content: ""; position: absolute; inset-inline: 0; inset-block-start: 21px; height: 3px; background: var(--c-rule); z-index: 0; }
+  .mini-line button > * { position: relative; z-index: 1; }
+  .mini-line button[aria-current="true"] .stn-dot { box-shadow: 0 0 0 3px var(--c-accent); }
+  .gate { padding: var(--space-4) var(--space-3); border-radius: 0; border-inline: 0; }
+}
+@container app (min-width: 40.0625rem) { .back, .mini-line { display: none; } .stn-text { display: contents; } }
+
+@media (forced-colors: active) {
+  .chip.is-on, .opt.is-on { outline: 3px solid CanvasText; }
+  .stn.is-open .stn-dot { outline: 3px solid Highlight; }
+  .stn::before { background: CanvasText; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gate, .sh-reader { animation: drop 160ms ease-out; }
+  @keyframes drop { from { transform: translateY(-4px); } to { transform: none; } }
+}
+</style>
+</head>
+<body>
+<div class="banner" role="note">
+  <strong>Sample.</strong>
+  <span>No figure, name, date, command or link on this page is real.</span>
+  <span class="kind">Designer kind: blind</span>
+  <span>Designer: waiting-card-r2-blind-1</span>
+</div>
+<div class="mock-bar" id="mockbar"></div>
+<div class="stage" id="stage"><div class="frame"><div class="frame-cap" id="cap"></div><div class="app" id="app"></div></div></div>
+
+<script>
+"use strict";
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/* ---------------- Sample data: the real data shapes, invented content. ---------------- */
+const Q = (o) => Object.assign({ kind: "q", facts: [], options: [] }, o);
+const BASE = [
+  Q({ id: "q1", stream: "Invoice export", u: "blocks", work: "Release 2.4", pieces: 3,
+    title: "Round tax per line or per invoice?",
+    problem: "The export and the printed invoice can show different tax totals, and one rounding rule must serve both.",
+    bg: [
+      { p: "The new invoice export writes one row per line item. Each row carries its own tax. When we round each row and then add the rows up, the total can differ by a cent or two from the tax worked out on the invoice total." },
+      { p: "In the sample month, 214 invoices show the gap. The largest gap is 4 cents, on an invoice with 37 lines." },
+      { ul: ["Accounting tools that import the file add the rows themselves.", "The printed invoice shows the tax worked out on the whole invoice.", "Two customers asked last month why their import did not match the printed copy."] },
+      { p: "Whichever rule we pick, the export and the printed invoice should agree. Today they do not, and support answers each case by hand." }
+    ],
+    facts: ["214 of 9,800 sample invoices differ, by 4 cents at most.", "The printed invoice rounds once, on the total.", "Most accounting imports add up the rows."],
+    stopped: "Release 2.4: the export, the printed-invoice change and the import guide.",
+    options: [
+      { name: "Per invoice", does: "Round once on the total, then spread the leftover cents over the lines so the rows add up.", gain: "Rows and printed copy always agree.", loss: "One line's tax can be a cent off its own rate." },
+      { name: "Per line", does: "Round each line, and change the printed invoice to add the rounded lines.", gain: "Each line is exact on its own.", loss: "About 2% of past invoices change if reprinted." },
+      { name: "Add a difference row", does: "Keep both rules, and add one row that holds the difference.", gain: "Nothing changes for anyone today.", loss: "Imports carry an odd extra row; support questions likely stay." }
+    ], rec: 0, why: "It keeps the number customers already see on the printed copy, and makes the file match it." }),
+  Q({ id: "q2", stream: "Search ranking", u: "deadline", due: "Thu 12:00",
+    title: "Let new items rank above older exact matches?",
+    problem: "Raising the weight on new items lifts clicks overall, but buries some exact title matches.",
+    bg: [
+      { p: "In the ranking test, people who saw new items first clicked 6% more often. But on searches with an exact title match, they clicked the exact match three times out of four, even when it sat lower." },
+      { p: "The test changes one weight:" },
+      { code: "score = text_match * 1.0\n      + freshness  * 0.4    # test arm: 0.9\n      + (2.0 if exact_title else 0)" },
+      { p: "With freshness at 0.9, a two-day-old item with a loose match outranks an exact title match from last year in about one search in five." }
+    ],
+    facts: ["Test arm: 6% more clicks over 14 days.", "Exact-title searches are 18% of all searches.", "The test ends Thursday at noon and falls back to today's weight."],
+    stopped: "Nothing stops now. At the deadline the test ends on its own.",
+    options: [
+      { name: "Ship the new weight", does: "Use 0.9 for everyone.", gain: "6% more clicks.", loss: "One exact-match search in five ranks the match lower." },
+      { name: "New weight, exact first", does: "Use 0.9, but always put an exact title match first.", gain: "Most of the click gain; exact matches stay on top.", loss: "Two days of work before Thursday; it may slip." },
+      { name: "Keep today's weight", does: "End the test and keep 0.4.", gain: "No change and no risk.", loss: "Gives up the click gain." }
+    ], rec: 1, why: "It keeps the gain without breaking the searches where people already know what they want." }),
+  Q({ id: "q4", stream: "Sign-in", u: "blocks", work: "Security fix 1.9", pieces: 2,
+    title: "Keep people signed in for 30 days or 7?",
+    problem: "A shorter sign-in is safer, but one person in eight would sign in again on every visit.",
+    bg: [
+      { p: "The security review asks us to shorten how long a sign-in lasts. Today a sign-in lasts 30 days and renews each time the app opens." },
+      { p: "Most people open the app every few days, so with 7 days most would never notice. People who open it about once a month would sign in each time." },
+      { ul: ["Median gap between opens: 2 days.", "One person in eight opens the app less than once a week."] }
+    ],
+    facts: ["Today: 30 days, renewed on each open.", "One in eight people open the app less than weekly.", "The review names 7 days as its default, not a must."],
+    stopped: "Security fix 1.9: the sign-in change and its release notes.",
+    options: [
+      { name: "7 days", does: "Sign-ins last a week, renewed on each open.", gain: "Meets the review's default.", loss: "One in eight people sign in again at each visit." },
+      { name: "14 days", does: "Two weeks, renewed on each open.", gain: "Halves the people who must sign in again.", loss: "We write the review a reason for 14." },
+      { name: "30 days, new-device check", does: "Keep 30 days, but ask again on a new device.", gain: "No change for most people.", loss: "The review may refuse it; a week more of work." }
+    ], rec: 1, why: "It meets most of the review's aim and spares most monthly visitors." }),
+  Q({ id: "q5", kind: "chore", stream: "Backups", u: "blocks", work: "Nightly backups", pieces: 1, minutes: 5,
+    title: "Approve the new backup storage",
+    problem: "Only you can approve new storage, and the old store fills up in about 9 days.",
+    bg: [{ p: "Backups keep going to the old store until the new one is approved. The request is waiting in the cloud console under your account." }],
+    steps: ["Open the cloud console and sign in with your own account.", "Go to Storage, then Requests, and open the request named nightly-backups-02.", "Check that the region reads us-central, then press Approve.", "Run the check command below. It prints a line that says 3 of 3 test files are ok."],
+    cmd: "backup-tool verify --store nightly-backups-02",
+    links: ["Storage requests in the console", "What the backup check does"],
+    stopped: "Nightly backups to the new store." }),
+  Q({ id: "q3", stream: "Phone widget", u: "later",
+    title: "Which layout for the small widget?",
+    problem: "At the small size we can keep the trend line or the label, not both.",
+    bg: [
+      { p: "The small home-screen widget shows today's total. At the small size there is room for one big number and one more thing." },
+      { p: "You asked for a bigger number. All three layouts below now use it." }
+    ],
+    facts: ["The small widget is about 155 points square.", "Two in three people who add the widget pick the small size."],
+    stopped: "Nothing stops. The widget ships with the picked layout in the next app update.",
+    earlier: { note: "I want the number much bigger, it is the only thing I look at.", reply: "Done: all three layouts now use a 34 pt number. The trend layout drops the label to make room.", at: "Mon 10:12" },
+    options: [
+      { name: "Number and trend", pic: "trend", does: "Big number with a small line for the last 7 days.", gain: "Shows up or down at a glance.", loss: "No label; new users may not know what the number is." },
+      { name: "Number and label", pic: "label", does: "Big number with the words for what it counts.", gain: "Clear for new users.", loss: "No sense of direction." },
+      { name: "Number only", pic: "only", does: "Just the number, as large as it fits.", gain: "Largest number.", loss: "Least context of the three." }
+    ], rec: 0, why: "The trend answers the question people open the widget for: am I up or down." }),
+  Q({ id: "q7", stream: "Build cache", u: "deadline", due: "Fri 17:00",
+    title: "Pay for more build-cache storage?",
+    problem: "Builds slow down when the cache is full, and the storage plan renews on Friday.",
+    bg: [
+      { p: "The build cache is full most afternoons. When it is full, a build takes about 11 minutes instead of 4." },
+      { p: "The next storage size up costs more each month. The plan renews on Friday; a change after that waits a month." }
+    ],
+    facts: ["Full-cache builds: about 11 minutes; normal: about 4.", "The cache is full on 4 of 5 weekdays after 14:00."],
+    stopped: "Nothing stops now. After Friday the plan is fixed for a month.",
+    options: [
+      { name: "Next size up", does: "Double the cache storage.", gain: "Builds stay near 4 minutes.", loss: "Higher monthly cost." },
+      { name: "Trim the cache", does: "Keep the size; drop cache entries older than 3 days.", gain: "No new cost.", loss: "Some builds still slow; a day of work." }
+    ], rec: 1, why: "Most of the full cache is old entries; trimming may be enough, and the size can grow next month." }),
+  Q({ id: "q10", stream: "Search ranking", u: "blocks", work: "Ranking v3", pieces: 1,
+    title: "Drop the old synonym list?",
+    problem: "The old synonym list fights the new matcher, but a few teams still rely on it.",
+    bg: [
+      { p: "The new matcher finds most synonyms on its own. The old hand-made list still runs first, and on 3% of searches it swaps a word the new matcher would have kept." },
+      { p: "Two teams added entries to the list last quarter for product names." }
+    ],
+    facts: ["The list changes 3% of searches.", "41 of its 1,200 entries were added in the last quarter."],
+    stopped: "Ranking v3: the switch to the new matcher.",
+    options: [
+      { name: "Drop it", does: "Remove the list; the new matcher handles synonyms.", gain: "One system, fewer odd swaps.", loss: "The 41 recent entries may need a new home." },
+      { name: "Keep recent entries", does: "Keep only the 41 recent entries; drop the rest.", gain: "Teams keep what they just added.", loss: "Two systems stay for now." }
+    ], rec: 1, why: "It unblocks the release and loses nothing anyone asked for recently." }),
+  Q({ id: "q6", stream: "Docs site", u: "later",
+    title: "Move the docs onto the main site's address?",
+    problem: "Docs on their own address split search traffic, but a move breaks some old links.",
+    bg: [{ p: "The docs live on their own address. Search engines treat it as a separate site, so docs pages rank below copies on forums." }, { p: "A move needs redirects for about 600 pages." }],
+    facts: ["About 600 docs pages.", "Forum copies outrank 1 in 6 docs pages."],
+    stopped: "Nothing stops.",
+    options: [
+      { name: "Move now", does: "Move with redirects for every page.", gain: "Docs rank with the main site.", loss: "A week of work; a dip in search for a month." },
+      { name: "Not this quarter", does: "Leave the docs where they are.", gain: "No work now.", loss: "The ranking gap stays." }
+    ], rec: 1, why: "The gain is real but small next to the work already planned." }),
+  Q({ id: "q8", stream: "Price alerts", u: "later",
+    title: "Send alerts by email when the app is closed?",
+    problem: "Alerts only reach people with the app open, but email may feel like spam.",
+    bg: [{ p: "Price alerts show inside the app only. One in three alerts fires while the app is closed and is never seen." }],
+    facts: ["One in three alerts is never seen.", "Email needs a new opt-in screen."],
+    stopped: "Nothing stops.",
+    options: [
+      { name: "Email, opt-in", does: "Ask once; send email only to people who agree.", gain: "Unseen alerts reach people who want them.", loss: "An opt-in screen to build and word." },
+      { name: "No email", does: "Keep alerts in the app.", gain: "No new mail to manage.", loss: "One in three alerts stays unseen." }
+    ], rec: 0, why: "Opt-in keeps the risk of spam low." }),
+  Q({ id: "q9", kind: "chore", stream: "Onboarding", u: "later", minutes: 15,
+    title: "Record a 30-second video of the new first run",
+    problem: "The store listing needs a real recording, and only your device has the release build.",
+    bg: [{ p: "The store listing uses a short video of the first run. The new first run ships next week." }],
+    steps: ["Run the command below on your phone's test account.", "Record the screen from the welcome card to the first total.", "Drop the file in the shared listing folder."],
+    cmd: "first-run --fresh-account --demo-data",
+    links: ["Shared listing folder", "Listing video rules"],
+    stopped: "Nothing stops; the old video stays until a new one comes." })
+];
+
+/* The busy day: 20 more, shorter bodies. */
+const EXTRA_ROWS = [
+  ["Invoice export", "Keep the old export for one more month?", "deadline", "Mon 09:00"],
+  ["Sign-in", "Allow sign-in links by text message?", "blocks", "Security fix 1.9"],
+  ["Price alerts", "Cap alerts at three a day?", "blocks", "Alerts 1.2"],
+  ["Backups", "Keep daily backups for 30 or 90 days?", "deadline", "Wed 17:00"],
+  ["Build cache", "Share the cache between branches?", "blocks", "Faster builds"],
+  ["Onboarding", "Ask for notifications on day one or day three?", "blocks", "Onboarding v2"],
+  ["Account delete", "Delete exports with the account, or keep them 30 days?", "blocks", "Privacy update"],
+  ["Billing page", "Show prices with tax on the price page?", "deadline", "Tue 12:00"],
+  ["Backups", "Rotate the read-only backup key", "blocks", "Nightly backups", "chore"],
+  ["Docs site", "Renew the docs address before it lapses", "deadline", "Sat 23:00", "chore"],
+  ["Invoice export", "Show the currency code on every row?", "later"],
+  ["Search ranking", "Count app clicks the same as web clicks?", "later"],
+  ["Phone widget", "Refresh the widget every 15 or 30 minutes?", "later"],
+  ["Sign-in", "Rename Log in to Sign in across the app?", "later"],
+  ["Price alerts", "Which sound for a price alert?", "later"],
+  ["Docs site", "Turn off the old docs search box?", "later"],
+  ["Onboarding", "Skip the tour for people who come from an invite?", "later"],
+  ["Account delete", "Send a last email after an account is deleted?", "later"],
+  ["Billing page", "Add a yearly plan toggle?", "later"],
+  ["Price alerts", "Approve the alert email template with the mail service", "later", null, "chore"]
+];
+const FILL_BG = [
+  "This came up while building the change. Both ways work; they differ in what people see and in how much work is left.",
+  "The team looked at the numbers from the last month. Nothing here is urgent on its own, but the answer sets a pattern for later work.",
+  "A short test ran last week. The results are mixed, so the pick is a judgement call, not a numbers call."
+];
+const EXTRA = EXTRA_ROWS.map((r, i) => {
+  const [stream, title, u, x, kind] = r;
+  const base = { id: "x" + (i + 1), stream, title, u, kind: kind || "q" };
+  if (u === "blocks") Object.assign(base, { work: x, pieces: 1 + (i % 3) });
+  if (u === "deadline") base.due = x;
+  base.problem = kind === "chore" ? "Only you have the access this needs." : "Both ways work; they trade speed now against fewer surprises later.";
+  base.bg = [{ p: FILL_BG[i % 3] }, { p: FILL_BG[(i + 1) % 3] }];
+  base.facts = ["Seen in the last 30 days of sample data.", "Either way can be changed later."];
+  base.stopped = u === "blocks" ? x + "." : "Nothing stops.";
+  if (kind === "chore") {
+    Object.assign(base, { minutes: 5 + (i % 3) * 5, steps: ["Open the console with your own account.", "Find the request named in the title and approve it.", "Run the check command below."], cmd: "ops-check --item " + base.id, links: ["The request in the console"] });
+  } else {
+    base.options = [
+      { name: "Yes, now", does: "Make the change in this release.", gain: "Done and out of the way.", loss: "A little more in this release." },
+      { name: "Yes, next month", does: "Make the change after the current release.", gain: "No added risk now.", loss: "The question comes back later." },
+      { name: "No", does: "Leave it as it is.", gain: "No work.", loss: "The reason for asking stays." }
+    ];
+    base.rec = i % 2; base.why = "It matches what was picked for similar questions this month.";
+  }
+  return Q(base);
+});
+const ANSWERED = [
+  Object.assign(Q({ id: "a1", stream: "Docs site", u: "later", title: "Use the new docs navigation?", problem: "The new navigation tested better but hides the version picker.", bg: [{ p: FILL_BG[0] }], facts: ["Tested with 40 readers."], stopped: "Nothing stopped.", options: [{ name: "Yes", does: "Ship the new navigation.", gain: "Faster to find pages.", loss: "Version picker one click deeper." }, { name: "No", does: "Keep the old one.", gain: "No change.", loss: "Slower to find pages." }], rec: 0, why: "Most readers never change version." }), { ans: { pick: 0, note: "", at: "Mon 14:20" } }),
+  Object.assign(Q({ id: "a2", stream: "Build cache", u: "blocks", work: "Faster builds", pieces: 1, title: "Move builds to the larger machines?", problem: "Larger machines cut build time but cost more per minute.", bg: [{ p: FILL_BG[1] }], facts: ["Builds drop from 9 to 4 minutes."], stopped: "Faster builds.", options: [{ name: "Move all builds", does: "Every build on large machines.", gain: "Fastest.", loss: "Highest cost." }, { name: "Main only", does: "Only builds of the main branch.", gain: "Most of the gain.", loss: "Branch builds stay slow." }], rec: 1, why: "Main builds are the ones people wait on." }), { ans: { pick: 1, note: "Revisit in a month.", at: "Sun 18:05" } }),
+  Object.assign(Q({ id: "a3", stream: "Sign-in", u: "deadline", due: "Sat 12:00", title: "Turn on passkeys for everyone?", problem: "Passkeys are ready, but support has no guide yet.", bg: [{ p: FILL_BG[2] }], facts: ["Guide due next week."], stopped: "Nothing stopped.", options: [{ name: "Everyone now", does: "Turn on for all.", gain: "Safer sign-in now.", loss: "Support without a guide for a week." }, { name: "After the guide", does: "Wait a week.", gain: "Support is ready.", loss: "A week later." }], rec: 1, why: "A week costs little." }), { ans: { pick: 1, note: "", at: "Sat 09:40" } })
+];
+
+/* ---------------- View state, from the URL hash. ---------------- */
+let P;
+function parseHash() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  return {
+    c: h.get("c") === "board" ? "board" : "sheet",
+    d: h.get("d") === "phone" ? "phone" : "desk",
+    t: ["light", "dark"].includes(h.get("t")) ? h.get("t") : "",
+    s: h.get("s") || "loaded",
+    n: h.get("n") === "30" ? 30 : 10,
+    open: h.get("open") || "",
+    tab: h.get("tab") === "answered" ? "answered" : "open",
+    ann: h.get("ann") !== "0",
+    hide: (h.get("hide") || "").split(/[.,]/).filter(Boolean)
+  };
+}
+function writeHash() {
+  const h = new URLSearchParams();
+  h.set("c", P.c);
+  if (P.d !== "desk") h.set("d", P.d);
+  if (P.t) h.set("t", P.t);
+  if (P.s !== "loaded") h.set("s", P.s);
+  if (P.n === 30) h.set("n", "30");
+  if (P.open) h.set("open", P.open);
+  if (P.tab !== "open") h.set("tab", P.tab);
+  if (!P.ann) h.set("ann", "0");
+  if (P.hide.length) h.set("hide", P.hide.join("."));
+  history.replaceState(null, "", "#" + h.toString().replace(/%2C/g, ","));
+}
+
+const STORE = "wcr2b1-picks";
+let drafts = {}, sent = {}, flash = null, cursor = null, persist = false;
+function loadDrafts() { try { return JSON.parse(localStorage.getItem(STORE) || "{}") || {}; } catch (e) { return {}; } }
+function saveDrafts() { if (!persist) return; try { localStorage.setItem(STORE, JSON.stringify(drafts)); } catch (e) { /* the page works without storage */ } }
+
+function seed() {
+  sent = {}; flash = null; persist = false;
+  if (P.s === "drafted") drafts = { q1: { pick: 0 }, q4: { pick: 1 }, q5: { pick: "done" } };
+  else if (P.s === "sent") { drafts = {}; ["q1", "q4", "q5"].forEach((id, i) => sent[id] = { pick: i === 2 ? "done" : i === 0 ? 0 : 1, at: "just now" }); flash = { text: sentText(3) }; }
+  else if (P.s === "sendfail") { drafts = { q1: { pick: 0 }, q4: { pick: 1 }, q5: { pick: "done" } }; flash = { bad: true, text: "Not sent: the server did not answer. Your 3 picks are kept." }; }
+  else { drafts = loadDrafts(); persist = true; }
+}
+
+const ALL = () => (P.n === 30 ? BASE.concat(EXTRA) : BASE);
+const UNKNOWN_STREAMS = ["Price alerts", "Backups"];
+function openItems() {
+  if (P.s === "empty") return [];
+  let list = ALL().filter(it => !sent[it.id]);
+  if (P.s === "unknown") list = list.filter(it => !UNKNOWN_STREAMS.includes(it.stream));
+  return list;
+}
+function answeredItems() {
+  const fresh = ALL().filter(it => sent[it.id]).map(it => Object.assign({}, it, { ans: sent[it.id] }));
+  return fresh.concat(ANSWERED);
+}
+const byId = id => ALL().concat(ANSWERED).find(it => it.id === id);
+const answerOf = id => (sent[id] || (ANSWERED.find(a => a.id === id) || {}).ans || null);
+const isReady = d => d && d.pick !== undefined && d.pick !== null;
+function readyIds() { return Object.keys(drafts).filter(id => isReady(drafts[id]) && byId(id)); }
+function sentText(k) {
+  const left = openItems().length;
+  return "Sent " + k + ". " + (left ? left + " left." : "Nothing else waits on you.");
+}
+
+/* ---------------- Small parts, one home each. ---------------- */
+const U_NAME = { blocks: "Blocks work", deadline: "Has a deadline", later: "Can wait" };
+const U_COL = { blocks: "var(--c-stop)", deadline: "var(--c-due)", later: "var(--c-wait)", go: "var(--c-go)", unknown: "var(--c-faint)" };
+function glyph(u, chore, size, label) {
+  const col = U_COL[u]; const s = size || 16;
+  const lab = label ? ' role="img" aria-label="' + esc(label) + '"' : ' aria-hidden="true"';
+  let shape;
+  const outline = chore ? '<rect x="2" y="2" width="12" height="12" rx="2" fill="none" stroke="' + col + '" stroke-width="2"/>' : '<circle cx="8" cy="8" r="6" fill="none" stroke="' + col + '" stroke-width="2"/>';
+  if (u === "blocks") shape = chore ? '<rect x="1.5" y="1.5" width="13" height="13" rx="2.5" fill="' + col + '"/>' : '<circle cx="8" cy="8" r="7" fill="' + col + '"/>';
+  else if (u === "deadline") shape = outline + (chore ? '<rect x="2" y="2" width="6" height="12" fill="' + col + '"/>' : '<path d="M8 2 A6 6 0 0 0 8 14 Z" fill="' + col + '"/>');
+  else if (u === "go") shape = (chore ? '<rect x="1.5" y="1.5" width="13" height="13" rx="2.5" fill="' + col + '"/>' : '<circle cx="8" cy="8" r="7" fill="' + col + '"/>') + '<path d="M4.8 8.2 7 10.4 11.3 5.8" fill="none" stroke="var(--c-raised)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>';
+  else if (u === "unknown") shape = '<circle cx="8" cy="8" r="6" fill="none" stroke="' + col + '" stroke-width="2" stroke-dasharray="3 2"/>';
+  else shape = outline;
+  return '<svg class="gl" viewBox="0 0 16 16" width="' + s + '" height="' + s + '"' + lab + ">" + shape + "</svg>";
+}
+const itemGlyph = (it, size) => glyph(isReady(drafts[it.id]) ? "go" : it.u, it.kind === "chore", size, (isReady(drafts[it.id]) ? "Picked, not sent" : U_NAME[it.u]) + (it.kind === "chore" ? ", chore" : ""));
+const STAR = '<svg class="star" viewBox="0 0 12 12" width="11" height="11" role="img" aria-label="Recommended"><path d="M6 .8l1.6 3.3 3.6.5-2.6 2.5.6 3.6L6 9l-3.2 1.7.6-3.6L.8 4.6l3.6-.5z" fill="currentColor"/></svg>';
+const ICON_COPY = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+const ICON_MORE = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="3.5" cy="8" r="1.5" fill="currentColor"/><circle cx="8" cy="8" r="1.5" fill="currentColor"/><circle cx="12.5" cy="8" r="1.5" fill="currentColor"/></svg>';
+const ICON_CHECK = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function newTag(text) { return '<span class="new-tag">New: ' + esc(text) + "</span>"; }
+function stopText(it) { return it.u === "blocks" ? "Stops " + esc(it.work) + ", " + it.pieces + (it.pieces === 1 ? " piece" : " pieces") : it.u === "deadline" ? "Due " + esc(it.due) : ""; }
+
+const PICS = {
+  trend: '<svg viewBox="0 0 120 120"><rect x="4" y="4" width="112" height="112" rx="22" fill="var(--c-raised)" stroke="var(--c-rule)"/><text x="16" y="58" font-size="34" font-weight="700" fill="currentColor" font-family="system-ui">1,284</text><polyline points="16,92 32,86 46,90 60,78 74,80 88,68 104,62" fill="none" stroke="var(--c-go)" stroke-width="3" stroke-linecap="round"/></svg>',
+  label: '<svg viewBox="0 0 120 120"><rect x="4" y="4" width="112" height="112" rx="22" fill="var(--c-raised)" stroke="var(--c-rule)"/><text x="16" y="64" font-size="34" font-weight="700" fill="currentColor" font-family="system-ui">1,284</text><text x="16" y="90" font-size="12" fill="var(--c-muted)" font-family="system-ui">today’s total</text></svg>',
+  only: '<svg viewBox="0 0 120 120"><rect x="4" y="4" width="112" height="112" rx="22" fill="var(--c-raised)" stroke="var(--c-rule)"/><text x="60" y="72" text-anchor="middle" font-size="38" font-weight="800" fill="currentColor" font-family="system-ui">1,284</text></svg>'
+};
+
+function blocksHtml(bg) {
+  return bg.map(b => b.p ? "<p>" + esc(b.p) + "</p>" : b.ul ? "<ul>" + b.ul.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>" : b.code ? "<pre><code>" + esc(b.code) + "</code></pre>" : "").join("");
+}
+
+/* The reader: title, problem, background in full, facts, what stays stopped, earlier note, then the answers. */
+function reader(it, inPlace) {
+  const ans = answerOf(it.id);
+  const d = drafts[it.id] || {};
+  const cur = isReady(d) ? d.pick : ans ? ans.pick : null;
+  const meta = '<div class="meta-row">' + (inPlace ? "" : '<span class="meta">' + esc(it.stream) + "</span>") +
+    (it.u === "blocks" ? '<span class="meta meta--stop">' + stopText(it) + "</span>" : "") +
+    (it.u === "deadline" ? '<span class="meta meta--due">' + stopText(it) + "</span>" : "") +
+    (it.kind === "chore" ? '<span class="meta">About ' + it.minutes + " minutes</span>" : "") +
+    (ans ? '<span class="meta">Sent ' + esc(ans.at) + "</span>" : "") + "</div>";
+  let h = '<article class="reader" data-reader="' + it.id + '">';
+  h += '<header class="rd-head"><h3 class="rd-title">' + itemGlyph(it, 18) + "<span>" + esc(it.title) + "</span></h3>" + meta + "</header>";
+  h += '<p class="rd-problem">' + esc(it.problem) + "</p>";
+  h += '<div class="prose">' + blocksHtml(it.bg) + "</div>";
+  if (it.kind !== "chore") {
+    h += '<div class="rd-keys"><div class="key"><h4>It rests on</h4><ul>' + it.facts.map(f => "<li>" + esc(f) + "</li>").join("") + '</ul></div><div class="key"><h4>Stays stopped until you answer</h4><p>' + esc(it.stopped) + "</p></div></div>";
+  }
+  if (it.earlier) {
+    h += '<div class="thread"><div class="bubble bubble--you"><small>Your note, ' + esc(it.earlier.at) + "</small>" + esc(it.earlier.note) + '</div><div class="bubble bubble--reply"><small>Reply</small>' + esc(it.earlier.reply) + "</div></div>";
+  }
+  if (it.kind === "chore") {
+    h += '<ol class="steps">' + it.steps.map(s => "<li>" + esc(s) + "</li>").join("") + "</ol>";
+    h += '<div class="cmd"><code>' + esc(it.cmd) + '</code><button class="btn" data-act="copy" data-cmd="' + esc(it.cmd) + '">' + ICON_COPY + "<span>Copy</span></button></div>";
+    h += '<div class="links">' + it.links.map(l => '<a href="#" onclick="return false">' + esc(l) + "</a>").join("") + "</div>";
+    const done = cur === "done";
+    h += '<div class="opt-row"><button class="btn ' + (done ? "" : "btn--main") + '" data-act="pick" data-id="' + it.id + '" data-v="done" aria-pressed="' + done + '">' + ICON_CHECK + (done ? "Marked done" : "Mark done") + "</button>" +
+      '<label class="note-box">Note (optional)<textarea data-note="' + it.id + '" rows="2">' + esc(d.note || "") + "</textarea></label></div>";
+  } else {
+    h += '<fieldset class="opts"><div class="opts-head"><h4>' + (ans ? "Your answer; pick again to change it" : "Your answer") + '</h4><p><span class="plus">+</span> what you gain, <span class="minus">−</span> what you lose</p></div><div class="opt-grid">';
+    it.options.forEach((o, i) => {
+      const on = cur === i, rec = it.rec === i;
+      h += '<label class="opt' + (on ? " is-on" : "") + (rec ? " is-rec" : "") + '"><span class="opt-top"><input type="radio" name="pick-' + it.id + '" data-act="pick" data-id="' + it.id + '" data-v="' + i + '"' + (on ? " checked" : "") + '><span class="opt-name">' + esc(o.name) + "</span>" + (rec ? '<span class="rec">' + STAR + " Recommended</span>" : "") + "</span>" +
+        (o.pic ? '<span class="pic">' + PICS[o.pic] + "</span>" : "") +
+        '<span class="opt-does">' + esc(o.does) + '</span><span class="gl-list"><div><span class="plus">+</span><span>' + esc(o.gain) + '</span></div><div><span class="minus">−</span><span>' + esc(o.loss) + "</span></div></span>" +
+        (rec ? '<span class="rec-why">' + esc(it.why) + "</span>" : "") + "</label>";
+    });
+    const none = cur === "none";
+    h += '</div><div class="opt-row"><label class="opt opt--none' + (none ? " is-on" : "") + '"><span class="opt-top"><input type="radio" name="pick-' + it.id + '" data-act="pick" data-id="' + it.id + '" data-v="none"' + (none ? " checked" : "") + '><span class="opt-name">None of these</span></span></label>' +
+      '<label class="note-box">Note (optional; say what you want instead)<textarea data-note="' + it.id + '" rows="2">' + esc(d.note || "") + "</textarea></label></div></fieldset>";
+  }
+  h += '<p class="rd-status' + (isReady(d) ? "" : " is-hint") + '" role="status" data-status="' + it.id + '">' + statusText(it) + "</p>";
+  h += "</article>";
+  return h;
+}
+function pickName(it, v) { return v === "done" ? "Done" : v === "none" ? "None of these" : (it.options[v] || {}).name; }
+function statusText(it) {
+  const d = drafts[it.id];
+  if (isReady(d)) return "Picked: " + esc(pickName(it, d.pick)) + ". It goes out when you press Send.";
+  if (d && d.note) return "A note alone does not send. Pick an option, or None of these.";
+  return "";
+}
+
+function tray(concept) {
+  const ids = readyIds();
+  const n = ids.length;
+  let list = n ? ids.map(id => { const it = byId(id); return '<span class="tchip">' + glyph("go", it.kind === "chore", 14) + "<span>" + (answerOf(id) ? "Change: " : "") + esc(it.title) + '</span><button data-act="unpick" data-id="' + id + '" aria-label="Remove the pick for ' + esc(it.title) + '">×</button></span>'; }).join("") : '<span class="tray-empty">No picks yet.</span>';
+  const streams = concept === "board" ? releasedStreams(ids) : [];
+  const label = n ? "Send " + n : "Send";
+  const sub = concept === "board" && streams.length ? '<span class="flash" style="color:var(--c-muted);font-weight:400">' + streams.length + (streams.length === 1 ? " stream starts" : " streams start") + " again</span>" : "";
+  const fl = flash ? '<span class="flash' + (flash.bad ? " is-bad" : "") + '" role="status">' + esc(flash.text) + "</span>" : sub;
+  const btn = '<button class="btn btn--main why" data-act="send" ' + (n ? "" : 'aria-disabled="true" data-why="Pick an answer first."') + ">" + (flash && flash.bad ? "Send again" : label) + "</button>";
+  const keys = concept === "sheet"
+    ? '<p class="keys"><kbd>j</kbd> <kbd>k</kbd> move, <kbd>o</kbd> open, <kbd>1</kbd> to <kbd>4</kbd> pick, <kbd>s</kbd> send</p>'
+    : '<p class="keys">Arrow keys move along a line and between lines, <kbd>Enter</kbd> opens, <kbd>1</kbd> to <kbd>4</kbd> pick, <kbd>s</kbd> send</p>';
+  const tabs = '<nav class="tabbar" aria-label="Views"><button data-act="tab" data-v="open"' + (P.tab === "open" ? ' aria-current="page"' : "") + "><b>" + openItems().length + "</b>Open</button>" +
+    '<button data-act="tab" data-v="answered"' + (P.tab === "answered" ? ' aria-current="page"' : "") + "><b>" + answeredItems().length + "</b>Answered</button></nav>";
+  return '<div class="foot"><div class="tray ' + (P.ann ? "new" : "") + '">' + (P.ann ? newTag(concept === "board" ? "send releases streams" : "send tray, many at once") : "") + '<div class="tray-list" aria-label="Picks ready to send">' + list + '</div><div class="tray-act">' + fl + btn + "</div>" + keys + "</div>" + tabs + "</div>";
+}
+function releasedStreams(ids) {
+  const set = new Set(ids);
+  const streams = [...new Set(openItems().filter(it => it.u === "blocks").map(it => it.stream))];
+  return streams.filter(s => openItems().filter(it => it.stream === s && it.u === "blocks").every(it => set.has(it.id)));
+}
+
+function stateBlock() {
+  if (P.s === "loading") return null;
+  if (P.s === "failed") return '<div class="state" role="alert"><h2>Could not read your questions.</h2><p>The read at 17:02 got no answer. Picks you already made are kept on this device.</p><button class="btn btn--main" data-act="retry">Try again</button><details><summary>What the server said</summary><code>503 upstream timeout after 10s</code></details></div>';
+  if (P.s === "empty" && P.tab === "open") return '<div class="state"><h2>Nothing waits on you.</h2><button class="btn" data-act="tab" data-v="answered">Look back at answered</button></div>';
+  return "";
+}
+function summary(list) {
+  if (P.s === "loading") return '<p class="app-sum">Reading your questions…</p>';
+  if (P.s === "failed") return '<p class="app-sum">Not known: the last read failed.</p>';
+  if (!list.length) return '<p class="app-sum">All is well.</p>';
+  const stops = list.filter(i => i.u === "blocks").length, due = list.filter(i => i.u === "deadline").length;
+  return '<p class="app-sum"><b>' + list.length + " open.</b> " + (stops ? stops + " stop work" + (due ? ", " : ".") : "") + (due ? due + " near a deadline." : "") + "</p>";
+}
+function unknownStrip() {
+  if (P.s !== "unknown") return "";
+  return '<div class="strip" role="status">' + glyph("unknown", false, 16) + "<p><b>" + UNKNOWN_STREAMS.join(" and ") + " did not report.</b> Their questions may be missing below.</p><button class=\"btn\" data-act=\"retry\">Read again</button></div>";
+}
+
+/* ---------------- Concept: Sheet ---------------- */
+function renderSheet(phone) {
+  const list = openItems();
+  if (phone && P.open && byId(P.open)) return phoneReader("sheet");
+  let h = '<section id="concept-sheet" class="app-body" aria-label="Sheet">';
+  h += '<header class="app-head"><h1>Waiting on you</h1>' + summary(list) + (list.length && P.s !== "loading" && P.s !== "failed" ? '<div class="head-aside legend"><span>' + glyph("blocks", true, 14) + " Square: a chore only you can do</span><span>" + glyph("go", false, 14) + " Picked, not sent</span></div>" : "") + "</header>";
+  h += unknownStrip();
+  if (P.s === "loading") {
+    h += '<div aria-busy="true">' + Array.from({ length: 8 }, () => '<div class="skel-row"><span class="skel" style="width:14px;height:14px;border-radius:7px"></span><span class="skel" style="width:70%"></span><span class="skel"></span><span class="skel"></span></div>').join("") + "</div>";
+  } else {
+    const sb = stateBlock();
+    if (sb) h += sb;
+    else if (!(phone && P.tab === "answered")) {
+      h += '<div class="sh ' + (P.ann ? "new" : "") + '">' + (P.ann ? newTag("pick in the row") : "") + '<div class="sh-cols"><span>Question</span><span>Stream</span><span>Stops or due</span><span>Your pick</span></div>';
+      ["blocks", "deadline", "later"].forEach(u => {
+        const rows = list.filter(i => i.u === u);
+        if (!rows.length) return;
+        h += '<section class="sh-grp"><h2 class="sh-grp-h">' + glyph(u, false, 14) + U_NAME[u] + ' <span class="n">' + rows.length + "</span></h2>" + rows.map(it => sheetRow(it, false, phone)).join("") + "</section>";
+      });
+      h += "</div>";
+    }
+    if (!phone || P.tab === "answered") {
+      const done = answeredItems();
+      const openDone = phone || done.some(a => a.id === P.open);
+      h += '<details class="sh-done"' + (openDone ? " open" : "") + '><summary class="sh-grp-h">Answered <span class="n">' + done.length + "</span></summary>" + done.map(it => sheetRow(it, true, phone)).join("") + "</details>";
+    }
+  }
+  return h + "</section>" + (P.s === "failed" || P.s === "loading" ? "" : tray("sheet"));
+}
+function sheetRow(it, isAns, phone) {
+  const open = P.open === it.id && !phone;
+  const d = drafts[it.id];
+  let picks;
+  if (isAns) {
+    const a = it.ans;
+    picks = '<span class="ans-pick"><b>' + esc(pickName(it, isReady(d) ? d.pick : a.pick)) + "</b> " + (isReady(d) ? "(changed, not sent)" : esc(a.at)) + "</span>";
+  } else if (it.kind === "chore") {
+    const done = d && d.pick === "done";
+    picks = '<button class="chip chip--icon" data-act="copy" data-cmd="' + esc(it.cmd) + '" aria-label="Copy the command" title="Copy the command">' + ICON_COPY + "</button>" +
+      '<button class="chip chip--keep' + (done ? " is-on" : "") + '" data-act="pick" data-id="' + it.id + '" data-v="done" aria-pressed="' + !!done + '" title="Mark done">' + ICON_CHECK + "<span>" + it.minutes + " min</span></button>";
+  } else {
+    picks = it.options.map((o, i) => '<button class="chip' + (d && d.pick === i ? " is-on" : "") + (it.rec === i ? " is-rec" : "") + '" data-act="pick" data-id="' + it.id + '" data-v="' + i + '" aria-pressed="' + !!(d && d.pick === i) + '" title="' + esc(o.does) + '">' + (it.rec === i ? STAR : "") + esc(o.name) + "</button>").join("") +
+      '<button class="chip chip--icon' + (d && d.pick === "none" ? " is-on chip--keep" : "") + '" data-act="open" data-id="' + it.id + '" aria-label="None of these, or add a note" title="None of these, or add a note">' + ICON_MORE + "</button>";
+  }
+  const when = it.u === "blocks" ? "<b>" + esc(it.work) + "</b> (" + it.pieces + ")" : it.u === "deadline" ? "<b>" + esc(it.due) + "</b>" : "";
+  let h = '<div class="sh-row' + (open ? " is-open" : "") + (cursor === it.id ? " is-cursor" : "") + '" data-row="' + it.id + '">' +
+    '<button class="sh-main" data-act="open" data-id="' + it.id + '" aria-expanded="' + open + '">' + itemGlyph(it, 14) + '<span class="sh-text"><span class="sh-title">' + esc(it.title) + '</span><span class="sh-prob">' + esc(it.problem) + "</span></span></button>" +
+    '<span class="sh-cell sh-stream">' + esc(it.stream) + "</span>" +
+    '<span class="sh-cell sh-when">' + (phone && it.u !== "later" ? esc(it.stream) + ", " : phone ? esc(it.stream) : "") + when + "</span>" +
+    '<div class="sh-picks">' + picks + "</div></div>";
+  if (open) h += '<div class="sh-reader">' + reader(it, true) + "</div>";
+  return h;
+}
+
+/* ---------------- Concept: Line board ---------------- */
+function streamOrder(list) {
+  const names = [...new Set(list.map(i => i.stream))];
+  const weight = s => list.filter(i => i.stream === s).reduce((w, i) => w + (i.u === "blocks" ? 100 * i.pieces : i.u === "deadline" ? 10 : 1), 0);
+  return names.sort((a, b) => weight(b) - weight(a));
+}
+const U_RANK = { blocks: 0, deadline: 1, later: 2 };
+function lineItems(list, s) { return list.filter(i => i.stream === s).sort((a, b) => U_RANK[a.u] - U_RANK[b.u]); }
+function renderBoard(phone) {
+  const list = openItems();
+  if (phone && P.open && byId(P.open)) return phoneReader("board");
+  let h = '<section id="concept-board" class="app-body" aria-label="Line board">';
+  const streams = streamOrder(list);
+  const stopped = streams.filter(s => list.some(i => i.stream === s && i.u === "blocks")).length;
+  const sum = P.s === "loading" || P.s === "failed" || !list.length ? summary(list) : '<p class="app-sum"><b>' + stopped + (stopped === 1 ? " stream stopped." : " streams stopped.") + "</b> " + list.length + " questions and chores across " + streams.length + " streams.</p>";
+  h += '<header class="app-head"><h1>Waiting on you</h1>' + sum + "</header>";
+  if (P.s !== "loading" && P.s !== "failed" && list.length) {
+    h += '<div class="legend"><span>' + glyph("blocks", false, 14) + " Blocks work</span><span>" + glyph("deadline", false, 14) + " Has a deadline</span><span>" + glyph("later", false, 14) + " Can wait</span><span>" + glyph("blocks", true, 14) + " Square: a chore</span><span>" + glyph("go", false, 14) + " Picked, not sent</span><span><span class=\"term-bar\" style=\"height:14px;width:4px\"></span> End of the line: the work it stops</span></div>";
+  }
+  h += unknownStrip();
+  if (P.s === "loading") {
+    h += '<div aria-busy="true" class="bd">' + Array.from({ length: 5 }, () => '<div class="track"><span class="skel" style="width:60%"></span><div class="line">' + Array.from({ length: 4 }, () => '<div class="stn"><span class="skel" style="width:23px;height:23px;border-radius:12px"></span><span class="skel" style="width:70%;margin-top:6px"></span></div>').join("") + "</div></div>").join("") + "</div>";
+  } else {
+    const sb = stateBlock();
+    if (sb) h += sb;
+    else if (!(phone && P.tab === "answered")) {
+      h += '<div class="bd">';
+      streams.forEach((s, ti) => { h += track(s, lineItems(list, s), ti === 0, phone); });
+      if (P.s === "unknown") UNKNOWN_STREAMS.forEach(s => {
+        h += '<section class="track track--unknown"><header class="track-label"><h2>' + esc(s) + '</h2></header><ol class="line"><li class="stn"><span class="stn-btn"><span class="stn-dot">' + glyph("unknown", false, 18, "Not known") + '</span></span></li></ol></section>';
+      });
+      h += "</div>";
+    }
+    if (!phone || P.tab === "answered") {
+      const done = answeredItems();
+      h += '<section class="bd-done"><h2>Answered</h2><ul class="done-line">' + done.map(it => '<li><button data-act="open" data-id="' + it.id + '"' + (P.open === it.id ? ' aria-current="true"' : "") + ">" + glyph(isReady(drafts[it.id]) ? "go" : "later", it.kind === "chore", 12) + esc(it.title) + "</button></li>").join("") + "</ul>" +
+        (done.some(a => a.id === P.open) && !phone ? '<div class="gate">' + gateNav(byId(P.open), done) + reader(byId(P.open), true) + "</div>" : "") + "</section>";
+    }
+  }
+  return h + "</section>" + (P.s === "failed" || P.s === "loading" ? "" : tray("board"));
+}
+function track(s, items, first, phone) {
+  const blocking = items.filter(i => i.u === "blocks");
+  const works = [...new Set(blocking.map(i => i.work))];
+  const pieces = blocking.reduce((n, i) => n + i.pieces, 0);
+  const label = pieces ? pieces + (pieces === 1 ? " piece" : " pieces") + " stopped" : "";
+  const openHere = items.find(i => i.id === P.open);
+  let h = '<section class="track' + (openHere && !phone ? " has-gate" : "") + '" data-stream="' + esc(s) + '"><header class="track-label"><h2>' + esc(s) + "</h2>" + (label ? "<p>" + label + "</p>" : "") + "</header>";
+  h += '<ol class="line' + (first && P.ann ? " new" : "") + '">' + (first && P.ann ? newTag("one line per stream") : "");
+  items.forEach(it => {
+    const clear = isReady(drafts[it.id]);
+    h += '<li class="stn' + (clear ? " is-clear" : "") + (P.open === it.id ? " is-open" : "") + '"><button class="stn-btn" data-act="open" data-id="' + it.id + '" aria-expanded="' + (P.open === it.id) + '"><span class="stn-dot">' + itemGlyph(it, 18) + '</span><span class="stn-text"><span class="stn-title">' + esc(it.title) + "</span>" + (it.u === "deadline" ? '<span class="stn-due">' + esc(it.due) + "</span>" : "") + "</span></button></li>";
+  });
+  h += '<li class="terminus"><span class="term-bar"></span><span class="term-text">' + (works.length ? works.map(w => "<b>" + esc(w) + "</b>").join("") + "<span>" + pieces + (pieces === 1 ? " piece waits" : " pieces wait") + "</span>" : "<span>Nothing waits at the end</span>") + "</span></li></ol>";
+  if (openHere && !phone) h += '<div class="gate">' + gateNav(openHere, items) + reader(openHere, true) + "</div>";
+  return h + "</section>";
+}
+function gateNav(it, items) {
+  const i = items.findIndex(x => x.id === it.id);
+  const prev = items[i - 1], next = items[i + 1];
+  return '<div class="gate-nav"><span>Stop ' + (i + 1) + " of " + items.length + " on this line</span>" +
+    '<button class="btn" data-act="open" data-id="' + (prev ? prev.id : "") + '"' + (prev ? "" : ' disabled title="First stop on this line"') + ">Previous stop</button>" +
+    '<button class="btn" data-act="open" data-id="' + (next ? next.id : "") + '"' + (next ? "" : ' disabled title="Last stop on this line"') + ">Next stop</button>" +
+    '<button class="btn sp" data-act="close">Close</button></div>';
+}
+
+/* Phone reader: a full screen. Sheet gives Next at the thumb; board keeps the line on top. */
+function phoneReader(concept) {
+  const it = byId(P.open);
+  const list = openItems();
+  let h = '<section id="concept-' + concept + '" class="app-body" aria-label="' + (concept === "board" ? "Line board" : "Sheet") + '">';
+  h += '<div class="back"><button class="btn" data-act="close">Back</button></div>';
+  if (concept === "board") {
+    const items = lineItems(list, it.stream);
+    if (items.length > 1) h += '<nav class="mini-line" aria-label="Stops on this line">' + items.map(x => '<button data-act="open" data-id="' + x.id + '" aria-label="' + esc(x.title) + '"' + (x.id === it.id ? ' aria-current="true"' : "") + '><span class="stn-dot">' + itemGlyph(x, 18) + "</span></button>").join("") + "</nav>";
+  }
+  h += reader(it);
+  if (concept === "sheet") {
+    const i = list.findIndex(x => x.id === it.id);
+    const nx = list[i + 1];
+    if (nx) h += '<button class="btn" data-act="open" data-id="' + nx.id + '" style="align-self:stretch;min-height:48px">Next question</button>';
+  }
+  return h + "</section>" + tray(concept);
+}
+
+/* ---------------- Mockup bar ---------------- */
+const CONCEPTS = [["sheet", "Sheet"], ["board", "Line board"]];
+const STATES = [["loaded", "Loaded"], ["drafted", "Picks made"], ["sent", "Just sent"], ["sendfail", "Send failed"], ["loading", "Loading"], ["failed", "Read failed"], ["unknown", "Some unknown"], ["empty", "Nothing waiting"]];
+function mockBar() {
+  const shown = CONCEPTS.filter(c => !P.hide.includes(c[0]));
+  const seg = (name, cur, opts, act) => '<div class="mock-set"><span>' + name + '</span><div class="mtab">' + opts.map(o => '<button class="mbtn" data-act="' + act + '" data-v="' + o[0] + '" aria-pressed="' + (cur === o[0]) + '">' + o[1] + "</button>").join("") + "</div></div>";
+  let h = '<div class="mock-set"><span>Concept</span><div class="mtab">' + shown.map(c => '<button class="mbtn" id="pick-' + c[0] + '" data-act="concept" data-v="' + c[0] + '" aria-pressed="' + (P.c === c[0]) + '">' + c[1] + '</button><button class="mbtn" data-act="hide" data-v="' + c[0] + '" aria-label="Hide ' + c[1] + '" title="Hide ' + c[1] + '">×</button>').join("") + "</div>" +
+    (P.hide.length ? '<button class="mbtn" data-act="unhide">Show hidden (' + P.hide.length + ")</button>" : "") + "</div>";
+  h += seg("Device", P.d, [["desk", "Desktop"], ["phone", "Phone 390"]], "device");
+  h += seg("Theme", P.t, [["", "System"], ["light", "Light"], ["dark", "Dark"]], "theme");
+  h += seg("Day", String(P.n), [["10", "Normal, 10"], ["30", "Busy, 30"]], "count");
+  h += '<div class="mock-set"><span>State</span><select data-act="state" aria-label="State">' + STATES.map(s => '<option value="' + s[0] + '"' + (P.s === s[0] ? " selected" : "") + ">" + s[1] + "</option>").join("") + "</select></div>";
+  h += '<div class="mock-set"><button class="mbtn" data-act="ann" aria-pressed="' + P.ann + '">New: labels</button></div>';
+  return h;
+}
+
+/* ---------------- Render and events ---------------- */
+function render() {
+  if (P.hide.includes(P.c)) { const left = CONCEPTS.find(c => !P.hide.includes(c[0])); if (left) P.c = left[0]; }
+  document.documentElement.toggleAttribute("data-theme", !!P.t);
+  if (P.t) document.documentElement.setAttribute("data-theme", P.t);
+  document.body.classList.toggle("no-ann", !P.ann);
+  document.getElementById("stage").dataset.device = P.d;
+  document.getElementById("cap").textContent = P.d === "phone" ? "Phone, 390 px wide. The brief gives no height; the frame grows with the page." : "Desktop. The brief gives no width; drawn fluid, checked at 1280 and 1440 px.";
+  document.getElementById("mockbar").innerHTML = mockBar();
+  const app = document.getElementById("app");
+  const phone = P.d === "phone" || app.clientWidth <= 640;
+  if (P.hide.length >= CONCEPTS.length) { app.innerHTML = '<div class="app-body"><div class="state"><h2>Every concept is hidden.</h2><button class="btn" data-act="unhide">Show them again</button></div></div>'; writeHash(); return; }
+  app.innerHTML = P.c === "board" ? renderBoard(phone) : renderSheet(phone);
+  writeHash();
+}
+function refreshTray() {
+  const foot = document.querySelector(".foot");
+  if (foot) foot.outerHTML = tray(P.c);
+}
+function setPick(id, v) {
+  const d = drafts[id] || {};
+  const cur = d.pick;
+  const ans = answerOf(id);
+  if (cur === v) delete d.pick; else if (ans && ans.pick === v && !isReady(d)) { /* same as the sent answer: nothing to change */ } else d.pick = v;
+  if (!isReady(d) && !d.note) delete drafts[id]; else drafts[id] = d;
+  flash = null; saveDrafts(); render();
+}
+function send() {
+  const ids = readyIds();
+  if (!ids.length) return;
+  if (P.s === "sendfail") { flash = { bad: true, text: "Still not sent: the server did not answer. Your " + ids.length + " picks are kept." }; render(); return; }
+  const before = releasedStreams(ids);
+  ids.forEach(id => { sent[id] = { pick: drafts[id].pick, note: drafts[id].note || "", at: "just now" }; delete drafts[id]; });
+  if (ids.includes(P.open)) P.open = "";
+  flash = { text: sentText(ids.length) + (P.c === "board" && before.length ? " " + before.join(" and ") + (before.length === 1 ? " runs" : " run") + " again." : "") };
+  saveDrafts(); render();
+}
+function navList() {
+  const list = openItems();
+  if (P.c === "sheet") return ["blocks", "deadline", "later"].flatMap(u => list.filter(i => i.u === u));
+  return streamOrder(list).flatMap(s => lineItems(list, s));
+}
+
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-act]");
+  if (!t || t.tagName === "SELECT") return;
+  const act = t.dataset.act, v = t.dataset.v, id = t.dataset.id;
+  if (act === "pick") { if (t.tagName === "INPUT") e.preventDefault(); setPick(id, v === "done" || v === "none" ? v : Number(v)); return; }
+  if (act === "unpick") { delete drafts[id]; saveDrafts(); render(); return; }
+  if (act === "open") { if (!id) return; P.open = P.open === id && t.classList.contains("sh-main") ? "" : id; cursor = id; render(); const r = document.querySelector('[data-reader="' + P.open + '"]'); if (r && P.d === "phone") window.scrollTo(0, 0); return; }
+  if (act === "close") { P.open = ""; render(); return; }
+  if (act === "send") { send(); return; }
+  if (act === "copy") { try { navigator.clipboard && navigator.clipboard.writeText(t.dataset.cmd); } catch (err) { /* no clipboard in this context */ } const old = t.innerHTML; t.innerHTML = ICON_CHECK + (t.classList.contains("chip--icon") ? "" : "<span>Copied</span>"); t.setAttribute("aria-label", "Copied"); setTimeout(() => { t.innerHTML = old; t.setAttribute("aria-label", "Copy the command"); }, 1400); return; }
+  if (act === "tab") { P.tab = v; P.open = ""; if (P.s === "empty" && v === "answered") P.s = "empty"; render(); return; }
+  if (act === "retry") { P.s = "loaded"; seed(); render(); return; }
+  if (act === "concept") { P.c = v; P.open = ""; render(); return; }
+  if (act === "hide") { P.hide = [...new Set(P.hide.concat(v))]; render(); return; }
+  if (act === "unhide") { P.hide = []; render(); return; }
+  if (act === "device") { P.d = v; render(); return; }
+  if (act === "theme") { P.t = v; render(); return; }
+  if (act === "count") { P.n = Number(v); P.open = ""; render(); return; }
+  if (act === "ann") { P.ann = !P.ann; render(); return; }
+});
+document.addEventListener("change", e => { if (e.target.matches('select[data-act="state"]')) { P.s = e.target.value; P.open = ""; P.tab = "open"; seed(); render(); } });
+document.addEventListener("input", e => {
+  const id = e.target.dataset.note; if (!id) return;
+  const d = drafts[id] || {}; d.note = e.target.value;
+  if (!isReady(d) && !d.note) delete drafts[id]; else drafts[id] = d;
+  saveDrafts();
+  const st = document.querySelector('[data-status="' + id + '"]'); const it = byId(id);
+  if (st && it) { st.innerHTML = statusText(it); st.classList.toggle("is-hint", !isReady(d)); }
+  refreshTray();
+});
+document.addEventListener("keydown", e => {
+  if (e.target.closest("textarea, input, select") || e.metaKey || e.ctrlKey || e.altKey) return;
+  const list = navList(); if (!list.length) return;
+  let i = list.findIndex(x => x.id === (P.open || cursor));
+  const go = j => { const it = list[Math.max(0, Math.min(list.length - 1, j))]; cursor = it.id; if (P.open) P.open = it.id; render(); const el = document.querySelector('[data-row="' + it.id + '"], [data-id="' + it.id + '"]'); if (el) el.scrollIntoView({ block: "nearest" }); };
+  if (P.c === "sheet" && (e.key === "j" || e.key === "ArrowDown")) { e.preventDefault(); go(i + 1); }
+  else if (P.c === "sheet" && (e.key === "k" || e.key === "ArrowUp")) { e.preventDefault(); go(i - 1); }
+  else if (P.c === "board" && (e.key === "ArrowRight" || e.key === "ArrowLeft")) { e.preventDefault(); go(i + (e.key === "ArrowRight" ? 1 : -1)); }
+  else if (P.c === "board" && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    e.preventDefault(); const cur = list[Math.max(0, i)]; const streams = streamOrder(openItems()); const si = streams.indexOf(cur.stream) + (e.key === "ArrowDown" ? 1 : -1);
+    const s = streams[Math.max(0, Math.min(streams.length - 1, si))]; go(list.findIndex(x => x.stream === s));
+  }
+  else if (e.key === "o" || e.key === "Enter") { if (i < 0) return; P.open = P.open === list[i].id ? "" : list[i].id; render(); }
+  else if (e.key === "Escape") { P.open = ""; render(); }
+  else if (/^[1-4]$/.test(e.key) && i >= 0) { const it = list[i]; const n = Number(e.key) - 1; if (it.kind === "chore") setPick(it.id, "done"); else if (it.options[n]) setPick(it.id, n); }
+  else if (e.key === "x" && i >= 0) { P.open = list[i].id; render(); }
+  else if (e.key === "s") send();
+});
+window.addEventListener("hashchange", () => { const was = P.s; P = parseHash(); if (P.s !== was) seed(); render(); });
+let lastW = 0;
+window.addEventListener("resize", () => { const w = document.getElementById("app").clientWidth; if ((w <= 640) !== (lastW <= 640)) render(); lastW = w; });
+
+P = parseHash();
+if (P.s === "reading" && !P.open) { P.open = "q1"; P.s = "loaded"; }
+seed();
+render();
+lastW = document.getElementById("app").clientWidth;
+</script>
+</body>
+</html>
