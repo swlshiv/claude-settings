@@ -126,7 +126,7 @@ def main(argv):
         print("unknown cheap-lints: no row left to run after the scoped-out steps, so nothing ran")
         return 2
     try:
-        merge.refuse_full_disk(top)  # a full disk fails the checks half made; the safe sweep runs once first (decision machine-load-brake)
+        merge.refuse_full_disk(top, "cheap-lints", "writes logs and may make a base checkout")  # a full disk fails the checks half made; the safe sweep runs once first (decision machine-load-brake)
     except merge.Stop as e:
         print("unknown cheap-lints: %s" % " ".join(str(e).split()))
         return 2
