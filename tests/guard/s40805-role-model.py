@@ -1654,6 +1654,7 @@ PW_SEARCH_LINES = pw_bash("pw1", PW_PR_LIST, "[]") + pw_bash("pw2", PW_LOG, "")
 # A --prior-work run (decision shared-savings-every-surface, Read A) and the output the spawn check reads: `sources searched: N/N`
 # is the line before the last, and N/N names the sources that ran. Each run's words share a root with the brief it is judged with.
 PW_BUILD_PRUNE = "Round 1 of 3. Prune the stale feed."
+PW_BUILD_MQ = "Round 1 of 3. Prune the stale merge queue."  # a brief that shares a word with each term of a two-term none
 PW_OUT_PRIOR = "sources searched: 9/9\n0 hits in docs/decisions for prior work"
 PW_OUT_PRUNE = "docs/decisions/feed.md:1: Prune the feed.\nsources searched: 9/9\n1 hits in docs/decisions for prune"
 PW_OUT_GAP = "unknown: pull requests (gh not logged in)\nsources searched: 8/9\n0 hits in docs/decisions for prune"
@@ -1671,6 +1672,27 @@ def pw_session(*searches):
             role_result("pw0", ""), role_use("pw9", "Read", {"file_path": "README.md", "offset": 1, "limit": 20}),
             role_result("pw9", "# claude-settings")]
     return head + [line for search in searches for line in search]
+
+
+def pw_stamp(lines, when, session="session_A"):
+    """The records of `lines` with a timestamp and a session id, as a transcript record carries them. The session starts at
+    its first record's timestamp, so a run stamped before that time is older than the session."""
+    out = []
+    for line in lines:
+        record = json.loads(line)
+        record["timestamp"] = when
+        record["sessionId"] = session
+        out.append(json.dumps(record))
+    return out
+
+
+PW_SESSION_START = "2026-12-06T10:00:00Z"  # the first record of a stamped session
+PW_OUT_STALE = "sources searched: 9/9\n1 hits in docs/decisions for prune stale"  # a run of two words of the brief
+PW_OUT_CRLF = "sources searched: 9/9\r\n1 hits in docs/decisions for prune stale\r\n"  # the same run, with CRLF line ends
+PW_OUT_STOP = "sources searched: 9/9\n0 hits in docs/decisions for and"  # a run whose only word is a stop word
+PW_OUT_UNKNOWN_NOTES = ("unknown: docs/notes (a file of it could not be read)\nsources searched: 8/9\n"
+                        "0 hits in docs/decisions for prune stale")  # a store the run could not read
+PW_OUT_BOTH = "sources searched: 9/9\n1 hits in docs/decisions for prune merge queue"
 
 
 PW_LINES = {
@@ -1744,6 +1766,20 @@ PW_LINES = {
     "run-full": pw_session(PW_RUN_PRUNE),
     "prune-all-branch-other": pw_session(pw_bash("pw65", PW_PRUNE_ALL, "[]"), pw_bash("pw66", PW_BRANCH_LIST, "  main"),
                                          PW_RUN_OTHER),
+    # Runs of one or two words of a brief, a stop word, CRLF ends, a store the run could not read, and runs stamped before
+    # the session or by another session.
+    "run-two-roots": pw_session(pw_bash("pw70", "bin/item-search --prior-work prune stale", PW_OUT_STALE)),
+    "run-stop-word": pw_session(pw_bash("pw71", "bin/item-search --prior-work and", PW_OUT_STOP)),
+    "run-crlf": pw_session(pw_bash("pw72", "bin/item-search --prior-work prune stale", PW_OUT_CRLF)),
+    "run-unknown-notes": pw_session(pw_bash("pw73", "bin/item-search --prior-work prune stale", PW_OUT_UNKNOWN_NOTES)),
+    "run-stale-start": pw_stamp(pw_session(), PW_SESSION_START)
+    + pw_stamp(pw_bash("pw74", "bin/item-search --prior-work prune stale", PW_OUT_STALE), "2026-12-05T09:00:00Z"),
+    "run-other-session": pw_stamp(pw_session(), PW_SESSION_START)
+    + pw_stamp(pw_bash("pw75", "bin/item-search --prior-work prune stale", PW_OUT_STALE), "2026-12-06T10:05:00Z",
+               session="session_B"),
+    "prune-mq-all-branch-both-run": pw_session(pw_bash("pw76", PW_PRUNE_ALL, "[]"), pw_bash("pw77", PW_OTHER_ALL, "[]"),
+                                               pw_bash("pw78", PW_BRANCH_LIST, "  main"),
+                                               pw_bash("pw79", "bin/item-search --prior-work prune merge queue", PW_OUT_BOTH)),
 }
 
 
@@ -1931,8 +1967,8 @@ add("prior-work: a builder spawn whose none found for prune, with a second term 
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_TWO))
 add("prior-work: a builder spawn whose none found for prune, with a second term after its parenthesised qualifier, is allowed when both terms were searched and a --prior-work run ran",
-    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-mq-all-branch-run"),
-    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_TWO))
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-mq-all-branch-both-run"),
+    **role_input("builder", "sonnet", PW_BUILD_MQ + "\n" + PW_NONE_PRUNE_TWO))
 add("prior-work: a builder spawn whose none found for prune, with a parenthesised qualifier, is refused with no search in its transcript",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_PAREN))
@@ -2052,6 +2088,42 @@ add("prior-work: a builder spawn whose none found for prune is refused when its 
 add("prior-work: a builder spawn whose none found for its words is refused when the pull-request listing and a branch search ran with no --prior-work run",
     "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("both"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
+
+
+# ---- The --prior-work run backs a line only as its rules say. A none needs its run to share a root with every term of the
+# none. A named or none line needs the run to share two non-stop words with the brief, or every word of a one-word brief. A
+# stop word backs nothing. A run older than the session start, or run by another session, backs nothing. A CRLF run passes.
+# A store the run could not read is named by its path.
+add("prior-work: a builder spawn whose none found for prune, merge queue is refused when its --prior-work run shares a word with the first term only",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-two-roots"),
+    **role_input("builder", "sonnet", PW_BUILD_MQ + "\n" + PW_NONE_PRUNE_TWO))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run shares one word with the brief",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run shares two words with the brief",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-two-roots"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run's only word is a stop word",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-stop-word"),
+    **role_input("builder", "sonnet", "Round 1 of 3. Prune and feed the stale queue.\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run is older than the session start",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-stale-start"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is refused when its --prior-work run was run by another session",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", session="session_A", transcript=pw_path("run-other-session"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when the brief has one word and the run has it",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
+    **role_input("builder", "sonnet", "Prune.\n" + PW_PR))
+add("prior-work: a builder spawn whose none found for prune is refused when its --prior-work run shares one word with the brief",
+    "deny", PW_RULE, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-full"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_NONE_PRUNE))
+add("prior-work: a builder spawn whose Prior work line names a pull request is allowed when its --prior-work run ends its lines in CRLF",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-crlf"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\n" + PW_PR))
+add("prior-work: a builder spawn whose Prior work line names an unreadable store by its path is allowed when the run printed it unknown",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("run-unknown-notes"),
+    **role_input("builder", "sonnet", PW_BUILD_PRUNE + "\nPrior work: docs/notes"))
 
 
 # ---- cost (rule outcomes-mechanize-rules): a Prior work line reads the session transcript once, to find the --prior-work run,
