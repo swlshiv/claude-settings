@@ -83,7 +83,8 @@ layout below 40rem, so the frame and a real phone show the same layout.
 10. **Answered items.** In Focus they are a spine entry. In Ballot they are a closed section at the
     end. Each answered item shows the pick and the time, with a Change button that reopens it. A
     send gives Undo at the button. Gain: you can change your mind with no separate screen. Pick:
-    this. On the sample rows, Change is off and says why. It works on rows you send in the mockup.
+    this. In the mockup, Change works on the first answered row and on rows you send. On the
+    other sample rows it is off and says why. "Back to open" leaves the answered view.
 
 11. **On a busy day, "Can wait" folds after three rows** and shows "N more". The other tiers never
     fold. Gain: thirty items stay scannable. Loss: the folded items are one press away. Pick: fold.

@@ -441,6 +441,7 @@ function readLink() {
   const p = new URLSearchParams((location.search.slice(1) + "&" + location.hash.slice(1)).replace(/^&|&$/g, ""));
   for (const k of ["c", "s", "t", "d", "i"]) if (p.get(k)) S[k] = p.get(k);
   if (p.get("labels") === "off") S.labels = false;
+  if (p.get("c")) D.hidden = D.hidden.filter(k => k !== p.get("c"));
 }
 function writeLink() {
   const p = new URLSearchParams();
@@ -453,6 +454,7 @@ function openItems() { return items().filter(x => !D.sent[x.id]); }
 function answered() {
   const all = items();
   const fresh = Object.keys(D.sent).map(id => { const it = all.find(x => x.id === id); return it && { id, kind: it.kind, tier: it.tier, title: it.title, picked: D.sent[id].picked, when: "Just now", live: true }; }).filter(Boolean);
+  if (S.s === "answered" && !D.sent.digest) fresh.push({ id: "digest", kind: "q", tier: "wait", title: all.find(x => x.id === "digest").title, picked: "Off, offered once", when: "Dec 5", live: true });
   return fresh.concat(ANSWERED_BASE);
 }
 const esc = s => String(s ?? "").replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
@@ -549,7 +551,7 @@ function focusItem(it, list) {
 }
 function answeredHtml() {
   const rows = answered();
-  return `<div class="pane-body stack-loose"><h1 class="q-title">Answered</h1>
+  return `<div class="pane-body stack-loose"><div class="cluster"><h1 class="q-title">Answered</h1>${S.s === "answered" ? `<button class="btn" type="button" data-act="openlist">Back to open</button>` : ""}</div>
     <div class="answered-list">${rows.map(r => `<div class="ans-row"><span class="t">${glyph(r.tier)} ${esc(r.title)}</span>
       <span class="p">${r.kind === "chore" ? "Marked done" : "You picked: " + esc(r.picked)}. ${esc(r.when)}.</span>
       ${r.live ? `<button class="btn" type="button" data-change="${r.id}">Change</button>` : `<button class="btn" type="button" aria-disabled="true" title="Sample row: change works on rows you send here">Change</button>`}</div>`).join("")}</div></div>`;
@@ -700,6 +702,7 @@ document.addEventListener("click", e => {
     case "answered": S.s = "answered"; S.sheet = false; render(); break;
     case "retry": S.s = "loading"; render(); setTimeout(() => { S.s = "open"; render(); }, 900); break;
     case "waitall": S.waitAll = true; render(); break;
+    case "openlist": S.s = "open"; render(); break;
     case "sheet": S.sheet = true; render(); break;
     case "closesheet": if (e.target === b) { S.sheet = false; render(); } break;
     case "unhide": D.hidden = []; save(); render(); break;
