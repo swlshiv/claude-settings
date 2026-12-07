@@ -1,4 +1,4 @@
-# section 43888
+# section 43889
 FAMILY = "case-new-searched"  # the commit-time check on a `Case: new: none covers <behaviour>` line (rule case-new-searched)
 
 # A Bash `git commit` whose -m holds `Case: new: none covers <behaviour>` is refused unless the session's transcript, or an
