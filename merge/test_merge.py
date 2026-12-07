@@ -27,6 +27,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
 sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this suite imports
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
+import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wait.py)
 from shards import iter_tests, select_shard as select_named_shard, shard_loader  # noqa: E402  the one shard helper (testing/shards.py)
 from proc_fixture import stop_group, wait_for  # noqa: E402  the one home of the process helpers (testing/proc_fixture.py)
 from batch_history import expected_reason, folding_history, head_of, load_at, served_history  # noqa: E402  the batch-verdict fakes (testing/batch_history.py)
@@ -9416,8 +9417,10 @@ class ReadyChecksRun(unittest.TestCase):
         cls.run_dir = _test_temp.run_folder()  # test-temp-standard: the plain repo below is made in this run's folder
         cls.addClassCleanup(shutil.rmtree, cls.run_dir, True)
 
-    def ci_job_calls(self, checks):
-        """Runs run_ready_checks on a plain repo, with ci-job stubbed to a pass. -> the argv of each ci-job call."""
+    def ci_job_calls(self, checks, events=None):
+        """Runs run_ready_checks on a plain repo, with ci-job stubbed to a pass. -> the argv of each ci-job call. `events`, when given,
+        takes "ci-job" at each ci-job call and ("wait", caller) at each CPU wait, in the order they happen."""
+        events = [] if events is None else events
         wt = tempfile.mkdtemp(dir=self.run_dir)
         sh(wt, "git", "init", "-q")
         sh(wt, "git", "checkout", "-q", "-B", "main")
@@ -9426,9 +9429,10 @@ class ReadyChecksRun(unittest.TestCase):
         def stub(args, *a, **k):
             if args[1:2] == [merge.CI_JOB]:
                 calls.append(list(args))
+                events.append("ci-job")
                 return 0, "\n".join("PASS " + c for c in checks)  # a step with no line reads unknown (step_verdicts)
             return real(args, *a, **k)
-        with unittest.mock.patch.object(merge, "sh", stub):
+        with unittest.mock.patch.object(merge, "sh", stub), cpu_wait.patched(cpu_wait.Recorder(events)):
             merge.run_ready_checks(wt, 7, "main", checks)
         return calls
 
@@ -9436,6 +9440,16 @@ class ReadyChecksRun(unittest.TestCase):
         calls = self.ci_job_calls(["check invariants"])
         self.assertEqual(len(calls), 1, calls)  # precondition: one ci-job run for the one ready check
         self.assertIn("--pinned", calls[0], "the ready checks did not pass --pinned to ci-job: %s" % calls[0])
+
+    def test_the_ready_checks_wait_for_the_cpu_as_ready_checks_before_the_first_ci_job_run(self):
+        """The ready checks wait while the CPU is over the brake's limit, as the caller `ready-checks`, and the wait comes before the
+        first ci-job run: a loaded machine starts no check (decision machine-load-brake)."""
+        events = []
+        self.ci_job_calls(["check invariants"], events=events)
+        self.assertIn("ci-job", events, "precondition: the ready checks ran ci-job: %s" % (events,))
+        self.assertIn(("wait", "ready-checks"), events, "the ready checks did not wait for the CPU as ready-checks: %s" % (events,))
+        self.assertLess(events.index(("wait", "ready-checks")), events.index("ci-job"),
+                        "the ready checks ran ci-job before the CPU wait: %s" % (events,))
 
     def test_the_ready_checks_keep_their_step_names_and_base(self):  # the control: the argv --pinned joins is unchanged
         calls = self.ci_job_calls(["check invariants", "records page"])
@@ -29993,6 +30007,7 @@ def install_model_guard():
 
 def setUpModule():
     install_model_guard()
+    cpu_wait.start_quiet()  # the ready checks' CPU wait returns at once here: a live wait reads this host's load and has no time cap
 
 
 class ProseJudgeFixture(Env):
