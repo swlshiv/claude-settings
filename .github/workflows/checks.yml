@@ -1,4 +1,5 @@
 name: checks
+# Local end-measure probe: a comment-only edit, never pushed.
 
 on:
   push:
