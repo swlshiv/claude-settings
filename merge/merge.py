@@ -210,7 +210,7 @@
                           no pull request. A PASS on a PR number posts one comment on it, as the account that runs it
                           (the join and --reviewed count only an owner's); any session may run it, cloud included. Cost per call: one
                           ci-job run (about 550 s, measured once on one PR head), one worktree, and on a PASS one comment post.
-                          When another lane lint of this clone is running or queued (a live pid in a locked merge-wt- tree marked `lane lint`), it first prints one line:
+                          When another lane lint of this clone is running (a live pid in a locked merge-wt- tree marked `lane lint`), it first prints one line:
                           the ready PRs with passing records (the `lane lint` rows of --reviewed on main, the heads with no proof yet, the front PR left out) and the command `combine_train.py --build`
                           that builds a train from them (when the minutes verdict folds them; else they merge alone), with the verdict's reason. A failed read prints that it is unknown; the lint goes on. A batch runner's
                           pre-join call prints none. Cost: one `git worktree list`, and only when another lint is seen, one `merge --reviewed` read and up to four reads for the verdict's measures.
@@ -3840,8 +3840,8 @@ def add_lane_lint_worktree(root, head):
 
 
 def other_lane_lint_pids(root):
-    """-> the pids, other than this run's, of live lane lints that hold a locked merge-wt- tree of this clone: a lint that is running, or queued behind the machine's load
-    after it made its tree. Reads one `git worktree list`; a lint in another clone, container or cloud session is not seen. A read that fails sees none."""
+    """-> the pids, other than this run's, of live lane lints that hold a locked merge-wt- tree of this clone: a lint that is running. A lint that waits for the CPU has made no tree yet, so it is not seen.
+    Reads one `git worktree list`; a lint in another clone, container or cloud session is not seen. A read that fails sees none."""
     temp = os.path.realpath(tempfile.gettempdir())
     c, out = git(root, "worktree", "list", "--porcelain")
     if c:
@@ -3922,7 +3922,7 @@ def combine_hint(root, host, trigger=None, exclude=None):
     on the measures combine_train.read_measures reads (decision session-tiers, item 2), and every line prints its reason. When it folds, the members whose queued head has a failed
     job or unreadable runs are left out of the set (Host.batch_member_runs, the build's call), each named on a line of its own before the names line, and the verdict is made again
     on what is left. Only a fold gets the build command. Never stops a lint: a read that fails prints one line saying so.
-    `trigger` None: the trigger is another lane lint of this clone, running or queued. Or `trigger` is the caller's own words for why it asks (queue_hint's CI
+    `trigger` None: the trigger is another lane lint of this clone, running. Or `trigger` is the caller's own words for why it asks (queue_hint's CI
     queue depth) and `exclude` is the info row of the pull request under merge: its head is read against every other ready PR, a clash is named, and a clash
     read git could not make adds one sentence saying the clash read is unknown. At the backlog only a batch runner gets the build command; any other
     session is handed to the batch runner (decision session-tiers: only the batch runner owns a batch). Cost: read_measures' four host reads, and on a fold Host.batch_member_runs per ready member."""
@@ -3930,7 +3930,7 @@ def combine_hint(root, host, trigger=None, exclude=None):
         pids = other_lane_lint_pids(root)
         if not pids:
             return
-        who = f"another lane lint is running or queued (pid {', '.join(map(str, sorted(pids)))})"
+        who = f"another lane lint is running (pid {', '.join(map(str, sorted(pids)))})"
     else:
         who = trigger
     tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "combine_train.py")
@@ -4926,8 +4926,10 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
     A job that passes is saved (saved_pass_write) under the clone's git dir, keyed by the head sha, the commit ci-job reads (the head), the merged tree, the base name and tip, the job name, a hash of the PR body and a hash of the tool's folders, the files LINT_FILES names outside them, and the env they read (tool_files, tool_env), taken once before the job. A rerun at
     the same key skips the job and prints "PASS (cached)"; it still posts the lane-lint comment. A fail, a timeout, an unknown and a lifted unknown are never saved,
     and a corrupt, empty or unreadable file is a miss. The mutation test run (mutate_run_check) does not go through this path and is not saved.
-    Before any tree is made, refuse_full_disk refuses a drive under the guard's full disk floor, in a cloud session and a local one."""
+    Before any tree is made, refuse_full_disk refuses a drive under the guard's full disk floor, in a cloud session and a local one. Then the lint waits while the CPU is over the brake's limit (guard_load_brake.wait_for_cpu, caller `lint`; owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU"), with no time cap."""
     refuse_full_disk(root)
+    import guard_load_brake  # here, not at the top: it loads part of the guard set, as mutate_load_per_cpu does
+    guard_load_brake.wait_for_cpu("lint")  # the brake's one CPU wait, after the disk floor and before any tree
     host = host or Host(cwd=root)
     if not pre_join:  # the batch runner's parallel pre-join lints are queued by design; a hint on each would cost one PR-list read apiece
         combine_hint(root, host)
@@ -6397,7 +6399,10 @@ def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, an
     `pushed`, when given, is the sentence a refusal says in place of "nothing was pushed": the draft step pushed the rebuilt records page first (READY_PAGE_FIRST_FMT). The verdict is the same.
     A FAIL is a LintFail, with the step lines and the log; an unknown is a plain Stop.
     `pre` is (root, host, info) for the pre-ready run: it reads the open-PR clash first (pre_ready_rows), then the debt-close lint, and any of them that is not a pass refuses the same way.
-    A clash that is not a pass refuses before any ci-job run: its row and the `not run` lines are the whole output. Otherwise every verdict line is printed before the refusal."""
+    A clash that is not a pass refuses before any ci-job run: its row and the `not run` lines are the whole output. Otherwise every verdict line is printed before the refusal.
+    The first act is the CPU wait (guard_load_brake.wait_for_cpu, caller `ready-checks`; owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU"): no check starts while the CPU is over the brake's limit."""
+    import guard_load_brake  # here, not at the top: it loads part of the guard set, as mutate_load_per_cpu does
+    guard_load_brake.wait_for_cpu("ready-checks")  # the brake's one CPU wait, before any ci-job run
     rows, (state, lines, log) = pre_ready_rows(wt, n, base, checks, pre)
     short = git(wt, "rev-parse", "--short=9", "HEAD")[1]
     lone_clash = len(rows) == 1 and rows[0][1] == CLASH_ROW_NAME and rows[0][0] != "pass"  # pre_ready_rows stopped at a clash row that is no pass: no job ran, so the bad-row refusal below names it. A stopped cheap phase whose only row is a passing clash is no lone clash: its state refuses

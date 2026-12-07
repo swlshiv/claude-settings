@@ -11,6 +11,7 @@ import os
 import re
 import shlex
 import sys
+import time
 
 import limits
 from guard_checkout import AGENT_ID
@@ -64,9 +65,12 @@ LOAD_LINT_DISK_REASON = ("the disk is full (%s). No lint starts until space is f
 # 1-minute value is a burst, not a load). Over is at or above the limit. A caller names itself, and the table holds its
 # word for an over CPU: the callers act on that word and keep no copy of the limit.
 CPU_LIMIT_BASE = "load-per-cpu"
-CPU_ACTIONS = {"agent": "refuse", "lint": "wait", "combine": "merge alone", "compile-queue": "wait", "sim-lease": "wait",
-               "session-start": "none"}
+CPU_ACTIONS = {"agent": "refuse", "lint": "wait", "ready-checks": "wait", "combine": "merge alone", "compile-queue": "wait",
+               "sim-lease": "wait", "session-start": "none"}
 CPU_NO_ACTION = "none"
+CPU_POLL_S = 30.0         # wait_for_cpu reads the load again this often
+CPU_SAY_EVERY_S = 300.0   # wait_for_cpu says one more line this often while it waits
+CPU_WAIT_STAND_IN = "CPU_WAIT_LOAD_PER_CPU"   # env: the load per CPU that wait_for_cpu reads in place of the machine's, for a test that runs a lint in a subprocess
 
 
 def read_load_per_cpu():
@@ -98,6 +102,59 @@ def judge_cpu(per_cpu, caller, platform=None) -> dict:
     except Exception:
         limit = None
     return _judge(per_cpu, limit, caller)
+
+
+class CpuWaitTimeout(Exception):
+    """wait_for_cpu ran past its `limit_s` with the CPU still over. `per_cpu` is the last reading."""
+
+    def __init__(self, per_cpu):
+        super().__init__("the CPU is over the load brake's limit (5-minute load %.2f per CPU)" % per_cpu)
+        self.per_cpu = per_cpu
+
+
+def _say_stderr(text):
+    print(text, file=sys.stderr, flush=True)
+
+
+def _read_for_wait():
+    """The load per CPU a wait reads: the env stand-in CPU_WAIT_STAND_IN when it is set (a value that is no number is a read that fails),
+    else the machine's."""
+    stand_in = os.environ.get(CPU_WAIT_STAND_IN)
+    return float(stand_in) if stand_in else read_load_per_cpu()
+
+
+def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=None, poll=CPU_POLL_S, limit_s=None):
+    """The one wait for the CPU (owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU"; the lane lint, the ready
+    checks and the compile queue all call it). Returns at once when the caller's word for the CPU is not "wait" (judge_cpu: under the
+    limit, an unread load, a platform with no row, a read that fails). Otherwise says one line, reads again every `poll` seconds, says one more line every
+    CPU_SAY_EVERY_S, and returns when the CPU is under. It has no time cap unless the caller passes `limit_s`; past it, raises
+    CpuWaitTimeout. `say`, `sleep`, `read` and `platform` are the stand-ins a test or the compile queue's env stand-ins pass; `read` left out reads
+    _read_for_wait."""
+    read = read or _read_for_wait
+
+    def over():
+        try:  # the brake's rule: a reading that fails counts as normal
+            per_cpu = read()
+            return per_cpu if judge_cpu(per_cpu, caller, platform)["action"] == "wait" else None
+        except Exception:
+            return None
+    per_cpu = over()
+    if per_cpu is None:
+        return
+    start = last_said = time.monotonic()
+    say("waiting: the CPU is over the load brake's limit (5-minute load %.2f per CPU), %s waits for it to fall" % (per_cpu, caller))
+    while True:
+        now = time.monotonic()
+        if limit_s is not None and now - start >= limit_s:
+            raise CpuWaitTimeout(per_cpu)
+        sleep(poll if limit_s is None else max(0.0, min(poll, start + limit_s - now)))
+        per_cpu = over()
+        if per_cpu is None:
+            return
+        now = time.monotonic()
+        if now - last_said >= CPU_SAY_EVERY_S:
+            last_said = now
+            say("still waiting: the CPU is over the load brake's limit (5-minute load %.2f per CPU), %.0f s so far" % (per_cpu, now - start))
 
 
 def judge_reading(reading, caller) -> dict:

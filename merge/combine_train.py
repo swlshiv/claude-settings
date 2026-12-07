@@ -26,7 +26,7 @@ Its writes are git objects (`git merge-tree`, `git commit-tree`) in the checkout
   pushes the branch and opens the draft PR, so the build pushes nothing. A branch of that name that exists is never replaced.
 
 The verdict (batch_verdict): a backlog folds when k lane lints, one at a time, cost more minutes than one lint of the batch head plus the clash rate times one rebuild,
-k being the members that hold no proof. A load at or over the load brake's CPU limit (the `load-per-cpu-darwin` row of `hooks/limits.json`) goes alone (a local lane lint starts only under that load: decision draft-until-reviewed, ruling Q2), and so does any unknown
+k being the members that hold no proof. A load at or over the load brake's CPU limit (the `load-per-cpu-darwin` row of `hooks/limits.json`) goes alone (a local lane lint and the ready checks wait under that load: decision machine-load-brake, who reads the CPU), and so does any unknown
 input, named in the reason (a clash rate of 0 needs no rebuild time: its term is 0). read_measures reads the inputs on demand, with no log, file or timer: the machine load (merge.mutate_load_per_cpu), the clash rate and the rebuild time from the
 closed integration PRs (one pull-list read, then the checks run of each of the three newest rebuilt ones; at most four host reads), and the lint time from LINT_SECONDS, a floor: the reason says "at least".
 
