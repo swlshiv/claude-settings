@@ -11099,6 +11099,26 @@ test("page-filter-bar: the bar holds Step and Repo selects and no Asked by, Lane
   assert.deepEqual(causes, [], `the filter bar does not hold the owner ruling's selects, or a select's option does not keep its choice or draw its items, one line per cause:\n${causes.join("\n")}`);
 });
 
+// The Step select offers each step an open item holds, with its count over the open items. An item with no home is No step. An answered item's step is no option.
+test("page-filter-bar: the Step select lists each step an open item holds with its count, No step for an item with none, and no step of an answered item", async (t) => {
+  // The open item comes first: open() waits for the first item's card. S5 is answered, so its step c9 is no option.
+  const S1 = mk("stp-1", 120, { home: "c1", repo: "acme/alpha" }), S2 = mk("stp-2", 121, { home: "c1", repo: "acme/alpha" });
+  const S3 = mk("stp-3", 122, { home: "c2", repo: "acme/beta" }), S4 = mk("stp-4", 123, { home: "", repo: "acme/beta" });
+  const S5 = mk("stp-5", 124, { home: "c9", repo: "acme/beta" });
+  const page = await open(t, { items: [S1, S2, S3, S4, S5], answers: { [S5.id]: { item: S5.id, n: 124, at: "2026-10-26T01:00:00Z", choice: "a", note: "" } } }); if (!page) return;
+  // Control, green on the old code: the Repo select counts the open items in each repo.
+  assert.equal(countIn(await optionTexts(filterOf(page, "Repo")), "acme/alpha"), 2, "control: Repo does not count 2 open items in acme/alpha");
+  const causes = [];
+  const step = filterOf(page, "Step");
+  if ((await step.count()) !== 1) causes.push("the bar has no Step select, which the owner ruling adds");
+  else {
+    const have = (await optionTexts(step)).map((x) => x.trim());
+    for (const want of ["All (4)", "c1 (2)", "c2 (1)", "No step (1)"]) if (!have.includes(want)) causes.push(`the Step select has no option "${want}"`);
+    for (const extra of have.filter((x) => /^c9 \(/.test(x))) causes.push(`the Step select offers "${extra}", the step of an answered item: only open items count`);
+  }
+  assert.deepEqual(causes, [], `the Step select does not list the open items' steps, one line per cause:\n${causes.join("\n")}`);
+});
+
 // A group never splits under a filter: a member that matches keeps its group whole, and the other member is marked Outside your filter.
 test("page-filter-bar: a filter narrows the list, and a group with one matching member shows whole, marked Outside your filter", async (t) => {
   const G1 = mk("flt-g1", 103, { owner: "sess-a", group: "g-release", repo: "acme/alpha" });
