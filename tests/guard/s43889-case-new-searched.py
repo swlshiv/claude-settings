@@ -51,27 +51,48 @@ def cns_commit(line):
     return VCS + ' commit -m "add the search check" -m "%s"' % line
 
 
-def cns_refuse(name, transcript, line):
-    """A commit the rule refuses: its line claims a new case, and the transcript backs no search of a test folder for it."""
+def cns_refuse(name, transcript, line, command=None):
+    """A commit the rule refuses: its line claims a new case, and the transcript backs no search of a test folder for it.
+    `command` is the whole commit call when the message is not a -m line (default: cns_commit(line))."""
     add("case-new-searched: " + name, "deny", rule=CNS_RULE, carries=("item-search",), tool="Bash", cwd=NOGIT,
-        transcript=transcript, command=cns_commit(line))
+        transcript=transcript, command=cns_commit(line) if command is None else command)
 
 
-def cns_allow(name, transcript, line):
-    """A commit the rule passes: no new-case line, or a line that a search of a test folder backs."""
+def cns_allow(name, transcript, line, command=None):
+    """A commit the rule passes: no new-case line, or a line that a search of a test folder backs. `command` as in cns_refuse."""
     add("case-new-searched: " + name, "allow", silent=True, tool="Bash", cwd=NOGIT, transcript=transcript,
-        command=cns_commit(line))
+        command=cns_commit(line) if command is None else command)
 
+
+# The message from a heredoc: `-F -` reads the body from stdin, and `-m "$(cat <<'EOF' ...)"` takes the body as its message.
+CNS_HEREDOC_F = VCS + " commit -F - <<'EOF'\nadd the search check\n\n" + CNS_NEW_LINE + "\nEOF"
+CNS_HEREDOC_SUB = VCS + " commit -m \"$(cat <<'EOF'\nadd the search check\n\n" + CNS_NEW_LINE + "\nEOF\n)\""
+# A `#`, a `;` and an apostrophe sit in the behaviour's words, inside the double quotes of -m. The words a search shares a
+# root with come after all three, so a parse that cuts the line at any one of them loses the claim.
+CNS_PUNCT_BEHAVIOUR = "search the suite # ; don't new case"
+CNS_PUNCT_LINE = "Case: new: none covers " + CNS_PUNCT_BEHAVIOUR
 
 cns_refuse("a Case: new line with no item-search this session is refused", CNS_UNSEARCHED, CNS_NEW_LINE)
 cns_refuse("an item-search of the whole phrase over the decision stores only, naming no test folder, is refused",
            CNS_DOCS, CNS_NEW_LINE)
 cns_refuse("an item-search over tests/guard whose words share no root with the behaviour is refused",
            CNS_NOROOT, CNS_NEW_LINE)
+cns_refuse("a Case: new line in a heredoc given as -F - is refused with no item-search this session", CNS_UNSEARCHED,
+           CNS_NEW_LINE, command=CNS_HEREDOC_F)
+cns_refuse("a Case: new line in a heredoc inside -m $(cat) is refused with no item-search this session", CNS_UNSEARCHED,
+           CNS_NEW_LINE, command=CNS_HEREDOC_SUB)
+cns_refuse("a -m with a #, a ; and an apostrophe in the behaviour is refused with no item-search this session", CNS_UNSEARCHED,
+           CNS_PUNCT_LINE)
 
 cns_allow("an item-search over tests/guard with the behaviour's words and hits is allowed", CNS_HITS, CNS_NEW_LINE)
 cns_allow("an item-search that ran in an agent the session spawned is allowed", CNS_AGENT, CNS_NEW_LINE)
 cns_allow("a Case: extended commit with no search is allowed", CNS_UNSEARCHED, CNS_EXT_LINE)
+cns_allow("a Case: new line in a heredoc given as -F - is allowed with a backed item-search", CNS_HITS, CNS_NEW_LINE,
+          command=CNS_HEREDOC_F)
+cns_allow("a Case: new line in a heredoc inside -m $(cat) is allowed with a backed item-search", CNS_HITS, CNS_NEW_LINE,
+          command=CNS_HEREDOC_SUB)
+cns_allow("a -m with a #, a ; and an apostrophe in the behaviour is allowed with a backed item-search", CNS_HITS,
+          CNS_PUNCT_LINE)
 
 
 def cns_opens(line, transcript):
