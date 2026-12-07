@@ -1,0 +1,11 @@
+{
+ "id": "own-1050-a-refuse-bare-merge-py-for-now",
+ "at": "2026-12-06T21:10:01-06:00",
+ "title": "Refuse a bare merge/merge.py call for now (option a of page item 1050); check cloud sessions before option b",
+ "ruling": "Owner, typed in the Coordinator's chat at 21:05 CST Dec 6 (relayed by the Coordinator local_072434c6-b316-4775-a642-90bebfd0e80a), on his option (a) of page item 1050, \"A guard refuses a bare merge/merge.py call\": build it now, \"for now\". His concern with option b: cloud sessions may need merge.py run as a script; the merged pull requests are to be checked before b is considered.",
+ "quote": "Alright land this right now for now then -- how far away are we from this being done by your subagents rn. My concern with B is I think cloud sessions need merge.py ran as script ... check the merged PRs on this",
+ "source": "Owner, 21:05 CST Dec 6, typed in the Coordinator's chat; relayed by the Coordinator, who read it as option a. The (a) guard runs on branch guard-bare-merge-py. Page item 1050 closed on this ruling.",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "merge-bare-call-runs-stale-copy"
+}

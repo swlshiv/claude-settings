@@ -1,5 +1,6 @@
 {
   "added": "2026-12-06T19:44:52-06:00",
+  "closed": "2026-12-06T21:10:01-06:00",
   "context": "Goal: every merge runs the stable merge tool, never a stale copy.\nProblem (risk): a lane can run an old merge.py by typing its path and get old limits and old checks with no warning; you asked at 19:22 CST why there are several copies and why they do not point at stable.\nBased on (notes): the Windows Sim Manager's read of the merge command, the merge launcher and the merge guard on main (its 19:41 CST Dec 6 mail; I have not read them): the `merge` command fetches stable and runs that copy; a bare `python3 merge/merge.py` runs whatever file sits in its folder, and the guard reads that call as the merge tool and lets it through.\nBased on (notes): the same mail says the copies are expected (every checkout holds one; the live install keeps one tree per stable SHA); running the wrong one is the gap. No decision, debt or ruling covers the bare call or --dev.\nDeparts from: main \u2014 a bare `merge/merge.py` call is allowed; option a refuses it, option b makes the tool refuse itself, option c leaves it.\nWaiting on: nothing stopped; Windows builds a or b after your pick (its mail says a pending rule change lets an owner-typed ask be built without an incident; I have not read it).\nAnswer to your two questions (20:58 CST; from a fresh agent read of the stable pin, not re-read by me). Why items are not pointed at stable: most are. The live install is a link to the stable pin. Your global CLAUDE.md, the merge command, the lane-start and lease commands, the merge guard and the lint scripts all link into it, and session start moves the pin when stable moves. The merge command itself fetches stable and runs that copy from a temporary folder. What does not point at stable is a lane's own working folder. A lane worktree is a full copy of the repo at the commit it was cut from (the setting names the spawning checkout's head as its base; not confirmed in any file), so it holds its own merge.py, and a typed `python3 merge/merge.py` runs that file. Lane trees sit at assorted commits, five of them about 141 commits behind stable. Stable itself is 10 commits behind main right now. The tradeoffs in the options below say what each one catches and misses; note that `merge --dev` does not test a branch by itself. A and B are not exclusive.",
   "home": "step merge-bare-call-runs-stale-copy",
   "kind": "decision",
@@ -34,8 +35,8 @@
   "rank": 21,
   "recommended": "a",
   "ref": "Windows mail a26b93263500; bin/merge; merge/launch.py:42-88; hooks/guard_merge.py:2185-2197",
-  "replied": "2026-12-06T21:01:33-06:00",
-  "reply": "Most things do point at stable: the live install, the merge command (it runs a fresh stable copy), the hooks and the lint scripts. A lane's own working folder does not, and that is where a typed merge/merge.py reads a stale file. I corrected the tradeoffs in the options: A catches the common typed mistake on every branch at once but misses forms like cd merge; B catches every form but only on copies that carry the check. Still open.",
+  "replied": "2026-12-06T21:10:01-06:00",
+  "reply": "Closed on option a. Your 21:05 CST words in the Coordinator's chat: build the guard that refuses a bare merge/merge.py call now, \"for now\". Your concern with option b (cloud sessions may need merge.py run as a script) is filed with it; the merged pull requests are to be checked before b is considered. The guard builds on branch guard-bare-merge-py. Ruling own-1050-a-refuse-bare-merge-py-for-now.",
   "repo": "swlshiv/claude-settings",
   "short": "Bare merge.py call",
   "shown": [
@@ -55,7 +56,7 @@
       "label": "Leave it; fix only the step text and README"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a bare `python3 merge/merge.py` call be refused, so a lane cannot run a stale copy of the merge tool?",
   "why": "It is one small guard that keeps every merge on the stable tool; say b if you want the tool to check itself, or c to leave it."
 }
