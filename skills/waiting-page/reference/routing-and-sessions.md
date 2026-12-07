@@ -1,6 +1,16 @@
 # Routing and sessions
 
-Read this when the writer role moves to a new session, when an ask arrives, or when one session sends a message to another.
+Read this when the writer role moves to a new session, when an ask arrives, when `--unread` names a lane to tell, or when one session sends a message to another.
+
+## Tell the step's lane
+
+The receiver of an answer is the roadmap step in its item's `home`, and the address is that step's `lane` (roadmap `SKILL.md`, "Lane and grants"). At each wake the writer runs `--unread` with the env `ROADMAP_STEPS_FOLDER` (SKILL.md, "Read the answers").
+
+- `notify-lane <addr> (item <n>, <id>, step <step>)`: an unread answer. Send it before the close batch.
+- `answer-undelivered <id> (item <n>, step <step>, lane <addr>)`: a closed item with no recorded send to the step's lane now. A retried lane has a new address, so it is named again.
+- The message holds the page URL, the item id and the act, never the answer text. Send it as "Message another session" says. Send one message per lane and item. A failed send is not sent and is not recorded.
+- Record with the close: `stale_pages.py --close-batch ... --receipt <file> --delivered-to <addr> --msg <message id>`. Pass `--receipt` whenever `receipts/<id>` exists: the write is a set, so without it the earlier sends are lost.
+- Record with no close batch (a closed item, a chat answer, or an answer that stays open): write `receipts/<id>` with `ArtifactData update`, or `set` when it does not exist. `delivered` is the list already there plus `{addr, msg, at}`, with `at` the time now (ISO UTC, trailing `Z`).
 
 ## Rotate the writer
 
