@@ -28,6 +28,7 @@ import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (
 sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this suite imports
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
 import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wait.py)
+import disk_floor  # noqa: E402  the one stand-in for the disk floor (testing/disk_floor.py): run_ready_checks reads the drives first
 from shards import iter_tests, select_shard as select_named_shard, shard_loader  # noqa: E402  the one shard helper (testing/shards.py)
 from proc_fixture import stop_group, wait_for  # noqa: E402  the one home of the process helpers (testing/proc_fixture.py)
 from batch_history import expected_reason, folding_history, head_of, load_at, served_history  # noqa: E402  the batch-verdict fakes (testing/batch_history.py)
@@ -9433,7 +9434,10 @@ class ReadyChecksRun(unittest.TestCase):
                 return 0, "\n".join("PASS " + c for c in checks)  # a step with no line reads unknown (step_verdicts)
             return real(args, *a, **k)
         with unittest.mock.patch.object(merge, "sh", stub), cpu_wait.patched(cpu_wait.Recorder(events)):
-            merge.run_ready_checks(wt, 7, "main", checks)
+            try:
+                merge.run_ready_checks(wt, 7, "main", checks)
+            except merge.Stop as e:  # a refusal fails the case with its text, as an assert, never as an error with a traceback
+                self.fail("run_ready_checks refused before its checks ran: %s" % e)
         return calls
 
     def test_the_ready_checks_run_ci_job_with_pinned(self):
@@ -30033,6 +30037,7 @@ def install_model_guard():
 def setUpModule():
     install_model_guard()
     cpu_wait.start_quiet()  # the ready checks' CPU wait returns at once here: a live wait reads this host's load and has no time cap
+    disk_floor.start_clear()  # the ready checks refuse a full disk: a live floor reads this host's drives, so the module stands it in
 
 
 class ProseJudgeFixture(Env):
@@ -35103,6 +35108,7 @@ if __name__ == "__main__":
                 return None, "slept"
         install_model_guard()
         cpu_wait.start_quiet()  # a child: a patch in the test process does not reach it, and a confirm may reach the ready checks
+        disk_floor.start_clear()  # a child: the floor is stood in here too, for the same reason
         os.chdir(sys.argv[2])
         host, lock = Sleep(sys.argv[2], None), merge.GitLock(sys.argv[2])
         if merge.main(["7", "--confirm"], host=host, lock=lock):  # the first confirm pushes the claim and stops
@@ -35115,6 +35121,7 @@ if __name__ == "__main__":
                 os._exit(9)
         install_model_guard()
         cpu_wait.start_quiet()  # a child: a patch in the test process does not reach it, and a confirm may reach the ready checks
+        disk_floor.start_clear()  # a child: the floor is stood in here too, for the same reason
         os.chdir(sys.argv[2])
         host, lock = Die(sys.argv[2], None), merge.GitLock(sys.argv[2])
         if merge.main(["7", "--confirm"], host=host, lock=lock):  # the first confirm pushes the claim and stops

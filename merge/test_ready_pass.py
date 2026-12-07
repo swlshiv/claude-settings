@@ -49,6 +49,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: this suite's folders come from the run folder (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(ROOT, "testing"))
 import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wait.py): run_ready_checks and --fast-checks reach it
+import disk_floor  # noqa: E402  the one stand-in for the disk floor (testing/disk_floor.py): run_ready_checks reads the drives first
 
 RUN_FOLDER = _test_temp.run_folder()  # one run folder for the module; every case's folder is made in it
 CHECKS = ["check invariants", "lint:records page"]  # two jobs: `checks` and `lint`
@@ -319,6 +320,7 @@ class DiskFloorFirst(ReadyPassCase):
 
 def setUpModule():
     cpu_wait.start_quiet()  # the ready checks' CPU wait returns at once here: a live wait reads this host's load and has no time cap
+    disk_floor.start_clear()  # the ready checks refuse a full disk: a live floor reads this host's drives, so the module stands it in
 
 
 if __name__ == "__main__":
