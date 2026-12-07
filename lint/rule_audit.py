@@ -128,6 +128,38 @@ def _defs(tree):
     return out
 
 
+def _loop_tables(tree):
+    """Names of module-level tuple, list or dict literals that a top-level `for` loop registers cases from.
+
+    The loop iterates the name, or `NAME.items()`, `.values()` or `.keys()`. Its body calls a
+    registrar, or a module def that does. A name rebound to anything but a literal is left out.
+    """
+    literal, other = set(), set()
+    for node in tree.body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            into = literal if isinstance(node.value, (ast.Tuple, ast.List, ast.Dict)) else other
+            into.update(t.id for t in targets if isinstance(t, ast.Name))
+    registrars = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                  and _calls_to(n, CASE_REGISTRARS)}
+    reached = set()
+    for node in tree.body:
+        if not isinstance(node, ast.For):
+            continue
+        it = node.iter
+        if (isinstance(it, ast.Call) and not it.args and isinstance(it.func, ast.Attribute)
+                and it.func.attr in ("items", "values", "keys")):
+            it = it.func.value
+        if isinstance(it, ast.Name) and any(_calls_to(stmt, CASE_REGISTRARS | registrars) for stmt in node.body):
+            reached.add(it.id)
+    return (literal - other) & reached
+
+
+def _calls_to(node, names) -> bool:
+    return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in names
+               for n in ast.walk(node))
+
+
 def _skipped(node) -> bool:
     """True when a def or class carries a skip marker we cannot prove is lifted."""
     for dec in node.decorator_list:
@@ -247,7 +279,9 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
     names, and a registration inside a function that live code never calls.
 
     `exists_only` asks a weaker question: does the name exist in the file. Any def or literal
-    `add`/`sh`/`check` registration of it passes, and no "runs" proof is made. It also takes the
+    `add`/`sh`/`check` registration of it passes, and so does a module-level tuple, list or dict
+    literal that a top-level loop registers cases from (the table a test-author extends). No "runs"
+    proof is made. It also takes the
     pytest forms `path::Class::test_m` and `path::test_f[param]`. An id whose file is not .py
     passes when the file exists and holds the literal case name, and starts no node.
     """
@@ -302,7 +336,7 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
         registered = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in CASE_REGISTRARS
                          and n.args and isinstance(n.args[0], ast.Constant) and n.args[0].value in (name, raw)
                          for n in ast.walk(tree))
-        if matches or registered:
+        if matches or registered or (not cls_name and func in _loop_tables(tree)):
             return None
         return f"`{path}` has no test, case function, or registered case named {name!r}."
     if len(matches) > 1:
