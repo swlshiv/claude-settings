@@ -14100,7 +14100,7 @@ class RecordsRebuild(RecordsEnv):
 
     def test_prepare_under_the_lock_releases_it_before_the_draft_step(self):
         # A PR that turns draft once the lock is held: confirm releases the lock before the draft step, so the draft step's ready call runs
-        # with no lock held and no before_wait. The CPU wait has no time cap, so none may run under the lock (c2a1c3f3a2 held it through the draft step).
+        # with no lock held and no before_wait. The CPU wait has no time cap, so none may run under the lock.
         self.kinds_off()
         self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
         lock = merge.GitLock(self.co, now=lambda: self.now, pause=lambda s: None)
