@@ -18,6 +18,7 @@ docs/decisions/agent-model-cap.md
 docs/decisions/brief-ids-in-roster.md
 docs/decisions/machine-load-brake.md
 skills/impeccable/SKILL.md
+skills/design-explore/blind-brief.md
 bin/lane-start
 bin/sim-lease
 bin/sim-test
