@@ -316,6 +316,15 @@ class CheckCase(Fixture):
             self.commit("add widget tests", {self.new_test_path(): TEST_TEXT}, red=GOOD,
                         case="Case: extended hooks/test_guard.py::section_case_0")
             self.assertClean()
+        with self.subTest(case="a table that a loop registers from, extended by one row"):
+            rel = "lint/test_widgets_rows.py"
+            old = 'ROWS = (("alpha", "ls"),)\nfor name, cmd in ROWS:\n    add("case %s" % name, cmd, "allow")\n'
+            new = 'ROWS = (("alpha", "ls"), ("beta", "pwd"))\nfor name, cmd in ROWS:\n    add("case %s" % name, cmd, "allow")\n'
+            self.base({rel: old})
+            self.assertTrue(self.has_file(self.base_sha, rel), "scope: the parent tree holds the table's file")
+            self.assertIn("for name, cmd in ROWS:", old, "scope: the parent's table has a top-level loop")
+            self.commit("add a row to the table", {rel: new}, red=GOOD, case="Case: extended %s::ROWS" % rel)
+            self.assertClean()
 
     def test_extended_case_that_is_missing_is_flagged(self):
         self.base()
@@ -327,6 +336,18 @@ class CheckCase(Fixture):
         self.assertEqual(rc, 1, "a Case trailer that names no case passed:\n" + out)
         self.assertTrue(any(sha[:7] in line and cited in line for line in out.splitlines()),
                         "no line names %s with the cited %s:\n%s" % (sha[:7], cited, out))
+        with self.subTest(case="a name no table in the parent binds, in a file that the parent holds"):
+            table = "lint/test_widgets_rows.py"
+            self.base({table: 'ROWS = (("alpha", "ls"),)\nfor name, cmd in ROWS:\n    add("case %s" % name, cmd, "allow")\n'})
+            self.assertTrue(self.has_file(self.base_sha, table), "scope: the parent tree holds the table's file")
+            rel = self.new_test_path()
+            sha = self.commit("add widget tests", {rel: TEST_TEXT}, red=GOOD, case="Case: extended %s::MISSING_ROWS" % table)
+            rc, out = self.lint()
+            self.assertNotIn("Traceback", out, out)
+            self.assertEqual(rc, 1, "a Case trailer that names no table passed:\n" + out)
+            self.assertIn("registered case named 'MISSING_ROWS'", out, "the file is read, and the name is the cause:\n" + out)
+            self.assertTrue(any(sha[:7] in line and "MISSING_ROWS" in line for line in out.splitlines()),
+                            "no line names %s with the cited MISSING_ROWS:\n%s" % (sha[:7], out))
 
     def test_new_case_with_none_is_flagged(self):
         """`Red-run: none` is refused beside a new case, and beside no Case trailer when it changes test code (not a document)."""
