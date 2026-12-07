@@ -9,13 +9,13 @@ Why: the app refuses `mcp__ccd_session__start_session` on a turn the owner's own
 - Tool name for the model: `mcp__start-lane__start_lane`. It is not deferred.
 - Inputs: the same as `start_session`: `title`, `prompt`, `background`, `context`, `use_worktree`, `branch_name`, `source_branch`, `model`, `effort`, `name`, `permission_mode`, `wake_when_done`. Any other key is dropped.
 - `initiation` is always `user_asked`. It is not an input.
-- It makes one `$.mcp.call("ccd_session", "start_session", args)` and returns the app's text as it came, as a string. A refusal comes back as the app's text.
+- It makes one `$.mcp.call("ccd_session", "start_session", args)` and returns the app's text as it came as `{ result }`. A refusal (`isError`, or text that begins "Not started:") or a thrown error comes back as `{ deny: text }`, an error result.
 - It never retries. It never throws: a failed call returns `start_lane: the start failed: <error text>`.
 
 ## Not covered
 
 - The guards that match the exact name `mcp__ccd_session__start_session` do not see a `start_lane` call: the machine load brake, the post-call start audit, and the session-board usage brake and started-session count. See the record.
-- An app version may close the gap this tool uses. Then the start is refused again and the tool returns the refusal text.
+- An app version may close the gap this tool uses. Then the start is refused again and the tool returns the refusal text as an error.
 
 ## Files
 
