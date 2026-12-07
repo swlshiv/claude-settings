@@ -1330,7 +1330,8 @@ lb_add("a Bash call whose agent_id is malformed reads no load under the worst re
 # foreground heavy list: pytest, swift build or test, cargo, xcodebuild, make, and the installers) is refused while the
 # 5-minute load per CPU is at or over the Busy limit. It applies to a foreground call, a background call and an agent's
 # call alike. Recovery and tool commands are never refused here: the verdict wrapper's sweep, a compile-queue run (which
-# waits inside), merge, ci-job, cheap-lints --diff, git and gh. A platform with no CPU row is never refused here.
+# waits inside), merge, git, `ci-job --lint` and `ci-job --plan`, cheap-lints --diff and gh. A `ci-job <job>` run of a job's
+# suites is heavy and is refused at Busy. A platform with no CPU row is never refused here.
 # The remedy names `compile-queue run`, which waits for the CPU and then runs the command.
 LB_SHELL_CPU_OVER = LB_CPU_OVER
 LB_COMPILE_QUEUE = re.compile(re.escape("compile-queue run"))
@@ -1398,6 +1399,26 @@ lb_add("'pytest' after a # comment at 5.1 per CPU: allowed, a comment is no comm
        lb_shell_check("echo hi # pytest -q", "allow", LB_SHELL_CPU_OVER))
 lb_add("'pytest' in a heredoc body at 5.1 per CPU: allowed, a body is no command",
        lb_shell_check("cat <<'EOF'\npytest -q\nEOF", "allow", LB_SHELL_CPU_OVER))
+# CI JOB AND THE CPU BUSY LIMIT (owner, 22:05 CST Dec 6 2026, "every heavy command"). `ci-job <job>` runs a job's suites, so it is
+# heavy at Busy. `ci-job --lint` waits for the CPU inside itself, and `ci-job --plan` runs nothing: both are allowed.
+for _command in ("bin/ci-job checks", "bin/ci-job lane --pinned"):
+    lb_add("%r at 5.1 per CPU: refused by load-brake, names compile-queue run (a job's suites are heavy)" % _command,
+           lb_shell_check(_command, "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE, LB_CPU_WORD)))
+lb_add("'bin/ci-job checks' in the background at 5.1 per CPU: refused by load-brake",
+       lb_shell_check("bin/ci-job checks", "deny", LB_SHELL_CPU_OVER, background=True, names=(LB_COMPILE_QUEUE,)))
+for _command in ("bin/ci-job --lint", "bin/ci-job checks --lint", "bin/ci-job checks --plan"):
+    lb_add("%r at 5.1 per CPU: allowed (the lint waits inside, and a plan runs nothing)" % _command,
+           lb_shell_check(_command, "allow", LB_SHELL_CPU_OVER))
+# A quote or a comment mark before the heavy command: the scanner reads the segments, so pytest after them is still heavy.
+lb_add("'echo \"# x\"; pytest -q' at 5.1 per CPU: refused by load-brake, a hash in quotes is no comment",
+       lb_shell_check('echo "# x"; pytest -q', "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE,)))
+lb_add("'echo \"it\'s\"; pytest -q' at 5.1 per CPU: refused by load-brake, a lone quote in text is no string",
+       lb_shell_check('echo "it\'s"; pytest -q', "deny", LB_SHELL_CPU_OVER, names=(LB_COMPILE_QUEUE,)))
+# The recovery controls of the merge and git kinds, the merge form that opens a ready pass and a plain git read.
+lb_add("'merge 4491 --ready' at 5.1 per CPU: allowed, the merge tool is recovery",
+       lb_shell_check("merge 4491 --ready", "allow", LB_SHELL_CPU_OVER))
+lb_add("'git rev-parse HEAD' at 5.1 per CPU: allowed, git is recovery",
+       lb_shell_check("git rev-parse HEAD", "allow", LB_SHELL_CPU_OVER))
 lb_add("'run pytest' inside a git commit message at 5.1 per CPU: allowed",
        lb_shell_check('git commit -m "run pytest"', "allow", LB_SHELL_CPU_OVER))
 
