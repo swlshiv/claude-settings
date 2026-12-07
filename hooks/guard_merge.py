@@ -3825,7 +3825,9 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
 # item-search of a test suite with 0 hits. An unreadable or missing transcript lets the spawn through, as a hook timeout
 # does (decision guard-hooks-fail-closed). A line inside a ``` fence is a quoted example and does not count. The marker
 # matches without case, after optional markdown lead characters. A blind brief skips the check: its first non-blank line is
-# `Designer kind: blind` (a designer only) or `Blind: <reason>` (any agent, with a reason that names something); blind_brief.is_blind reads it.
+# `Designer kind: blind` (a designer only) or `Blind: <reason>` (any agent, with a reason this module's prior_work_lines reads as
+# named, and no quote or heading mark in front); blind_brief.is_blind reads it. A blind_brief that cannot load or run refuses the
+# spawn (PRIOR_WORK_BLIND_REASON), as the guard fails closed on a missing part.
 PRIOR_WORK_LINE = "Prior work:"
 PRIOR_WORK_REASON = (
     "this is a spawn not on the exempt list, and it has no `Prior work:` line that names anything. Search the open and closed pull requests, the "
@@ -3846,6 +3848,12 @@ PRIOR_WORK_NONE_TEST_REASON = (
     "with 0 hits that backs it. Run `bin/item-search --in <the test suite> <words>`, read its last line "
     "(`0 hits in <suite> for <words>`), then write the line as `Prior work: none found for <words>`. A bare `none found` "
     "does not count. (decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
+)
+PRIOR_WORK_BLIND_REASON = (
+    "this spawn is not on the exempt list, and the guard cannot read whether its brief is tagged blind, because the part that "
+    "reads the tag is missing or broken. It refuses the spawn rather than skip the prior-work check. Remedy: in your own "
+    "terminal, not a Claude session, run install.sh from the claude-settings checkout (Windows: install.ps1), then retry. "
+    "(decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
 )
 TEST_AUTHOR_ROLE = "test-author"  # the role whose none means no covering case, so an item-search of the suite backs it
 # The colon may sit outside bold (`**Prior work**: x`), and a numbered-list lead (`1. `) may come before the marker.
@@ -3942,8 +3950,12 @@ def prior_work_agent_hit(tool: str, tool_input, exempt_roles, transcript=""):
     role = str(tool_input.get("subagent_type") or "").strip().lower().rsplit(":", 1)[-1]  # plugin prefix: my-plugin:reviewer
     if role in exempt_roles:
         return None
-    from blind_brief import is_blind  # the one home of the blind tag
-    if is_blind(tool_input.get("prompt"), role):
+    try:
+        from blind_brief import is_blind  # the one home of the blind tag
+        blind = is_blind(tool_input.get("prompt"), role)
+    except Exception:  # a stale or missing blind_brief: judge() fails open on a raise, which would skip every spawn rule
+        return "spawn whose blind tag cannot be read", PRIOR_WORK_BLIND_REASON
+    if blind:
         return None
     return _prior_work_verdict(tool_input.get("prompt"), "spawn not on the exempt list", transcript,
                                role == TEST_AUTHOR_ROLE)
