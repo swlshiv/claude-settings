@@ -1,0 +1,11 @@
+{
+  "id": "own-1055-leave-open-not-blocking",
+  "at": "2026-12-07T17:44:53-06:00",
+  "title": "Page item 1055 (report-claim check): left unanswered for now, not blocking",
+  "ruling": "Owner, typed in the Lucidity lane's chat at 17:43 CST Dec 7 (relayed by that lane) on page item 1055: he leaves the second question unanswered for now because it does not block the build, and will consider it after the fact. The item stays open and not blocking; the lane builds nothing on it. This is no pick and no grant. Home: step report-claim-from-unchecked-premise.",
+  "quote": "\"ill leave the second question unanswered for now since it doesn't block you building and will consider after the fact\"",
+  "source": "Owner, 17:43 CST Dec 7, typed in the Lucidity lane's chat; relayed by lane:lucidity.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "report-claim-from-unchecked-premise"
+}

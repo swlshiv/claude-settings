@@ -1,0 +1,11 @@
+{
+  "id": "own-1054-a-filter-bar-until-reload",
+  "at": "2026-12-07T17:44:53-06:00",
+  "title": "Waiting page: the filter bar and the arrived line stay until reload (option A, already built)",
+  "ruling": "Owner, typed in the Lucidity lane's chat at 17:43 CST Dec 7 (relayed by that lane) on page item 1054: he leans slightly to B but is ambivalent, and approves whichever is already built or has fewer issues. Option A is built (PR 4494), so A stands: the filter bar and the arrived line remain until reload. Home: step lucidity-page-slice-2.",
+  "quote": "\"i slightly lean B but im completely ambivalent so whichever is alreayd built and/or has less issues thats approved\"",
+  "source": "Owner, 17:43 CST Dec 7, typed in the Lucidity lane's chat; relayed by lane:lucidity.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "lucidity-page-slice-2"
+}
