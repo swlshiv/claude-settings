@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T19:23:06-06:00",
+  "id": "stable-mover-lags-main-one-run",
+  "title": "The stable branch lags main by a whole push run plus a wait, so a rule fix merged at 18:07 CST was not on stable an hour later",
+  "why": "The owner asked (19:02 to 19:16 CST Dec 6) why a fix merged at 18:07 CST (#4467) was not on stable an hour later. A session that reads stable reads old rules.",
+  "source": "Coordinator message to triage, 19:2x CST Dec 6 (relay; its measures and its investigation agent a52ad68d0e8659149 not read by triage)",
+  "note": "Not started; no builder. Corrected by the Coordinator at 19:20 CST (its investigation, reads on origin/main d65facea05; not read by triage): stable does not starve to zero. .github/workflows/checks.yml:23-31 sets cancel-in-progress false for main push runs, so a newer push replaces only the pending run (5 of the last 20 main runs). stable.yml skips every PR-triggered workflow_run, which is why 39 of 40 mover runs skipped. Stable lags main by at least one push run (28 to 43 min measured by the Coordinator at 19:16) plus the wait. stable moved once in 40 runs (18:25 CST, 2a9a9d3485); the pin refresh then lags stable (step pin-refresh-lags-stable). Related steps: stable-mover-accepts-dispatch, stable-mover-reads-send-token, stable-mover-requires-named-status, stable-and-the-full-run (his ruling 70a: stable comes from a complete run of main). First act: read checks.yml:23-31 and stable.yml, then bring him the pick of how fast stable should follow a docs-only or rules-only merge."
+}

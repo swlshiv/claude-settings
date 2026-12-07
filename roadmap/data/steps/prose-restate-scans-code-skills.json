@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T19:23:06-06:00",
+  "id": "prose-restate-scans-code-skills",
+  "title": "The check that finds prose restating a changed ruling reads only rule files, so code comments, help text and skills go stale",
+  "why": "Five stale lines found on Dec 6 (step lint-prose-stale-after-dec-6) restated rulings that had changed; the aligned probe did not see them.",
+  "source": "Coordinator message to triage, 19:2x CST Dec 6 (relay; its measures and its investigation agent a52ad68d0e8659149 not read by triage)",
+  "note": "Not started; no builder. Coordinator's slug was prose-restatement-scans-code-and-skills (39 characters, over the 32 limit; this is the short form). From its investigation (not read by triage): the aligned probe at lint/compliance_probes.py:1623-1675 scans only rule files, and one PR-body line `Rules checked: <record> \u2014 no change` clears it. Code comments, help text and skills that restate a changed ruling therefore go stale. Examples are fixed or being fixed in draft #4482. First act: read the probe and decide whether it scans code and skills, or whether the one-line clear needs a read of each file that quotes the ruling. Related: step lint-prose-stale-after-dec-6, fresh-prose skill."
+}

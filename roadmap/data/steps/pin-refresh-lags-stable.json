@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T19:23:06-06:00",
+  "id": "pin-refresh-lags-stable",
+  "title": "The pin refresh runs once per new local origin/stable head, and only a session-start fetch updates that ref, so pins land 41 to 47 min after the stable commit",
+  "why": "A pin made after a stable commit still holds the old rules for most of an hour, so a session pinned to it reads old rules.",
+  "source": "Coordinator message to triage, 19:2x CST Dec 6 (relay; its measures and its investigation agent a52ad68d0e8659149 not read by triage)",
+  "note": "Not started; no builder. From the Coordinator's investigation (not read by triage): the pin refresh runs once per new local origin/stable head and only a session-start fetch refreshes that ref. Measured: pins were created 41 to 47 min after the stable commit (bc113357de at 18:36 CST, 2a9a9d3485 at 19:06 CST). Related: step session-start-pin-refresh-timed, stable-mover-lags-main-one-run. First act: read the refresh code and decide whether a refresh should fetch origin/stable itself. A change to what session start does that only trims or cleans is permitted (ruling own-session-start-clean-only); adding a fetch is an add, so it needs his word."
+}

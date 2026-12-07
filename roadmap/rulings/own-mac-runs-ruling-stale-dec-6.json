@@ -1,0 +1,11 @@
+{
+ "id": "own-mac-runs-ruling-stale-dec-6",
+ "at": "2026-12-06T19:23:06-06:00",
+ "title": "His Nov 16 ruling 'turn off all mac runs for now' is stale: macOS runs are on again",
+ "ruling": "Owner, 19:15 CST Dec 6, typed in the Coordinator's chat, answering the #4482 reviewer's question about the Nov 16 words: \"no that ruling is stale of turn off all mac runs for now\". It closes his 01:33 CST Nov 16 ruling \"turn off all mac runs for now\" as stale. Relayed by the Coordinator (local_072434c6-b316-4775-a642-90bebfd0e80a); the records that hold the Nov 16 words are on main and need a record-writer PR (step mac-runs-off-ruling-stale-prose).",
+ "quote": "no that ruling is stale of turn off all mac runs for now",
+ "source": "Owner, typed in the Coordinator's chat 19:15 CST Dec 6, relayed by the Coordinator (a relay that quotes his words counts as his ruling).",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "mac-runs-off-ruling-stale-prose"
+}

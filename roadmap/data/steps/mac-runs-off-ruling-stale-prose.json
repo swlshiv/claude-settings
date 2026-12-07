@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T19:23:06-06:00",
+  "id": "mac-runs-off-ruling-stale-prose",
+  "title": "Four records on main still cite his Nov 16 'turn off all mac runs for now', which he ruled stale on Dec 6",
+  "why": "His 19:15 CST Dec 6 words (relayed, ruling own-mac-runs-ruling-stale-dec-6): that ruling is stale. Records that quote it as a live rule make a session or a guard act on a rule he withdrew.",
+  "source": "Coordinator message to triage, 19:2x CST Dec 6 (relay; its measures and its investigation agent a52ad68d0e8659149 not read by triage)",
+  "note": "Not started; no builder. Home to rewrite in place: docs/decisions/test-strategy-reset.md:24 (the sentence 'A pull request starts none of them (owner, 01:33 CST Nov 16 2026: \"turn off all mac runs for now\")'). Also quoted at docs/decisions/push-skip-on-proven-tree.md:37 (item 880 context), lint/test_ci_scope.py:860 (a comment) and skills/ci-hygiene/SKILL.md:231 (also item 3 of step lint-prose-stale-after-dec-6; draft #4482 may already touch it). Found by git grep of origin/main at 19:2x CST Dec 6. The Coordinator says macOS runs are on again; unverified by triage, so the rewrite must read checks.yml first and say what a pull request runs on macOS today. Related older steps that carry the words: ci-mac-once-per-batch, stable-and-the-full-run. A record-writer PR on main does it, one sentence per file; it edits a decision record, so it follows the usual review. Done looks like: no file on main quotes the words as a live rule, and each rewritten line matches checks.yml."
+}

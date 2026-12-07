@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-06T19:23:06-06:00",
+  "id": "todo-line-16-stale-fb-1417-2",
+  "title": "docs/todo.md line 16 is a stale line the past-ruling guard still reads",
+  "why": "The Coordinator (relay of the owner's 19:02 to 19:16 CST Dec 6 concern): the guard that reads past rulings still reads a line whose work landed, so it can quote a dead plan in a question.",
+  "source": "Coordinator message to triage, 19:2x CST Dec 6 (relay; its measures and its investigation agent a52ad68d0e8659149 not read by triage)",
+  "note": "Not started; no builder. Line: docs/todo.md:16 on origin/main, 'fb-1417-2: c95 part 2, robust timing asserts (branch c95-robust-timing-asserts, draft PR #896), queued for batch 39; remove this line when it lands.' The line says to remove it on landing; whether it landed is unread (check PR 896 and branch c95-robust-timing-asserts). Unverified past the Coordinator's read. A record-writer PR removes the line if PR 896 merged or was closed. Done looks like: the line is gone or rewritten with the PR's state, and the guard no longer quotes it."
+}
