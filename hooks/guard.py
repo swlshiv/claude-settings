@@ -397,9 +397,9 @@ Other tools, in `judge` order:
                        lane brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text
                        has no `Prior work:` line that names something, outside a fence. An empty or placeholder line
                        (nothing, `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and
-                       only when the session transcript shows a pull-request listing in every state and a branch or main
-                       search for those words; a test-author none needs a 0-hit item-search of the test suite instead. A
-                       named line passes with no read. A reviewer (a fix check too), an Explore, a refuter, a design-reviewer, a claude-code-guide and a web-fetch pass. An override lifts it.
+                       only when the session transcript shows a `bin/item-search --prior-work` run of those words that
+                       read every source; a named line needs such a run too, sharing two roots with the brief. A
+                       test-author none needs a 0-hit item-search of the test suite instead. A reviewer (a fix check too), an Explore, a refuter, a design-reviewer, a claude-code-guide and a web-fetch pass. An override lifts it.
                        (spawn-searches-existing-builds)
   agent-role-model     deny. A spawn whose model ranks above its role's row in the decision record
                        (haiku < sonnet < opus), or that names no model where the role has no `model:`
@@ -2051,14 +2051,14 @@ def brief_destructive_check(tool: str, tool_input):
     return BRIEF_DESTRUCTIVE_REASON, ordered
 
 
-def spawn_brief_hits(tool_input, transcript, tool: str = "Agent") -> list:
+def spawn_brief_hits(tool_input, transcript, tool: str = "Agent", session: str = "") -> list:
     """[(rule, reason, matched)] for each brief check an Agent or Task call breaks, in judge order, or []. The three
     checks above are the one home, read by judge() (which refuses on the first hit, each at its own literal-id site)
     and by the brief printer, so a printed brief is one the guard lets through. An override lifts each: the owner may
     mean the brief as it stands."""
     hits = []
     for rule, found in (("brief-claim-has-probe", brief_claim_check(tool, tool_input)),
-                        ("spawn-searches-existing-builds", spawn_search_check(tool, tool_input, transcript)),
+                        ("spawn-searches-existing-builds", spawn_search_check(tool, tool_input, transcript, session)),
                         ("brief-destructive-git", brief_destructive_check(tool, tool_input))):
         if found:
             hits.append((rule, found[0], found[1][:120]))
