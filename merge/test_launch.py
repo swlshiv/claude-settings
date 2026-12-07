@@ -16,6 +16,7 @@ import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists fi
 from proc_fixture import alive, default_sigint, kill_all, stop_group, wait_for, wait_gone  # noqa: E402  the one home of the signal-test helpers (testing/proc_fixture.py)
 sys.path.insert(0, os.path.join(ROOT, "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
+import _test_temp  # noqa: E402  the one home of the run folder and its sweep (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(ROOT, "hooks"))
 from shared_names import SETTINGS_REPO  # noqa: E402  the settings repo's one home (hooks/shared_names.py)
 URL = "https://github.com/" + SETTINGS_REPO
@@ -29,17 +30,35 @@ def sh(cwd, *cmd, env=None):
     assert r.returncode == 0, (cmd, r.stdout, r.stderr)
     return r.stdout.strip()
 
-# A stub merge.py that writes its pid and its parent's pid (the launcher's) to READY_FILE, then blocks until the test closes its stdin.
+# A stub merge.py for a case that runs it to the end. The launcher calls main(argv); the script block calls it too, so the
+# stub runs under either start. It prints its tag and records the argv it got in ARGS_FILE when that is set.
+MAIN_STUB = ("import os, sys\n"
+             "def main(argv):\n"
+             "    print('RAN %s')\n"
+             "    f = os.environ.get('ARGS_FILE')\n"
+             "    if f: open(f, 'w').write(repr(argv))\n"
+             "    return 0\n"
+             "if __name__ == '__main__':\n"
+             "    sys.exit(main(sys.argv[1:]))\n")
+# A stub merge.py whose main writes its pid and its parent's pid (the launcher's) to READY_FILE, then blocks until the test closes its stdin.
 BLOCK = ("import os, sys\n"
-         "tmp = os.environ['READY_FILE'] + '.tmp'\n"
-         "open(tmp, 'w').write('%d %d' % (os.getpid(), os.getppid()))\n"
-         "os.replace(tmp, os.environ['READY_FILE'])\n"
-         "sys.stdin.read()\n")
-# A stub merge.py that writes its parent's pid, then `git worktree list --porcelain` of its own tree, to LOCK_FILE.
-LOCK_STUB = ("import os, subprocess\n"
-             "here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n"
-             "listing = subprocess.run(['git', '-C', here, 'worktree', 'list', '--porcelain'], capture_output=True, text=True).stdout\n"
-             "open(os.environ['LOCK_FILE'], 'w').write('%d\\n%s' % (os.getppid(), listing))\n")
+         "def main(argv):\n"
+         "    tmp = os.environ['READY_FILE'] + '.tmp'\n"
+         "    open(tmp, 'w').write('%d %d' % (os.getpid(), os.getppid()))\n"
+         "    os.replace(tmp, os.environ['READY_FILE'])\n"
+         "    sys.stdin.read()\n"
+         "    return 0\n"
+         "if __name__ == '__main__':\n"
+         "    sys.exit(main(sys.argv[1:]))\n")
+# A stub merge.py whose main writes its parent's pid, then `git worktree list --porcelain` of its own tree, to LOCK_FILE.
+LOCK_STUB = ("import os, subprocess, sys\n"
+             "def main(argv):\n"
+             "    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n"
+             "    listing = subprocess.run(['git', '-C', here, 'worktree', 'list', '--porcelain'], capture_output=True, text=True).stdout\n"
+             "    open(os.environ['LOCK_FILE'], 'w').write('%d\\n%s' % (os.getppid(), listing))\n"
+             "    return 0\n"
+             "if __name__ == '__main__':\n"
+             "    sys.exit(main(sys.argv[1:]))\n")
 
 def worktrees(listing):
     """{real path: lock reason, or None when the tree is not locked} from `git worktree list --porcelain`."""
@@ -54,7 +73,7 @@ def worktrees(listing):
 
 class Launch(unittest.TestCase):
     def setUp(self):
-        self.t = os.path.realpath(tempfile.mkdtemp(prefix="test-launch-"))
+        self.t = os.path.realpath(tempfile.mkdtemp(prefix="test-launch-", dir=_test_temp.run_folder()))
         self.addCleanup(shutil.rmtree, self.t, True)
         self.bare = os.path.join(self.t, "up.git")
         self.cfg = os.path.join(self.t, "gitconfig")
@@ -65,7 +84,7 @@ class Launch(unittest.TestCase):
         self.rewrite(self.bare)
         self.env = {**os.environ, "GIT_CONFIG_GLOBAL": self.cfg, "GIT_CONFIG_SYSTEM": os.devnull,
                     "HOME": self.home, "TMPDIR": self.tmp, "TMP": self.tmp, "TEMP": self.tmp, "USERPROFILE": self.home, "CLAUDE_CONFIG_DIR": os.path.join(self.t, "cfg")}
-        for k in ("CLAUDE_SETTINGS_DIR",):
+        for k in ("CLAUDE_SETTINGS_DIR", "CLAUDE_SETTINGS_REF"):  # both are read by the code under test
             self.env.pop(k, None)
         sh(self.t, "git", "init", "-q", "--bare", "-b", "main", self.bare, env=self.env)
         self.work = os.path.join(self.t, "work")
@@ -95,7 +114,7 @@ class Launch(unittest.TestCase):
         # The stub prints its tag and, when ARGS_FILE is set, records the arguments it received.
         # stable=True moves origin's stable with main, so a case that expects the released tag still
         # checks the head the launcher fetches; stable=False leaves stable where it was.
-        text = "import os, sys\nprint('RAN %s')\n" "f = os.environ.get('ARGS_FILE')\nif f: open(f, 'w').write(repr(sys.argv[1:]))\n" % tag
+        text = MAIN_STUB % tag
         put(os.path.join(self.work, "merge", "merge.py"), text if body is None else body)  # body: a stub a case needs instead
         sh(self.work, "git", "add", "-A", env=self.env)
         sh(self.work, "git", "commit", "-q", "-m", tag, env=self.env)
@@ -134,7 +153,7 @@ class Launch(unittest.TestCase):
         shutil.move(self.co, under_home)
         self.co = under_home
         put(os.path.join(self.env["CLAUDE_CONFIG_DIR"], "CLAUDE.md"), "@~/co/CLAUDE.md\n")
-        put(os.path.join(self.co, "merge", "merge.py"), "print('RAN local')\n")  # a fresh clone could not print this
+        put(os.path.join(self.co, "merge", "merge.py"), MAIN_STUB % "local")  # a fresh clone could not print this
         e = {k: v for k, v in self.env.items() if k != "CLAUDE_SETTINGS_DIR"}
         r = subprocess.run([sys.executable, os.path.join(ROOT, "bin", "merge"), "--dev"], env=e, capture_output=True, text=True, timeout=120)
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "RAN local"), r.stderr)
