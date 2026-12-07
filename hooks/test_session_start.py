@@ -535,12 +535,18 @@ class SessionStartMergeRoleTests(unittest.TestCase):
         # Bare `merge` is not on a cloud session's PATH, so the sentence gives the shim's full path.
         self.assertIn("~/.claude/bin/merge --role", merge_role_sentence(hook_role_line()))
 
-    # decision session-tiers: re-pointed from both tiers to the batch runner alone
-    def test_the_merge_role_sentence_names_only_the_batch_runner_tag(self):
-        role = [s for s in sentences(hook_role_line()) if "merge role" in s.lower()]
-        self.assertEqual(len(role), 1, role)
-        self.assertIn("cs-build:batch-runner", role[0])
-        self.assertNotIn("coordinator", role[0].lower(), role[0])
+    # ruling 992a (22:16 CST Dec 5, 2026): a cloud session takes its hat lease at start, the same command a local one runs. A tag names
+    # the session for finding it, and is no proof. Red on the old tier line, which names the batch-runner flag and the tag as proof.
+    def test_the_session_role_line_names_the_hat_lease_take_command_word_for_word(self):
+        self.assertIn("~/.claude/bin/lease take", hook_role_line(), "the tier line does not name the hat lease take command")
+
+    def test_the_session_role_line_no_longer_names_the_batch_runner_merge_role_flag(self):
+        self.assertNotIn("merge --role batch-runner", hook_role_line(), "the tier line still names the batch-runner role flag")
+
+    def test_the_hat_lease_sentence_takes_the_lease_and_names_no_tag_as_proof(self):
+        take = [s for s in sentences(hook_role_line()) if "lease take" in s]
+        self.assertEqual(len(take), 1, "expected one sentence that takes the hat lease, found %d: %r" % (len(take), take))
+        self.assertNotIn("cs-build:batch-runner", take[0], "the hat-lease sentence names a tag as the proof: %r" % take[0])
 
     # decision session-tiers: no sentence of the tier line says a coordinator merges; "never merges" is not a merge
     def test_no_sentence_of_the_tier_line_says_a_coordinator_merges(self):
@@ -590,10 +596,12 @@ class SessionStartMergeRoleTests(unittest.TestCase):
     def test_the_hand_off_sentence_does_not_say_any_other_session(self):
         self.assertNotIn("any other session", self.hand_off_sentence().lower(), "the hand-off sentence says any other session hands off")
 
-    def test_the_tier_line_says_the_role_is_recorded_again_after_a_resume(self):
-        # A resumed session keeps its id, but the role file may be gone (a fresh container): the line must not say the call is a one-time act.
-        sentence = merge_role_sentence(hook_role_line())
-        self.assertIn("resume", sentence.lower(), sentence)
+    def test_the_hat_lease_sentence_says_a_resumed_session_takes_its_lease_again(self):
+        # A resumed session keeps its id, and a resume may follow a fresh container: the take sentence says to take the lease again, so the
+        # take is not read as a one-time act. ruling 992a re-points the old role sentence to the take sentence. Scope first: one take sentence.
+        take = [s for s in sentences(hook_role_line()) if "lease take" in s]
+        self.assertEqual(len(take), 1, "expected one sentence that takes the hat lease, found %d: %r" % (len(take), take))
+        self.assertIn("resume", take[0].lower(), take[0])
 
     # ruling Q2 (decision draft-until-reviewed, owner, 12:58 CST Nov 16, 2026): a lane marks its own draft PR ready once. The role record is
     # still taken again after a resume, so every other "once" in the line stays out.
@@ -870,7 +878,8 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
     the source. Status is from the record, not live, and the block names list_sessions for the live status. No roster
     record prints one line that says so. The read uses no network and starts no process but the git read.
     The start hook also records the standing merge role of the session's own row, in a cloud session only. Those cases read
-    the role back through merge/merge.py, the reader the merge's confirm uses."""
+    the role file the hook writes, state/merge-role.json, and nothing else: the merge tool no longer reads standing from it
+    (ruling 992a)."""
 
     def setUp(self):
         super().setUp()
@@ -1024,20 +1033,21 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
         with open(self.role_file(), "w", encoding="utf-8") as handle:
             json.dump({"session": self.cloud_env(sid), "role": role}, handle)
 
-    def merge_role_of(self, sid):
-        """The role merge/merge.py reads for a cloud session of record id `sid` (None: a session with no id), from the config dir
-        the hook wrote to. None when it reads none."""
-        merge_dir = os.path.join(HERE, "..", "merge")
-        if merge_dir not in sys.path:
-            sys.path.insert(0, merge_dir)
-        import merge as merge_tool  # noqa: E402  merge/merge.py, the reader the merge's own confirm uses
-        env = {"CLAUDE_CODE_REMOTE": "true", "CLAUDE_CONFIG_DIR": self.config}
-        if sid is not None:
-            env["CLAUDE_CODE_REMOTE_SESSION_ID"] = self.cloud_env(sid)
-        with mock.patch.dict(os.environ, env):
-            if sid is None:
-                os.environ.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)  # the test runner may itself be a cloud session
-            return merge_tool.read_merge_role()
+    def recorded_role_of(self, sid):
+        """The role the start hook wrote to the role file, read from the file itself: None when there is no file, or it names
+        another session than record id `sid`. A start with no id (sid None) reads the file whatever session it names, so a
+        standing role on disk fails it. The merge tool does not read standing from this file (ruling 992a): it proves a standing
+        session by its lease, so the file is only the hook's output."""
+        try:
+            with open(self.role_file(), encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        if sid is not None and data.get("session") != self.cloud_env(sid):
+            return None
+        return data.get("role")
 
     def start_as(self, sid, source="startup", remote="true", **kwargs):
         """The start hook run as record id `sid`, sent through the env's cse_ value. None sends no record id."""
@@ -1045,8 +1055,8 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
         return self.run_hook(remote=remote, remote_session_id=env_value, source=source, **kwargs)
 
     def assert_records_standing(self, sid, msg):
-        role = self.merge_role_of(sid)
-        self.assertEqual(role, "standing", "%s: the merge tool reads %r" % (msg, role))
+        role = self.recorded_role_of(sid)
+        self.assertEqual(role, "standing", "%s: the role file reads %r" % (msg, role))
 
     def test_a_cloud_start_records_the_standing_role_of_a_coordinator_row(self):
         # The payload's session_id is a local UUID, not a record id, so the role must come from the env's record id.
@@ -1065,7 +1075,7 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
 
     def test_a_resume_records_the_standing_role_as_a_startup_does(self):
         self.put_record(roster_record(STANDING_ROSTER_ROWS))
-        self.assertNotEqual(self.merge_role_of(ROSTER_TRIAGE_ID), "standing", "scope: the role is recorded before the resume")
+        self.assertNotEqual(self.recorded_role_of(ROSTER_TRIAGE_ID), "standing", "scope: the role is recorded before the resume")
         self.start_as(ROSTER_TRIAGE_ID, source="resume")
         self.assert_records_standing(ROSTER_TRIAGE_ID, "a resume did not record the standing role a startup records")
 
@@ -1077,7 +1087,7 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
             with self.subTest(row=sid):
                 self.forget_role_file()
                 self.start_as(sid)
-                self.assertNotEqual(self.merge_role_of(sid), "standing",
+                self.assertNotEqual(self.recorded_role_of(sid), "standing",
                                     "a start as a row that holds no standing role recorded the standing role")
 
     def test_a_lane_id_or_a_start_with_no_record_id_records_no_standing_role(self):
@@ -1088,9 +1098,9 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
         self.assertIn(ROSTER_LANE_ID, self.git_in(["show", "refs/remotes/origin/roadmap:CLAUDE.md"]),
                       "scope: the lane's id is not on the record")
         self.start_as(ROSTER_LANE_ID)  # the lane's id sits on a notes line, which is no row
-        self.assertNotEqual(self.merge_role_of(ROSTER_LANE_ID), "standing", "a lane id that is no roster row recorded the standing role")
+        self.assertNotEqual(self.recorded_role_of(ROSTER_LANE_ID), "standing", "a lane id that is no roster row recorded the standing role")
         self.start_as(None)
-        self.assertNotEqual(self.merge_role_of(None), "standing", "a start with no record id recorded the standing role")
+        self.assertNotEqual(self.recorded_role_of(None), "standing", "a start with no record id recorded the standing role")
 
     def test_a_local_session_with_a_coordinator_row_records_no_standing_role(self):
         self.put_record(roster_record(STANDING_ROSTER_ROWS))
@@ -1098,7 +1108,7 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
         self.assert_records_standing(ROSTER_COORD_ID, "control: the coordinator row did not record the standing role")
         self.forget_role_file()
         self.start_as(ROSTER_COORD_ID, remote=None)  # a local session: the merge role is a cloud role (merge/merge.py)
-        self.assertNotEqual(self.merge_role_of(ROSTER_COORD_ID), "standing", "a local start recorded the standing role")
+        self.assertNotEqual(self.recorded_role_of(ROSTER_COORD_ID), "standing", "a local start recorded the standing role")
 
     def test_no_roadmap_ref_records_no_standing_role(self):
         self.put_record(roster_record(STANDING_ROSTER_ROWS))
@@ -1108,16 +1118,16 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
         vcs(self.primary, "update-ref", "-d", "refs/remotes/origin/roadmap")  # the empty state: no record to read
         lines = self.start_as(ROSTER_COORD_ID)
         self.assert_one_roster_line_saying_none(lines)  # scope: the hook read no roster
-        self.assertNotEqual(self.merge_role_of(ROSTER_COORD_ID), "standing",
+        self.assertNotEqual(self.recorded_role_of(ROSTER_COORD_ID), "standing",
                             "a start with no roadmap record recorded the standing role")
 
     def test_a_demoted_session_loses_the_standing_role_on_its_next_start(self):
         self.write_role_file(ROSTER_COORD_ID, "standing")  # a file an earlier start wrote, before the roster dropped the row
         self.put_record(roster_record([row for row in STANDING_ROSTER_ROWS if ROSTER_COORD_ID not in row]))
-        self.assertEqual(self.merge_role_of(ROSTER_COORD_ID), "standing", "scope: the earlier role file does not hold the role")
+        self.assertEqual(self.recorded_role_of(ROSTER_COORD_ID), "standing", "scope: the earlier role file does not hold the role")
         lines = self.start_as(ROSTER_COORD_ID)
         self.assertTrue([line for line in lines if ROSTER_TRIAGE_ID in line], "scope: the roster block is not printed")
-        self.assertNotEqual(self.merge_role_of(ROSTER_COORD_ID), "standing",
+        self.assertNotEqual(self.recorded_role_of(ROSTER_COORD_ID), "standing",
                             "a session the roster no longer names kept the standing role on its start")
 
     def test_the_start_hook_leaves_a_batch_runner_role_file_alone(self):
@@ -1125,9 +1135,9 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
         self.start_as(ROSTER_COORD_ID)  # control
         self.assert_records_standing(ROSTER_COORD_ID, "control: the coordinator row did not record the standing role")
         self.write_role_file(ROSTER_RUNNER_ID, "batch-runner")  # the file `merge --role batch-runner` writes in a batch runner
-        self.assertEqual(self.merge_role_of(ROSTER_RUNNER_ID), "batch-runner", "scope: the batch runner's file is not read before the start")
+        self.assertEqual(self.recorded_role_of(ROSTER_RUNNER_ID), "batch-runner", "scope: the batch runner's file is not read before the start")
         self.start_as(ROSTER_RUNNER_ID)
-        self.assertEqual(self.merge_role_of(ROSTER_RUNNER_ID), "batch-runner",
+        self.assertEqual(self.recorded_role_of(ROSTER_RUNNER_ID), "batch-runner",
                          "a start that is not standing changed a batch runner's role file")
 
     def test_the_standing_role_write_calls_no_gh_or_curl(self):
@@ -1149,7 +1159,7 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
         self.assertNotIn(ROSTER_COORD_ID, self.git_in(["show", "refs/remotes/origin/roadmap:CLAUDE.md"]),
                          "scope: the checkout's own record already names the coordinator")
         self.start_as(ROSTER_COORD_ID)
-        self.assertNotEqual(self.merge_role_of(ROSTER_COORD_ID), "standing",
+        self.assertNotEqual(self.recorded_role_of(ROSTER_COORD_ID), "standing",
                             "a start on a stale roadmap ref recorded the role before the ref was fetched")
         self.put_record(roster_record(STANDING_ROSTER_ROWS))  # the refresh fetched the record: the ref holds the remote's rows
         self.start_as(ROSTER_COORD_ID)
