@@ -2811,25 +2811,26 @@ class TestsForSectionScanTests(unittest.TestCase):
 
 
 class GuardSearchClaimRowTests(unittest.TestCase):
-    """The GUARD_MODULE_FAMILIES row of hooks/guard_search_claim.py. The module holds three rules, the send-time Sheet check, the
-    gripe check and the case-new-searched commit check, so its mutants meet all three families. No git call here: the case
-    runs in a copy that has no .git."""
+    """The GUARD_MODULE_FAMILIES rows that name the families of the commit and search guards. hooks/guard_search_claim.py holds
+    the send-time Sheet check, the gripe check and the case-new-searched check, so its mutants meet all three families.
+    hooks/guard_merge.py reads the commit message that the case-new-searched check reads, so its mutants meet that family too.
+    No git call here: the case runs in a copy that has no .git."""
 
-    def test_guard_search_claim_mutants_meet_the_gripe_family(self):
-        row = guard_table().get("hooks/guard_search_claim.py")
-        self.assertIsNotNone(row, "the fixture: hooks/guard_search_claim.py has no GUARD_MODULE_FAMILIES row")
-        self.assertIn("check-before-add", row,
-                      "the row %s names no gripe family, so a mutant of the gripe check meets no family line" % (row,))
+    PAIRS = (
+        ("hooks/guard_search_claim.py", "check-before-add"),
+        ("hooks/guard_search_claim.py", "search-claim-matches-search"),
+        ("hooks/guard_search_claim.py", "case-new-searched"),
+        ("hooks/guard_merge.py", "case-new-searched"),
+    )
 
-    def test_guard_search_claim_mutants_meet_the_send_family(self):
-        row = guard_table().get("hooks/guard_search_claim.py") or []
-        self.assertIn("search-claim-matches-search", row,
-                      "the row %s names no send-time family, so a mutant of the send check meets no family line" % (row,))
-
-    def test_guard_search_claim_mutants_meet_the_case_new_family(self):
-        row = guard_table().get("hooks/guard_search_claim.py") or []
-        self.assertIn("case-new-searched", row,
-                      "the row %s names no case-new family, so a mutant of the Case: new check meets no family line" % (row,))
+    def test_each_row_names_its_family(self):
+        table = guard_table()
+        for path, family in self.PAIRS:
+            with self.subTest(path=path, family=family):
+                row = table.get(path)
+                self.assertIsNotNone(row, "the fixture: %s has no GUARD_MODULE_FAMILIES row" % path)
+                self.assertIn(family, row, "the row %s of %s names no %s family, so a mutant of it meets no family line"
+                              % (row, path, family))
 
 
 # The class-level reach of a test file. Its one home is hooks/mutate_guard.py, beside suites_for_paths: the function
