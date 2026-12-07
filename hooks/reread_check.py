@@ -1028,17 +1028,22 @@ def note_plan_show(payload):
         if payload.get("tool_name") not in ("Bash", "PowerShell") or not isinstance(command, str):
             return
         command = command.strip()
-        if "plans/" not in command or _AUDIT_SHELL_ACTIVE.search(command) or tool_input.get("run_in_background"):
+        if _AUDIT_SHELL_ACTIVE.search(command) or tool_input.get("run_in_background"):
             return
         sid = plans_owed(payload)
         if not sid:
+            return
+        from guard_core import layout_module
+        # The record branch keeps plans in the layout's legacy folder, whether or not the checkout has rolled out.
+        folder = layout_module().legacy("plans") + "/"
+        if folder not in command:
             return
         words, where = shlex.split(command), payload.get("cwd") or os.getcwd()
         if words[:2] == ["git", "-C"] and len(words) > 3:
             where, words = os.path.join(where, words[2]), ["git"] + words[3:]
         if len(words) != 3 or words[:2] != ["git", "show"]:
             return
-        asked = re.fullmatch(r"(?:refs/remotes/)?(origin/[^:]+):plans/([\w-]+)\.md", words[2])
+        asked = re.fullmatch(r"(?:refs/remotes/)?(origin/[^:]+):%s([\w-]+)\.md" % re.escape(folder), words[2])
         if not asked or asked.group(2) not in ph.plan_pointers(sid):
             return
         ref, texts = ph.record_plans([asked.group(2)], where)
