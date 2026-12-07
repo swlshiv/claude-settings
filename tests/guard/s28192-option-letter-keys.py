@@ -75,7 +75,7 @@ ol("a multi item keyed e2, a and c with a list pick is denied", "deny",
 # Mac call carries, which no registry link holds: in a repo with a page it is that page (ruling mac-db-unknown-artifact-id).
 DB_PAGE = "pqpage"
 DB_UUID = "72d0bdb1-284a-4557-a80f-e8952f39d3b6"
-# A repo with a git folder and no waiting page: its items are judged by the none key alone (page_item_hit).
+# A repo with a git folder and no page: its items are judged by the none key alone (page_item_hit).
 OL_NOPAGE_REPO = os.path.join(ROOT, "ol-nopage")
 os.makedirs(os.path.join(OL_NOPAGE_REPO, ".git"), exist_ok=True)
 # A repo with a page that also registers a non-page artifact, DB_REG. A db call whose slug names DB_REG is that artifact's

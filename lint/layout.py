@@ -314,7 +314,7 @@ def is_waiting_page_url(root, url, any_form=False):
 
 
 def names_a_registered_artifact(root, artifact):
-    """True when `artifact`, an artifact id or a link, is the id of any link in `root`'s registry or of its waiting page.
+    """True when `artifact`, an artifact id or a link, is the id of any link in `root`'s registry or of its page.
     A registry that cannot be read names none."""
     wanted = artifact_id(artifact) or artifact
     try:

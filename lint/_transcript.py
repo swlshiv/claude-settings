@@ -19,7 +19,7 @@ DESKTOP_QUEUED = DESKTOP_DELIVERY + "queued;"  # the state that means its sessio
 CLAUDE_ARTIFACTS_DB = "mcp__claude-artifacts__db_"  # the claude-artifacts page db tools; the verb is the tool name's tail, never an input action
 # The tool-name prefixes of the page db tools, for `name.startswith(ARTIFACT_DATA)`. read_artifact is no db tool, so it never matches.
 ARTIFACT_DATA = ("ArtifactData", "mcp__ArtifactData", CLAUDE_ARTIFACTS_DB)
-WRITE_VERBS = ("set", "update", "batch", "str_replace")
+WRITE_VERBS = ("set", "update", "merge", "batch", "str_replace")
 TOOL_WRITE_VERBS = ("write", "str_replace")  # the claude-artifacts tool-name verbs that write: db_write stands for set, update and batch
 
 
@@ -393,7 +393,8 @@ def tool_verb(name):
 def as_artifact_data(name, inp):
     """(name, input) of a call read as the ArtifactData call it stands for: the one home of this mapping, for every reader of
     a tool call. A claude-artifacts db_write (`slug` and `ops`, each op `{op, path, data, ifVersion}`) is the batch of those
-    ops, each split into collection and doc_id from its `path` (`collection/doc_id`). A db_str_replace (`slug`, `path`,
+    ops, each split into collection and doc_id from its `path` (`collection/doc_id`); an op `merge` reads as `update`, the
+    write it does to an item's fields. A db_str_replace (`slug`, `path`,
     `field`, `old_str`, `new_str`, `ifVersion`) is a str_replace on that doc. The page's url comes from the slug, and the
     slug stays in the input, which marks a call that named its page by id alone. The returned name is ArtifactData; tool_uses keeps the call's own name, whose verb the readers use. Any other
     call, a db_get included, and a call that already carries a url or an action, comes back as it is."""
@@ -408,6 +409,9 @@ def as_artifact_data(name, inp):
         shaped["action"] = "batch"
         shaped["writes"] = [dict({k: v for k, v in op.items() if k != "path"}, **_split_path(op.get("path")))
                             for op in ops if isinstance(op, dict)]
+        for write in shaped["writes"]:
+            if write.get("op") == "merge":  # the server's merge writes fields as an update does: readers know update
+                write["op"] = "update"
     else:
         shaped.update({k: v for k, v in inp.items() if k not in ("slug", "path")}, action="str_replace",
                       **_split_path(inp.get("path")))
