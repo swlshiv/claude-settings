@@ -468,6 +468,43 @@ class SharedCpuWaitTest(unittest.TestCase):
         self.assertTrue(slept, "the control did not wait on darwin at 9.0 per CPU, so the linux case above proves nothing")
 
 
+class DiskRefusalTest(unittest.TestCase):
+    """The queue's disk refusal (compile_queue.disk_refusal) reads the brake's disk floor on the home drive and the temp drive
+    (owner, 23:0x CST Dec 6 2026). A full temp drive refuses a take as a full home drive does; an unread drive counts as normal.
+    The drive reads are stood in through guard_load_brake._read_disk, so no case reads this host's disks."""
+
+    def refusal(self, home, temp):
+        """disk_refusal() with the drives stood in: `home` and `temp` are (free GB, total GB), or "raise" for an unread drive."""
+        import guard_load_brake
+        queue = load_queue_module()
+        temp_dir = tempfile.gettempdir()
+
+        def fake(path=None):
+            drive = temp if path == temp_dir else home
+            if drive == "raise":
+                raise OSError("an unread drive (stand-in)")
+            return drive
+        with mock.patch.object(guard_load_brake, "_read_disk", fake):
+            return queue.disk_refusal()
+
+    def test_a_full_temp_drive_refuses_when_the_home_drive_is_clear(self):  # red on the old code: the queue read the home drive only
+        text = self.refusal((500.0, 926.0), (2.0, 100.0))
+        self.assertTrue(text, "a full temp drive (2.0 GB of 100 GB) did not refuse the take while the home drive is clear")
+        self.assertIn("2.0 GB free of 100 GB", text, "the refusal does not name the full temp drive: %r" % text)
+
+    def test_control_a_full_home_drive_refuses(self):  # the control: the home drive is the old read, and it still refuses
+        text = self.refusal((3.0, 926.0), (500.0, 926.0))
+        self.assertIn("3.0 GB free of 926 GB", text, "a full home drive did not refuse the take: %r" % text)
+
+    def test_control_an_unread_temp_drive_counts_as_normal(self):  # the control: an unread drive refuses nothing
+        text = self.refusal((500.0, 926.0), "raise")
+        self.assertEqual(text, "", "an unread temp drive refused the take: %r" % text)
+
+    def test_control_clear_drives_refuse_nothing(self):  # the control: both drives clear, no refusal
+        text = self.refusal((500.0, 926.0), (500.0, 100.0))
+        self.assertEqual(text, "", "clear drives refused the take: %r" % text)
+
+
 class CompileQueueWaitHomeTest(unittest.TestCase):
     """The compile queue's CPU wait goes through the brake's one wait as the caller compile-queue (hooks/guard_load_brake.py
     wait_for_cpu): the queue keeps no wait loop of its own, so a change to the limit or the wait lands in one place."""
