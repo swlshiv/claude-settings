@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Question sheet</title>
+<style>
+/* Tokens: skills/waiting-page/page.html :root, its dark block and its [data-theme] block, word for word.
+   The font link is left out, so the file opens with no network; the stacks fall back to the system face. */
+:root {
+  --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --faint: #5b6470; --line: #d9dee5; --chip: #eef1f4;
+  --holds: #b3261e; --on-holds: #ffffff; --due: #8a5300; --due-soft: #fbefd9; --calm: #56606e;
+  --good: #1d7445; --good-soft: #e0f2e7; --gold-soft: #fbf3d6; --gold-ink: #6b5000;
+  --ground: #f3f4f6; --hdr: #4b5a6b; --on-hdr: #ffffff;
+  --acc: #4b5a6b; --on-acc: #ffffff; --acc-soft: #eceff3;
+  --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --r: 10px;
+  /* Mockup harness only: the Sample banner and the Today and New tags. */
+  --banner-bg: #fff1b8; --banner-ink: #3d3000;
+  --tag-new-line: #7c3aed; --tag-new-ink: #5b21b6; --tag-new-bg: #f5f3ff;
+  --tag-today-line: #64748b; --tag-today-ink: #334155; --tag-today-bg: #f1f5f9;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --on-holds: #11151b; --due: #f2b55c; --due-soft: #35270f; --calm: #a3adba;
+  --good: #6fcf98; --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; color-scheme: dark;
+  --banner-bg: #3a3110; --banner-ink: #f5e7a8;
+  --tag-new-line: #a78bfa; --tag-new-ink: #ddd0ff; --tag-new-bg: #2a2140;
+  --tag-today-line: #94a3b8; --tag-today-ink: #d5dde8; --tag-today-bg: #1e2733; } }
+:root[data-theme="dark"] {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --on-holds: #11151b; --due: #f2b55c; --due-soft: #35270f; --calm: #a3adba;
+  --good: #6fcf98; --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; color-scheme: dark;
+  --banner-bg: #3a3110; --banner-ink: #f5e7a8;
+  --tag-new-line: #a78bfa; --tag-new-ink: #ddd0ff; --tag-new-bg: #2a2140;
+  --tag-today-line: #94a3b8; --tag-today-ink: #d5dde8; --tag-today-bg: #1e2733; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.55 var(--body); }
+button, input, textarea { font: inherit; color: inherit; }
+a { color: var(--acc); }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+p { margin: 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- Mockup harness (not part of the screen) ---------- */
+.banner { background: var(--banner-bg); color: var(--banner-ink); padding: 8px 16px; font-weight: 700; text-align: center; font-size: 15px; }
+.hx { max-width: 1280px; margin: 0 auto; padding: 12px 16px; display: grid; gap: 8px; font-size: 14px; }
+.hx .who { color: var(--muted); }
+.hx .who b { color: var(--ink); }
+.hx .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.hx .row > span:first-child { color: var(--muted); min-width: 5.5em; }
+.hx a, .hx button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); text-decoration: none; font-size: 13px; cursor: pointer; }
+.hx a[aria-current="true"] { border-color: var(--acc); background: var(--acc-soft); font-weight: 700; }
+.hx .alt { border-style: dashed; }
+.hx .x { padding-inline: 8px; color: var(--muted); }
+.hx .cap { color: var(--ink); max-width: 90ch; }
+.tag { display: inline-flex; justify-self: start; width: fit-content; max-width: 100%; padding: 0 8px; border: 1.5px dashed var(--tag-new-line); border-radius: 6px; color: var(--tag-new-ink); background: var(--tag-new-bg); font: 600 12px/1.6 system-ui, sans-serif; vertical-align: middle; }
+.tag.today { border-color: var(--tag-today-line); color: var(--tag-today-ink); background: var(--tag-today-bg); }
+.nolab .tag { display: none; }
+
+/* ---------- The screen ---------- */
+.app { max-width: 1280px; margin: 0 auto; container: app / inline-size; background: var(--ground); border-top: 1px solid var(--line); }
+.w390 .app { max-width: 390px; }
+.hdr { background: var(--hdr); color: var(--on-hdr); }
+.hdr .in { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 16px; max-width: 1160px; margin: 0 auto; }
+.mark { flex: none; width: 28px; height: 28px; border-radius: 7px; background: var(--on-hdr); color: var(--hdr); display: grid; place-items: center; font: 800 15px/1 system-ui, sans-serif; }
+.repo { font: 700 18px/1.2 system-ui, sans-serif; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); padding: 10px 16px 0; max-width: 1160px; margin: 0 auto; }
+.tabs a { padding: 8px 14px; border-radius: 8px 8px 0 0; color: var(--muted); text-decoration: none; font-weight: 600; border: 1px solid transparent; border-bottom: none; margin-bottom: -1px; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.tabs a[aria-selected="true"] { color: var(--ink); background: var(--surface); border-color: var(--line); }
+.tabs .cnt { font: 600 12px/1 var(--mono); color: var(--muted); }
+
+.main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px 16px 0; max-width: 1160px; margin: 0 auto; align-items: start; }
+@container app (min-width: 961px) { .main { grid-template-columns: 240px minmax(0, 1fr); gap: 28px; padding-top: 18px; } }
+
+/* Tier shapes (Today): a tier shows by shape and word, never by colour alone. */
+.g { display: inline-block; flex: none; width: 12px; height: 12px; }
+.g.holds { background: var(--holds); border-radius: 2px; }
+.g.due { width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 12px solid var(--due); }
+.g.calm { border: 2px solid var(--calm); border-radius: 50%; }
+.g.done { background: var(--good); border-radius: 50%; }
+
+/* Overview rail (Today, simplified). */
+.rail { display: grid; gap: 12px; align-content: start; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+@container app (min-width: 961px) { .rail { position: sticky; top: 16px; padding: 16px; gap: 16px; } }
+.prog { display: grid; gap: 8px; font-weight: 700; font-size: 15px; }
+.track { height: 6px; border-radius: 99px; background: var(--chip); overflow: hidden; display: flex; }
+.track i { display: block; height: 100%; background: var(--good); }
+.track i.r { background: color-mix(in srgb, var(--acc) 55%, transparent); }
+.ovt { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.ovh { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.ovh .ct { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.nchip { display: inline-flex; align-items: center; gap: 8px; height: 32px; min-width: 48px; padding: 0 8px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); font: 600 13.5px var(--mono); color: var(--ink); text-decoration: none; }
+.nchip.ready { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.nchip .nt { display: none; font: 500 13px var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+@container app (min-width: 961px) { .chips { flex-direction: column; gap: 4px; } .nchip { width: 100%; } .nchip .nt { display: block; } }
+
+/* The sheet: one ruled surface. Each question is a row-block. The sheet reads its own width. */
+.sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; container: sheet / inline-size; min-width: 0; }
+.shead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 16px; border-bottom: 1px solid var(--line); border-radius: 12px 12px 0 0; background: var(--surface); }
+.shead h2 { font: 700 19px/1.25 var(--body); }
+.sortline svg { flex: none; margin-top: 4px; }
+.sortline { flex: 1 1 22rem; display: flex; gap: 8px; align-items: flex-start; color: var(--muted); font-size: 14px; min-width: 0; }
+.dens { display: inline-flex; border: 1.5px solid var(--line); border-radius: 8px; overflow: hidden; }
+.dens button { min-height: 36px; padding: 0 12px; border: 0; background: var(--surface); color: var(--muted); font-weight: 600; font-size: 14px; cursor: pointer; }
+.dens button + button { border-left: 1.5px solid var(--line); }
+.dens button[aria-pressed="true"] { background: var(--acc); color: var(--on-acc); }
+@media (pointer: coarse) { .dens button { min-height: 44px; } }
+
+.band { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: var(--chip); border-bottom: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+.band b { color: var(--ink); font-size: 15px; font-variant-numeric: tabular-nums; }
+.gband { display: grid; gap: 2px; padding: 8px 16px 8px 20px; border-bottom: 1px dashed color-mix(in srgb, var(--acc) 55%, var(--line)); background: var(--acc-soft); font-size: 14px; }
+.gband b { font-size: 15px; }
+
+/* Row-block: a number gutter and a full-width body. The tier edge sits on the gutter. */
+.rb { display: grid; grid-template-columns: 72px minmax(0, 1fr); border-bottom: 1px solid var(--line); scroll-margin-top: 16px; }
+.rb:last-child { border-bottom: 0; }
+.rb.holds { box-shadow: inset 4px 0 0 var(--holds); }
+.rb.due { box-shadow: inset 4px 0 0 var(--due); }
+.rb.ingroup .gut { border-right: 2px dashed color-mix(in srgb, var(--acc) 55%, var(--line)); }
+.gut { display: grid; gap: 6px; align-content: start; justify-items: start; padding: 16px 8px 16px 16px; }
+.gut .num { font: 600 15px/1.3 var(--mono); color: var(--acc); }
+.gut .stn { font: 600 12px/1.3 var(--mono); color: var(--holds); white-space: nowrap; }
+.body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px 16px 16px 4px; min-width: 0; }
+.meta { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 14px; color: var(--muted); min-height: 20px; }
+.newrep { background: var(--acc); color: var(--on-acc); border-radius: 999px; padding: 0 8px; font-weight: 700; font-size: 13px; }
+.inbundle { font-weight: 600; color: var(--acc); }
+.title { font: 700 20px/1.3 var(--body); }
+.stake { display: flex; gap: 10px; align-items: baseline; padding: 8px 12px; border-radius: 8px; font-size: 15px; justify-self: start; max-width: 100%; }
+.stake.holds { background: var(--holds); color: var(--on-holds); font-weight: 600; }
+.stake.holds .g.holds { background: var(--on-holds); }
+.stake.due { background: var(--due-soft); box-shadow: inset 0 0 0 1.5px var(--due); }
+.stake.due b { color: var(--due); }
+
+.bgwrap { display: grid; gap: 12px; min-width: 0; }
+.bg { display: grid; gap: 8px; max-width: 72ch; }
+.bg p { overflow-wrap: anywhere; }
+.morebtn { justify-self: start; text-align: start; display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; min-height: 32px; color: var(--acc); font-weight: 600; font-size: 14.5px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+@media (pointer: coarse) { .morebtn { min-height: 44px; } }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 24px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 14px; color: var(--muted); }
+.facts > span { min-width: 0; overflow-wrap: anywhere; }
+.facts b { color: var(--ink); font-weight: 600; }
+.facts .fi { flex: none; vertical-align: -2px; margin-right: 6px; color: var(--acc); }
+/* Facts beside the background (alternate): a fixed side, the background takes the rest. */
+.alt-facts .bgwrap { grid-template-columns: minmax(0, 1fr); }
+@container sheet (min-width: 760px) {
+  .alt-facts .bgwrap { grid-template-columns: minmax(0, 1fr) 15rem; align-items: start; }
+  .alt-facts .facts { flex-direction: column; gap: 8px; border-top: 0; padding: 8px 0 8px 12px; border-left: 1px dashed var(--line); }
+}
+
+.thread { display: grid; gap: 4px; padding: 8px 12px; border-left: 3px solid var(--acc); background: var(--acc-soft); border-radius: 0 8px 8px 0; font-size: 15px; max-width: 72ch; }
+.thread .you { color: var(--muted); }
+
+/* Options in ruled columns. Rows line up across columns with subgrid: label with label, gain with gain, lose with lose. */
+.hint { font-size: 14px; color: var(--muted); }
+.swipehint { display: none; }
+@container sheet (max-width: 599px) { .alt-swipe .swipehint { display: block; } }
+.og { --n: 3; --rows: 5; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.oc { position: relative; display: grid; grid-row: span var(--rows); grid-template-rows: subgrid; cursor: pointer; background: var(--surface); min-width: 0; }
+.oc + .oc { border-left: 1px solid var(--line); }
+.oc input { position: absolute; opacity: 0; pointer-events: none; }
+.oc:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: -3px; }
+.oc:hover .c-head { background: color-mix(in srgb, var(--faint) 14%, var(--chip)); }
+.c-pic { padding: 12px 12px 0; }
+.c-head { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: flex-start; padding: 10px 12px; background: var(--chip); border-bottom: 1px solid var(--line); }
+.c-head .lab { flex: 1 1 8rem; font-weight: 700; line-height: 1.3; padding-top: 2px; min-width: 0; overflow-wrap: anywhere; }
+.key { flex: none; min-width: 26px; height: 26px; padding-inline: 6px; border-radius: 7px; border: 1.5px solid var(--line); background: var(--surface); text-align: center; font: 600 13px/23px var(--mono); color: var(--muted); }
+.rec { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px 1px 6px; border-radius: 999px; background: var(--gold-soft); color: var(--gold-ink); font-size: 13px; font-weight: 700; }
+.c-how { padding: 10px 12px 0; font-size: 14.5px; color: var(--muted); }
+.c-gain, .c-lose { display: grid; grid-template-columns: 18px minmax(0, 1fr); padding: 6px 12px 0; font-size: 14.5px; }
+.c-gain span:last-child, .c-lose span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.s { font: 600 15px/1.4 var(--mono); }
+.c-gain .s { color: var(--good); }
+.c-lose .s { color: var(--holds); }
+.c-rank { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px 0; font-size: 14px; color: var(--muted); }
+.c-rank .ord { font: 700 14px var(--mono); color: var(--acc); }
+.c-rank button { min-height: 32px; padding: 0 10px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.c-why { padding: 10px 12px 12px; }
+.c-why .w { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--gold-soft); font-size: 14px; }
+.c-why .w svg { color: var(--gold-ink); margin-top: 2px; }
+.oc.sel { background: var(--acc-soft); }
+.oc.sel .c-head { background: color-mix(in srgb, var(--acc) 22%, var(--surface)); }
+.oc.sel::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 2px var(--acc); pointer-events: none; }
+.oc.sel .key { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+@media (forced-colors: active) { .oc.sel { outline: 3px solid Highlight; outline-offset: -3px; } }
+/* None of these as a column (alternate). */
+.oc.none .c-head .lab { font-weight: 700; }
+.oc.none .nbody { grid-row: span calc(var(--rows) - 1); padding: 10px 12px 12px; font-size: 14.5px; color: var(--muted); }
+.oc.none { background: repeating-linear-gradient(135deg, transparent 0 10px, color-mix(in srgb, var(--line) 35%, transparent) 10px 11px), var(--surface); }
+
+/* Pictures (look question): a small drawing of each option. */
+.mini { display: grid; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); font-size: 12px; }
+.mini .r { display: flex; gap: 6px; align-items: center; padding: 4px 6px; border-radius: 6px; background: var(--surface); border: 1px solid var(--line); min-width: 0; }
+.mini .r b { font: 600 12px var(--mono); color: var(--acc); }
+.mini .r span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mini .r.two { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 6px; }
+.mini .r.two i { grid-column: 2; font-style: normal; color: var(--holds); font-size: 11px; }
+.picview { display: flex; justify-content: flex-end; padding-top: 6px; font-size: 13px; color: var(--acc); font-weight: 600; }
+
+/* Task: steps and command side by side, the same ruled grid. */
+.tg { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.tg > div { padding: 12px; min-width: 0; }
+.tg > div + div { border-left: 1px solid var(--line); }
+.tg ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.cmd { display: grid; gap: 8px; }
+.cmd details { border: 1px solid var(--line); border-radius: 8px; }
+.cmd summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px 0 12px; cursor: pointer; font-weight: 600; font-size: 14.5px; }
+.cmd summary .copy { margin-left: auto; }
+.cmd pre { margin: 0; padding: 8px 12px; border-top: 1px solid var(--line); font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.links { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* The row under the answers: None of these, Park, the note, the ready line. */
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); font-weight: 600; font-size: 14.5px; cursor: pointer; }
+.btn.dash { border-style: dashed; }
+.btn[aria-pressed="true"] { border-style: solid; border-color: var(--acc); background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc); }
+.btn.primary { background: var(--acc); color: var(--on-acc); border-color: var(--acc); min-height: 44px; padding: 0 20px; font-weight: 700; }
+.btn.primary[aria-disabled="true"] { background: var(--chip); color: var(--muted); border-color: var(--line); cursor: not-allowed; }
+.copy { min-height: 32px; padding: 0 10px; font-size: 13.5px; }
+@media (pointer: coarse) { .btn, .c-rank button, .copy { min-height: 44px; } }
+.note { flex: 1 1 16rem; display: grid; gap: 4px; min-width: 0; }
+.note textarea { width: 100%; min-height: 40px; height: 40px; resize: vertical; padding: 8px 10px; border: 1.5px solid var(--line); border-radius: 8px; background: var(--surface); }
+.note.need textarea { border-color: var(--holds); box-shadow: inset 0 0 0 1px var(--holds); }
+.note .needmsg { font-size: 14px; color: var(--holds); font-weight: 600; }
+.ready { width: 100%; font-size: 14.5px; color: var(--muted); }
+.ready.on { color: var(--ink); font-weight: 600; }
+
+/* Answered band rows: folded to one line. */
+.rb.sunk .body { padding-block: 12px; gap: 4px; }
+.rb.sunk .gut { padding-block: 12px; }
+.rb.sunk .title { font-size: 16px; font-weight: 600; }
+.rb.sunk { background: color-mix(in srgb, var(--good-soft) 45%, var(--surface)); }
+.receipt { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 14px; color: var(--muted); }
+.receipt b { color: var(--ink); }
+
+.state { padding: 32px 16px; display: grid; gap: 12px; justify-items: start; }
+.state p { max-width: 60ch; }
+
+/* Send bar. On the page it is fixed to the bottom of the window (Today); the mockup draws it at the end of the frame,
+   so a full-page capture does not lay it over a row. Many answers go in one Send, with an 8-second Undo. */
+.sendbar { margin-top: 16px; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -4px 12px color-mix(in srgb, var(--ink) 10%, transparent); }
+.sendbar .in { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; max-width: 1160px; margin: 0 auto; padding: 12px 16px; }
+.sendbar .sum { flex: 1 1 14rem; min-width: 0; font-size: 15px; }
+.sendbar .sum .chipline { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.sendbar .ans { font: 600 13px var(--mono); padding: 2px 8px; border-radius: 6px; background: var(--acc-soft); border: 1px solid var(--line); }
+
+/* Compact density: less air, no "how" row, the background folds to two lines. Gain and lose stay. */
+.dense .body { gap: 8px; padding-block: 12px; }
+.dense .gut { padding-block: 12px; }
+.dense .title { font-size: 17px; }
+.dense .stake { padding: 4px 10px; font-size: 14px; }
+.dense .c-how { display: none; }
+.dense .c-head { padding: 6px 10px; }
+.dense .c-gain, .dense .c-lose { padding-inline: 10px; font-size: 14px; }
+.dense .c-why { padding: 8px 10px 10px; }
+.dense .bg .first { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dense .facts .opt { display: none; }
+.dense .thread { padding: 4px 10px; font-size: 14px; }
+.dense .c-rank.off { display: none; }
+.dense .ready { width: auto; flex: 1 1 14rem; }
+.dense .note textarea { min-height: 36px; height: 36px; padding-block: 6px; }
+
+/* Phone: the gutter joins the meta line, and the option columns stack, one option per block. */
+@container sheet (max-width: 599px) {
+  .rb { grid-template-columns: minmax(0, 1fr); }
+  .gut { display: flex; align-items: center; gap: 8px; padding: 12px 16px 0; }
+  .rb.ingroup .gut { border-right: 0; }
+  .body { padding: 8px 16px 16px; }
+  .dense .gut { padding-top: 8px; }
+  .og { grid-template-columns: minmax(0, 1fr); }
+  .oc { grid-row: auto; grid-template-rows: none; }
+  .oc.none .nbody { grid-row: auto; }
+  .oc + .oc { border-left: 0; border-top: 1px solid var(--line); }
+  .tg { grid-template-columns: minmax(0, 1fr); }
+  .tg > div + div { border-left: 0; border-top: 1px solid var(--line); }
+  .sortline { flex-basis: 100%; }
+  /* Swipe the columns (alternate): the columns stay side by side and scroll sideways. */
+  .alt-swipe .og { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 82%; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; }
+  .alt-swipe .oc { grid-row: span var(--rows); grid-template-rows: subgrid; scroll-snap-align: start; }
+  .alt-swipe .oc + .oc { border-top: 0; border-left: 1px solid var(--line); }
+}
+@media (prefers-reduced-motion: no-preference) { .oc, .btn { transition: background-color .12s ease; } }
+</style>
+</head>
+<body>
+<div class="banner" role="note">Sample: no item, number, name, time or figure on this page is real.</div>
+<div class="hx" id="harness"></div>
+<div id="frame"></div>
+
+<script>
+/* ---------- Sample data. Field names follow skills/waiting-page/SKILL.md "The database".
+   Source: round 1 informed-1 (No. 912, 921, 915, 924, 919, 923) and directed-1 (No. 408, 377), unchanged
+   except: No. 912 has four paragraphs of background, No. 921 two, and No. 919 joins No. 377 in group "Rail rows". ---------- */
+const ITEMS = [
+  { n: 912, kind: "decision", short: "Merge queue shape", title: "Merge lane PRs through a queue, or one at a time?",
+    holds: "Lanes ci-fix and page-rank, and PR #4440, wait on this.", stops: ["lane ci-fix", "lane page-rank", "PR #4440"], rank: null,
+    waited: "1 day", newReply: true,
+    last: { when: "Dec 6", what: "None of these", note: "Can we avoid the cost of a queue run on every merge?" },
+    reply: "Yes. Option C needs no queue run. It adds one lock file on origin, which expires after 10 minutes.",
+    bg: [
+      "The merge tool merges each PR on its own green run. Two lanes raced on Dec 5: both were green on their own heads, both merged within a minute, and together they turned main red for 40 minutes.",
+      "A queue proves a batch together. GitHub's merge queue runs one CI run for each batch, so a race cannot happen. The cost is the wait: a PR waits for its batch to fill, or for a 20-minute timer.",
+      "A lock is the cheaper fix. The merge tool writes one lock file on origin before it merges and deletes it after. A second merge waits for the lock, then runs its check again on the new main. A crashed session leaves the lock in place until it expires after 10 minutes.",
+      "Over the last 30 days, 6 of 212 merges landed within two minutes of another. One of those six turned main red." ],
+    departs: "merge/merge.py merge_one: merges go through a queue or a lock", waiting: "lanes ci-fix and page-rank; the batch runner merges next",
+    ref: "step merge-queue (one merge queue for all lanes)", rankWhy: "Stops three pieces of work, more than any other item.",
+    options: [
+      { key: "a", label: "Queue every lane PR into one run", how: "The merge tool adds each PR to a queue; one run proves the batch.", gain: "Main never goes red from a race.", lose: "Each merge waits up to 20 minutes for its batch." },
+      { key: "b", label: "Keep merging each PR alone", how: "No change.", gain: "The fastest single merge.", lose: "Two lanes can still race and turn main red." },
+      { key: "c", label: "Merge alone, with a lock", how: "One merge at a time holds a lock file on origin.", gain: "No race and no batch wait.", lose: "A crashed session holds the lock until it expires." } ],
+    recommended: "c", why: "It ends the race without the batch wait." },
+  { n: 921, kind: "decision", short: "Lease self-renew", title: "Let triage renew its own lease?",
+    holds: "Lane lease-fix waits on this.", stops: ["lane lease-fix"], rank: 1, waited: "1 hour",
+    bg: [ "The triage lease ends after 12 hours. Last night it ended at 2 AM, and no session wrote the page until 9 AM.",
+      "Renewing on each wake keeps the lease while triage runs. A triage that stops waking still loses it at the 24-hour cap, as today." ],
+    departs: "hooks/lease.py take: triage renews without a take", waiting: "lane lease-fix; triage acts next",
+    ref: "debt lease-expiry (triage lease lapses overnight)", rankWhy: "Triage is stopped until you answer.",
+    options: [
+      { key: "a", label: "Renew on each wake", how: "Triage renews the lease when it wakes, if it still holds it.", gain: "Triage never drops out overnight.", lose: "A stuck triage keeps the lease longer." },
+      { key: "b", label: "Ask you each time", how: "No change: the lease ends, and a session asks you.", gain: "You see each renewal.", lose: "One more item on this page each day." } ],
+    recommended: "a", why: "A stuck triage still loses it at the 24-hour cap." },
+  { n: 915, kind: "task", short: "Sign gh in again", title: "Sign gh in again on the Mac",
+    by: "2026-12-08T07:08:00-06:00", byText: "Answer by Dec 8, 7:08 AM, 20 hours from now.", waited: "5 hours", minutes: "about 2 min",
+    bg: [ "Why yours: the sign-in needs your browser (measured 2026-12-07, gh auth status: token expired)." ],
+    steps: ["Paste the command below in Terminal.", "Approve the sign-in in your browser.", "Press Mark done."],
+    command: { mac: "gh auth switch --user swl-owner\ngh auth login --web", powershell: "gh auth switch --user swl-owner\ngh auth login --web" },
+    ref: "debt gh-token-expiry (gh token expires)", rankWhy: "Due first: the token is already expired." },
+  { n: 924, kind: "decision", short: "CI minutes cap", title: "Cap CI minutes per lane?",
+    by: "2026-12-10T09:00:00-06:00", byText: "Answer by Dec 10, 9:00 AM, 3 days from now.", waited: "2 hours", rank: 1,
+    bg: [ "This month's CI minutes reached 70% on Dec 6. Billing resets on Dec 10." ],
+    departs: "ci-hygiene: no cap today; a run past 60 minutes would be cancelled", waiting: "nothing stopped; the batch runner acts next",
+    ref: "step ci-minutes-cap (cap CI minutes per lane)", rankWhy: "Billing resets on Dec 10.",
+    options: [
+      { key: "a", label: "Cap each lane at 60 minutes", how: "A run past 60 minutes for one lane is cancelled.", gain: "No lane can spend the month's minutes.", lose: "A slow full run on Windows may be cut off." },
+      { key: "b", label: "No cap; report weekly", how: "The batch runner posts the week's minutes per lane.", gain: "Nothing is cancelled.", lose: "You find a runaway lane a week late." } ],
+    recommended: "a", why: "The slowest full run this month took 41 minutes." },
+  { n: 408, kind: "decision", multi: true, ranked: true, short: "Checks per push", title: "Which checks should run on every push?",
+    by: "2026-12-10T17:00:00-06:00", byText: "Answer by Dec 10, 5:00 PM, 3 days from now.", waited: "1 day", about: "home", rank: 5,
+    bg: [ "Every push runs lint only today. The other checks run on the PR." ],
+    departs: "home ci.yml push job: runs the ticked checks, in your order", waiting: "nothing stopped; the CI lane acts next",
+    ref: "step ci-speed (faster checks on push)", rankWhy: "Due after the CI cap.",
+    options: [
+      { key: "a", label: "Lint", how: "Style and record checks.", gain: "Under a minute.", lose: "Finds only form." },
+      { key: "b", label: "Unit tests", how: "The fast test suites.", gain: "Finds most breaks.", lose: "About 4 minutes." },
+      { key: "c", label: "Page render", how: "Draws the page at 390 px.", gain: "Finds screen breaks.", lose: "Needs a browser on the runner." },
+      { key: "d", label: "Link check", how: "Reads every cited link.", gain: "No dead cites.", lose: "Slow on a big diff." } ],
+    recommended: ["a", "b"], why: "Lint and unit tests find most breaks in under 5 minutes." },
+  { n: 377, kind: "decision", look: true, group: "rail", short: "Queue row look", title: "Which rail row reads best?", rank: 1, waited: "3 hours",
+    bg: [ "A rail row shows the number and a cut title today." ],
+    departs: "page.html .nchip: the row gains a second line", waiting: "nothing stopped; the designer acts next",
+    ref: "step page-order (the order of the list)", rankWhy: "The writer ranks the rail group first: one build lands both.",
+    options: [
+      { key: "a", label: "Number and name", how: "One line per item.", gain: "Seven items fit without a scroll.", lose: "No stake on the row.", pic: "one" },
+      { key: "b", label: "Name and what it stops", how: "Two lines per item.", gain: "You see why it is high.", lose: "Fewer rows on screen.", pic: "two" } ],
+    recommended: "b", why: "The second line carries the reason for the order." },
+  { n: 919, kind: "decision", group: "rail", short: "Number font", title: "Which face should item numbers use?", rank: 1, waited: "2 days",
+    bg: [ "Item numbers use IBM Plex Mono." ],
+    departs: "page.html --mono: numbers use the body face", waiting: "nothing stopped; the builder acts next",
+    ref: "step page-font (page body font)", rankWhy: "The writer ranks the rail group first: one build lands both.",
+    options: [
+      { key: "a", label: "IBM Plex Mono", how: "No change.", gain: "Numbers line up in the rail.", lose: "A second face to load." },
+      { key: "b", label: "Body font, even-width figures", how: "Use the body face with tabular figures.", gain: "One face on the page.", lose: "Numbers read less like ids." } ],
+    recommended: "b", why: "One face, and the rail still lines up." },
+  { n: 923, kind: "task", short: "Old notes file", title: "Delete the old notes file", rank: 2, waited: "3 hours", minutes: "about 1 min",
+    bg: [ "Why yours: a delete of a whole record file needs your merge (route merge-owner-only)." ],
+    steps: ["Open the PR from the link below.", "Press Merge."], links: ["PR #4442 (delete the old notes file)"],
+    ref: "debt old-notes-file (old notes file takes deletes only)", rankWhy: "Small, and no lane waits." },
+];
+const GROUPS = { rail: { title: "Rail rows", why: "Both set how a row in the rail reads, so answer them together." } };
+const TIERS = { holds: "Stops work", due: "Due soon", calm: "Whenever" };
+const tierOf = (it) => (it.holds ? "holds" : it.by ? "due" : "calm");
+
+/* The page rule: work-stopping first, most stopped first, nearest deadline, then the writer's rank. A group sits at its best member. */
+function ordered(list) {
+  const rk = (it) => (Number.isFinite(it.rank) ? it.rank : Infinity);
+  const key = { holds: 0, due: 1, calm: 2 };
+  return [...list].sort((a, b) => key[tierOf(a)] - key[tierOf(b)]
+    || (b.stops || []).length - (a.stops || []).length
+    || (Date.parse(a.by || "") || Infinity) - (Date.parse(b.by || "") || Infinity)
+    || rk(a) - rk(b) || a.n - b.n);
+}
+
+/* ---------- States. Picks are this design's answer; alternates sit beside them for the owner to cull. ---------- */
+const STATES = [
+  { k: "sheet", name: "The sheet", focus: "rb912", cap: "Nothing is picked. Each question is one row-block: the question full width on top, its options in ruled columns beneath. Label lines up with label, gain with gain, lose with lose." },
+  { k: "picked", name: "Three answers ready", focus: "sendBar", cap: "After taps on No. 912 option C and No. 924 option A, and ticks on No. 408 option B then option A. Nothing was picked before the taps. One Send sends all three.", picks: { 912: "c", 924: "a", 408: ["b", "a"] } },
+  { k: "none", name: "None of these", focus: "foot921", cap: "None of these pressed on No. 921. The note box says it is needed, and Send waits for it.", picks: { 921: "none" } },
+  { k: "bgopen", name: "Background read in full", focus: "bg912", cap: "Read all pressed on No. 912: the other three paragraphs open in place, and Show less folds them.", open: [912] },
+  { k: "compact", name: "Compact sheet", focus: "densitySwitch", hideKey: "density", dense: true, cap: "The density switch on Compact: less air, the how line drops, the background folds to two lines. Gain, lose, the star and its reason stay." },
+  { k: "sent", name: "After Send", focus: "undoBar", sunk: [912, 924], picks: { 912: "c", 924: "a" }, cap: "Send pressed with two answers. The two rows sink to a sent band at the end, folded to one line; Undo stays for 8 seconds." },
+  { k: "empty", name: "Nothing waits", focus: "emptyState", empty: true, cap: "Every item is answered. One sentence and one control." },
+  { k: "failed", name: "Read failed", focus: "failedState", failed: true, cap: "The page could not read the items. It says so, shows no count, and offers Try again." },
+  { k: "bgall", name: "Background always open", alt: true, hideKey: "bgall", focus: "bg921", cap: "Other way to read the background: every paragraph is open on every row, with no Read all button." },
+  { k: "facts", name: "Facts beside the background", alt: true, hideKey: "facts", focus: "facts912", cap: "Other place for the facts: a narrow column to the right of the background on the Mac, instead of a strip under it." },
+  { k: "nonecol", name: "None of these as a column", alt: true, hideKey: "nonecol", focus: "none912", cap: "Other place for None of these: the last column of the option grid, instead of the first button under it." },
+  { k: "swipe", name: "Phone: swipe the columns", alt: true, hideKey: "swipe", focus: "og912", w: "390", cap: "Other phone layout: the option columns stay side by side and scroll sideways, instead of stacking." },
+];
+
+const q = new URLSearchParams(location.hash.slice(1));
+const S = { s: q.get("s") || "sheet", w: q.get("w") || "", t: q.get("t") || "", lab: q.get("lab") !== "off", hide: (q.get("hide") || "").split(",").filter(Boolean) };
+const href = (p) => { const o = { s: S.s, w: S.w || null, t: S.t || null, lab: S.lab ? null : "off", hide: S.hide.join(",") || null, ...p }; return "#" + Object.entries(o).filter(([, v]) => v).map(([k, v]) => k + "=" + v).join("&"); };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const STAR = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M10 4c.7 4.6 2.9 6.8 7.5 7.5-4.6.7-6.8 2.9-7.5 7.5-.7-4.6-2.9-6.8-7.5-7.5C7.1 10.8 9.3 8.6 10 4z"/><path d="M19 2.5c.3 1.8 1 2.5 2.8 2.8-1.8.3-2.5 1-2.8 2.8-.3-1.8-1-2.5-2.8-2.8 1.8-.3 2.5-1 2.8-2.8z"/></svg>';
+const ORDER = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h11M4 18h6"/></svg>';
+const tag = (kind, text) => `<span class="tag${kind === "today" ? " today" : ""}">${kind === "today" ? "Today" : "New"}: ${esc(text)}</span>`;
+const ordinal = (i) => ["1st", "2nd", "3rd", "4th"][i] || i + 1 + "th";
+const letter = (k) => k.toUpperCase();
+
+let st, recWordShown, tagsShown, factShown;
+const fi = (d) => `<svg class="fi" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${d}</svg>`;
+const FICON = {
+  wait: fi('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  dep: fi('<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="9" r="2"/><path d="M6 7v10M18 11c0 4-6 3-12 6"/>'),
+  goes: fi('<path d="M4 12h12M12 6l6 6-6 6M20 4v16"/>'),
+  why: fi('<path d="M4 6h16M4 12h11M4 18h6"/>'),
+};
+function once(key, html) { if (tagsShown.has(key)) return ""; tagsShown.add(key); return html; }
+
+function harness() {
+  const vis = STATES.filter((x) => !(x.hideKey && S.hide.includes(x.hideKey)));
+  const link = (x) => `<a href="${href({ s: x.k, w: x.w || S.w || null })}" class="${x.alt ? "alt" : ""}" ${x.k === S.s ? 'aria-current="true"' : ""}>${esc(x.name)}${x.alt ? " (other way)" : ""}</a>${x.hideKey ? `<a class="x" href="${href({ s: x.k === S.s ? "sheet" : S.s, hide: [...S.hide, x.hideKey].join(",") })}" aria-label="Hide ${esc(x.name)}">Hide</a>` : ""}`;
+  document.getElementById("harness").innerHTML = `
+    <p class="who"><b>Designer kind: directed.</b> Direction: a table-like sheet, one row-block per question, with the question full width on top and the options in columns beneath. Mockup waiting-card-r2-directed-1, round 2.</p>
+    <div class="row"><span>States</span>${vis.filter((x) => !x.alt).map(link).join("")}</div>
+    <div class="row"><span>Other ways</span>${vis.filter((x) => x.alt).map(link).join("") || "all hidden"}${S.hide.length ? `<a href="${href({ hide: null })}">Show all again</a>` : ""}</div>
+    <div class="row"><span>View</span>
+      <a href="${href({ w: null })}" ${!S.w ? 'aria-current="true"' : ""}>Fit the window</a><a href="${href({ w: "390" })}" ${S.w === "390" ? 'aria-current="true"' : ""}>Phone 390</a>
+      <a href="${href({ t: "light" })}" ${S.t === "light" ? 'aria-current="true"' : ""}>Light</a><a href="${href({ t: "dark" })}" ${S.t === "dark" ? 'aria-current="true"' : ""}>Dark</a><a href="${href({ t: null })}" ${!S.t ? 'aria-current="true"' : ""}>System theme</a>
+      <a href="${href({ lab: S.lab ? "off" : null })}">${S.lab ? "Hide" : "Show"} Today and New tags</a></div>
+    <p class="cap" id="caption">${esc(st.cap)}</p>`;
+}
+
+function picFor(o) {
+  if (o.pic === "one") return `<div class="mini" aria-hidden="true"><div class="r"><b>912</b><span>Merge queue shape</span></div><div class="r"><b>921</b><span>Lease self-renew</span></div><div class="r"><b>915</b><span>Sign gh in again</span></div><div class="r"><b>924</b><span>CI minutes cap</span></div></div>`;
+  return `<div class="mini" aria-hidden="true"><div class="r two"><b>912</b><span>Merge queue shape</span><i>stops 3</i></div><div class="r two"><b>921</b><span>Lease self-renew</span><i>stops 1</i></div></div>`;
+}
+
+function optionGrid(it) {
+  const pick = st.picks[it.n], multi = !!it.multi, ranked = !!it.ranked;
+  const recs = Array.isArray(it.recommended) ? it.recommended : [it.recommended];
+  const hasPic = it.options.some((o) => o.pic);
+  const rows = 5 + (hasPic ? 1 : 0) + (ranked ? 1 : 0);
+  const noneCol = st.alts.nonecol && !multi;
+  const n = it.options.length + (noneCol ? 1 : 0);
+  const cols = it.options.map((o, i) => {
+    const on = multi ? Array.isArray(pick) && pick.includes(o.key) : pick === o.key;
+    const ri = recs.indexOf(o.key), isRec = ri > -1;
+    let recChip = "";
+    if (isRec) {
+      const word = !recWordShown; recWordShown = true;
+      recChip = `<span class="rec">${STAR}${word ? "Recommended" : '<span class="sr">Recommended</span>'}${ranked ? (word ? ", " : "") + ordinal(ri) : ""}</span>`;
+    }
+    const whyHere = isRec && ri === 0 && it.why;
+    const rankCell = ranked ? `<div class="c-rank${on ? "" : " off"}">${on ? `<span>Yours:</span><span class="ord">${ordinal(pick.indexOf(o.key))}</span>${pick.indexOf(o.key) > 0 ? `<button type="button" aria-label="Move ${esc(o.label)} earlier">Earlier</button>` : ""}${pick.indexOf(o.key) < pick.length - 1 ? `<button type="button" aria-label="Move ${esc(o.label)} later">Later</button>` : ""}` : "Tick to place it in your order."}</div>` : "";
+    return `<label class="oc${on ? " sel" : ""}"${isRec && ri === 0 ? ` id="rec${it.n}"` : ""}>
+      <input type="${multi ? "checkbox" : "radio"}" name="o${it.n}" ${on ? "checked" : ""}>
+      ${hasPic ? `<div class="c-pic">${picFor(o)}<span class="picview">View full size</span></div>` : ""}
+      <div class="c-head"><span class="key">${letter(o.key)}</span><span class="lab">${esc(o.label)}</span>${recChip}</div>
+      <div class="c-how">${esc(o.how)}</div>
+      <div class="c-gain"><span class="s" aria-hidden="true">+</span><span><span class="sr">Gain: </span>${esc(o.gain)}</span></div>
+      <div class="c-lose"><span class="s" aria-hidden="true">&minus;</span><span><span class="sr">Loss: </span>${esc(o.lose)}</span></div>
+      ${rankCell}
+      <div class="c-why">${whyHere ? `<p class="w">${STAR}<span><span class="sr">Why it is recommended: </span>${ranked ? "In this order: " + recs.map(letter).join(", then ") + ". " : ""}${esc(it.why)}</span></p>` : ""}</div>
+    </label>`;
+  }).join("");
+  const none = noneCol ? `<label class="oc none${pick === "none" ? " sel" : ""}" id="none${it.n}"><input type="radio" name="o${it.n}"><div class="c-head"><span class="key" aria-hidden="true">&ndash;</span><span class="lab">None of these</span></div><div class="nbody">Say what you want instead in the note below. Send needs the note.</div></label>` : "";
+  const hint = multi ? `<p class="hint">${ranked ? "Tick any that apply, then order them, best first." : "Tick any that apply."}</p>` : "";
+  const swipe = st.alts.swipe ? `<p class="hint swipehint">${n} options side by side: swipe the grid for the rest.</p>` : "";
+  return `${hint}${swipe}<div class="og" id="og${it.n}" role="${multi ? "group" : "radiogroup"}" aria-labelledby="t${it.n}" style="--n:${n};--rows:${rows}">${cols}${none}</div>`;
+}
+
+function readyText(it) {
+  const p = st.picks[it.n];
+  if (it.kind === "task") return { on: false, t: "Not ready: press Mark done, or write a note." };
+  if (p === "none") return { on: false, t: "Not ready: None of these needs a note." };
+  if (Array.isArray(p) && p.length) return { on: true, t: "Ready, in your order: " + p.map((k) => letter(k) + ", " + it.options.find((o) => o.key === k).label).join("; then ") + "." };
+  if (p) { const o = it.options.find((x) => x.key === p); return { on: true, t: "Ready: " + letter(p) + ", " + o.label + "." }; }
+  return { on: false, t: "Not ready: pick " + (it.multi ? "one or more options" : "an option") + ", or press None of these." };
+}
+
+function rowBlock(it, inGroup) {
+  const tier = tierOf(it);
+  if (st.sunk.includes(it.n)) return sunkRow(it);
+  const p = st.picks[it.n];
+  const open = st.alts.bgall || st.open.includes(it.n);
+  const more = it.bg.length - 1;
+  const bgFirst = `<p class="first">${esc(it.bg[0])}</p>`;
+  const bgRest = it.bg.slice(1).map((x) => `<p${open ? "" : " hidden"}>${esc(x)}</p>`).join("");
+  const words = it.bg.join(" ").split(/\s+/).length;
+  const readBtn = (more > 0 || (st.dense && it.bg[0].length > 180)) && !st.alts.bgall
+    ? `<button class="morebtn" type="button" aria-expanded="${open}" aria-controls="bg${it.n}">${open ? "Show less" : more > 0 ? `Read all background: ${more} more paragraph${more > 1 ? "s" : ""}, ${words} words` : "Read all background"}</button>`
+    : "";
+  /* Each fact keeps one icon on every row; its words show on the first row that has it, and later rows say them to a screen reader only (ux-label-once, as page.html placeFirst does for "Why here"). */
+  const fact = (k, word, text, opt) => { const first = !factShown.has(k); if (!(opt && st.dense)) factShown.add(k);
+    return `<span class="${opt ? "opt" : ""}">${first ? FICON[k] + `<b>${word}:</b> ` : FICON[k].replace('aria-hidden="true"', `role="img" aria-label="${word}"`)}${esc(text)}</span>`; };
+  const facts = it.kind === "decision"
+    ? fact("wait", "Waiting on", it.waiting) + fact("dep", "Departs from", it.departs, 1) + fact("goes", "Goes to", it.ref, 1) + fact("why", "Why here", it.rankWhy, 1)
+    : fact("goes", "Goes to", it.ref) + fact("why", "Why here", it.rankWhy, 1);
+  const thread = it.last ? `<div class="thread" id="thread${it.n}"><p class="you">Your last answer, ${esc(it.last.when)}: ${esc(it.last.what)}. &ldquo;${esc(it.last.note)}&rdquo;</p><p><b>Reply:</b> ${esc(it.reply)}</p></div>` : "";
+  const stake = it.holds ? `<p class="stake holds"><span class="g holds" aria-hidden="true"></span><span>${esc(it.holds)}</span></p>`
+    : it.by ? `<p class="stake due"><span class="g due" aria-hidden="true"></span><span>${esc(it.byText)}</span></p>` : "";
+  const mates = it.group ? ITEMS.filter((x) => x.group === it.group && x.n !== it.n).map((x) => "No. " + x.n) : [];
+  const meta = [
+    it.newReply ? `<span class="newrep">New reply</span>` : "",
+    `<span>${esc(it.waited)}</span>`,
+    it.minutes ? `<span>${esc(it.minutes)}</span>` : "",
+    it.about ? `<span>about ${esc(it.about)}</span>` : "",
+    mates.length ? `<span class="inbundle">goes with ${mates.join(", ")}</span>` : "",
+  ].join("");
+  const rd = readyText(it);
+  const needNote = p === "none";
+  let answer, foot;
+  if (it.kind === "decision") {
+    answer = optionGrid(it);
+    const noneBtn = st.alts.nonecol && !it.multi ? "" : `<button class="btn dash" type="button" aria-pressed="${p === "none"}" ${it.n === 912 ? 'id="noneBtn912"' : ""}>None of these</button>`;
+    foot = `${noneBtn}<button class="btn dash" type="button">Park</button>
+      <div class="note${needNote ? " need" : ""}"><label class="sr" for="n${it.n}">Note on No. ${it.n}</label><textarea id="n${it.n}" placeholder="${needNote ? "Say what you want instead." : "Anything the session should know"}"></textarea>${needNote ? `<span class="needmsg">Needed: None of these sends only with a note.</span>` : ""}</div>
+      <p class="ready${rd.on ? " on" : ""}" aria-live="polite">${esc(rd.t)}</p>`;
+  } else {
+    const right = it.command
+      ? `<div class="cmd"><details><summary>Mac command<button class="btn copy" type="button">Copy</button></summary><pre>${esc(it.command.mac)}</pre></details><details><summary>PowerShell command<button class="btn copy" type="button">Copy</button></summary><pre>${esc(it.command.powershell)}</pre></details></div>`
+      : `<div class="links">${it.links.map((l) => `<a href="#" onclick="return false">${esc(l)}<span aria-hidden="true"> &#8599;</span><span class="sr">, opens in a new tab</span></a>`).join("")}</div>`;
+    answer = `<div class="tg" id="tg${it.n}"><div><ol>${it.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol></div><div>${right}</div></div>`;
+    foot = `<button class="btn dash" type="button" aria-pressed="false">Mark done</button><button class="btn dash" type="button">Park</button>
+      <div class="note"><label class="sr" for="n${it.n}">Note on No. ${it.n}</label><textarea id="n${it.n}" placeholder="Anything the session should know"></textarea></div>
+      <p class="ready" aria-live="polite">${esc(rd.t)}</p>`;
+  }
+  const LABAT = { row: 912, stake: 912, bg: 912, thread: 912, grid: 912, task: 915, pic: 377, rank: 408 };
+  const lab = (k, kind, text) => (LABAT[k] === it.n ? once(k, tag(kind, text)) : "");
+  return `<article class="rb ${tier}${inGroup ? " ingroup" : ""}" id="rb${it.n}" aria-labelledby="t${it.n}">
+    <div class="gut"><span class="num"><span class="sr">No. </span>${it.n}</span><span class="g ${tier}" role="img" aria-label="${TIERS[tier]}"></span>${it.stops ? `<span class="stn">stops ${it.stops.length}</span>` : ""}</div>
+    <div class="body">
+      ${lab("row", "new", "row-block in one sheet, number in a gutter")}
+      <div class="meta">${meta}</div>
+      <h3 class="title" id="t${it.n}">${esc(it.title)}</h3>
+      ${stake}${lab("stake", "today", "stake line")}
+      <div class="bgwrap">
+        <div class="bg" id="bg${it.n}">${bgFirst}${bgRest}${readBtn}</div>
+        <div class="facts" id="facts${it.n}">${facts}</div>
+      </div>
+      ${lab("bg", "new", "first paragraph shown, Read all opens the rest in place; facts in one strip")}
+      ${thread}${lab("thread", "today", "your last answer and the reply")}
+      ${answer}
+      ${lab("grid", "new", "options as ruled columns; the star and its reason in the starred column")}
+      ${lab("task", "new", "steps and command in two ruled columns")}
+      ${lab("pic", "today", "a picture at the top of each option")}
+      ${lab("rank", "new", "order shown in each ticked column")}
+      <div class="foot" id="foot${it.n}">${foot}</div>
+    </div>
+  </article>`;
+}
+
+function sunkRow(it) {
+  const p = st.picks[it.n], o = it.options.find((x) => x.key === p);
+  return `<article class="rb sunk" id="rb${it.n}" aria-labelledby="t${it.n}">
+    <div class="gut"><span class="num"><span class="sr">No. </span>${it.n}</span><span class="g done" role="img" aria-label="Sent"></span></div>
+    <div class="body"><h3 class="title" id="t${it.n}">${esc(it.title)}</h3>
+      <p class="receipt"><span class="picked">You picked ${letter(p)}, ${esc(o.label)}.</span><span>Filing pending, sent 11:02 AM</span><button class="morebtn" type="button">Change</button></p></div>
+  </article>`;
+}
+
+function band(tier, count, extra) {
+  const text = { holds: "stop work until you answer, most stopped first.", due: "have a deadline, nearest first.", calm: "wait for whenever you have time, by the writer's rank.", sent: "sent this visit, newest first." }[tier];
+  return `<div class="band" id="band-${tier}"><span class="g ${tier === "sent" ? "done" : tier}" aria-hidden="true"></span><span><b>${count}</b> ${text}</span>${extra || ""}</div>`;
+}
+
+function sheet() {
+  const items = ordered(ITEMS);
+  if (st.failed) return `<section class="sheet" aria-labelledby="sheetTitle"><div class="shead"><h2 id="sheetTitle">Questions</h2></div><div class="state" id="failedState" role="alert"><p>The page could not read the items, so it does not know what waits on you. Nothing you picked is lost.</p><button class="btn primary" type="button">Try again</button></div></section>`;
+  if (st.empty) return `<section class="sheet" aria-labelledby="sheetTitle"><div class="shead"><h2 id="sheetTitle">Questions</h2></div><div class="state" id="emptyState"><p>Nothing waits on you. A new question shows here when a session asks one.</p><button class="btn" type="button">Write an ask</button></div></section>`;
+  const open = items.filter((x) => !st.sunk.includes(x.n));
+  const by = { holds: [], due: [], calm: [] };
+  open.forEach((x) => by[tierOf(x)].push(x));
+  let html = "";
+  for (const t of ["holds", "due", "calm"]) {
+    if (!by[t].length) continue;
+    html += band(t, by[t].length, t === "holds" ? once("band", tag("new", "tier as a band row inside the sheet")) : "");
+    const done = new Set();
+    for (const it of by[t]) {
+      if (done.has(it.n)) continue;
+      if (it.group) {
+        const g = by[t].filter((x) => x.group === it.group);
+        g.forEach((x) => done.add(x.n));
+        html += `<div class="gband" id="group-${it.group}"><b>${esc(GROUPS[it.group].title)}</b><span>${esc(GROUPS[it.group].why)}</span></div>`;
+        html += g.map((x) => rowBlock(x, true)).join("");
+      } else { done.add(it.n); html += rowBlock(it, false); }
+    }
+  }
+  if (st.sunk.length) {
+    html += band("sent", st.sunk.length);
+    html += items.filter((x) => st.sunk.includes(x.n)).map(sunkRow).join("");
+  }
+  const showDens = !S.hide.includes("density");
+  return `<section class="sheet${st.dense ? " dense" : ""}" aria-labelledby="sheetTitle">
+    <div class="shead"><h2 id="sheetTitle">${open.length} open</h2>
+      <p class="sortline" id="sortLine">${ORDER}<span>Sorted by the page: what stops work first, most stopped first, then the nearest deadline, then the writer's rank.</span></p>
+      ${showDens ? `<div class="dens" role="group" aria-label="Density" id="densitySwitch"><button type="button" aria-pressed="${!st.dense}">Comfortable</button><button type="button" aria-pressed="${!!st.dense}">Compact</button></div>${once("dens", tag("new", "density switch"))}` : ""}
+    </div>
+    ${html}
+  </section>`;
+}
+
+function rail() {
+  if (st.empty || st.failed) return "";
+  const items = ordered(ITEMS).filter((x) => !st.sunk.includes(x.n));
+  const readyN = Object.keys(st.picks).filter((k) => st.picks[k] !== "none" && !st.sunk.includes(+k)).length;
+  const total = ITEMS.length, sent = st.sunk.length;
+  const tiers = ["holds", "due", "calm"].map((t) => {
+    const xs = items.filter((x) => tierOf(x) === t);
+    if (!xs.length) return "";
+    return `<div class="ovt"><p class="ovh"><span class="g ${t}" aria-hidden="true"></span>${TIERS[t]}<span class="ct">${xs.length}</span></p>
+      <ul class="chips">${xs.map((x) => `<li><a class="nchip${st.picks[x.n] && st.picks[x.n] !== "none" ? " ready" : ""}" href="#"><span class="no">${x.n}</span><span class="nt">${esc(x.short)}</span></a></li>`).join("")}</ul></div>`;
+  }).join("");
+  return `<nav class="rail" aria-label="Overview">${once("rail", tag("today", "overview rail"))}
+    <div class="prog"><span>${sent} of ${total} sent${readyN ? `, ${readyN} ready` : ""}</span><span class="track" aria-hidden="true"><i style="width:${(sent / total) * 100}%"></i><i class="r" style="width:${(readyN / total) * 100}%"></i></span></div>
+    ${tiers}</nav>`;
+}
+
+function sendBar() {
+  if (st.failed || st.empty) return "";
+  if (st.sunk.length) return `<div class="sendbar" id="undoBar" role="status"><div class="in"><p class="sum"><b>Sent ${st.sunk.length} answers.</b> Each session reads its answer at its next wake.</p><button class="btn primary" type="button">Undo, 8 s left</button></div></div>`;
+  const pos = (n) => ordered(ITEMS).findIndex((x) => x.n === +n);
+  const ready = Object.entries(st.picks).filter(([, v]) => v !== "none").sort((a, b) => pos(a[0]) - pos(b[0]));
+  const needs = Object.entries(st.picks).filter(([, v]) => v === "none");
+  const chips = ready.map(([n, v]) => `<span class="ans">No. ${n}: ${Array.isArray(v) ? v.map(letter).join(" then ") : letter(v)}</span>`).join("");
+  const why = needs.length ? `No. ${needs[0][0]} needs a note before it can be sent.` : "Pick an answer on any row first.";
+  return `<div class="sendbar" id="sendBar"><div class="in">
+    <div class="sum">${ready.length ? `<b>${ready.length} answers ready.</b><div class="chipline">${chips}</div>` : needs.length ? `<b>${esc(why)}</b>` : "No answer picked yet."}${once("send", tag("today", "one Send for many answers, with Undo; fixed to the window bottom"))}</div>
+    <button class="btn primary" type="button" ${ready.length && !needs.length ? "" : `aria-disabled="true" title="${esc(why)}"`}>Send${ready.length ? " " + ready.length : ""}</button></div></div>`;
+}
+
+function render() {
+  st = STATES.find((x) => x.k === S.s) || STATES[0];
+  st = { picks: {}, open: [], sunk: [], ...st };
+  st.alts = { bgall: st.k === "bgall", facts: st.k === "facts", nonecol: st.k === "nonecol", swipe: st.k === "swipe" };
+  if (st.w && !S.w) S.w = st.w;
+  recWordShown = false; tagsShown = new Set(); factShown = new Set();
+  document.documentElement.toggleAttribute("data-theme", !!S.t);
+  if (S.t) document.documentElement.setAttribute("data-theme", S.t);
+  document.body.className = [S.w === "390" ? "w390" : "", S.lab ? "" : "nolab"].join(" ");
+  harness();
+  const altc = Object.entries(st.alts).filter(([, v]) => v).map(([k]) => "alt-" + k).join(" ");
+  document.getElementById("frame").innerHTML = `<div class="app ${altc}" data-focus="${st.focus}">
+    <header class="hdr"><div class="in"><span class="mark" aria-hidden="true">c</span><h1 class="repo">claude-settings</h1></div></header>
+    <nav class="tabs" aria-label="Page"><a href="#" aria-selected="true">Waiting <span class="cnt">${st.empty ? 0 : st.failed ? "?" : ITEMS.length - st.sunk.length}</span></a><a href="#">Status</a></nav>
+    <main class="main">${rail()}${sheet()}</main>
+    ${sendBar()}
+  </div>`;
+  document.title = "Question sheet";
+}
+render();
+window.addEventListener("hashchange", () => { const n = new URLSearchParams(location.hash.slice(1)); S.s = n.get("s") || "sheet"; S.w = n.get("w") || ""; S.t = n.get("t") || ""; S.lab = n.get("lab") !== "off"; S.hide = (n.get("hide") || "").split(",").filter(Boolean); render(); });
+</script>
+</body>
+</html>
