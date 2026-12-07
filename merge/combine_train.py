@@ -161,7 +161,7 @@ def batch_verdict(members, measures):
         return BatchVerdict(False, f"unmeasured {', '.join(unknown)}, so no minutes verdict is made")  # not the word `unknown`: a hint line with it and `clash` reads as an unknown clash read
     import guard_load_brake  # the one home of the CPU limit and of this caller's word for an over CPU; hooks/ is on sys.path through merge.py
     if guard_load_brake.judge_cpu(measures["load"], "combine", LOAD_PLATFORM)["action"] == "merge alone":
-        return BatchVerdict(False, f"the load is {measures['load']:.1f} per CPU, at or over the limit of {guard_load_brake.cpu_limit(LOAD_PLATFORM):.1f}, so no new lint starts")
+        return BatchVerdict(False, f"the load is {measures['load']:.1f} per CPU, at or over the limit of {guard_load_brake.cpu_limit(LOAD_PLATFORM):.1f}, so the batch goes alone, and a lint waits for the load to fall, then starts")
     k = sum(1 for m in members if not m.get("proof"))
     rebuild = measures["rebuild_seconds"] or 0.0  # None only when the clash rate is 0 (unknown above), so the term is 0
     one_by_one = k * measures["lint_seconds"]

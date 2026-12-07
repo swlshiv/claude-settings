@@ -883,8 +883,11 @@ def wait_for_cpu(wait_s):
     """Waits while the CPU is over. -> the seconds of `wait_s` left. Raises Timeout past `wait_s`. The wait is the brake's one
     (hooks/guard_load_brake.py wait_for_cpu), here as the caller compile-queue; the two env stand-ins replace the reading and the
     platform. A fault in the reading or the limits file waits for nothing, as the brake's rule says."""
-    import guard_load_brake
     deadline = time.monotonic() + wait_s
+    try:
+        import guard_load_brake
+    except Exception:  # the brake's rule: a fault in the brake judges the CPU ok
+        return wait_s
     stand_in = os.environ.get("COMPILE_QUEUE_LOAD_PER_CPU")
     read = (lambda: float(stand_in)) if stand_in else guard_load_brake.read_load_per_cpu
     try:
