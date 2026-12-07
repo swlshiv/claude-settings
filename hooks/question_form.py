@@ -30,7 +30,8 @@ chat `Gain:` and `Lose:` in the option's description. Only a line at a line star
 
 THE OLDER RULES keep their ids and run first, in this order, then the form:
 `item-field-rendered` (a field the page draws, and an `n` that is a number: item_n_hit), `stops-named-in-holds` (stops_hit), `item-home-step` (home_step_hit: a new open decision or task's `home` names a roadmap step, or a record where the repo has no roadmap), `port-question`, `uniform-pick`, `press-link`, `command-in-item`,
-`gh-login-switch`, `task-names-check`, `task-why-cited` (page items), then the form. A missing Goal, Problem or Based on line, a
+`gh-login-switch`, `task-names-check`, `task-why-cited` (page items), then the form. `parked-line-id` (park_id_hit) is
+separate: it judges a write of meta/page, not an item. A missing Goal, Problem or Based on line, a
 Based on count outside 1-3, a kind outside
 PREMISE_KINDS and an option with no gain or no loss refuse as `question-form`, and so does a Goal, Problem or
 Based on line whose text is only an angle-bracket placeholder (the template copied; `<Button>` inside real
@@ -1400,10 +1401,43 @@ def is_waiting_page(tool_input, cwd, any_form=False) -> bool:  # glossary-ok: th
     return waiting_page_root(tool_input, cwd, any_form) is not None  # glossary-ok: the name main already uses
 
 
+# ------------------------------------------------------------------ a parked line's id (decision parked-line-id)
+#
+# The page turns off Unpark and Drop on a `meta/page.parked` line with no id of its own (page.html parkItems).
+PARK_RULE = "parked-line-id"
+PARK_REASON = ("The waiting page turns off Unpark and Drop on a parked line with no id, or with an id that another "
+               "line has. Give every line in this write its own slug id; a write that removes one line carries the "
+               "ids of all the rest. (decision parked-line-id, a parked line carries its own id)")
+
+
+def park_id_hit(op, data) -> str:
+    """The matched text when this set or update of meta/page carries a `parked` list with a line the page cannot
+    act on. A write with no `parked`, and an update that deletes the list, pass."""
+    if not isinstance(data, dict) or "parked" not in data:
+        return ""
+    parked = data["parked"]
+    if op == "update" and isinstance(parked, dict) and parked.get("__delete__") is True:
+        return ""
+    if not isinstance(parked, list):
+        return "parked is not a list"
+    seen = set()
+    for i, line in enumerate(parked):
+        if not isinstance(line, dict):
+            return "parked line %d is not an object" % i
+        pid = line.get("id")
+        if not isinstance(pid, str) or not pid:
+            return "parked line %d has no id" % i
+        if pid in seen:
+            return "parked id %r repeats" % pid
+        seen.add(pid)
+    return ""
+
+
 def page_item_hit(tool_input, cwd="", session_id=None):
     """((rule, matched), writes) for one ArtifactData call. `writes` are the (op, entry) item writes of
     this repo's waiting page, empty for a read, another collection or another page (such a write still gets the check for an option keyed none). The hit is the first
-    write that a rule refuses, else ("", "")."""
+    write that a rule refuses, else ("", ""). A write of meta/page is judged for its parked list only; it is no
+    item write, so it is never in `writes`."""
     if not isinstance(tool_input, dict):
         return PASS, []
     if tool_input.get("action") == "batch":
@@ -1411,12 +1445,18 @@ def page_item_hit(tool_input, cwd="", session_id=None):
     else:
         entries = [(tool_input.get("action"), tool_input)]
     writes = [(op, e) for op, e in entries if op in ITEM_OPS and e.get("collection") == WAITING_ITEMS]
-    if not writes:  # a read or another collection loads nothing more
+    metas = [(op, e) for op, e in entries
+             if op in ("set", "update") and e.get("collection") == "meta" and e.get("doc_id") == "page"]
+    if not (writes or metas):  # a read or another collection loads nothing more
         return PASS, []
     if not is_waiting_page(tool_input, cwd):
         # The cwd's page is unknown, or the url is another's: only the option-key check still reads the
         # write, and refuses only a key none. No writes return, so no other check or model review follows.
         return keyed_options_hit(writes, cwd), []
+    for op, entry in metas:
+        matched = park_id_hit(op, _write_data(entry, cwd))
+        if matched:
+            return (PARK_RULE, matched), writes
     for op, entry in writes:
         hit = item_hit(op, entry, cwd, session_id)
         if hit[0]:
@@ -2294,7 +2334,7 @@ PAGE_REASONS = {STOPS_RULE: STOPS_REASON, HOME_RULE: HOME_REASON,"port-question"
                 "task-names-check": TASK_REASON, WHY_RULE: WHY_CITED_REASON, CROSS_REPO_RULE: CROSS_REPO_REASON,
                 FORM_RULE: PAGE_FORM_REASON, STAKE_RULE: STAKE_REASON, "item-field-rendered": ITEM_FIELD_REASON,
                 "item-field-page-only": PAGE_ONLY_REASON, "item-n-number": N_REASON,
-                DEPARTS_RULE: PAGE_DEPARTS_REASON,
+                DEPARTS_RULE: PAGE_DEPARTS_REASON, PARK_RULE: PARK_REASON,
                 "option-letter-keys": LETTER_KEYS_REASON, "rework-off-page": REWORK_REASON,
                 LABELS_RULE: LABELS_REASON, FROZEN_RULE: FROZEN_REASON}
 CHAT_STAKE_REASON = ("A question is the owner's only when he can judge it. Write the Problem line as "

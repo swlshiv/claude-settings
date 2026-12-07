@@ -99,7 +99,12 @@ and `park-answer-old <key>` for a park answer (answers/park.<id>, or answers/<it
 more than 10 minutes before --now (default: the clock). With none, `parked: clean` and exit 0. A missing or unreadable
 file, a file of the wrong shape (meta not an object, items or answers not a list), or a park answer with no readable
 `at` prints an `unknown:` line and exits 2.
-Cost: one python process, reads 3 files, writes none, starts no git, no timer.
+A parked entry whose item is open also gets at most one signal line, `parked-<signal> <id>` (decision lucidity-design):
+`parked-swallowed`, its `step` is done, dropped, done-obsolete or has no file; else `parked-undated`, it has no `at`;
+else `parked-pressing`, its step's `updatedAt` is later than `at`. Age alone gives no signal. The steps are read only
+with the env ROADMAP_STEPS_FOLDER set; unset, only `parked-undated` can print. A steps folder, step file or time that
+cannot be read prints an `unknown:` line.
+Cost: one python process, reads 3 files (plus the step files with ROADMAP_STEPS_FOLDER), writes none, starts no git, no timer.
 
 Unread mode, run by the writer at a comment wake, never at turn start (SKILL.md, "Read the answers").
 At the end of that wake the writer writes `woke`: `ArtifactData update meta/page` with only `woke`, ISO UTC with a
@@ -748,8 +753,8 @@ def kept_answer_lines(items, answers, complete=True, answers_complete=True):
     return reopened + lines  # the stale open items lead, as they hold the page's wrong state
 
 
-def read_steps(folder):
-    """{step id: status} from the `<step id>.json` files in `folder` (the record's roadmap/data/steps). A step's id is its file name; an `id` field,
+def read_steps(folder, updated=False):
+    """{step id: status}, or with `updated` {step id: (status, updatedAt)}, from the `<step id>.json` files in `folder` (the record's roadmap/data/steps). A step's id is its file name; an `id` field,
     when present, names it too. Raises ValueError with the cause. A file that is not a JSON object with a string status reads as no status."""
     steps = {}
     try:
@@ -767,9 +772,10 @@ def read_steps(folder):
         status = data.get("status") if isinstance(data, dict) else None
         if not isinstance(status, str):
             continue
-        steps[name[:-len(".json")]] = status
+        value = (status, data.get("updatedAt")) if updated else status
+        steps[name[:-len(".json")]] = value
         if isinstance(data.get("id"), str):
-            steps.setdefault(data["id"], status)
+            steps.setdefault(data["id"], value)
     return steps
 
 
@@ -1001,8 +1007,29 @@ def parse_utc(text):
         return None
 
 
+def parked_signal(entry, steps, folder):
+    """(line, unknown) for one parked entry: its `parked-<signal> <id>` line, or an `unknown:` line, or ("", "").
+    `steps` is read_steps(folder, updated=True), or None when the steps were not read. A line goes stale only when
+    other work swallows it, never by age."""
+    step = entry.get("step") if steps is not None else None
+    step = step if isinstance(step, str) and step else None
+    found = steps.get(step) if step else None
+    if step and (found[0] in FOUND_DONE if found else not os.path.exists(os.path.join(folder, step + ".json"))):
+        return "parked-swallowed %s" % entry["id"], ""
+    if step and not found:  # the file is there but gave no status
+        return "", "unknown: the step %s of parked line %s cannot be read" % (step, entry["id"])
+    if not entry.get("at"):
+        return "parked-undated %s" % entry["id"], ""
+    if not step:
+        return "", ""
+    parked_at, changed = parse_utc(entry["at"]), parse_utc(found[1])
+    if parked_at is None or changed is None:
+        return "", "unknown: parked line %s or its step %s has no readable time" % (entry["id"], step)
+    return ("parked-pressing %s" % entry["id"] if changed > parked_at else ""), ""
+
+
 def parked_mode(argv):
-    """`--parked <dir> [--now <iso>]`: name each parked entry whose item is open and each park answer older than 10 minutes."""
+    """`--parked <dir> [--now <iso>]`: name each parked entry whose item is open, with its signal, and each park answer older than 10 minutes."""
     ap = argparse.ArgumentParser(prog="stale_pages.py", allow_abbrev=False)
     ap.add_argument("--parked", required=True)
     ap.add_argument("--now")
@@ -1028,8 +1055,19 @@ def parked_mode(argv):
     data = lambda r: r.get("data") if isinstance(r.get("data"), dict) else {}
     open_ids = {r.get("id") for r in entries(items) if data(r).get("status") != "closed"}
     parked = meta.get("parked") if isinstance(meta.get("parked"), list) else []
-    lines = ["parked-open %s" % p["id"] for p in parked if isinstance(p, dict) and p.get("id") in open_ids]
+    still_open = [p for p in parked if isinstance(p, dict) and p.get("id") in open_ids]
+    lines = ["parked-open %s" % p["id"] for p in still_open]
     unknown = []
+    folder, steps = os.environ.get(FOUND_ENV), None
+    if folder and still_open:
+        try:
+            steps = read_steps(folder, updated=True)
+        except ValueError as err:
+            unknown.append("unknown: %s" % err)
+    for p in still_open:
+        line, why = parked_signal(p, steps, folder)
+        lines += [line] if line else []
+        unknown += [why] if why else []
     for r in entries(answers):
         key = str(r.get("id", ""))
         # A parked line's answer is keyed park.<id>. An item's answer is a park answer only with act park; any other act is never read.
