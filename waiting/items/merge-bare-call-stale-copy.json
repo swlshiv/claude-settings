@@ -1,0 +1,59 @@
+{
+  "added": "2026-12-06T19:44:52-06:00",
+  "context": "Goal: every merge runs the stable merge tool, never a stale copy.\nProblem (risk): a lane can run an old merge.py by typing its path and get old limits and old checks with no warning; you asked at 19:22 CST why there are several copies and why they do not point at stable.\nBased on (notes): Windows Sim Manager's read of bin/merge, merge/launch.py:42-88 and hooks/guard_merge.py:2185-2197 on origin/main 72c2b8f64a (mail a26b93263500, 19:41 CST Dec 6; I have not read them): the `merge` command fetches stable and runs that copy; a bare `python3 merge/merge.py` runs whatever file sits in its folder, and the guard reads that call as the merge tool and lets it through.\nBased on (notes): the same mail says the copies are expected (every checkout holds one; the live install keeps one tree per stable SHA); running the wrong one is the gap. No decision, debt or ruling covers the bare call or --dev.\nDeparts from: main \u2014 a bare `merge/merge.py` call is allowed; option a refuses it, option b makes the tool refuse itself, option c leaves it.\nWaiting on: nothing stopped; Windows builds a or b after your pick (its mail says PR 4468's rule lets an owner-typed ask be built without an incident; I have not read that PR).",
+  "home": "step merge-bare-call-runs-stale-copy",
+  "kind": "decision",
+  "n": 1050,
+  "options": [
+    {
+      "gain": "No session can run a stale copy by mistake; one small guard.",
+      "how": "A guard refuses `python3 merge/merge.py` outside tests and prints the remedy; `merge --dev` stays for testing a change to the tool.",
+      "id": "refuse-bare-merge-py",
+      "key": "a",
+      "label": "Refuse a bare `merge/merge.py` call (outside tests) and say 'run `merge ...`'",
+      "lose": "A session testing a tool change must type `merge --dev`."
+    },
+    {
+      "gain": "Covers every way of starting it.",
+      "how": "The tool compares its own tree with stable on start and stops on a difference, however it was started.",
+      "id": "merge-py-checks-its-tree",
+      "key": "b",
+      "label": "merge.py itself checks its tree against stable and refuses when they differ",
+      "lose": "Tests that run merge.py from a branch need an escape, so it is a bigger change."
+    },
+    {
+      "gain": "No work.",
+      "how": "No guard. README.md:242-243 and the step text are corrected.",
+      "id": "leave-fix-text-only",
+      "key": "c",
+      "label": "Leave it; fix only the step text and README",
+      "lose": "The gap stays: a lane on an old base keeps old limits and old checks with no warning."
+    }
+  ],
+  "owner": "973b9b9f-2412-43ed-a85c-d87495a9f808",
+  "rank": 21,
+  "recommended": "a",
+  "ref": "Windows mail a26b93263500; bin/merge; merge/launch.py:42-88; hooks/guard_merge.py:2185-2197",
+  "repo": "swlshiv/claude-settings",
+  "short": "Bare merge.py call",
+  "shown": [
+    {
+      "id": "refuse-bare-merge-py",
+      "key": "a",
+      "label": "Refuse a bare `merge/merge.py` call (outside tests) and say 'run `merge ...`'"
+    },
+    {
+      "id": "merge-py-checks-its-tree",
+      "key": "b",
+      "label": "merge.py itself checks its tree against stable and refuses when they differ"
+    },
+    {
+      "id": "leave-fix-text-only",
+      "key": "c",
+      "label": "Leave it; fix only the step text and README"
+    }
+  ],
+  "status": "open",
+  "title": "Should a bare `python3 merge/merge.py` call be refused, so a lane cannot run a stale copy of the merge tool?",
+  "why": "It is one small guard that keeps every merge on the stable tool; say b if you want the tool to check itself, or c to leave it."
+}
