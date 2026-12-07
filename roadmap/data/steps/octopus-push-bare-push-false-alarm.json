@@ -1,13 +1,13 @@
 {
   "id": "octopus-push-bare-push-false-alarm",
   "title": "(excel-ui-kit coordinator, 11:49 Nov 30) the octopus-push guard refused a bare `git push` at the end of a chain in a",
-  "status": "doing",
+  "status": "done",
   "phase": "next",
   "blockedBy": [],
   "repo": "swlshiv/claude-settings",
-  "updatedAt": "2026-12-06T16:59:33-06:00",
+  "updatedAt": "2026-12-07T00:15:28-06:00",
   "why": "(excel-ui-kit coordinator, 11:49 Nov 30) the octopus-push guard refused a bare `git push` at the end of a chain in a linked worktree, naming a four-parent merge already on origin/main as new, and refused again after a good fetch",
-  "note": "Ported once from the open-work sheet. Lane: Guard split lane. State: queued. PR 4452 (draft, branch octopus-bare-push, REST read 16:59 CST Dec 6; so far it changes only tests/guard/s17974-octopus-push-remote.py). Dec 6 (relayed by the Sim Manager from the Degen coordinator; not read first-hand): the guard refused a push of a20b9bf48 from Degen lane lag-media-merges (branch claude/lag-media-merges-1f4550); the range holds ddc7fa405, the three-parent merge already on degen's origin/main (same as Nov 15's degen PR 746/747). Main's hooks/guard_merge.py:1672-1681 counts only commits not on the remote (PR 3566, merged; step octopus-push-guard-old-merge, done). CONFIRMED LIVE at 01:58 CST: still refused after a good `git fetch origin`; the text says the guard's own refresh failed (\"The remote's tracking refs could not be refreshed\"). Refused command (Sim Manager 02:00 CST): `cd <degen worktree lag-media-merges-1f4550> && git push 2>&1 | tail -2`, a bare push to its upstream; the same with `| tail -1` and after a fetch; the explicit `git push -u origin claude/lag-media-merges-1f4550` passed. Origin is https://github.com/swlshiv/degen.git; ddc7fa405 is an ancestor of origin/main and of the origin branch. Likely `_push_refs` resolves a bare push's source, remote or `where` wrongly (worktree cwd plus upstream lookup), so `git_reads.fetch_remote(where, remote)` fails. Lane told to push in the explicit form. Same question as the Nov 30 excel-ui-kit sighting. The lane waits on an owner override. Duplicate step octopus-push-remote-history is superseded. 15:13 CST Dec 6: doing, the Coordinator's agents (test-author red row on branch octopus-bare-push, then builder and review); the Coordinator sends Degen the PR number.",
+  "note": "Done: landed in #4452 (merge a8eee57e3f, 20:13 CST Dec 6). A bare push with no octopus merge passes the octopus-push guard (ruling own-4452-a-live-branch-check-on-failed-refresh). Related prose: step octopus-push-refused-prose.",
   "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 456, row id step:octopus-push-bare-push-false-alarm",
   "lane": "local_072434c6-b316-4775-a642-90bebfd0e80a"
 }
