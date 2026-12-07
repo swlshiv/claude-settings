@@ -1,0 +1,121 @@
+# section 43888
+FAMILY = "case-new-searched"  # the commit-time check on a `Case: new: none covers <behaviour>` line (rule case-new-searched)
+
+# A Bash `git commit` whose -m holds `Case: new: none covers <behaviour>` is refused unless the session's transcript, or an
+# agent it spawned, holds an item-search whose printed stores line names a test folder and whose words share a root with
+# <behaviour>. A search over the decision stores alone, a search whose words share no root, and a grep do not back the line.
+# A `Case: extended` commit passes with no search. The guard never judges whether the case is new. Each DENY row is refused
+# on this rule, and each ALLOW row passes with nothing printed.
+CNS_RULE = "case-new-searched"
+CNS_BEHAVIOUR = "search the suite before a new case"  # the <behaviour> the commits below name
+CNS_NEW_LINE = "Case: new: none covers " + CNS_BEHAVIOUR
+CNS_EXT_LINE = "Case: extended lint/test_check_red_run.py::CaseNewCaptureCase.test_case_new_captures_the_behaviour"
+CNS_DIR = os.path.join(ROOT, "case-new-searched")
+CNS_UNSEARCHED = os.path.join(CNS_DIR, "unsearched.jsonl")  # the session ran git status and no search
+CNS_DOCS = os.path.join(CNS_DIR, "docs-only.jsonl")  # the whole phrase, searched over the decision stores only
+CNS_NOROOT = os.path.join(CNS_DIR, "no-root.jsonl")  # a 0-hit search of an unrelated word over tests/guard
+CNS_HITS = os.path.join(CNS_DIR, "hits.jsonl")  # an item-search over tests/guard of "new case", with hits
+CNS_AGENT = os.path.join(CNS_DIR, "agent-session.jsonl")  # no search of its own; the agent beside it holds the hits search
+CNS_AGENT_FILE = os.path.join(CNS_DIR, "agent-session", "subagents", "agent-a1.jsonl")
+CNS_TESTS_CMD = 'bin/item-search --in tests/guard "new case"'
+CNS_DOCS_CMD = 'bin/item-search "search the suite before a new case"'
+CNS_NOROOT_CMD = "bin/item-search --in tests/guard zzqxw"
+CNS_TESTS_OUT = ("tests/guard/s43410-red-run-commit.py:12: a new case in the red run commit fixtures\n"
+                 "2 hits in docs/decisions, docs/debts, docs/notes, docs/todo.md, tests/guard for new case")
+CNS_DOCS_OUT = "2 hits in docs/decisions, docs/debts, docs/notes, docs/todo.md for search the suite before a new case"
+CNS_NOROOT_OUT = "0 hits in tests/guard for zzqxw"
+
+
+def cns_searched(tool_id, command, text):
+    """One paired Bash call of an item-search and its printed result."""
+    return [role_use(tool_id, "Bash", {"command": command}), role_result(tool_id, text)]
+
+
+def write_cns_transcripts():
+    os.makedirs(os.path.dirname(CNS_AGENT_FILE), exist_ok=True)
+    unsearched = [role_said("Commit the new case."), role_use("u1", "Bash", {"command": "git status"}), role_result("u1", "")]
+    for path, lines in ((CNS_UNSEARCHED, unsearched), (CNS_AGENT, unsearched),
+                        (CNS_DOCS, cns_searched("d1", CNS_DOCS_CMD, CNS_DOCS_OUT)),
+                        (CNS_NOROOT, cns_searched("z1", CNS_NOROOT_CMD, CNS_NOROOT_OUT)),
+                        (CNS_HITS, cns_searched("h1", CNS_TESTS_CMD, CNS_TESTS_OUT)),
+                        (CNS_AGENT_FILE, cns_searched("a1", CNS_TESTS_CMD, CNS_TESTS_OUT))):
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+
+
+lazy_fixture([CNS_UNSEARCHED, CNS_AGENT, CNS_DOCS, CNS_NOROOT, CNS_HITS, CNS_AGENT_FILE], write_cns_transcripts)
+
+
+def cns_commit(line):
+    """A commit whose -m holds `line`. The word git is assembled from parts, as the other section files do."""
+    return VCS + ' commit -m "add the search check" -m "%s"' % line
+
+
+def cns_refuse(name, transcript, line):
+    """A commit the rule refuses: its line claims a new case, and the transcript backs no search of a test folder for it."""
+    add("case-new-searched: " + name, "deny", rule=CNS_RULE, carries=("item-search",), tool="Bash", cwd=NOGIT,
+        transcript=transcript, command=cns_commit(line))
+
+
+def cns_allow(name, transcript, line):
+    """A commit the rule passes: no new-case line, or a line that a search of a test folder backs."""
+    add("case-new-searched: " + name, "allow", silent=True, tool="Bash", cwd=NOGIT, transcript=transcript,
+        command=cns_commit(line))
+
+
+cns_refuse("a Case: new line with no item-search this session is refused", CNS_UNSEARCHED, CNS_NEW_LINE)
+cns_refuse("an item-search of the whole phrase over the decision stores only, naming no test folder, is refused",
+           CNS_DOCS, CNS_NEW_LINE)
+cns_refuse("an item-search over tests/guard whose words share no root with the behaviour is refused",
+           CNS_NOROOT, CNS_NEW_LINE)
+
+cns_allow("an item-search over tests/guard with the behaviour's words and hits is allowed", CNS_HITS, CNS_NEW_LINE)
+cns_allow("an item-search that ran in an agent the session spawned is allowed", CNS_AGENT, CNS_NEW_LINE)
+cns_allow("a Case: extended commit with no search is allowed", CNS_UNSEARCHED, CNS_EXT_LINE)
+
+
+def cns_opens(line, transcript):
+    """(verdict, reason, opens) of one commit of `line`, as guard_probe reads it."""
+    return guard_opens("Bash", {"command": cns_commit(line)}, transcript)
+
+
+def cns_control_check():
+    """Scope before subject: the probe sees the transcript open on a Case: new commit that a search backs. Without that
+    read, the bound below proves nothing."""
+    verdict, reason, opened = cns_opens(CNS_NEW_LINE, CNS_HITS)
+    if verdict == "error":
+        return False, "the guard run failed under the open counter: %s" % reason
+    if opened == 0:
+        return False, "a Case: new commit with a backed search opened its transcript 0 times, so the probe sees no read"
+    return True, "a Case: new commit with a backed search opened its transcript %d time(s)" % opened
+
+
+def cns_bound_check():
+    """Cost pin: a Case: new commit that a search backs is allowed, and opens its transcript at most once."""
+    verdict, reason, opened = cns_opens(CNS_NEW_LINE, CNS_HITS)
+    if verdict == "error":
+        return False, "the guard run failed under the open counter: %s" % reason
+    if verdict != "allow":
+        return False, "a Case: new commit backed by a search was not allowed: %s" % reason[:100]
+    if opened > 1:
+        return False, "a Case: new commit opened its transcript %d times, not at most 1" % opened
+    return True, "a Case: new commit with a backed search opens its transcript %d time(s)" % opened
+
+
+def cns_extended_check():
+    """Cost pin: a Case: extended commit opens no transcript."""
+    verdict, reason, opened = cns_opens(CNS_EXT_LINE, CNS_UNSEARCHED)
+    if verdict == "error":
+        return False, "the guard run failed under the open counter: %s" % reason
+    if opened:
+        return False, "a Case: extended commit opened its transcript %d time(s), not 0" % opened
+    return True, "a Case: extended commit opens its transcript 0 times"
+
+
+CNS_CONTROL_LABEL = "case-new-searched: the probe sees a transcript open on a Case: new commit that a search backs"
+CNS_BOUND_LABEL = "case-new-searched: a Case: new commit opens its transcript at most once"
+CNS_EXTENDED_LABEL = "case-new-searched: a Case: extended commit opens no transcript"
+for _label, _check in ((CNS_CONTROL_LABEL, cns_control_check), (CNS_BOUND_LABEL, cns_bound_check),
+                       (CNS_EXTENDED_LABEL, cns_extended_check)):
+    LOG_FAMILY[_label] = FAMILY
+    LOG_CHECKS = LOG_CHECKS + ((_label, _check),)
