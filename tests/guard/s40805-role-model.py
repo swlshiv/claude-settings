@@ -1733,10 +1733,15 @@ lazy_fixture([pw_path(name) for name in PW_LINES] + [pw_path("unreadable")], wri
 add("prior-work: a builder spawn whose Prior work line says none found is refused with no search in its transcript", "deny", PW_RULE,
     carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE))
-def pw_raw_spawn(role, model, prompt):
+def pw_raw_spawn(role, model, prompt, tool="Agent"):
     """A spawn's payload as the harness sends it. decide() adds the default Prior work line to a build spawn with none, so a
     reader's row sends its payload raw: the guard reads it with no line, and a reader added to the build roles is refused."""
-    return json.dumps({"tool_name": "Agent", "tool_input": role_input(role, model, prompt)})
+    return json.dumps({"tool_name": tool, "tool_input": role_input(role, model, prompt)})
+
+
+def pw_raw_workflow(script):
+    """A Workflow payload as the harness sends it. Sent raw, decide() adds no default Prior work line to the script's agent() calls."""
+    return json.dumps({"tool_name": "Workflow", "tool_input": {"script": script}})
 
 
 add("prior-work: a reviewer spawn with no Prior work line is allowed", "allow",
@@ -1843,6 +1848,18 @@ add("prior-work: a builder spawn whose blind tag cannot be read is refused, not 
     raw=pw_raw_spawn("builder", "sonnet", "Blind: owner asked a blind build\n" + PW_BUILD))
 add("prior-work: a reviewer spawn on the copy whose blind reader is missing is allowed with no Prior work line", "allow",
     config=ROLE_REAL_CFG, tool="Agent", guard=BLIND_GONE_GUARD, raw=pw_raw_spawn("reviewer", "sonnet", "Round 2 of 3. Review the diff."))
+# A blind tag reads the same on a Task spawn and on a Workflow agent() call as on an Agent spawn: a real reason exempts, and a
+# bare `-` names nothing. The payloads are raw, so decide() adds no default Prior work line that would pass the spawn anyway.
+add("prior-work: a Task builder spawn whose first line is a Blind tag with a reason is allowed with no Prior work line", "allow",
+    config=ROLE_REAL_CFG, tool="Task", raw=pw_raw_spawn("builder", "sonnet", "Blind: owner asked a blind build\n" + PW_BUILD, tool="Task"))
+add("prior-work: a Task builder spawn whose Blind: line says - and has no Prior work line is refused", "deny", PW_RULE,
+    carries=PW_LINE, config=ROLE_REAL_CFG, tool="Task", raw=pw_raw_spawn("builder", "sonnet", "Blind: -\n" + PW_BUILD, tool="Task"))
+PW_WF_BLIND = 'await agent({agentType: "builder", model: "sonnet", prompt: `Blind: owner asked a blind build\nRound 1 of 3. Start the fix.`})'
+PW_WF_BLANK = 'await agent({agentType: "builder", model: "sonnet", prompt: `Blind: -\nRound 1 of 3. Start the fix.`})'
+add("prior-work: a Workflow builder agent() call whose first line is a Blind tag with a reason is allowed with no Prior work line",
+    "allow", config=ROLE_REAL_CFG, tool="Workflow", raw=pw_raw_workflow(PW_WF_BLIND))
+add("prior-work: a Workflow builder agent() call whose Blind: line says - and has no Prior work line is refused", "deny", PW_RULE,
+    carries=PW_LINE, config=ROLE_REAL_CFG, tool="Workflow", raw=pw_raw_workflow(PW_WF_BLANK))
 # A Workflow agent() call that builds is judged as an Agent spawn is. The prompt's Prior work line sits on its own line inside a
 # template literal, so the line is read at a line start. A reviewer call is a reader's and passes with no line.
 PW_WF_BUILDER = 'await agent({agentType: "builder", model: "sonnet", prompt: "Build the widget."})'
