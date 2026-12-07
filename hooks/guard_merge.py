@@ -2236,7 +2236,7 @@ BARE_CALL_REASON = (
     "Rule (Git): a bare call of the merge tool's script runs this checkout's own copy, which in a lane worktree cut from an old "
     "base is old code that can print a removed cap or skip a current check. "
     "Remedy: run the merge tool through its shim, `merge <pr> ...` (the stable copy), and add `merge --dev <pr> ...` only when you mean to run "
-    "this checkout's own copy."
+    "this checkout's own copy (decision stable-branch)."
 )
 
 
