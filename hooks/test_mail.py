@@ -995,7 +995,7 @@ class TurnBound(MailCase):
         self.assertIn("taken 0a1b2c3d4e71", out, "control: take did not print taken: %r" % out)
         remote = taking.bounds_of("ls-remote")
         self.assertTrue(remote, "control: take made no ls-remote call, so its remote read is not measured")
-        # Literal 30: hooks/mail.py TRANSFER_BOUND. A take is not a prompt, so it gets the transfer bound, not 3 s.
+        # Literal 30: hooks/mail.py TRANSFER_BOUND. A take is not a prompt, so it gets the transfer bound, not 10 s.
         self.assertEqual(remote, [30] * len(remote), "take's ls-remote got timeouts %r, not the 30 s transfer bound"
                          % remote)
 
@@ -1058,8 +1058,9 @@ class TurnBound(MailCase):
 
     def test_mail_read_with_no_id_lists_open_mail_on_a_six_second_git(self):
         # A read with no id runs the grep and the log of the open messages. Each git run takes 6-10 s on the slow PC.
-        # The grep's bound is 2 s, so the listing fails with "mail unknown". The log's bound is 1 s, so the message
-        # would list with "age unknown", which is the second failure this case refuses.
+        # The read runs the grep and the log of the open messages with the 30 s transfer bound (bin/mail read). Each git run
+        # takes 6-10 s on the slow PC, so it fits. A bound under 6 s would fail the listing with "mail unknown", or list the
+        # message with "age unknown", which is the second failure this case refuses.
         receiver = self.seeded_receiver()
         with Starts():
             control_code, control_out, control_err = cli_in_process(receiver, "read")
@@ -1082,7 +1083,7 @@ class TurnBound(MailCase):
 
     def test_open_messages_with_no_bound_raises_type_error(self):
         # open_messages takes its grep and log bounds from the caller (the contract at the top). A call that names neither
-        # raises TypeError before any git runs. Head defaults both, so the call runs git with 2 s and 1 s instead.
+        # raises TypeError before any git runs. Head defaults both, so the call runs git with 5 s and 5 s instead.
         env = self.machine("a", self.store()).env
         addr, mid, tip = "cloud/sess-b", "0a1b2c3d4e71", "1" * 40
         calls = []
