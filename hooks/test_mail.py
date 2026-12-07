@@ -1160,6 +1160,100 @@ class TurnBound(MailCase):
                                       lambda: MAIL_MODULE.sync(env))
 
 
+GH_SKIP = ["-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"]  # the options a Windows start adds with gh
+GH_PATH = r"C:\Program Files\GitHub CLI\gh.exe"
+
+
+def started_argvs(route, windows, gh_found):
+    """The argv each start makes when `route` runs `ls-remote`, with the platform flag and gh's presence set. Nothing runs:
+    git starts through _nowindow.run, and git_bounded's Windows start through _run_windows, and both record and return."""
+    started = []
+
+    def through_seam(argv, *rest, **kwargs):
+        started.append(list(argv))
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    def through_windows(command, env, data, timeout):
+        started.append(list(command))
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    real_which = shutil.which
+
+    def which(name, *rest, **kwargs):
+        if name == "gh":
+            return GH_PATH if gh_found else None
+        return real_which(name, *rest, **kwargs)
+
+    env = {"PATH": os.environ.get("PATH", "")}
+    with mock.patch.object(MAIL_MODULE, "WINDOWS", windows), \
+            mock.patch.object(MAIL_MODULE, "_run_windows", through_windows), \
+            mock.patch.object(MAIL_MODULE._nowindow, "run", through_seam), \
+            mock.patch("shutil.which", which):
+        route(["ls-remote", "file:///nowhere", MAIL_MODULE.REF], env)
+    return started
+
+
+def skip_at(argv):
+    """Where the two credential options sit in argv, or -1 when they are not there."""
+    for at in range(len(argv) - len(GH_SKIP) + 1):
+        if argv[at:at + len(GH_SKIP)] == GH_SKIP:
+            return at
+    return -1
+
+
+def credential_args(argv):
+    """The argv items that name a credential helper, in order: none when a start adds no credential option."""
+    return [arg for arg in argv if "credential" in arg]
+
+
+class CredentialHelperSkip(unittest.TestCase):
+    """On Windows with gh found, git() and git_bounded() skip the failing `manager` credential helper with two options
+    before the git args, and nothing else changes. Elsewhere, or without gh, they add no credential option."""
+
+    def assert_skips_the_manager_helper(self, route, name):
+        control = started_argvs(route, windows=False, gh_found=False)
+        self.assertEqual(len(control), 1, "control: %s off Windows started %d git runs, not one: %r" % (name, len(control), control))
+        started = started_argvs(route, windows=True, gh_found=True)
+        self.assertEqual(len(started), 1, "control: %s on Windows with gh started %d git runs, not one: %r"
+                         % (name, len(started), started))
+        argv = started[0]
+        at = skip_at(argv)
+        self.assertNotEqual(at, -1, "%s on Windows with gh found did not skip the manager credential helper: its git argv is %r"
+                            % (name, argv))
+        self.assertLess(at + len(GH_SKIP), argv.index("ls-remote"),
+                        "%s put the credential options after the git subcommand: %r" % (name, argv))
+        self.assertEqual(argv[:at] + argv[at + len(GH_SKIP):], control[0],
+                         "%s on Windows with gh changed more than the credential options: %r against %r" % (name, argv, control[0]))
+
+    def test_git_on_windows_with_gh_skips_the_manager_helper(self):
+        self.assert_skips_the_manager_helper(MAIL_MODULE.git, "git")
+
+    def test_git_bounded_on_windows_with_gh_skips_the_manager_helper(self):
+        self.assert_skips_the_manager_helper(MAIL_MODULE.git_bounded, "git_bounded")
+
+    def test_git_on_windows_without_gh_adds_no_credential_option(self):
+        started = started_argvs(MAIL_MODULE.git, windows=True, gh_found=False)
+        self.assertEqual(len(started), 1, "control: git on Windows without gh started %d git runs, not one: %r"
+                         % (len(started), started))
+        self.assertEqual(credential_args(started[0]), [], "git on Windows without gh added a credential option: %r" % started[0])
+
+    def test_git_bounded_on_windows_without_gh_adds_no_credential_option(self):
+        started = started_argvs(MAIL_MODULE.git_bounded, windows=True, gh_found=False)
+        self.assertEqual(len(started), 1, "control: git_bounded on Windows without gh started %d git runs, not one: %r"
+                         % (len(started), started))
+        self.assertEqual(credential_args(started[0]), [], "git_bounded on Windows without gh added a credential option: %r"
+                         % started[0])
+
+    def test_no_credential_option_off_windows_even_with_gh(self):
+        for name, route in (("git", MAIL_MODULE.git), ("git_bounded", MAIL_MODULE.git_bounded)):
+            with self.subTest(route=name):
+                started = started_argvs(route, windows=False, gh_found=True)
+                self.assertEqual(len(started), 1, "control: %s off Windows started %d git runs, not one: %r"
+                                 % (name, len(started), started))
+                self.assertEqual(credential_args(started[0]), [],
+                                 "%s off Windows added a credential option with gh found: %r" % (name, started[0]))
+
+
 class LocalTimeMailLines(MailCase):
     def hook_stdout(self, **patch_kwargs):
         import local_time  # hooks/local_time.py: the caller of mail.turn_start_lines
