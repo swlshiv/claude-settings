@@ -3547,6 +3547,38 @@ class CloseBatch(FolderCase):
         self.close()
         self.assertEqual(self.tree(), before, "the close batch wrote or removed a file")
 
+    # The delivery record. A send to a lane is recorded in the receipt as {addr, msg, at}, with `at` the close's --now. The receipt write
+    # is a set, so a close that sets it again keeps the deliveries the receipt already holds: a close with no send drops none.
+
+    def test_a_close_batch_keeps_the_delivered_entries_its_receipt_already_holds(self):
+        """A close with no send keeps the deliveries of the receipt it sets, so a receipt's record of a send survives the close."""
+        self.store()
+        earlier = [{"addr": LANE_A, "msg": "m-0", "at": CLOSE_EARLIER}]
+        self.write_doc("receipt.json", {"read": CLOSE_EARLIER, "filed": CLOSE_EARLIER, "delivered": earlier}, 3)
+        receipt = self.write_for(self.good_payload("--receipt", os.path.join(self.folder, "receipt.json")), "receipts")
+        self.assertIsNotNone(receipt, "the close batch has no single receipts write")
+        self.assertEqual(receipt.get("data"), {"read": CLOSE_NOW, "filed": CLOSE_NOW, "delivered": earlier},
+                         "the close dropped the deliveries its receipt already held: %r" % receipt)
+
+    def test_a_close_batch_with_a_delivered_to_records_the_send_and_keeps_the_entries_already_there(self):
+        """--delivered-to names the lane a send went to, --msg names the message, and `at` is the close's --now. The record is appended
+        to the deliveries the receipt already holds, and a close with no receipt file records only the send."""
+        self.store()
+        send = {"addr": LANE_B, "msg": "m-1", "at": CLOSE_NOW}
+        with self.subTest(case="no receipt file"):
+            receipt = self.write_for(self.good_payload("--delivered-to", LANE_B, "--msg", "m-1"), "receipts")
+            self.assertIsNotNone(receipt, "the close batch has no single receipts write")
+            self.assertEqual(receipt.get("data"), {"read": CLOSE_NOW, "filed": CLOSE_NOW, "delivered": [send]},
+                             "the close did not record the send in a new receipt: %r" % receipt)
+        with self.subTest(case="a receipt that holds an earlier send"):
+            earlier = {"addr": LANE_A, "msg": "m-0", "at": CLOSE_EARLIER}
+            self.write_doc("receipt.json", {"read": CLOSE_EARLIER, "filed": CLOSE_EARLIER, "delivered": [earlier]}, 3)
+            receipt = self.write_for(self.good_payload("--receipt", os.path.join(self.folder, "receipt.json"), "--delivered-to", LANE_B, "--msg", "m-1"),
+                                     "receipts")
+            self.assertIsNotNone(receipt, "the close batch has no single receipts write")
+            self.assertEqual(receipt.get("data"), {"read": CLOSE_NOW, "filed": CLOSE_NOW, "delivered": [earlier, send]},
+                             "the send was not appended to the deliveries the receipt already held: %r" % receipt)
+
 
 # --awaiting: the on-demand pass over a waiting page's open threads (waiting-page SKILL.md). It reads two saved files in one
 # folder and writes none: threads.txt, the output of ArtifactComments read (one or more pages, concatenated), and report.md
