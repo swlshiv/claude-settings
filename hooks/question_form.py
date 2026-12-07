@@ -1258,6 +1258,9 @@ def item_hit(op, entry, cwd="", session_id=None):
     if op == "str_replace":
         if entry.get("field") in CROSS_REPO_FIELDS:
             return CROSS_REPO_RULE, CROSS_REPO_EDIT_REASON
+        hit = placed_edit_hit(entry)
+        if hit:
+            return PLACED_RULE, hit
         hit = task_str_replace_hit(entry)
         if hit[0]:
             return hit
@@ -2222,9 +2225,9 @@ def stops_hit(op, data) -> str:
 # placementForms block is the one list of the fields that place an item; tests/placement_cases.json ties this
 # rule to the page's placementProblem.
 PLACED_RULE = "item-placed"
-# A `set` is judged only for an item added after this. `export_page.py --rebuild` and `--merge` send stored
-# items as `set`, and page recovery must not depend on items written before the rule.
-PLACED_FROM = "2026-12-07T12:00:00-06:00"
+# Set at merge. A `set` of an item added at or before this is not judged: `export_page.py --rebuild` and
+# `--merge` send stored items as `set`, and page recovery must not depend on items written before the rule.
+PLACED_FROM = "2026-12-07T00:23:00-06:00"
 PLACED_REASON = ("An open item on the waiting page is placed by its own `rank`, a number, and `rankWhy`, one "
                  "sentence that says why it sits there (it may say it shares its group's priority). Write both in "
                  "the same call. (decision lucidity-design, an open item is placed)")
@@ -2251,31 +2254,52 @@ def _added_after_cutoff(added) -> bool:
     return at > datetime.fromisoformat(PLACED_FROM).timestamp()
 
 
+def _page_placement_forms():
+    return _placement_forms(os.environ.get(ITEM_FIELDS_SEAM) or install_path(*ITEM_FIELDS_PAGE_PARTS))
+
+
+def _not_placed(entry, needs) -> str:
+    return "item %s: not placed, needs %s" % (str(entry.get("doc_id") or "?")[:80], needs)
+
+
+def placed_edit_hit(entry) -> str:
+    """The matched text when a str_replace puts blank text into a reason field. The stored reason is unseen, so the
+    edit is judged by the text it puts in."""
+    field = entry.get("field")
+    if _filled(entry.get("new_str")) or not isinstance(field, str):
+        return ""
+    if not any(form.get(field) == "text" for form in _page_placement_forms() or []):
+        return ""
+    return _not_placed(entry, field)
+
+
 def placed_hit(op, entry, data) -> str:
     """The matched text when this write leaves an open item unplaced, else "". A closed item and an arbiter ruling
-    pass. A `set` is the whole item, so it fills one form. An `update` is judged by the fields it carries, since
-    the stored item is unseen: none is removed or blanked, and a new number carries its reason. A page with no
-    readable block reads as unknown, and the write passes."""
+    pass. A `set` is the whole item, so it fills one form, and so does a reopen (an `update` with status open and
+    `added`). Any other `update` is judged by the fields it carries, since the stored item is unseen: none is
+    removed or blanked, and a new number carries its reason. A page with no readable block reads as unknown, and
+    the write passes."""
     if op not in ("set", "update") or not isinstance(data, dict):
         return ""
     if data.get("status") == "closed" or data.get("arbiter") is True:
         return ""
-    if op == "set" and not _added_after_cutoff(data.get("added")):
+    if op == "set" and data.get("added") not in (None, "") and not _added_after_cutoff(data["added"]):
         return ""
-    forms = _placement_forms(os.environ.get(ITEM_FIELDS_SEAM) or install_path(*ITEM_FIELDS_PAGE_PARTS))
+    new_item = op == "set" or (data.get("status") == "open" and "added" in data)
+    forms = _page_placement_forms()
     if forms is None:
         return ""
     misses = []
     for form in forms:
-        if op == "update" and not any(field in data for field in form):
+        if not new_item and not any(field in data for field in form):
             return ""
-        whole = op == "set" or any(kind == "number" and field in data for field, kind in form.items())
+        whole = new_item or any(kind == "number" and field in data for field, kind in form.items())
         miss = [field for field, kind in form.items()
                 if (whole or field in data) and not _PLACEMENT_KINDS[kind](data.get(field))]
         if not miss:
             return ""
         misses.append(" and ".join(miss))
-    return "item %s: not placed, needs %s" % (str(entry.get("doc_id") or "?")[:80], ", or ".join(misses))
+    return _not_placed(entry, ", or ".join(misses))
 
 
 # ------------------------------------------------------------------ the reasons, one table per surface
