@@ -3898,32 +3898,47 @@ def prior_work_lines(text) -> list:
     return lines
 
 
-def _unbacked(transcript, backs) -> bool:
-    """True when the session transcript (read once; the agents' transcripts only when the session's own searches leave
-    `backs(found)` false) shows no search for which `backs` is true. An unreadable or missing transcript, or a failed
-    read, is False: unknown is not a refusal."""
+def _guarded(read) -> bool:
+    """`read(search_claims)` for the guard: True when it says the transcript backs nothing. An unreadable or missing
+    transcript, or a failed read, is False: unknown is not a refusal."""
     try:
         lint = lint_dir()
         if lint not in sys.path:
             sys.path.insert(0, lint)
         import search_claims
-        if not isinstance(transcript, str) or not os.path.isfile(transcript):
-            return False
-        from _transcript import read_transcript
-        found = search_claims.searches(read_transcript(transcript))
-        if backs(search_claims, found):
-            return False
-        return not backs(search_claims, found + search_claims.agent_searches(transcript))
+        return bool(read(search_claims))
     except Exception as error:
         print("prior-work check failed open: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
               file=sys.stderr)  # unknown is not clear
         return False
 
 
+def _unbacked(transcript, backs) -> bool:
+    """True when the session transcript (read once; the agents' transcripts only when the session's own searches leave
+    `backs(found)` false) shows no search for which `backs` is true. Only a test-author's none reads this way, whole."""
+    if not isinstance(transcript, str) or not os.path.isfile(transcript):
+        return False
+
+    def read(sc):
+        from _transcript import read_transcript
+        found = sc.searches(read_transcript(transcript))
+        return not (backs(sc, found) or backs(sc, found + sc.agent_searches(transcript)))
+    return _guarded(read)
+
+
+def _run_unbacked(transcript, backs) -> bool:
+    """True when no --prior-work run in the session transcript backs: `backs(search_claims, runs)` is read over the runs found
+    so far, newest first, so the read ends at the first run that backs. The agents' transcripts are read only when the
+    session's own leave it unbacked (search_claims.prior_run_in_session)."""
+    if not isinstance(transcript, str) or not os.path.isfile(transcript):
+        return False
+    return _guarded(lambda sc: not sc.prior_run_in_session(transcript, lambda runs: backs(sc, runs)))
+
+
 def _none_unbacked(held, transcript, test_author) -> bool:
     """True when a none's line text `held` is unbacked: it names no words, or the session transcript shows no search that
     backs it (see the header above): for a test-author an item-search of a test suite with 0 hits, for any other role a
-    --prior-work run. An unreadable or missing transcript is False."""
+    --prior-work run that shares roots with each term of the none. An unreadable or missing transcript is False."""
     try:
         lint = lint_dir()
         if lint not in sys.path:
@@ -3936,14 +3951,16 @@ def _none_unbacked(held, transcript, test_author) -> bool:
         return False
     if claim is None:
         return True
-    return _unbacked(transcript, lambda sc, found: (sc.suite_none_backed if test_author else sc.prior_none_backed)(claim, found))
+    if test_author:
+        return _unbacked(transcript, lambda sc, found: sc.suite_none_backed(claim, found))
+    return _run_unbacked(transcript, lambda sc, runs: sc.prior_none_backed(claim, runs))
 
 
 def _named_unbacked(held, brief, transcript) -> bool:
     """True when the session transcript shows no --prior-work run that backs a line that names something: `held` is the
-    line's text, `brief` the spawn's brief. The run's words must share a root with the brief less its Prior work lines."""
-    words = [line for line in (brief or "").split("\n") if not _PRIOR_WORK_LINE.match(line.rstrip())]
-    return _unbacked(transcript, lambda sc, found: sc.prior_run_backs(found, sc.words_of("\n".join(words), True), held))
+    line's text, `brief` the spawn's brief. The run's words must share roots with the brief less its Prior work lines."""
+    words = "\n".join(line for line in (brief or "").split("\n") if not _PRIOR_WORK_LINE.match(line.rstrip()))
+    return _run_unbacked(transcript, lambda sc, runs: sc.prior_run_backs(runs, [words], held))
 
 
 def _prior_work_verdict(text, what, transcript, test_author):

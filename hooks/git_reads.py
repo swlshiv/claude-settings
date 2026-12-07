@@ -25,12 +25,13 @@ _TREE = {} if _nowindow is subprocess else {"tree": True}
 from shared_names import config_dir  # noqa: E402  the one home, shared with the config watch
 
 
-def _git(where: str, *args, stdin=None):
-    """One git read on `where`. `stdin` is text fed to git (a `--stdin` read); None leaves stdin alone."""
+def _git(where: str, *args, stdin=None, timeout=10):
+    """One git read on `where`. `stdin` is text fed to git (a `--stdin` read); None leaves stdin alone. `timeout` is the
+    seconds the read may run; a read that runs longer is None."""
     extra = dict(_TREE) if stdin is None else {"input": stdin, **_TREE}
     try:
         return _nowindow.run(
-            ["git", "-C", where, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=10, **extra
+            ["git", "-C", where, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, **extra
         )
     except Exception:
         return None

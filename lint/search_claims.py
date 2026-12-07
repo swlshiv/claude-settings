@@ -469,11 +469,11 @@ IN_FLAG = "--in"  # item-search --in <path> <words>: search that file or folder 
 PRIOR_FLAG = "--prior-work"  # item-search --prior-work <words>: also search every source of prior work (decision shared-savings-every-surface)
 # The two lines a --prior-work run prints before its last line: `unknown: <source> (<why>)` for a source that could not run
 # and `sources searched: N/N`. One home of both shapes, for the printer (prior_report) and the reader (_item_searches).
-SOURCES_RE = re.compile(r"^sources searched: (\d+)/(\d+)$", re.M)
-UNKNOWN_RE = re.compile(r"^unknown: (?P<label>[^()\n]+?)(?: \(.*\))?$", re.M)
+SOURCES_RE = re.compile(r"^sources searched: (\d+)/(\d+)\r?$", re.M)
+UNKNOWN_RE = re.compile(r"^unknown: (?P<label>[^()\r\n]+?)(?: \(.*?\))?\r?$", re.M)
 # The last line item-search prints, always: `N hits in <stores> for <words>`. Read from a line start, so a hit line
 # (`path:line: text`) never reads as one.
-ITEM_LAST_RE = re.compile(r"^(?P<count>\d+) hits? in (?P<stores>.+?) for (?P<words>.+)$", re.M)
+ITEM_LAST_RE = re.compile(r"^(?P<count>\d+) hits? in (?P<stores>.+?) for (?P<words>.+?)\r?$", re.M)  # a result may keep its CR
 PYTHON_NAME_RE = re.compile(r"(?:python[\d.]*|py)(?:\.exe)?$")
 PATH_SPLIT_RE = re.compile(r"[\\/]")
 # A redirect token: `2>&1`, `>f`, `2>>f`, `>&2`. With no target glued on (`>`, `2>`), the next token is the target.
@@ -617,6 +617,69 @@ def agent_searches(path):
     return found
 
 
+PRIOR_USE_MARK, PRIOR_RESULT_MARK = (PRIOR_FLAG + "").encode(), b"sources searched:"  # the bytes a line holds before it is parsed
+
+
+def prior_run_searches(path):
+    """Yield the Search of each --prior-work run in the transcript at `path`, newest first. The file is read from its end in
+    chunks, and a line is parsed only when it holds the flag (a call) or the sources line (a result), so a large transcript costs
+    its bytes and no more; a caller that finds a backing run stops reading by ending the loop. A call pairs with its result by
+    the tool_use id; a call with no result in the file backs nothing."""
+    from _transcript import _lines_backwards  # the one reader of a transcript's lines, last first
+    uses, results = {}, {}
+    for line in _lines_backwards(path):
+        if PRIOR_USE_MARK not in line and PRIOR_RESULT_MARK not in line:
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(rec, dict):
+            continue
+        fresh = []
+        for use in tool_uses(rec):
+            data = use.get("input")
+            if (use.get("name") in ("Bash", "PowerShell") and isinstance(data, dict) and isinstance(data.get("command"), str)
+                    and ITEM_TOOL in data["command"] and PRIOR_FLAG in data["command"] and isinstance(use.get("id"), str)):
+                uses[use["id"]] = rec
+                fresh.append(use["id"])
+        for block in tool_results(rec):
+            if isinstance(block.get("tool_use_id"), str):
+                results[block["tool_use_id"]] = rec
+                fresh.append(block["tool_use_id"])
+        for tool_id in fresh:
+            if tool_id in uses and tool_id in results:
+                yield from [s for s in searches([uses.pop(tool_id), results.pop(tool_id)]) if s.sources]
+
+
+def prior_run_in(path, backs):
+    """True when a --prior-work run in the transcript at `path` backs: `backs(runs)` is true for the runs read so far, newest
+    first, so the read ends at the first run that backs. An unreadable file adds nothing."""
+    found = []
+    try:
+        for run in prior_run_searches(path):
+            found.append(run)
+            if backs(found):
+                return True
+    except OSError:
+        pass
+    return False
+
+
+def prior_run_in_session(path, backs):
+    """True when `backs` holds for the --prior-work runs of the session transcript at `path`, else for the runs of the agent
+    transcripts beside it (own_session.agent_transcript_dir), which are read only then. The caller read nothing before."""
+    if prior_run_in(path, backs):
+        return True
+    import own_session  # hooks/own_session.py: the one home of the agent transcript folder
+    folder = own_session.agent_transcript_dir(path)
+    try:
+        names = sorted(n for n in os.listdir(folder) if n.endswith(".jsonl"))
+    except OSError:
+        return False
+    return any(prior_run_in(os.path.join(folder, name), backs) for name in names)
+
+
 def _holds(term, search, none=False):
     """True when `search` holds each word of `term`: as written, or, for an item-search call, as a word form. `none`: the
     claim says none, so the search must be no wider than the term: every root the search held is a root of the term. A
@@ -745,19 +808,6 @@ def none_claim(text):
     return Claim(text.strip(), terms, True) if terms else None
 
 
-def branch_or_main_search(claims, found):
-    """True when a Search in `found` reads branches or main and holds each word of a term of one of `claims`: a listing of
-    every branch holds every word."""
-    return any(s.branch and (s.words is None or term <= s.words) for s in found for claim in claims for term in claim.terms)
-
-
-def none_backed(claim, found):
-    """True when `found` shows both searches that back a none of pull requests, branches and main: for each term of `claim`,
-    an every-state pull-request listing (every_state_pr_search) and a branch or main search (branch_or_main_search)."""
-    return all(every_state_pr_search([claim._replace(terms=[term])], found)
-               and branch_or_main_search([claim._replace(terms=[term])], found) for term in claim.terms)
-
-
 # The sources of a --prior-work run, each by the label the tool prints on an `unknown:` line. A Prior work line that names a
 # source whose run could not read it still stands: the pattern says what such a line holds.
 SRC_PULL_REQUESTS, SRC_BRANCHES, SRC_COMMITS, SRC_ROADMAP = "pull requests", "branches", "commit messages", "roadmap ref"
@@ -775,14 +825,36 @@ def _line_names_source(label, line):
     return bool(named.search(line)) if named else label.lower() in line.lower()
 
 
+# Words a run or a brief holds that name no work: the stop words, joiners and fillers, and the brief's own round marker. A run of
+# only these (`--prior-work and`) shares nothing with a brief.
+PRIOR_STOP_WORDS = STOP_WORDS | frozenset(("and", "or", "not", "no", "it", "its", "this", "that", "be", "as", "from", "do",
+                                           "if", "but", "we", "you", "so", "up", "out", "all", "new", "round"))
+PRIOR_STOP_ROOTS = roots_of(PRIOR_STOP_WORDS)
+PRIOR_SHARED_MIN = 2  # distinct roots a run's words must share with the text they back; all of them when the text holds fewer
+
+
+def _work_roots(roots):
+    """The roots in `roots` that name work: no stop root, no number, none under three letters."""
+    return frozenset(r for r in roots if len(r) >= 3 and not r.isdigit() and r not in PRIOR_STOP_ROOTS)
+
+
+def _text_roots(text):
+    """The work roots of `text`."""
+    return _work_roots(roots_of(w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in PRIOR_STOP_WORDS))
+
+
 def prior_run_backs(found, words, named=None):
-    """True when `found` holds a --prior-work run (item-search --prior-work) whose words share a root with `words` (an
-    iterable of word stems) and whose sources all ran: `sources searched: N/N`. A run that left a source unknown backs a line
-    only when `named`, the line's text, names every source the run printed as unknown (decision
+    """True when `found` holds a --prior-work run (item-search --prior-work) whose words share at least PRIOR_SHARED_MIN
+    distinct roots with `words` (every root of `words` when it holds fewer; none at all backs nothing) and whose sources all ran:
+    `sources searched: N/N`. `words` is the text the run must back, an iterable of words. A run that left a source unknown
+    backs a line only when `named`, the line's text, names every source the run printed as unknown (decision
     shared-savings-every-surface, Read A). A run whose lines were cut off or did not pair backs nothing."""
-    have = roots_of(words_of(" ".join(words), True))
+    have = _text_roots(" ".join(words))
+    if not have:
+        return False
+    need = min(PRIOR_SHARED_MIN, len(have))
     for s in found:
-        if not (s.sources and s.roots and s.roots & have):
+        if not (s.sources and s.roots and len(_work_roots(s.roots) & have) >= need):
             continue
         searched, total = s.sources
         if total and searched == total:
@@ -795,8 +867,9 @@ def prior_run_backs(found, words, named=None):
 
 
 def prior_none_backed(claim, found):
-    """True when a --prior-work run in `found` shares a root with the words of the none `claim` and printed every source."""
-    return prior_run_backs(found, {w for term in claim.terms for w in term})
+    """True when, for each term of the none `claim`, a --prior-work run in `found` shares roots with that term
+    (prior_run_backs) and printed every source."""
+    return all(prior_run_backs(found, term) for term in claim.terms)
 
 
 def suite_none_backed(claim, found):
@@ -829,7 +902,7 @@ PRIOR_STORES = ("docs/concepts", "GLOSSARY.md", "docs/children.txt")
 ROADMAP_REFS = ("refs/remotes/origin/roadmap", "refs/heads/roadmap")  # the record branch as the checkout holds it, never fetched
 ROADMAP_STEPS = "roadmap/data/steps"
 PRIOR_TIMEOUT = 60  # seconds for one gh or git read of a --prior-work run; a read that runs longer prints `unknown`
-PR_LIMIT = 40  # most pull requests one run reads
+PR_LIMIT = 5000  # most pull requests one run reads; a search that returns this many is capped, so the source is unknown
 PriorSource = namedtuple("PriorSource", "label hits total why")  # hits: the lines to print; why: None, or what stopped the read
 
 
@@ -963,20 +1036,23 @@ def search_stores(words, stores, repo, unreadable=None):
 
 
 def _child(args, cwd):
-    """The CompletedProcess of one child run in `cwd` (no window on Windows), or the reason it could not run, as a string."""
-    sys.path.insert(0, HOOKS_DIR)
-    try:
-        import _nowindow
-    except ImportError:
-        import subprocess as _nowindow
-    finally:
-        sys.path.remove(HOOKS_DIR)
-    try:
-        done = _nowindow.run(args, cwd=cwd, capture_output=True, encoding="utf-8", errors="replace", timeout=PRIOR_TIMEOUT)
-    except FileNotFoundError:
-        return "%s is not installed" % args[0]
-    except Exception as error:  # a timeout or a start failure: the source is unknown, not empty
-        return "%s did not finish (%s)" % (args[0], type(error).__name__)
+    """The CompletedProcess of one child read in `cwd`, or the reason it could not run, as a string. A git read goes through
+    the one runner of hooks/git_reads.py; gh starts through the same no-window start."""
+    if HOOKS_DIR not in sys.path:
+        sys.path.insert(0, HOOKS_DIR)
+    import git_reads
+    if args[0] == "git":
+        done = git_reads._git(cwd, *args[1:], timeout=PRIOR_TIMEOUT)
+        if done is None:
+            return "git did not finish or could not start"
+    else:
+        try:
+            done = git_reads._nowindow.run(args, cwd=cwd, capture_output=True, encoding="utf-8", errors="replace",
+                                           timeout=PRIOR_TIMEOUT, **git_reads._TREE)
+        except FileNotFoundError:
+            return "%s is not installed" % args[0]
+        except Exception as error:  # a timeout or a start failure: the source is unknown, not empty
+            return "%s did not finish (%s)" % (args[0], type(error).__name__)
     if done.returncode:
         lines = [line for line in (done.stderr or "").strip().splitlines() if line.strip()]
         return "%s exited %d%s" % (args[0], done.returncode, ": " + lines[-1][:HIT_TEXT_MAX] if lines else "")
@@ -1002,6 +1078,8 @@ def _prior_pull_requests(words, repo):
         return PriorSource(SRC_PULL_REQUESTS, [], 0, done)
     try:
         rows = json.loads(done.stdout or "[]")
+        if len(rows) >= PR_LIMIT:
+            return PriorSource(SRC_PULL_REQUESTS, [], 0, "capped at %d rows" % PR_LIMIT)
         lines = ["pull request #%s (%s): %s [%s]" % (row["number"], str(row["state"]).lower(), row["title"], row["headRefName"])
                  for row in rows]
     except (ValueError, KeyError, TypeError):
@@ -1136,13 +1214,13 @@ def main(argv):
         print("(%d more hits not shown)" % (total - len(shown)))
     dropped = {store.path for store, _ in failed}  # a store with a file not read is not covered by a count
     covered = [s for s in stores if s.path not in dropped]
-    if not covered:
+    if not covered and not prior:  # a --prior-work run goes on: it prints each unread store as `unknown`
         print("item-search: no store could be read, so no count covers any", file=sys.stderr)
         return 2
     labels = [s.label for s in covered]
     if prior:
         others = prior_sources(words, repo)
-        gaps = [(s.label, None) for s in stores if s.path in dropped]
+        gaps = [(s.label, "a file of it could not be read") for s in stores if s.path in dropped]
         gaps += [(o.label, o.why) for o in others if o.why]
         for other in others:
             for line in other.hits:
@@ -1152,7 +1230,7 @@ def main(argv):
             total += other.total
         labels += [o.label for o in others if not o.why]
         for label, why in gaps:
-            print("unknown: %s (%s)" % (label, why or "a file of it could not be read"))
+            print("unknown: %s (%s)" % (label, why))
         count = len(stores) + len(others)
         print("sources searched: %d/%d" % (count - len(gaps), count))
     print("%d hits in %s for %s" % (total, ", ".join(labels), " ".join(words)))
