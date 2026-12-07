@@ -2110,7 +2110,7 @@ CROSS_REPO_REASON = ("An open decision or task on the waiting page names its `re
                      "the page's own needs `checked_with`: the session id of that repo's triage, coordinator or "
                      "owner's-computer session that said the owner has not ruled. "
                      "(decision cross-repo-question-checked, a question on another repo is checked with that repo)")
-_WAITING_PAGE_DIR = os.path.join(HERE, "..", "skills", "waiting-page")
+_PAGE_SKILL_DIR = os.path.join(HERE, "..", "skills", "waiting-page")
 
 
 def _page_repo(cwd):
@@ -2145,8 +2145,8 @@ def cross_repo_hit(op, data, page_repo, session_id=None):
         return None
     if op == "update" and "repo" not in data:
         return CROSS_REPO_UPDATE_REASON if "checked_with" in data else None
-    if _WAITING_PAGE_DIR not in sys.path:
-        sys.path.append(_WAITING_PAGE_DIR)
+    if _PAGE_SKILL_DIR not in sys.path:
+        sys.path.append(_PAGE_SKILL_DIR)
     from stale_pages import REPO_NAME
     repo = data.get("repo")
     own = "Add `repo`: \"%s\" for a question on this page's own repo, or the repo the question is about." % page_repo \
@@ -2270,8 +2270,8 @@ def home_step_hit(op, data, cwd="") -> str:
         return ""
     steps, state = _read_steps(root)
     if state == "ok":
-        if _WAITING_PAGE_DIR not in sys.path:
-            sys.path.append(_WAITING_PAGE_DIR)
+        if _PAGE_SKILL_DIR not in sys.path:
+            sys.path.append(_PAGE_SKILL_DIR)
         from stale_pages import home_names_step
         return "" if home_names_step(home, steps) else "home %r names no roadmap step" % home
     if state != "absent":
