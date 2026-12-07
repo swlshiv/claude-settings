@@ -21,7 +21,8 @@ Designer kind: informed.
 
 ## 2. Retrying after a 409 (`retrying`)
 
-- A 409 means the mailbox branch moved under the write. The page re-reads and writes again by itself. The line adds: "The mailbox was busy, so the page is trying again." It uses no failure colour and needs no press.
+- A 409 means the mailbox branch moved under the write. It is re-read and written again with no press.
+- Who retries depends on the host. If the phone writes with its own token (the slice list's "PUT with a 409 retry"), the page retries and can show this line. If the Worker writes (round 3), so the retry runs on the server, and the phone sees this line only if the Worker reports it. Otherwise the phone sees a longer Sending (Input Needed). The line adds: "The mailbox was busy, so the page is trying again." It uses no failure colour and needs no press.
 - No try count is drawn. The plan says the retry count is unmeasured and set in slice 2. When the retries run out, the state becomes Failed.
 
 ## 3. Sent, with Undo (`sent`)
@@ -59,3 +60,4 @@ Designer kind: informed.
 - Withdraw, parked lines and filters are today's or the lucidity lane's.
 - The Ask box and replies: the plan has not placed them in slice 1.
 - The Status tab: slice 2.
+- Open: where slice 1 gets its items. The plan reads items in slice 2, but slice 1 draws the list as today.
