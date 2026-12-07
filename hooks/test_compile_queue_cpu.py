@@ -9,8 +9,12 @@ grant meaning. Stdlib and unittest, on Windows and POSIX. The `sh -c` cases run 
 Each run is bin/compile-queue in a child process, with CLAUDE_CONFIG_DIR at a folder under this run's folder, so the log and the
 state never reach the real ~/.claude. The granted path runs on a Mac, and on Windows when COMPILE_SLOTS is set: its one case runs on both.
 """
+import collections
 import contextlib
+import datetime
+import glob
 import importlib.util
+import json
 import os
 import re
 import shlex
@@ -417,25 +421,90 @@ class CpuWaitTest(CompileCpuCase):
                          "timeout" % proc.returncode)
 
 
-class SharedCpuWaitTest(unittest.TestCase):
+# The wait's stand-ins for one session and one clock. SYNTH is LOCAL_TIME_NOW: the owner's grant's `at`, the lift's `now` and the
+# guard.log row stamps all read it, so no case reads the real date.
+SESSION = "lift-test-session-1"  # CLAUDE_CODE_SESSION_ID, the session id the wait and the owner's grant share
+SYNTH = "2026-12-07T18:00:00+00:00"  # LOCAL_TIME_NOW
+SYNTH_AT = datetime.datetime.fromisoformat(SYNTH)
+Run = collections.namedtuple("Run", "returned said sleeps reads end")  # one wait: returned at all, the lines said, the sleeps, the reads
+
+
+class Parked(BaseException):
+    """The fake sleep's stop after its cap of polls. The wait is still waiting, so a case reads that as a wait that did not return."""
+
+
+class FrozenDatetime(datetime.datetime):
+    """guard.log's clock for a case: now() is SYNTH, so a row the wait writes and an owner's grant at SYNTH agree."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return SYNTH_AT if tz is None else SYNTH_AT.astimezone(tz)
+
+
+class CpuWaitHarness(unittest.TestCase):
     """The wait that the lane lint, the ready checks and the compile queue share: hooks/guard_load_brake.py wait_for_cpu, judged per
     caller by the one table (decision machine-load-brake). Fakes stand in for the load reading, the sleep and the clock. The fake
-    clock moves only when the fake sleep is called, so no case waits on this host's load or on real time."""
+    clock moves only when the fake sleep is called, so no case waits on this host's load or on real time. Each case has its own
+    config folder and session, and no case reads the real ~/.claude."""
+
+    def setUp(self):
+        import guard_core
+        import override
+        self.config = tempfile.mkdtemp(prefix="config-", dir=RUN_FOLDER)
+        env = clean_env(self.config, CLAUDE_CODE_SESSION_ID=SESSION, LOCAL_TIME_NOW=SYNTH)
+        env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
+        patches = [mock.patch.dict(os.environ, env, clear=True),
+                   mock.patch.object(guard_core, "datetime", FrozenDatetime),
+                   mock.patch.object(guard_core, "_log_session", None, create=True),
+                   mock.patch.object(guard_core, "_override_who", ("", None)),
+                   mock.patch.object(override, "_claimed_here", set())]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def wait_run(self, load_at, platform="darwin", caller="lint", after=None, cap=None, pid=None, ppid=None):
+        """Runs wait_for_cpu as `caller` with no lift argument, so the wait's own lift is what a case tests. `load_at(s)` is the
+        5-minute load per CPU at fake second s. `after(n)` runs inside the fake sleep after its n-th poll, so a case can type a
+        grant while the wait waits. `cap` parks the wait: the fake sleep raises Parked after that many polls. `pid` and `ppid`
+        stand in for this process's ids, so a case can play a spender, its child and an unrelated process. -> Run."""
+        import guard_load_brake
+        clock, said, sleeps, reads = [0.0], [], [], []
+
+        def read():
+            reads.append(clock[0])
+            return load_at(clock[0])
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            clock[0] += seconds
+            if after is not None:
+                after(len(sleeps))
+            if cap is not None and len(sleeps) >= cap:
+                raise Parked(len(sleeps))
+
+        patches = [mock.patch.object(time, "monotonic", lambda: clock[0]), mock.patch.object(time, "time", lambda: clock[0])]
+        if pid is not None:
+            patches += [mock.patch.object(os, "getpid", lambda: pid), mock.patch.object(os, "getppid", lambda: ppid)]
+        returned = True
+        with contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            try:
+                guard_load_brake.wait_for_cpu(caller, say=said.append, sleep=sleep, read=read, platform=platform)
+            except Parked:
+                returned = False
+        return Run(returned, said, sleeps, reads, clock[0])
 
     def wait(self, load_at, platform="darwin", caller="lint"):
         """Runs wait_for_cpu as `caller`, with the 5-minute load per CPU that `load_at(s)` reads at fake second s. -> (the lines
         said, the seconds slept, the fake second the wait returned at)."""
-        import guard_load_brake
-        clock, said, slept = [0.0], [], []
+        run = self.wait_run(load_at, platform=platform, caller=caller)
+        return run.said, run.sleeps, run.end
 
-        def sleep(seconds):
-            slept.append(seconds)
-            clock[0] += seconds
 
-        with mock.patch.object(sys, "platform", platform), mock.patch.object(time, "monotonic", lambda: clock[0]), \
-                mock.patch.object(time, "time", lambda: clock[0]):
-            guard_load_brake.wait_for_cpu(caller, say=said.append, sleep=sleep, read=lambda: load_at(clock[0]))
-        return said, slept, clock[0]
+class SharedCpuWaitTest(CpuWaitHarness):
+    """The wait's own cases (decision machine-load-brake): the return at once, the one wait, the say cadence and a platform with
+    no row. The harness above holds the stand-ins."""
 
     def test_returns_at_once_when_the_cpu_is_under_the_limit(self):
         said, slept, _ = self.wait(lambda s: 0.5)
