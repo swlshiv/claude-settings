@@ -917,7 +917,9 @@ class VerifiedCase(Fixture):
 
     def test_unread_case_read_keeps_an_earlier_fail_and_exits_one(self):
         """A Case read git cannot finish fails nothing, as the Verified read does, so the FAIL of an earlier commit
-        must still print and keep exit 1. The control is the same range with every read finishing."""
+        must still print and keep exit 1. The control is the same range with every read finishing. A commit the Case read
+        judges, under a marker read git cannot finish, adds one OBSERVE line that names the Case read, beside the Verified
+        one. Its control, with no such commit, is test_unread_verified_read_exits_zero_with_one_observe_line."""
         base = "lint/test_widgets_base.py"
         self.base({base: TEST_TEXT})
         earlier = self.commit("add widget tests", {self.new_test_path(): TEST_TEXT},
@@ -951,6 +953,18 @@ class VerifiedCase(Fixture):
                 self.assertTrue(any(("FAIL" in line or "OBSERVE" in line) and dir_sha[:7] in line for line in out.splitlines()),
                                 "no FAIL or OBSERVE line names %s with the directory cite:\n%s" % (dir_sha[:7], out))
                 self.assertEqual(rc, 1, "an earlier FAIL must keep exit 1 when a Case trailer names a directory:\n" + out)
+        # A commit the Case read judges (a parent that holds the marker, Red-run none, no Case line, a test path) under a
+        # marker read git cannot finish. The Verified read's OBSERVE stays; the Case read adds one that names it, and no FAIL.
+        self.base()
+        self.commit("add widget tests", {self.new_test_path(): TEST_TEXT}, red="Red-run: none: skipped the red run")
+        rc, out, starts = self.run_probe("grep", "fail")
+        self.assertGreaterEqual(starts, 1, "the simulated failure never reached the marker read:\n" + out)  # scope before subject
+        self.assertEqual(rc, 0, "observe mode: an unread marker must leave the exit code at 0:\n" + out)
+        self.assertFalse(any("FAIL" in line for line in out.splitlines()), "a failed marker read printed a FAIL:\n" + out)
+        verified = [line for line in out.splitlines() if "OBSERVE" in line and "the Verified line read could not run" in line]
+        self.assertEqual(len(verified), 1, "one OBSERVE line for the unread Verified read:\n" + out)
+        case = [line for line in out.splitlines() if "OBSERVE" in line and "the Case trailer read could not run" in line]
+        self.assertEqual(len(case), 1, "a failed Case read prints no OBSERVE line that names it:\n" + out)
 
     def case_read_starts(self, base_files, cited):
         """Git starts that one Case cite costs, as (control, cited). The control judges one commit that carries
