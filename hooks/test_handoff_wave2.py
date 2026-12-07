@@ -5040,8 +5040,9 @@ def run_case(case):
 # --------------------------------------------------------------------------- plan pointers
 # The guard refuses an Agent or Task spawn by the main session whose brief names a plan the handoff points at, while the
 # session has not read that plan since the last compaction, or has read a version of it that has changed since. A Read of
-# the plan stamps it as read, and so does a bare `git show <ref>:<path>` (no pipe, no redirect). The reorient print after a
-# compaction stamps each pointed plan as seen. A plan that is not on disk owes no read. A spawn whose payload carries
+# the plan stamps it as read, and so does a bare `git show <ref>:<path>` or `git -C <dir> show <ref>:<path>` (no pipe, no
+# redirect). The reorient print is not a read: it shows the description and title only. A plan that is not on the record
+# branch owes no read. A spawn whose payload carries
 # agent_id passes. The seams: guard.py through guard_call, one PreToolUse payload per call, for the spawn and the Bash read;
 # precompact_handoff.py --reorient for the print. The Bash read's seam is this file's assumption, not the brief's.
 PLAN_SPAWN = {"description": "restart", "prompt": "Restart the reread slice. Read %s first." % PLAN_PATH}
@@ -5177,20 +5178,24 @@ def case_plan_removed_after_the_compaction_clears_the_debt():
         c.cleanup()
 
 
-def case_plan_reorient_print_stamps_the_plan_as_seen():
-    """The reorient print after a compaction stamps each pointed plan as seen: before the print the spawn that names the plan
-    is refused, and after it the spawn is allowed, with no Read of the plan."""
-    c = Case("plan-stamp")
+def case_plan_reorient_print_is_not_a_read():
+    """The reorient print shows the plan's description and title only, so it is not a read: after the print the spawn that
+    names the plan is still refused. A real read, the bare git show of the plan, clears it."""
+    c = Case("plan-print-no-read")
     try:
         put_record_plan(c.proj)
-        if not start_plan_case(c, "reorient stamp", precompact=True):
+        if not start_plan_case(c, "reorient print", precompact=True):
             return
         step("before the reorient print, the spawn that names the plan is refused",
              plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
         ro = reorient_at(c, SID)
         if not step("--reorient exits 0", exit_why(ro)):
             return
-        step("after the reorient print, the spawn that names the plan is allowed, with no Read of the plan",
+        step("after the reorient print, the spawn that names the plan is still refused",
+             plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+        step("a real read, the bare git show of the plan, is allowed",
+             allowed_why(guard_call(c, SID, "Bash", {"command": git_show(c.proj)})))
+        step("after the real read, the spawn that names the plan is allowed",
              allowed_why(guard_call(c, SID, "Agent", PLAN_SPAWN)))
     finally:
         c.cleanup()
@@ -5206,6 +5211,22 @@ def case_plan_bare_git_show_stamps_the_plan_as_read():
         step("before any read, the spawn that names the plan is refused", plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
         step("the bare git show of the plan is allowed", allowed_why(guard_call(c, SID, "Bash", {"command": git_show(c.proj)})))
         step("after the bare git show, the spawn that names the plan is allowed",
+             allowed_why(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+    finally:
+        c.cleanup()
+
+
+def case_plan_git_dash_c_show_counts_as_a_read():
+    """`git -C <dir> show <ref>:<path>` is a bare read of the plan too: the spawn that names the plan is allowed after it."""
+    c = Case("plan-git-c")
+    try:
+        put_record_plan(c.proj)
+        if not start_plan_case(c, "git -C show"):
+            return
+        step("before any read, the spawn that names the plan is refused", plan_refused(guard_call(c, SID, "Agent", PLAN_SPAWN)))
+        command = "git -C %s show origin/%s:%s" % (c.proj, record_name(c.proj), PLAN_PATH)
+        step("the git -C show of the plan is allowed", allowed_why(guard_call(c, SID, "Bash", {"command": command})))
+        step("after the git -C show, the spawn that names the plan is allowed",
              allowed_why(guard_call(c, SID, "Agent", PLAN_SPAWN)))
     finally:
         c.cleanup()
@@ -5507,8 +5528,9 @@ def main() -> int:
     run_case(case_plan_changed_after_its_read_is_refused_again)
     run_case(case_plan_spawn_from_an_agent_passes_and_clears_nothing)
     run_case(case_plan_removed_after_the_compaction_clears_the_debt)
-    run_case(case_plan_reorient_print_stamps_the_plan_as_seen)
+    run_case(case_plan_reorient_print_is_not_a_read)
     run_case(case_plan_bare_git_show_stamps_the_plan_as_read)
+    run_case(case_plan_git_dash_c_show_counts_as_a_read)
     run_case(case_plan_piped_git_show_stamps_nothing)
     run_case(case_plan_pointer_dropped_by_a_rewrite_is_refused_while_the_plan_exists)
     run_case(case_plan_pointer_dropped_once_the_plan_is_gone_passes)
