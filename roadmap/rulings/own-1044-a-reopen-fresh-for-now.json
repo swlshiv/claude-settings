@@ -1,0 +1,11 @@
+{
+ "id": "own-1044-a-reopen-fresh-for-now",
+ "at": "2026-12-06T18:34:51-06:00",
+ "title": "Close PR 4430 and reopen its work as a fresh PR at round 1, as a workaround for now; the stuck round 4 is a gap",
+ "ruling": "Owner, 18:32 CST Dec 6, typed in the Mac diplomat's chat on page item 1044 (his chat key 7a is option a, close and reopen fresh): \"ure telling me it's just perpetually stuck? isn't this a gap if i weren't here? i'd say use 7a as a chceatcode for now, but this is a gap isn't it?\". Relayed by the diplomat (mail 345f4b0acbc1 to Windows). Reading, not his words: he picks a for now as a workaround, and calls the underlying problem a gap (a granted round past 3 cannot be recorded, so a session with no owner is stuck). The diplomat asked whether \"i'd say\" is less than a pick; I read it as a pick for now, since Windows and the diplomat act on it and he did not hedge the choice itself, only called it temporary.",
+ "quote": "ure telling me it's just perpetually stuck? isn't this a gap if i weren't here? i'd say use 7a as a chceatcode for now, but this is a gap isn't it?",
+ "source": "Owner, typed in the Mac diplomat's chat 18:32 CST Dec 6, relayed by local_9723b333-434c-40c2-b9c2-3a8dcbf30db4 and Windows mail f10da80c47dc (a relay that quotes his words counts as his ruling). Page item 1044.",
+ "status": "open",
+ "supersedes_none": true,
+ "step": "agent-model-cap-granted-round-4-row"
+}
