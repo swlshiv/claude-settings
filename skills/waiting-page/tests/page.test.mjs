@@ -11119,25 +11119,28 @@ test("page-filter-bar: the Step select lists each step an open item holds with i
   assert.deepEqual(causes, [], `the Step select does not list the open items' steps, one line per cause:\n${causes.join("\n")}`);
 });
 
-// A group never splits under a filter: a member that matches keeps its group whole, and the other member is marked Outside your filter.
-test("page-filter-bar: a filter narrows the list, and a group with one matching member shows whole, marked Outside your filter", async (t) => {
-  const G1 = mk("flt-g1", 103, { owner: "sess-a", group: "g-release", repo: "acme/alpha" });
-  const G2 = mk("flt-g2", 104, { owner: "sess-b", group: "g-release", repo: "acme/alpha" });
-  const SOLO = mk("flt-solo", 105, { owner: "sess-b", repo: "acme/alpha" });
+// A group never splits under a filter: a member that matches keeps its group whole, and the other member is marked Outside your filter by its step.
+test("page-filter-bar: a filter narrows the list, and a group with one matching member shows whole, marked Outside your filter by its step", async (t) => {
+  const G1 = mk("flt-g1", 103, { home: "c1", group: "g-release", repo: "acme/alpha" });
+  const G2 = mk("flt-g2", 104, { home: "c2", group: "g-release", repo: "acme/alpha" });
+  const SOLO = mk("flt-solo", 105, { home: "c2", repo: "acme/alpha" });
   const page = await open(t, { items: [G1, G2, SOLO] }); if (!page) return;
-  await need(filterOf(page, "Asked by"), "the filter bar has no Asked by select");
-  await pickFilter(filterOf(page, "Asked by"), "sess-a");
-  assert.equal(await gone(page, SOLO), true, `No. ${SOLO.n}, asked by sess-b, is still drawn under a sess-a filter`);
+  await need(filterOf(page, "Step"), "the filter bar has no Step select");
+  await pickFilter(filterOf(page, "Step"), "c1");
+  assert.equal(await gone(page, SOLO), true, `No. ${SOLO.n}, at step c2, is still drawn under a step c1 filter`);
   await need(card(page, G1), `No. ${G1.n}, which matches, is not drawn`);
   await need(card(page, G2), `No. ${G2.n} is split from its group, which has a match under the filter`);
   assert.match(await card(page, G2).innerText(), /Outside your filter/, `No. ${G2.n} is not marked Outside your filter`);
   assert.doesNotMatch(await card(page, G1).innerText(), /Outside your filter/, `No. ${G1.n} matches the filter and is marked Outside it`);
+  // The tag names the step that excluded the card, which is its own step, c2.
+  const tag = await card(page, G2).locator(".outtag").innerText();
+  assert.match(tag, /\bstep c2\b/, `the Outside your filter tag on No. ${G2.n} does not name its step, step c2: "${tag}"`);
   // Scope first: the count bar says Showing 1 of 3. Every count below follows that matches-only number, so none counts No. 104, the group mate the filter draws as outside.
-  assert.match(flat(await page.locator("p.fcount").innerText()), /Showing 1 of 3\./, "the count bar does not say Showing 1 of 3 under a sess-a filter");
+  assert.match(flat(await page.locator("p.fcount").innerText()), /Showing 1 of 3\./, "the count bar does not say Showing 1 of 3 under a step c1 filter");
   const heads = await subheads(page);
   assert.equal(heads.length, 1, `the page draws ${heads.length} repo heads, not the one repo the items are in`);
   const counts = { tier: Number(await page.locator("#th-calm .ct").textContent()), rail: Number(await page.locator('#rail a.ov-head[href="#tier-calm"] .ct').textContent()), repo: heads[0].count };
-  assert.deepEqual(counts, { tier: 1, rail: 1, repo: 1 }, "a count under a sess-a filter counts the group mate the filter draws as outside, not only the 1 card it shows");
+  assert.deepEqual(counts, { tier: 1, rail: 1, repo: 1 }, "a count under a step c1 filter counts the group mate the filter draws as outside, not only the 1 card it shows");
 });
 
 // A filter that would change nothing is absent, not disabled. The scope is asserted first: the page with two sessions draws Asked by.
@@ -11153,21 +11156,20 @@ test("page-filter-bar: a filter that would change nothing is absent, and one ses
   assert.equal(await filterOf(two, "Asked by").count(), 0, "an Asked by filter is drawn when one session asked every item");
 });
 
-// Under a Lane filter a group mate it excludes is marked by that filter, not by who asked it.
-test("page-filter-bar: under a Lane filter a group mate is marked Outside your filter by its lane, never asked by", async (t) => {
-  const L1 = mk("flt-l1", 113, { owner: "sess-a", group: "g-lane", lane: "lane-x" });
-  const L2 = mk("flt-l2", 114, { owner: "sess-b", group: "g-lane", lane: "lane-y" });
+// Under a Step filter a group mate it excludes is marked by that filter, naming its own step, not by who asked it.
+test("page-filter-bar: under a Step filter a group mate is marked Outside your filter by its step, never asked by", async (t) => {
+  const L1 = mk("flt-l1", 113, { owner: "sess-a", group: "g-step", home: "c1" });
+  const L2 = mk("flt-l2", 114, { owner: "sess-b", group: "g-step", home: "c2" });
   const page = await open(t, { items: sevenWith([L1, L2]) }); if (!page) return;
-  await need(filterOf(page, "Lane"), "the page with two lanes has no Lane select");
-  await pickFilter(filterOf(page, "Lane"), "lane-x");
-  await need(card(page, L1), `No. ${L1.n}, which matches the Lane filter, is not drawn`);
-  await need(card(page, L2), `No. ${L2.n} is split from its group, which has a match under the Lane filter`);
+  await need(filterOf(page, "Step"), "the page with two steps has no Step select");
+  await pickFilter(filterOf(page, "Step"), "c1");
+  await need(card(page, L1), `No. ${L1.n}, which matches the Step filter, is not drawn`);
+  await need(card(page, L2), `No. ${L2.n} is split from its group, which has a match under the Step filter`);
   const tag = card(page, L2).locator(".outtag");
-  assert.equal(await tag.count(), 1, `No. ${L2.n} is not marked Outside your filter under a Lane filter`);
-  assert.doesNotMatch(await tag.innerText(), /asked by/i, `the Outside your filter tag on No. ${L2.n} says asked by, though a Lane filter excluded it`);
-  assert.match(await tag.innerText(), /\blane\b/i, `the Outside your filter tag on No. ${L2.n} does not name the Lane filter that excluded it`);
-  // The tag already names the lane, so the card's wait line does not name it again.
-  assert.doesNotMatch(flat(await card(page, L2).innerText()), /waits on lane/, `No. ${L2.n} names its lane twice under a Lane filter: the Outside your filter tag and a waits on lane line`);
+  assert.equal(await tag.count(), 1, `No. ${L2.n} is not marked Outside your filter under a Step filter`);
+  const text = await tag.innerText();
+  assert.doesNotMatch(text, /asked by|lane/i, `the Outside your filter tag on No. ${L2.n} names ${JSON.stringify(text)}, not the Step filter that excluded it`);
+  assert.match(text, /\bstep c2\b/, `the Outside your filter tag on No. ${L2.n} does not name its step, step c2: ${JSON.stringify(text)}`);
 });
 
 // Under By lane the words "Why here:" and "Stands alone" show on the first card on screen, once. No. 101 is first in page order; No. 102 is first under By lane, since the two swap lanes.
