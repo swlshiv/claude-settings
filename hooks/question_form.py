@@ -2247,7 +2247,7 @@ PLACED_RULE = "item-placed"
 # `--merge` send stored items as `set`, and page recovery must not depend on items written before the rule.
 # For the same reason an `update` that carries an older `added` is no reopen: a real reopen sends `added` now.
 PLACED_FROM = "2026-12-07T00:23:00-06:00"
-PLACED_REASON = ("An open item on the waiting page is placed by its own `rank`, a number, and `rankWhy`, one "
+PLACED_REASON = ("An open item on the page is placed by its own `rank`, a number, and `rankWhy`, one "
                  "sentence that says why it sits there (it may say it shares its group's priority). Write both in "
                  "the same call. (decision lucidity-design, an open item is placed)")
 _PLACEMENT_KINDS = {"number": page_number, "text": _filled}
