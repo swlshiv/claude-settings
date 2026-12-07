@@ -618,23 +618,28 @@ def covers_sentence(claim, sentence):
     return claim.none and any(roots_of(term) <= have for term in claim.terms)
 
 
+def covers_store(found, wanted, text=""):
+    """True when a Search in `found` is an item-search whose printed stores line holds a store label that `wanted(label)`
+    accepts and, when `text` is given, whose words share a root with it (a Check mark is left out of the text). A grep or a Read
+    is no item-search and covers nothing here: the check wants the tool's search."""
+    have = roots_of(words_of(CHECK_MARK_RE.sub(" ", text), True))
+    for search in found:
+        if text and not (search.roots and search.roots & have):
+            continue
+        if any(wanted(label.replace("\\", "/")) for label in search.stores or ()):
+            return True
+    return False
+
+
 def covers_sheet_file(found, path, gripe=""):
     """True when a Search in `found` is an item-search whose printed stores line names the sheet file at `path` (a store
     with that file's name, any case, or the ledger folder when the sheet sits in a folder named ledger) and, when `gripe`
-    (the first line of a gripe, less its Check mark) is given, whose words share a root with it. A grep or a Read of the sheet is no
-    item-search and covers nothing here: the check wants the tool's search."""
+    (the first line of a gripe, less its Check mark) is given, whose words share a root with it (covers_store)."""
     path = path.replace("\\", "/")
     name = path.rsplit("/", 1)[-1].lower()
     in_ledger = path.rsplit("/", 2)[-2:-1] == ["ledger"]
-    have = roots_of(words_of(CHECK_MARK_RE.sub(" ", gripe), True))
-    for search in found:
-        if gripe and not (search.roots and search.roots & have):
-            continue
-        for label in search.stores or ():
-            label = label.replace("\\", "/")
-            if label.rsplit("/", 1)[-1].lower() == name or (in_ledger and SHEET_DIR_RE.search(label)):
-                return True
-    return False
+    return covers_store(found, lambda label: label.rsplit("/", 1)[-1].lower() == name or (in_ledger and SHEET_DIR_RE.search(label)),
+                        gripe)
 
 
 GRIPES_HEADING_RE = re.compile(r"^##[ \t]+Open gripes", re.I)  # a prefix: the sheet's heading goes on, `, not yet planned`

@@ -22,6 +22,13 @@ Rule index:
       bullet and a file that is not a sheet pass. A transcript that
       cannot be read allows, with one stderr line, when every added bullet states a result. An override lifts it.
       (check-before-add)
+  case-new-searched
+      deny. A Bash `git commit` whose message holds a `Case: new: none covers <behaviour>` line (lint/check_red_run.py
+      CASE_NEW), unless an item-search ran earlier in this session, or in an agent it spawned, whose printed stores line
+      names a test folder (guard_paths.is_test_rel) and whose words share a root with <behaviour>. The guard proves a
+      related suite search ran. It never judges whether the case is new. A message from `-F`, an editor or a script, a
+      `Case: extended` line and a call with no transcript to read pass; the last prints one stderr line. An override lifts
+      it. (decision test-practices, P12)
 
 Cost: a send with no `Sheet check:` text stops at one regex and reads nothing. A send with the line reads the session
 transcript once; the transcripts of agents the session spawned are listed and read only for a line that the session's own
@@ -29,6 +36,8 @@ searches leave unbacked. No process, file, log or timer.
 An Edit, MultiEdit or Write whose path does not hold `open-work` stops at one test: no import, no read. A sheet edit whose
 new text holds no line that starts `- ` stops before any read. Otherwise the guard reads the sheet once, and the session
 transcript once when the edit adds a top-level gripe. No process, log or timer (decision check-before-add).
+A Bash call whose text holds no `case: new` stops at one regex. Otherwise it parses the commit message with no git call, and
+reads the session transcript once only when a `Case: new: none covers` line is there.
 """
 import os
 import re
@@ -159,6 +168,26 @@ def _gripe_texts(call, full):
     return guard_paths.write_result_texts(data, full)
 
 
+def _searched(call, covered, label):
+    """True when `covered(found)` holds over the item-searches of this session's transcript, False when it does not,
+    None when the call has no transcript to read or the read failed (one stderr line for a failed read: unknown is
+    not clear). The session's own searches are judged first; the agents it spawned are read only when they leave
+    `covered` false."""
+    try:
+        if call.transcript and os.path.isfile(call.transcript):
+            from _transcript import read_transcript
+            search_claims = _search_claims()
+            found = search_claims.searches(read_transcript(call.transcript))
+            searched = covered(found)
+            if not searched:
+                searched = covered(found + search_claims.agent_searches(call.transcript))
+            return searched
+    except Exception as error:
+        print("%s check failed open: %s: %s" % (label, type(error).__name__, " ".join(str(error).split())[:100]),
+              file=sys.stderr)
+    return None
+
+
 def gripe_hit(call):
     """Refuse a sheet edit that adds a top-level gripe with no stated check, or with no item-search of that sheet run this
     session. See the rule index."""
@@ -179,18 +208,8 @@ def gripe_hit(call):
     if any(not search_claims.CHECK_MARK_RE.search(bullet) for bullet in added):
         missing.append("a gripe that states no `Check: new`, `Check: fits <id>` or `Check: changes <id>`")
     firsts = [bullet.splitlines()[0] for bullet in added]
-    searched = None
-    try:
-        if call.transcript and os.path.isfile(call.transcript):
-            from _transcript import read_transcript
-            found = search_claims.searches(read_transcript(call.transcript))
-            searched = all(search_claims.covers_sheet_file(found, full, first) for first in firsts)
-            if not searched:  # as the send side does: the agents the session spawned count, read only when it has none
-                found += search_claims.agent_searches(call.transcript)
-                searched = all(search_claims.covers_sheet_file(found, full, first) for first in firsts)
-    except Exception as error:
-        print("check-before-add check failed open: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
-              file=sys.stderr)
+    searched = _searched(call, lambda found: all(search_claims.covers_sheet_file(found, full, first) for first in firsts),
+                         "check-before-add")
     if searched is False:
         missing.append("no item-search this session over %s whose words share a root with the gripe's first line"
                        % os.path.basename(full))
@@ -219,6 +238,48 @@ def hit(call):
         refuse(call.tool, "deny", "search-claim-matches-search",
                SEARCH_CLAIM_REASON + "".join("\n- " + line for line in lines[:LISTED_MAX]) + "\n" + SEARCH_CLAIM_CITE,
                lines[0][:120])
+
+
+CASE_CUE = re.compile(r"case: new", re.I)  # the cheap first test of a command: no match, no parse and no transcript read
+CASE_CITE = "(decision test-practices, P12: search the suite before a new case)"
+CASE_REASON = ("This commit message says no case covers a behaviour, and no item-search of a test folder ran this session "
+               "for it. Run `bin/item-search --in <test folder> <words of the behaviour>`, read the hits, and remold the "
+               "case that covers it. Keep `Case: new` only when none does. The search must run by this session or an agent "
+               "it spawned: a grep does not count. The guard never judges whether the case is new. Then make the commit "
+               "again. Behaviour with no such search:")
+
+
+def case_new_hit(call):
+    """Refuse a `git commit` whose message holds a `Case: new: none covers <behaviour>` line (check_red_run.CASE_NEW, the one
+    pattern) when no item-search over a test folder ran this session whose words share a root with <behaviour>. A message
+    the guard cannot read (`-F`, an editor, a script, a substitution) and a call with no transcript to read let it through;
+    the second prints one stderr line. See the rule index."""
+    raw = getattr(call, "raw", None)
+    if not raw or not CASE_CUE.search(raw):
+        return
+    import guard_merge  # an earlier family: the one reader of a commit's message
+    try:
+        pattern = guard_merge._red_run_module().CASE_NEW
+    except ImportError:  # a copy of the hooks with no lint folder beside it
+        return
+    behaviours = []
+    for message in guard_merge.commit_messages(call.stripped, raw):
+        behaviours += [found.group(1) for found in map(pattern.match, message.splitlines()) if found]
+    if not behaviours:
+        return
+    import guard_paths  # a later family, read at call time: the one home of what a test path is
+    search_claims = _search_claims()
+    searched = _searched(call, lambda found: all(search_claims.covers_store(found, guard_paths.is_test_rel, b)
+                                                 for b in behaviours), "case-new-searched")
+    if searched is False:
+        refuse(call.tool, "deny", "case-new-searched", CASE_REASON + "".join("\n- " + b for b in behaviours[:LISTED_MAX])
+               + "\n" + CASE_CITE, behaviours[0][:120])
+    elif searched is None:
+        print("case-new-searched check failed open: the call has no session transcript to read", file=sys.stderr)
+
+
+def shell_hit(call):
+    case_new_hit(call)
 
 
 # INSTALL_ID = "uninstalled"
