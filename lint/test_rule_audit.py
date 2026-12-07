@@ -468,7 +468,9 @@ class CitationTests(unittest.TestCase):
 
     def problem(self, src, test_id, filename="test_x.py", **kw):
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as root:
-            with open(os.path.join(root, filename), "w", encoding="utf-8") as f:
+            path = os.path.join(root, filename)
+            os.makedirs(os.path.dirname(path), exist_ok=True)  # a filename may name a folder, such as tests/guard/
+            with open(path, "w", encoding="utf-8") as f:
                 f.write(src)
             return rule_audit.citation_problem(f"{filename}::{test_id}", root, **kw)
 
@@ -677,8 +679,55 @@ class CitationTests(unittest.TestCase):
         self.assertIsNone(problem, "exists_only refused a parametrized name of a function that exists: %s" % problem)
 
     def test_exists_only_missing_name_is_a_problem(self):
-        problem = self.problem("def test_f(x):\n    assert x\n", "test_g", exists_only=True)
-        self.assertIn("no test", problem or "", "exists_only passed a name the file does not define")
+        with self.subTest(case="a name the file does not define"):
+            problem = self.problem("def test_f(x):\n    assert x\n", "test_g", exists_only=True)
+            self.assertIn("no test", problem or "", "exists_only passed a name the file does not define")
+        # A cite is a problem unless it names a literal table that a top-level loop registers from. Each row breaks one clause.
+        formats = 'ROWS = (("alpha",),)\nfor name in ROWS:\n    add("case %s is refused" % name)\n'
+        rows = (
+            ("an unbound name that a loop reads", 'for name in NOPE:\n    add("case %s is refused" % name)\n', "NOPE"),
+            ("a name bound to a non-literal", 'ROWS = (("alpha",),)\nROWS2 = ROWS + (("beta",),)\n'
+             'for name in ROWS2:\n    add("case %s is refused" % name)\n', "ROWS2"),
+            ("a literal that no loop reads", 'ROWS = (("alpha",),)\nTABLE = (("beta",),)\n'
+             'for name in ROWS:\n    add("case %s is refused" % name)\n', "TABLE"),
+            ("a loop that registers nothing", 'ROWS = (("alpha",),)\nfor name in ROWS:\n    print(name)\n', "ROWS"),
+            ("a wrapper def that registers nothing", 'ROWS = (("alpha",),)\ndef show(name):\n    print(name)\n'
+             'for name in ROWS:\n    show("case %s is refused" % name)\n', "ROWS"),
+            ("a table bound inside a def", 'def build():\n    ROWS = (("alpha",),)\n    for name in ROWS:\n'
+             '        add("case %s is refused" % name)\n', "ROWS"),
+            ("a bare format string", formats, "case %s is refused"),
+            ("a row's built name", formats, "case alpha is refused"),
+        )
+        for label, src, cite in rows:
+            with self.subTest(case=label):
+                self.assertIn("for ", src, "scope: the row has a loop")
+                problem = self.problem(src, cite, exists_only=True)
+                self.assertIn("no test", problem or "", "exists_only passed %r, which is no table: %s" % (cite, label))
+
+    def test_exists_only_accepts_a_table_a_loop_reaches(self):
+        # P12 extends a table: the cite names a module-level literal, and a top-level loop registers each row of it.
+        rows = (
+            ("a tuple table that a loop registers through add",
+             'ROWS = (("alpha", "ls"), ("beta", "pwd"))\nfor name, cmd in ROWS:\n    add("case %s" % name, cmd, "allow")\n'),
+            ("a list table that a loop registers through add",
+             'ROWS = [("alpha", "ls")]\nfor name, cmd in ROWS:\n    add("case %s" % name, cmd, "allow")\n'),
+            ("a dict table that a loop registers through add",
+             'ROWS = {"alpha": "ls"}\nfor name in ROWS:\n    add("case %s" % name, ROWS[name], "allow")\n'),
+            ("an empty table that a loop registers through add",
+             'ROWS = ()\nfor name in ROWS:\n    add("case %s" % name, "ls", "allow")\n'),
+            ("a table that a loop reaches through a wrapper def",
+             'ROWS = (("alpha", "ls"),)\ndef case(name, cmd):\n    add(name, cmd, "allow")\n'
+             'for name, cmd in ROWS:\n    case("case %s" % name, cmd)\n'),
+        )
+        for label, src in rows:
+            with self.subTest(case=label):
+                self.assertRegex(src, r"(?m)^for .+ in ROWS:", "scope: the table has a top-level loop")
+                problem = self.problem(src, "ROWS", exists_only=True)
+                self.assertIsNone(problem, "exists_only refused %s: %s" % (label, problem))
+        with self.subTest(case="a table in a section file, cited by its own path"):
+            src = 'ROWS = (("alpha", "ls"),)\nfor name, cmd in ROWS:\n    add("case %s" % name, cmd, "allow")\n'
+            problem = self.problem(src, "ROWS", filename="tests/guard/s00002-rows.py", exists_only=True)
+            self.assertIsNone(problem, "exists_only refused a section file's table cited by its path: %s" % problem)
 
     def test_exists_only_resolves_a_non_py_id_by_its_literal_name(self):
         # The scope: the file is a node:test file that registers the name. Default mode starts node to list it.
