@@ -3,9 +3,15 @@
     "allow": [
       "Bash(~/.claude/bin/merge * --confirm)",
       "Bash(~/.claude/bin/merge * --confirm *)",
-      "Bash(~/.claude/bin/merge --role batch-runner)",
-      "Bash(~/.claude/bin/merge --role standing)",
-      "Bash(~/.claude/bin/merge --role lane --step *)"
+      "Bash(~/.claude/bin/merge --role lane --step *)",
+      "Bash(~/.claude/bin/lease take batch-runner)",
+      "Bash(~/.claude/bin/lease give back batch-runner)",
+      "Bash(~/.claude/bin/lease take triage)",
+      "Bash(~/.claude/bin/lease give back triage)",
+      "Bash(~/.claude/bin/lease take coordinator)",
+      "Bash(~/.claude/bin/lease give back coordinator)",
+      "Bash(~/.claude/bin/lease take consultant)",
+      "Bash(~/.claude/bin/lease give back consultant)"
     ]
   }
 }
