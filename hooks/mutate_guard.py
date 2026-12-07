@@ -3130,12 +3130,12 @@ MUTATIONS = [
      'if True else None',
      "override", 'opus override: every other refusal and ask stands under it'),
     ("opus override: the role check is dropped, so a role override lifts every role",
-     '    if at >= until or (role is not None and role != str(spawn_role).lower()):',
-     '    if at >= until:',
+     '    if role is not None and role != str(spawn_role).lower():',
+     '    if False:',
      "override", 'opus override: `opus builders 2h` lifts only builder spawns'),
     ("opus override: the end instant still lifts",
-     '    if at >= until or (role is not None',
-     '    if at > until or (role is not None',
+     '    if at >= hold["until"]:',
+     '    if at > hold["until"]:',
      "override", 'opus override: a held Opus lifts an Opus spawn through'),
     # THE OWNER'S MODEL HOLD (hooks/override.py). Each row names the case that kills it.
     ("owner-model-word: the hold reader drops `end`, so a hold that ends at the report outlives it",
@@ -3143,8 +3143,8 @@ MUTATIONS = [
      '"end": None,',
      "override", "owner-model-word: control, an Agent spawn on haiku is refused after a report ends the haiku hold"),
     ("owner-model-word: take() has no `until` check, so a held model lifts a spawn past its 2 h end",
-     '    if at >= until or (role is not None and role != str(spawn_role).lower()):',
-     '    if role is not None and role != str(spawn_role).lower():',
+     '    if at >= hold["until"]:',
+     '    if False:',
      "override", "opus override: a held Opus lifts an Opus spawn through, an agent's too, until it ends"),
     ("owner-model-word: take() lets a held sonnet lift the Opus ceiling, since the model check is dropped",
      'if hold["model"] != ("opus" if model is None else _family(model)):',
@@ -3399,16 +3399,16 @@ MUTATIONS = [
      '    if lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
      '    if False and lane_prompt:\n        hits.append(("lane-effort-pin", LANE_EFFORT_REASON, lane_prompt))',
      "guard", "lane-start-pass: a lane start that breaks all seven lane-start rules"),
-    # RULE roadmap-one-writer. A push to the record branch needs the triage tag in the own record, with no
-    # set_session_tags call after it (_own_proved_tags, read by record_writer_hit).
-    ("roadmap-one-writer: the triage tag is not checked, so any own record is a proof",
-     '            if tags is not None and ROLE_TAG_PREFIX + role in tags:',
-     '            if tags is not None:', "guard",
+    # RULE roadmap-one-writer. A push to the record branch needs the role's proof: the hat lease the session holds (ruling 992a,
+    # _own_role_proved, read by record_writer_hit), or a lane's own tags with no set_session_tags call after them (_own_proved_tags).
+    ("roadmap-one-writer: the record writer's proof is always true, so any push to the record branch is allowed",
+     '            if _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, proof_root):',
+     '            if True or _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, proof_root):', "guard",
      "a lane's push that names roadmap is refused"),
-    ("roadmap-one-writer: a set_session_tags call after the record is ignored",
-     '                return False  # tags set after the record are no proof, and no lease makes them one',
-     '                pass', "guard",
-     "a triage record with a set_session_tags call after it is refused a push to roadmap"),
+    ("roadmap-one-writer: a set_session_tags call after a lane's record is ignored",
+     '            if tags is not None and not tagged_after:',
+     '            if tags is not None:', "guard",
+     "roadmap-one-writer handoff: a lane record with a set_session_tags call after it is refused"),
     ("roadmap-one-writer: a push never counts as reaching the record branch",
      '            if not {record, DEFAULT_RECORD_BRANCH} & set(destinations):',
      '            if not set() & set(destinations):', "guard",
@@ -3432,11 +3432,11 @@ MUTATIONS = [
     ("roadmap-one-writer: a set_session_tags call on another session voids the own proof",
      '                    if not isinstance(ids, list) or own_id in ids:',
      '                    if True:', "guard",
-     "a triage record then a tag call on another session is allowed"),
+     "a lane's own handoff is allowed after a tag call on another session"),
     ("roadmap-one-writer: a set_session_tags call with no id list is ignored, so the proof stands",
      '                    if not isinstance(ids, list) or own_id in ids:',
      '                    if isinstance(ids, list) and own_id in ids:', "guard",
-     "a triage record then a tag call that names no sessions is refused"),
+     "a lane record with a set_session_tags call that names no sessions is refused"),
     ("roadmap-one-writer: HEAD as a destination is not resolved to the current branch",
      '    if target in ("HEAD", "@"):\n        return _push_current_branch(cwd)',
      '    if False:\n        return _push_current_branch(cwd)', "guard",
@@ -3505,6 +3505,10 @@ MUTATIONS = [
     ("roadmap-one-writer handoff: the lane tag is not checked, so a coordinator's push may hand off a lane's slug",
      '            lane = tags is not None and LANE_TAG in tags',
      '            lane = tags is not None', "guard",
+     "roadmap-one-writer handoff: a coordinator's push of a handoff is refused"),
+    ("roadmap-one-writer handoff: the lane-or-local gate reads any tag as a lane, so a coordinator's push may hand off a lane's slug",
+     '            if ((lane or local) and len(destinations) == 1 and root',
+     '            if ((tags is not None or local) and len(destinations) == 1 and root', "guard",
      "roadmap-one-writer handoff: a coordinator's push of a handoff is refused"),
     # RULE simulator-boot-bypass (decision sim-test-is-the-one-boot-path, ruling 4). Each mutant breaks one arm.
     ("simulator-boot-bypass: a raw simctl boot is never read",
@@ -3673,6 +3677,12 @@ MUTATIONS = [
     ("agent-no-mcp-tools: with no readable allow list every MCP tool is covered, so an agent's listed call is allowed",
      '    return ()\n\n\ndef mcp_allow_covers', '    return ("mcp__*",)\n\n\ndef mcp_allow_covers',
      "guard", "agent-no-mcp-tools: mcp__Claude_Browser__navigate from a designer agent is refused when settings.json has no permissions key"),
+    # ---- handoff-plan-unread (decision precompact-handoff, item 20): the refusal in guard_handoff.py. Its cases are
+    # tests/guard/s43888-handoff-plan-unread.py, run by test_guard.py under GUARD_FAMILY=handoff-plan-unread.
+    ("handoff-plan-unread: the refusal is never printed",
+     '        refuse(tool, "deny", "handoff-plan-unread", HANDOFF_PLAN_UNREAD_REASON % commands, ", ".join(slugs))',
+     '        pass',
+     "guard", "handoff-plan-unread: after compaction, a Agent spawn that names an unread pointed plan is refused"),
     # ---- compaction-audit (decision precompact-handoff, item 16): one mutant per arm the rule needs. Each is
     # judged by test_handoff_wave2.py part 4 (target "audit"), so its required name is one of that suite's checks.
     ("compaction-audit: the refusal is never printed",
@@ -4269,7 +4279,7 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_simulator.py holds the simulator family moved out of guard.py. Its mutants meet the simulator section.
     "hooks/guard_simulator.py": ["simulator"],
     # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet four family sections.
-    "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc"],
+    "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc", "handoff-plan-unread"],
     # hooks/guard_readonly.py holds the readonly family moved out of guard.py. Its mutants meet the readonly-shell-write section.
     "hooks/guard_readonly.py": ["readonly-shell-write"],
     # hooks/guard_checkout.py holds the checkout family moved out of guard.py. Its mutants meet the worktree-home, session-home
@@ -5639,10 +5649,14 @@ GUARD_READ_FOLDERS = ("lint", "janitor", "skills", "testing")
 # clear_rule.py fails that import, so the merge read ends early and never reaches its time limit. settings.json is the
 # guard's allow list for an agent's MCP call (guard.py mcp_allow_entries reads it beside the hooks folder, and
 # test_call_judge.py reads the checkout's copy). Without it a copy reads an empty allow list and covers no MCP tool.
+# hooks/shared_names.py is the claude-artifacts db prefix that lint/_transcript.py loads by path from
+# `<lint's parent>/hooks/`. guard_tree copies the hooks modules flat, so a copy has no hooks/ folder
+# without this entry, and the read fails.
 # lay_out_guard_reads copies them, and the saved-verdict key digests the same files.
 GUARD_READ_FILES = (os.path.join("bin", "sim-lease"), os.path.join("merge", "merge.py"),
                     os.path.join("actions", "ci-alarm", "events.json"),
                     os.path.join("actions", "ci-alarm", "clear_rule.py"),
+                    os.path.join("hooks", "shared_names.py"),
                     os.path.join("settings.json"))
 # The folder the suites read from the checkout and no copy holds: test_guard.py reads its section files from tests/guard.
 # lay_out copies no folder of it. The saved-verdict key digests it, so an edit to it misses the saved verdicts.
@@ -5651,12 +5665,12 @@ KEY_ONLY_FOLDERS = ("tests/guard",)
 
 def lay_out_guard_reads(root: str) -> None:
     """Copy into `root` the files of GUARD_READ_FILES, from the checkout, that a copied guard family reads from beside its
-    hooks folder: bin/sim-lease, the merge tool, the CI alarm's events and clear rule, and settings.json (the allow list
-    the guard reads for an agent's MCP call). The folders of GUARD_READ_FOLDERS come from the
-    callers, through `tracked_tree.copy_tracked` (git's own list, so no file is hand-picked). The simulator refusal imports
-    janitor/sweep.py and fails open without it.
+    hooks folder: bin/sim-lease, the merge tool, the CI alarm's events and clear rule, hooks/shared_names.py, and
+    settings.json (the allow list the guard reads for an agent's MCP call). The folders of GUARD_READ_FOLDERS come
+    from the callers, through `tracked_tree.copy_tracked` (git's own list, so no file is hand-picked). The simulator
+    refusal imports janitor/sweep.py and fails open without it.
     A guard copy gets its own `root`. The override copies sit one folder below `work`, so `main` calls this
-    once on `work`. Cost (rule outcomes-mechanize-rules): per guard-family copy, five files (about 761 KB), and
+    once on `work`. Cost (rule outcomes-mechanize-rules): per guard-family copy, six files (about 949 KB), and
     `main` makes one more under `work`. The folders copy_tracked lays out add git's list (253 files, about 5.4 MB,
     at this commit) to each copy. They stay until the run ends, when `work` is removed. Without these, arms that
     read them fail on every mutant alike, and the clean-layout control (`run_controls`) reads red."""
@@ -5833,7 +5847,7 @@ def verdict_digest(sources):
     lay_out copies from, then KEY_ONLY_FOLDERS, which the suites read there and no copy holds. An edit to any of them misses
     the saved verdicts. Each file is keyed by its path relative to its root, never an absolute path, so two checkouts with
     the same files share verdicts. Cost: a named run reads about 20 MB (511 files under hooks, lint, janitor, skills and
-    testing, plus five files, settings.json among them), plus tests/guard (113 files, about 3.4 MB) at this commit, once,
+    testing, plus six files, settings.json among them), plus tests/guard (113 files, about 3.4 MB) at this commit, once,
     before its first mutant. None when no verdict folder is named: nothing is digested, saved or reused."""
     if not os.environ.get(mutate_shared.VERDICT_DIR_ENV):
         return None

@@ -79,6 +79,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
+from _test_standin import write_standin  # noqa: E402  the one home of a stand-in: a .cmd twin on Windows (lint/_test_standin.py)
 sys.path.append(os.path.join(HERE, "..", "testing"))  # append: the signal-test helpers (testing/proc_fixture.py)
 import proc_fixture  # noqa: E402  the one home of the signal-test helpers; this module's wait_for is the rendezvous helper, so call proc_fixture's qualified
 from workflow_steps import job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
@@ -102,6 +103,8 @@ ENV.pop("CI_JOB_HEAD_SHA", None)  # the lane lint's pushed head: a case sets it,
 ENV.pop("CI_JOB_NO_CACHE", None)  # the rerun cache's knob: a case sets it, and the cache cases need it absent
 ENV["XDG_CACHE_HOME"] = os.path.join(RUN_FOLDER, "xdg-cache")  # the rerun cache's store: no case writes the real ~/.cache
 ENV.pop("VERDICT_HANG_SECONDS", None)  # ci-job's 600 s default is what the hang-stop cases read: a caller's value, from a CI step, must not leak in
+# Windows: a stand-in named with no extension is never run for `git` or `pipx`, since CreateProcess starts only .exe files.
+EXTENSIONLESS_STAND_IN_SKIP = "an extensionless stand-in on PATH cannot shadow git.exe or pipx.exe under CreateProcess"
 
 
 def workflow(*steps, job="lane", other=None, other_runner="ubuntu-latest", extra=()):
@@ -179,10 +182,7 @@ class Job(unittest.TestCase):
         bin_dir = os.path.join(self.root, "stubs")
         os.makedirs(bin_dir, exist_ok=True)
         for name, body in tools.items():
-            path = os.path.join(bin_dir, name)
-            with open(path, "w", encoding="utf-8", newline="\n") as f:
-                f.write("#!/bin/sh\n" + body + "\n")
-            os.chmod(path, 0o755)
+            write_standin(bin_dir, name, "#!/bin/sh\n" + body + "\n")
         rest = os.environ.get("PATH", "") if after is None else after
         return {"PATH": os.pathsep.join([bin_dir, rest])}
 
@@ -2312,7 +2312,7 @@ class SuiteSteps(Job):
                        {"hooks/bridge.py": "V = 2\n"})
         self.assertEqual(self.diff(), ["hooks/bridge.py"], "the scope: the diff holds only the file the suite opens")
         body = "false &&\npython3 hooks/test_wiring.py"
-        ci = subprocess.run(["bash", "-e", "-c", body], cwd=self.root, capture_output=True, text=True, env=ENV)
+        ci = subprocess.run([find_git_bash() or "bash", "-e", "-c", body], cwd=self.root, capture_output=True, text=True, env=ENV)
         self.assertNotEqual(ci.returncode, 0, "the fixture: CI's step fails, since `false &&` skips the suite\n"
                             + ci.stdout + ci.stderr)
         rc, lines, out = self.run_job(step("Wiring suite", body), args=self.LINT)
@@ -2335,7 +2335,7 @@ class SuiteSteps(Job):
                        {"hooks/bridge.py": "V = 2\n"})
         self.assertEqual(self.diff(), ["hooks/bridge.py"], "the scope: the diff holds only the file the suite opens")
         body = "true ||\npython3 hooks/test_wiring.py"
-        ci = subprocess.run(["bash", "-e", "-c", body], cwd=self.root, capture_output=True, text=True, env=ENV)
+        ci = subprocess.run([find_git_bash() or "bash", "-e", "-c", body], cwd=self.root, capture_output=True, text=True, env=ENV)
         self.assertEqual((ci.returncode, "one check ran" in ci.stdout), (0, False),
                          "the fixture: CI's step passes with the suite skipped, since `true ||` succeeds\n" + ci.stdout + ci.stderr)
         rc, lines, out = self.run_job(step("Wiring suite", body), args=self.LINT)
@@ -2357,7 +2357,7 @@ class SuiteSteps(Job):
         self.make_repo({"hooks/bridge.py": "V = 1\n", "hooks/test_wiring.py": suite}, {"hooks/bridge.py": "V = 2\n"})
         self.assertEqual(self.diff(), ["hooks/bridge.py"], "the scope: the diff holds only the file the suite opens")
         body = "printf bad |\npython3 hooks/test_wiring.py"
-        ci = subprocess.run(["bash", "-e", "-c", body], cwd=self.root, capture_output=True, text=True, env=ENV)
+        ci = subprocess.run([find_git_bash() or "bash", "-e", "-c", body], cwd=self.root, capture_output=True, text=True, env=ENV)
         self.assertNotEqual(ci.returncode, 0, "the fixture: CI's step fails, since the suite reads `bad` from the pipe\n"
                             + ci.stdout + ci.stderr)
         rc, lines, out = self.run_job(step("Wiring suite", body), args=self.LINT, stdin=subprocess.DEVNULL)
@@ -2372,7 +2372,7 @@ class SuiteSteps(Job):
         self.make_repo({"hooks/bridge.py": "V = 1\n", "hooks/test_wiring.py": suite}, {"hooks/bridge.py": "V = 2\n"})
         self.assertEqual(self.diff(), ["hooks/bridge.py"], "the scope: the diff holds only the file the suite opens")
         body = "printf ok |\npython3 hooks/test_wiring.py"
-        ci = subprocess.run(["bash", "-e", "-c", body], cwd=self.root, capture_output=True, text=True, env=ENV)
+        ci = subprocess.run([find_git_bash() or "bash", "-e", "-c", body], cwd=self.root, capture_output=True, text=True, env=ENV)
         self.assertEqual(ci.returncode, 0, "the fixture: CI's step passes when the pipe feeds `ok`\n" + ci.stdout + ci.stderr)
         rc, lines, out = self.run_job(step("Wiring suite", body), args=self.LINT, stdin=subprocess.DEVNULL)
         self.assertEqual((rc, by_step(lines)), (0, {"Wiring suite": "PASS"}),
@@ -2450,7 +2450,8 @@ def normal(lines):
     """Each output line with its shell and script, its seconds and its log path fixed, one space between words."""
     out = []
     for ln in lines:
-        ln = re.sub(r"\S*bash -e \S+\.sh", "SHELL", ln)
+        # A Windows shell path may hold a space (C:\Program Files\Git\bin\bash.exe), so a drive path is taken whole.
+        ln = re.sub(r"(?:[A-Za-z]:\\(?:[^\\]+\\)*)?\S*bash(?:\.exe)? -e \S+\.sh", "SHELL", ln)
         ln = re.sub(r"\(\d+\.\d+s\)", "(N)", ln)
         ln = re.sub(r"log=\S+", "log=L", ln)
         out.append(re.sub(r"\s+", " ", ln))
@@ -2815,7 +2816,13 @@ class Shallow(Job):
         self.work = os.path.join(self.root, "work")
         subprocess.run(["git", "clone", "-q", "--depth", "1", "file://" + origin, self.work], check=True, env=ENV)
         self.root = self.work
+        self.origin = origin
         return origin
+
+    def remove_origin(self):
+        """The origin of the clone goes, so its fetch fails. rmtree_quiet clears the read-only loose objects git writes (WinError 5 on Windows)."""
+        _test_temp.rmtree_quiet(self.origin)
+        self.assertFalse(os.path.exists(self.origin), "the origin is still there, so its fetch would not fail\n")
 
     def shallow(self):
         return subprocess.run(["git", "-C", self.work, "rev-parse", "--is-shallow-repository"], capture_output=True,
@@ -2838,14 +2845,16 @@ class Shallow(Job):
         self.assertEqual((rc, self.shallow()), (0, "true"), out)
 
     def test_a_failed_fetch_is_unknown_and_the_steps_still_run(self):
-        shutil.rmtree(self.clone())
+        self.clone()
+        self.remove_origin()
         rc, lines, out = self.run_job(*self.STEPS)
         self.assertEqual(rc, 1, out)
         self.assertTrue(lines[0].startswith("unknown") and "shallow" in lines[0], out)
         self.assertEqual(self.verdicts(lines)[1:], ["not run locally", "FAIL"], out)
 
     def test_a_failed_fetch_with_passing_steps_exits_two(self):
-        shutil.rmtree(self.clone())
+        self.clone()
+        self.remove_origin()
         rc, lines, out = self.run_job(self.STEPS[0], step("ok", "true"))
         self.assertEqual((rc, self.verdicts(lines)[0]), (2, "unknown"), out)
 
@@ -2863,8 +2872,9 @@ def checks_step(name, job="checks"):
         return next(st for st in step_blocks(job_block(f.read(), job)) if step_key(st, "name") == name) + "\n"
 
 
+# Windows names the tool pipx.exe, so a PATH folder that holds that file goes too.
 NO_PIPX = {"PATH": os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep)
-                                   if d and not os.path.exists(os.path.join(d, "pipx")))}
+                                   if d and not any(os.path.exists(os.path.join(d, name)) for name in ("pipx", "pipx.exe")))}
 ZIZMOR = "Workflow supply-chain audit (zizmor)"
 
 
@@ -2872,9 +2882,7 @@ def stub_pipx():
     """(PATH with a stub pipx first, the stub's argv file). The stub writes its argv, one word a line, to that file. The one home of the stub."""
     bin_dir = tempfile.mkdtemp(prefix="pipx_", dir=RUN_FOLDER)
     argv_file = os.path.join(bin_dir, "argv.txt")
-    with open(os.path.join(bin_dir, "pipx"), "w", encoding="utf-8", newline="\n") as f:
-        f.write("#!/bin/sh\nprintf '%%s\\n' \"$@\" > '%s'\n" % argv_file)
-    os.chmod(os.path.join(bin_dir, "pipx"), 0o755)
+    write_standin(bin_dir, "pipx", "#!/bin/sh\nprintf '%%s\\n' \"$@\" > '%s'\n" % argv_file)
     return os.pathsep.join([bin_dir, os.environ.get("PATH", "")]), argv_file
 
 
@@ -2894,9 +2902,11 @@ class LintTools(Job):
         # CI's checkout has actions/code-check, the table it reads from lint/, and the root ruff.toml that sets its ruff
         # rules. A local uses: runs the repo under test's own copy. The base carries all three (lane commits them), so
         # the diff under test has none of them.
-        shutil.copytree(os.path.join(CHECKOUT, "actions", "code-check"),
-                        os.path.join(self.root, "actions", "code-check"))
-        shutil.copytree(os.path.join(CHECKOUT, "actions", "zizmor"), os.path.join(self.root, "actions", "zizmor"))
+        # No __pycache__: a checkout that ran code_check.py holds one, and `git add .` below would track its .pyc.
+        shutil.copytree(os.path.join(CHECKOUT, "actions", "code-check"), os.path.join(self.root, "actions", "code-check"),
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(os.path.join(CHECKOUT, "actions", "zizmor"), os.path.join(self.root, "actions", "zizmor"),
+                        ignore=shutil.ignore_patterns("__pycache__"))
         os.makedirs(os.path.join(self.root, "lint"))
         shutil.copyfile(os.path.join(CHECKOUT, "lint", "code_check_standard.json"),
                         os.path.join(self.root, "lint", "code_check_standard.json"))
@@ -3138,7 +3148,10 @@ class CodeCheckFromCopiedInstall(Job):
     """A cloud install copies bin/ci-job into ~/.claude/bin, with no symlink and no actions/ beside it. A remote uses:
     reaches code_check.py through the checkout the global rules file names, or reads unknown. A local uses: runs the
     repo under test's own code_check.py: from a copy it never borrows another checkout's, and in the repo under test
-    with no actions/code-check it must FAIL."""
+    with no actions/code-check it must FAIL. The last rows: a remote claude-md-cites or silent-undo uses: runs that action's
+    steps from the copy's own actions/ folder, with the real action.yml and the real probe or script beside it; a uses: of
+    another repo's action, and of a claude-settings action the copy does not carry (all-jobs-passed, push-skip), still
+    prints `not run` and exits 0."""
 
     # The branch builder and the git helper are LintTools' (one home): this class calls them, it does not copy them.
     git = LintTools.git
@@ -3148,6 +3161,18 @@ class CodeCheckFromCopiedInstall(Job):
     LOCAL_DOT = step("Code check", uses="./actions/code-check")
     LOCAL_DOLLAR = step("Code check", uses="$/actions/code-check")  # local: the form checks.yml writes
     LINT = ("--lint", "--base", "origin/main")
+    REMOTE_CITES = step("CLAUDE.md cites", uses="swlshiv/claude-settings/actions/claude-md-cites@stable")
+    REMOTE_UNDO = step("Silent undo", uses="swlshiv/claude-settings/actions/silent-undo@stable")
+    REMOTE_FAN_IN = step("All jobs passed", uses="swlshiv/claude-settings/actions/all-jobs-passed@stable")  # no copy here: not run
+    REMOTE_PUSH_SKIP = step("Push skip", uses="swlshiv/claude-settings/actions/push-skip@stable")  # no copy here: not run
+    LANE_LINT = step("Python lint", "python3 lint/check_clean.py")  # the lane's own lint step: it must stay PASS beside the remote steps
+    OTHER_REPO = step("Check out", uses="actions/checkout@v4")
+    RULES_A = "rule one\nrule two\n"  # rules.md before the reword
+    RULES_B = "rule one\nrule two, reworded\nrule three\n"  # the reword: main's tip
+    # The copied install's own rule text, output style and record: the claude-md-cites probes read them from the copy.
+    COPY_RULES = "**Outcomes first.** Judge every rule by its outcome.<!-- rule:outcomes-judge-by-outcome -->\n"
+    COPY_STYLE = "**Output.** Write plainly.<!-- rule:output-write-in-ste -->\n"
+    COPY_RECORD = "# Fixture record\n\nState: accepted\n"  # no Facts line: the facts probe has no live claim to read
     # The in-repo run's tree: what ci-job imports, plus the root ruff.toml that sets ruff's rules. No actions/ and no
     # shell files, so code_check's run over the tree stays small.
     IN_REPO = ("bin/ci-job", "bin/verdict", "hooks/*.py", "lint/workflow_steps.py", "ruff.toml")
@@ -3213,6 +3238,121 @@ class CodeCheckFromCopiedInstall(Job):
             log = f.read()
         self.assertEqual((rc, self.verdicts(lines)), (1, ["FAIL"]), out + log)
         self.assertNotRegex(log, r"(?m)^code-check: ", out + log)  # the good copy's code_check never ran
+
+    @staticmethod
+    def not_run(lines):
+        """The lines --lint prints as `not run`: a step it does not run, with no verdict."""
+        return [ln for ln in lines if NOT_RUN.match(ln)]
+
+    def read_log(self):
+        """The run's verdict log, or "" when no step wrote one: a step --lint does not run makes no log."""
+        try:
+            with open(self.log, encoding="utf-8") as f:
+                return f.read()
+        except OSError:
+            return ""
+
+    def empty_pointer_install(self):
+        """A copied install whose global rules file names an empty checkout, so only the copy's own actions/ can supply an action.
+        It also holds what the claude-md-cites probes read from the copy: rule text, an output style, the layout extras that
+        put records in docs/decisions, and one record there. A row that adds a record writes beside it, never makes the folder."""
+        os.makedirs(os.path.join(self.root, "empty-checkout"))
+        ci_job, cfg = self.install(os.path.join(self.root, "empty-checkout"))
+        with open(os.path.join(cfg, "CLAUDE.md"), "a", encoding="utf-8", newline="\n") as f:
+            f.write(self.COPY_RULES)  # appended after the pointer, which still names the empty checkout
+        for rel, text in ((("output-styles", "shiv-stylisms.md"), self.COPY_STYLE),
+                          ((".claude", "layout-extras.json"), '{"rolled-out": true, "kinds": {}}\n'),
+                          (("docs", "decisions", "fixture-record.md"), self.COPY_RECORD)):
+            os.makedirs(os.path.join(cfg, *rel[:-1]), exist_ok=True)
+            with open(os.path.join(cfg, *rel), "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        return ci_job, cfg
+
+    def copied_action(self, cfg, name):
+        """The real actions/<name> folder, copied into the copied install's actions/ (the root tool_roots() finds first)."""
+        shutil.copytree(os.path.join(CHECKOUT, "actions", name), os.path.join(cfg, "actions", name),
+                        ignore=shutil.ignore_patterns("__pycache__"))
+
+    def commit_file(self, rel, text, message):
+        """One commit of `text` at `rel` on the checked-out branch."""
+        os.makedirs(os.path.join(self.root, os.path.dirname(rel) or "."), exist_ok=True)
+        with open(os.path.join(self.root, rel), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        self.git("add", rel)
+        self.git("commit", "-qm", message)
+
+    def rules_history(self):
+        """main: rules.md holds RULES_A, then a commit rewords it to RULES_B. origin/main is that tip; the lane branch is cut from it."""
+        self.commit_file("rules.md", self.RULES_A, "A: add the rules")
+        self.commit_file("rules.md", self.RULES_B, "B: reword the rules")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "-qb", "lane")
+
+    def test_a_remote_claude_md_cites_runs_its_steps_from_the_copy(self):
+        self.lane({"a.py": 'print("fine")\n'})
+        ci_job, cfg = self.empty_pointer_install()
+        self.copied_action(cfg, "claude-md-cites")
+        rc, lines, out = self.run_job(self.REMOTE_CITES, args=self.LINT, script=ci_job, env={"CLAUDE_CONFIG_DIR": cfg})
+        log = self.read_log()
+        self.assertEqual(self.not_run(lines), [], "the remote claude-md-cites step printed not run, so its action did not run\n" + out)
+        self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), out + log)
+        for probe in ("restates", "aligned", "facts", "supersede"):  # each of the action's four steps reached its probe
+            self.assertRegex(log, r"(?m)^%s: in shape" % probe, out + log)
+
+    def test_a_claude_md_cites_fact_that_is_false_fails_the_row(self):
+        self.lane({"a.py": 'print("fine")\n'})
+        ci_job, cfg = self.empty_pointer_install()
+        self.copied_action(cfg, "claude-md-cites")
+        decisions = os.path.join(cfg, "docs", "decisions")  # made by empty_pointer_install; this row adds its record beside it
+        with open(os.path.join(decisions, "fixture-fact.md"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("# Fixture record\n\nState: accepted\nFacts: pr 7 open\n")  # the copy's record says PR 7 is open
+        facts = os.path.join(self.root, "facts.json")
+        with open(facts, "w", encoding="utf-8") as f:
+            json.dump({"pr:7": "merged"}, f)  # the live value: the claim is false, so the facts probe reports a gap
+        rc, lines, out = self.run_job(self.REMOTE_CITES, args=self.LINT, script=ci_job,
+                                      env={"CLAUDE_CONFIG_DIR": cfg, "FACTS_FIXTURE": facts})
+        log = self.read_log()
+        self.assertEqual(self.not_run(lines), [], "the remote claude-md-cites step printed not run, so its action did not run\n" + out)
+        self.assertEqual((rc, self.verdicts(lines)), (1, ["FAIL"]), out + log)
+        self.assertIn("pr 7 open", log, out + log)  # the copy's facts probe named the false claim
+
+    def test_a_remote_silent_undo_runs_its_step_from_the_copy(self):
+        self.rules_history()
+        self.commit_file("notes/unrelated.txt", "an unrelated note\n", "add an unrelated note")
+        ci_job, cfg = self.empty_pointer_install()
+        self.copied_action(cfg, "silent-undo")
+        rc, lines, out = self.run_job(self.REMOTE_UNDO, args=self.LINT, script=ci_job, env={"CLAUDE_CONFIG_DIR": cfg})
+        log = self.read_log()
+        self.assertEqual(self.not_run(lines), [], "the remote silent-undo step printed not run, so its action did not run\n" + out)
+        self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), out + log)
+
+    def test_a_silent_undo_revert_fails_the_row(self):
+        self.rules_history()
+        self.commit_file("rules.md", self.RULES_A, "restore the rules file")  # the lane puts rules.md back to its content before B
+        ci_job, cfg = self.empty_pointer_install()
+        self.copied_action(cfg, "silent-undo")
+        rc, lines, out = self.run_job(self.REMOTE_UNDO, args=self.LINT, script=ci_job, env={"CLAUDE_CONFIG_DIR": cfg})
+        log = self.read_log()
+        self.assertEqual(self.not_run(lines), [], "the remote silent-undo step printed not run, so its action did not run\n" + out)
+        self.assertEqual((rc, self.verdicts(lines)), (1, ["FAIL"]), out + log)
+        self.assertIn("rules.md", out + log, out + log)  # the reversal names the file it puts back
+
+    def test_a_remote_actions_checkout_uses_still_prints_not_run(self):  # the control: no copy of another repo's action or of all-jobs-passed or push-skip
+        os.makedirs(os.path.join(self.root, "lint"))  # in the base, so the lane's own lint step runs and passes
+        with open(os.path.join(self.root, "lint", "check_clean.py"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("print('clean')\n")
+        self.lane({"a.py": 'print("fine")\n'})
+        ci_job, cfg = self.empty_pointer_install()
+        rc, lines, out = self.run_job(self.OTHER_REPO, self.REMOTE_FAN_IN, self.REMOTE_PUSH_SKIP, self.LANE_LINT, args=self.LINT,
+                                      script=ci_job, env={"CLAUDE_CONFIG_DIR": cfg})
+        named = [ln for ln in self.not_run(lines) if "Check out" in ln]
+        self.assertEqual(len(named), 1, "actions/checkout did not print one not-run line of its own\n" + out)
+        for name in ("All jobs passed", "Push skip"):  # each claude-settings action with no copy: its own subtest, so both show
+            with self.subTest(step=name):
+                self.assertEqual(by_step(lines).get(name), "not run",
+                                 "the remote %s uses: did not print not run, so the route ran a claude-settings action with no copy\n" % name + out)
+        self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]),
+                         "the remote all-jobs-passed or push-skip uses: took the lane's lint off PASS\n" + out)
 
 
 class ZizmorBranches(Job):
@@ -3911,6 +4051,7 @@ class PinnedHarness(Job):
         exports = self.stub_calls(calls, "archive")
         self.assertEqual(len(exports), 1, "two steps at one sha made %d exports, not one\n%s" % (len(exports), text))
 
+    @unittest.skipIf(os.name == "nt", EXTENSIONLESS_STAND_IN_SKIP)
     def test_a_pin_export_folder_names_the_ci_job_pid(self):
         """The export folder carries the pid of the ci-job run that made it, so a sweep can tell, after that run dies, that its pid is dead."""
         env, calls = self.git_stub(RUN_FOLDER)
@@ -4792,7 +4933,8 @@ class SuiteCarry(unittest.TestCase):
             env["SCOPE_FILES"] = "\n".join(files)
         else:
             env.update(EVENT="pull_request", BASE_SHA=base)
-        subprocess.run(["bash", ".github/scripts/ci-scope.sh"], cwd=self.root, check=True, capture_output=True, text=True, env=env, timeout=120)
+        # A bare bash on Windows is the WSL launcher, which drops env (hooks/git_bash.py).
+        subprocess.run([find_git_bash() or "bash", ".github/scripts/ci-scope.sh"], cwd=self.root, check=True, capture_output=True, text=True, env=env, timeout=120)
         with open(out, encoding="utf-8") as f:
             return dict(line.split("=", 1) for line in f.read().splitlines() if "=" in line)
 
@@ -5091,6 +5233,7 @@ class SuiteCarry(unittest.TestCase):
             scope = f.read()
         self.fail_safe_runs_again({".github/scripts/ci-scope.sh": scope + "\n# edit\n"}, "the script that sets every scope flag changed")
 
+    @unittest.skipIf(os.name == "nt", EXTENSIONLESS_STAND_IN_SKIP)
     def test_the_carry_check_starts_no_gh_and_at_most_three_git_diffs_of_the_saved_pair(self):
         self.suite_repo()
         shim = os.path.join(self.sandbox, "shim")
@@ -5808,8 +5951,19 @@ class LintListedSuites(Job):
     @staticmethod
     def as_platform(name):
         """The launch of a run whose ci-job reads sys.platform as `name`: the launcher sets it before ci-job runs in this process, the seam
-        that FIND_EVERY_TOOL and REFUSE_SYMLINKS use for the tool lookup and os.symlink."""
-        return ("-c", launcher("import sys\nsys.platform = %r" % (name,)))
+        that FIND_EVERY_TOOL and REFUSE_SYMLINKS use for the tool lookup and os.symlink. shutil.which reads PATHEXT only when sys.platform
+        is win32, so a lookup under the fake misses node.exe here: the lookup runs with this OS's platform, and the fake covers the rest."""
+        return ("-c", launcher(
+            "import shutil, sys\n"
+            "real_platform, real_which = sys.platform, shutil.which\n"
+            "def which(cmd, *a, **k):\n"
+            "    fake, sys.platform = sys.platform, real_platform\n"
+            "    try:\n"
+            "        return real_which(cmd, *a, **k)\n"
+            "    finally:\n"
+            "        sys.platform = fake\n"
+            "shutil.which = which\n"
+            "sys.platform = %r\n" % (name,)))
 
     def base(self, declared=None, raw=None):
         """main holds the scope script, the lint step's file, the two suites, and .github/stamp.json: `declared` as JSON, or `raw` as its
