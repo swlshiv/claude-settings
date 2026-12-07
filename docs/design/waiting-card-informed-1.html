@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Question cards</title>
+<style>
+/* Tokens: copied from skills/waiting-page/page.html :root (main, after #4439), so the mockup reads as the page. */
+:root {
+  --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --faint: #5b6470; --line: #d9dee5; --chip: #eef1f4;
+  --holds: #b3261e; --on-holds: #ffffff; --due: #8a5300; --due-soft: #fbefd9; --calm: #56606e;
+  --good: #1d7445; --good-soft: #e0f2e7; --gold-soft: #fbf3d6; --gold-ink: #6b5000;
+  --ground: #f3f4f6; --hdr: #4b5a6b; --on-hdr: #ffffff;
+  --acc: #4b5a6b; --on-acc: #ffffff; --acc-soft: #eceff3;
+  --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --r: 10px;
+  --lab-new: #1f5fbf; --lab-today: #6b5000;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --on-holds: #11151b; --due: #f2b55c; --due-soft: #35270f; --calm: #a3adba;
+  --good: #6fcf98; --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; --lab-new: #8db8ff; --lab-today: #ecd37a; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: #ff8b7f; --on-holds: #11151b; --due: #f2b55c; --due-soft: #35270f; --calm: #a3adba;
+  --good: #6fcf98; --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: #11151b; --hdr: #2b3440; --on-hdr: #ffffff;
+  --acc: #9fb0c2; --on-acc: #11151b; --acc-soft: #222a35; --lab-new: #8db8ff; --lab-today: #ecd37a; color-scheme: dark }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { background: var(--ground); color: var(--ink); font: 16px/1.55 var(--body); }
+button, input, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+p { margin: 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- Mockup frame: not part of the page ---------- */
+.sample { background: var(--gold-soft); color: var(--gold-ink); border-bottom: 2px dashed var(--gold-ink); padding: 10px 16px; font-size: 15px; }
+.sample b { font-weight: 700; }
+.kit { max-width: 1160px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+.kit h1 { font-size: 26px; line-height: 1.2; }
+.panel > h2 { font-size: 19px; }
+.kit .kind { font-size: 15px; color: var(--muted); }
+.panel { border: 1.5px dashed var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 12px; background: color-mix(in srgb, var(--surface) 60%, var(--ground)); }
+.panel > p { font-size: 15px; color: var(--muted); max-width: 72ch; }
+.orders { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+.ord { background: var(--surface); border: 1.5px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 10px; align-content: start; }
+.ord.on { border-color: var(--acc); box-shadow: inset 0 0 0 1px var(--acc); }
+.ord header { display: flex; align-items: flex-start; gap: 8px; }
+.ord header h3 { font-size: 16px; flex: 1; }
+.ord .who { font-size: 14px; color: var(--muted); }
+.ord ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ord li { display: grid; grid-template-columns: 22px 14px 40px minmax(0, 1fr); gap: 6px; align-items: baseline; font-size: 14px; padding: 4px 6px; border-radius: 6px; background: var(--chip); }
+.ord li.sec { background: none; padding: 6px 0 0; display: block; font-size: 13px; color: var(--muted); font-weight: 700; }
+.ord li .pos { font: 600 13px var(--mono); color: var(--muted); text-align: end; }
+.ord li .no { font: 600 13px var(--mono); color: var(--acc); }
+.ord li .t { min-width: 0; }
+.ord li .t b { font-weight: 700; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ord li .t span { color: var(--muted); font-size: 13px; }
+.ord .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.kbtn { min-height: 36px; padding: 4px 12px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); cursor: pointer; font-size: 14px; font-weight: 600; }
+.kbtn:hover { border-color: var(--faint); }
+.kbtn[aria-pressed="true"] { border-color: var(--acc); background: var(--acc-soft); }
+.hidebtn { border: 0; background: none; color: var(--muted); cursor: pointer; min-height: 32px; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.tools { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: 14px; }
+.tools .grp { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.tools .grp > span { color: var(--muted); }
+.choices { display: grid; gap: 10px; }
+.choice { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 14px; }
+.choice > b { min-width: 13ch; }
+.choice .alt { display: inline-flex; align-items: center; gap: 2px; }
+.restore { font-size: 14px; }
+
+/* Dashed part labels: what exists today, and what this design adds. */
+.lab { display: inline-flex; justify-self: start; align-self: start; width: fit-content; max-width: 100%; font: 600 12.5px/1.3 var(--body); padding: 2px 8px; border-radius: 6px; border: 1.5px dashed; }
+.lab.new { color: var(--lab-new); border-color: var(--lab-new); }
+.lab.today { color: var(--lab-today); border-color: var(--lab-today); }
+body.nolab .lab { display: none; }
+body.nokit .kit { display: none; }
+
+/* ---------- The page ---------- */
+.stagewrap { display: grid; justify-items: center; }
+#stage { container-type: inline-size; width: 100%; background: var(--ground); }
+body.narrow #stage { width: 390px; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.in { max-width: 1160px; margin: 0 auto; padding-inline: 16px; }
+.hdr { background: var(--hdr); color: var(--on-hdr); }
+.hdr .in { min-height: 44px; display: flex; align-items: center; gap: 12px; padding-block: 6px; }
+.mark { width: 28px; height: 28px; border-radius: 7px; background: var(--on-hdr); color: var(--hdr); display: grid; place-items: center; font: 800 15px/1 system-ui, sans-serif; }
+.hdr .repo { font: 700 18px/1.2 system-ui, sans-serif; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); padding-top: 10px; }
+.tabs a { padding: 8px 14px; border-radius: 8px 8px 0 0; color: var(--muted); text-decoration: none; font-weight: 600; border: 1px solid transparent; border-bottom: none; margin-bottom: -1px; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.tabs a[aria-selected="true"] { color: var(--ink); background: var(--surface); border-color: var(--line); }
+.tabs .cnt { font: 600 12px/1 var(--mono); color: var(--muted); }
+
+.g { display: inline-block; flex: none; width: 12px; height: 12px; }
+.g.holds { background: var(--holds); border-radius: 2px; }
+.g.due { width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 12px solid var(--due); }
+.g.calm { border: 2px solid var(--calm); border-radius: 50%; }
+.g.pin { width: 12px; height: 12px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--acc); }
+
+.main { padding-block: 18px 24px; display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; align-items: start; }
+.rail { display: grid; gap: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+.rail .prog { font: 700 15px/1.3 var(--body); }
+.rail .prog b { color: var(--acc); }
+.rgroup { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.rgroup > .rh { display: flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 700; font-size: 14px; }
+.rgroup > .rh .ct { margin-left: auto; font: 600 13px var(--mono); }
+.rrow { min-width: 0; display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 6px; align-items: baseline; min-height: 32px; padding: 4px 8px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); font-size: 13.5px; text-decoration: none; color: var(--ink); }
+.rrow .no { font: 600 13px var(--mono); color: var(--acc); }
+.rrow .nt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.list { display: grid; gap: 28px; min-width: 0; }
+/* One column each, sized to the box, so a one-line text never widens a card past the screen. */
+.list, .tier, .bundle, .card, .answer { grid-template-columns: minmax(0, 1fr); }
+.tier { display: grid; gap: 12px; }
+.tier > header { display: grid; gap: 2px; }
+.tier > header h2 { font: 700 19px/1.25 var(--body); display: flex; align-items: center; gap: 10px; }
+.tier > header h2 .ct { font: 600 13px var(--mono); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; }
+.tier > header p { font-size: 14px; color: var(--muted); }
+.empty { padding: 24px; border: 1px dashed var(--line); border-radius: 12px; background: var(--surface); display: grid; gap: 12px; justify-items: start; }
+.empty h2 { font-size: 19px; }
+
+.bundle { display: grid; gap: 10px; padding: 12px; border: 1.5px solid color-mix(in srgb, var(--acc) 55%, var(--line)); border-radius: 16px; background: var(--acc-soft); }
+.bundle > header { padding: 4px 6px 2px; display: grid; gap: 2px; }
+.bundle > header b { font-size: 16px; }
+.bundle > header p { font-size: 15px; }
+
+/* Card: answer first. Top row, title, stake, earlier note, options, the answer row, note; Details folded last. */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: clamp(16px, 2.4cqi, 24px); display: grid; gap: 14px; min-width: 0; }
+.card.holds { border-left: 6px solid var(--holds); }
+.card.due { border-left: 6px solid var(--due); }
+.card.pinned { box-shadow: inset 0 0 0 1.5px var(--acc); }
+.top { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 14px; color: var(--muted); }
+.top .num { font: 600 15px var(--mono); color: var(--acc); }
+.why { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--ink); }
+.why.warn { color: var(--due); font-weight: 600; }
+.newmark { display: inline-flex; align-items: center; padding: 0 8px; min-height: 22px; border-radius: 99px; background: var(--good-soft); color: var(--good); font-weight: 700; font-size: 13px; }
+.title { font: 700 clamp(19px, 2cqi, 22px)/1.3 var(--body); max-width: 44ch; }
+.stake { display: flex; gap: 10px; align-items: baseline; padding: 6px 12px; border-radius: 8px; font-size: 15px; max-width: 70ch; }
+.stake.holds { background: var(--holds); color: var(--on-holds); font-weight: 600; }
+.stake.holds .g.holds { background: var(--on-holds); }
+.stake.due { background: var(--due-soft); box-shadow: inset 0 0 0 1.5px var(--due); }
+body.stake-top .stake { display: none; }
+.earlier { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: baseline; font-size: 15px; max-width: 70ch; }
+.earlier .line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.earlier.open .line { white-space: normal; }
+.earlier .line b { color: var(--ink); font-weight: 600; }
+.reply { grid-column: 1 / -1; padding: 8px 12px; border-left: 3px solid var(--good); background: color-mix(in srgb, var(--good-soft) 60%, var(--surface)); border-radius: 0 8px 8px 0; }
+.reply b { font-weight: 700; }
+.linkbtn { background: none; border: 0; padding: 0; min-height: 32px; color: var(--acc); font-weight: 600; font-size: 14.5px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+
+.opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; }
+.opt { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1.5px solid var(--line); border-radius: var(--r); background: var(--surface); cursor: pointer; }
+.opt:hover { border-color: var(--faint); }
+.opt input { position: absolute; opacity: 0; pointer-events: none; }
+.opt:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: 2px; }
+.opt.sel { border-color: var(--acc); background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc); }
+.opt .head { display: flex; gap: 10px; align-items: flex-start; }
+.key { flex: none; width: 24px; height: 24px; border-radius: 6px; border: 1.5px solid var(--line); display: grid; place-items: center; font: 700 13px var(--mono); color: var(--muted); }
+.opt.sel .key { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.opt .lab2 { font-weight: 700; line-height: 1.3; padding-top: 1px; }
+.opt .how { font-size: 14.5px; color: var(--muted); }
+.opt .tr { display: grid; gap: 4px; font-size: 14.5px; }
+.opt .tr div { display: grid; grid-template-columns: 18px minmax(0, 1fr); }
+.opt .tr .s { font: 600 15px/1.4 var(--mono); }
+.opt .tr .gain .s { color: var(--good); }
+.opt .tr .lose .s { color: var(--holds); }
+.rec { margin-top: auto; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; padding: 6px 10px; border-radius: 8px; background: var(--gold-soft); font-size: 14px; }
+.rec svg { color: var(--gold-ink); margin-top: 3px; }
+.rec b { color: var(--gold-ink); }
+.pic { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--ground); height: 104px; display: grid; align-content: center; gap: 4px; padding: 10px 12px; }
+.pic .pn { font: 600 13px var(--mono); color: var(--acc); }
+.pic .pt { font-size: 17px; font-weight: 700; line-height: 1.25; }
+.pic.sys .pt { font-family: system-ui, -apple-system, sans-serif; letter-spacing: -0.01em; }
+.pic .pb { font-size: 13px; color: var(--muted); }
+
+.answer { display: grid; gap: 10px; }
+.arow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sbtn { min-height: 40px; padding: 6px 14px; border-radius: 8px; border: 1.5px dashed var(--faint); background: var(--surface); cursor: pointer; color: var(--muted); font-weight: 600; }
+.sbtn[aria-pressed="true"] { border-style: solid; border-color: var(--acc); background: var(--acc-soft); color: var(--ink); }
+.ready { font-size: 14.5px; color: var(--muted); }
+.ready.on { color: var(--ink); font-weight: 600; }
+.note label { display: block; font-size: 14px; color: var(--muted); margin-bottom: 4px; }
+.note textarea { width: 100%; min-height: 44px; height: 44px; resize: vertical; padding: 9px 12px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); }
+.note.need label { color: var(--holds); font-weight: 600; }
+.note.need textarea { border-color: var(--holds); min-height: 76px; }
+body.note-fold .note:not(.need) { display: none; }
+.addnote { display: none; }
+body.note-fold .addnote { display: inline-flex; }
+.steps { margin: 0; padding-left: 22px; display: grid; gap: 4px; }
+.cmd { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+.cmd summary { cursor: pointer; font-weight: 600; font-size: 14.5px; min-height: 32px; display: flex; align-items: center; }
+.cmd code { display: block; font: 14px var(--mono); padding: 8px 10px; background: var(--chip); border-radius: 6px; margin-top: 6px; }
+.copy { min-height: 40px; padding: 4px 14px; border-radius: 8px; border: 1.5px solid var(--faint); background: var(--surface); font-weight: 600; cursor: pointer; }
+
+.det { border-top: 1px solid var(--line); padding-top: 8px; }
+.det > summary { cursor: pointer; min-height: 36px; display: flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 600; font-size: 14.5px; list-style: none; }
+.det > summary::-webkit-details-marker { display: none; }
+.det > summary::before { content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .15s; }
+.det[open] > summary::before { transform: rotate(45deg); }
+.det > summary .hint { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.det dl { margin: 8px 0 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; font-size: 15px; max-width: 76ch; }
+.det dt { color: var(--muted); }
+.det dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+
+/* On the page the send bar is fixed to the viewport's foot, as today. The mockup draws it at the stage's foot, so a full-page shot shows it once. */
+.sendbar { background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -2px 8px color-mix(in srgb, var(--ink) 6%, transparent); }
+.sendbar .in { min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 10px; }
+.sendbar .st { font-size: 14.5px; }
+.send { min-height: 44px; padding: 8px 18px; border-radius: 8px; border: 0; background: var(--acc); color: var(--on-acc); font-weight: 700; cursor: pointer; }
+.send:disabled { background: var(--chip); color: var(--muted); cursor: not-allowed; }
+
+@media (prefers-reduced-motion: reduce) { .det > summary::before { transition: none; } }
+
+/* Narrow: the rail sits above the list as one row of shapes and numbers. Read from the stage's own width. */
+@container (max-width: 960px) {
+  .main { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .rail { position: static; padding: 12px; gap: 8px; }
+  .rgroups { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  .rgroup { border-top: 0; padding-top: 0; display: flex; align-items: center; gap: 6px; }
+  .rgroup > .rh .ct { margin-left: 0; }
+  .rrow { grid-template-columns: auto; min-height: 44px; min-width: 48px; justify-items: center; align-items: center; padding: 4px 6px; }
+  .rrow .nt { display: none; }
+}
+@container (max-width: 520px) {
+  .card { padding: 16px 14px; gap: 12px; }
+  .card.holds, .card.due { border-left-width: 5px; }
+  .bundle { padding: 8px; }
+  .det dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .det dd { margin-bottom: 8px; }
+  /* Stacked cards have no heads to line up, so the recommendation leads its card. */
+  .opt .rec { order: -1; margin-top: 0; }
+  .opt .pic { order: -2; }
+  .sendbar .in { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .send { flex: 1; max-width: 200px; }
+}
+</style>
+</head>
+<body>
+<div class="sample" role="note"><b>Sample.</b> No item, number, lane, PR or time on this page is real. Mockup of the page's question cards and their order.</div>
+
+<div class="kit">
+  <div>
+    <h1>Question cards and their order</h1>
+    <p class="kind">Designer kind: informed. Designer waiting-card-informed-1. Tokens: the page's own.</p>
+  </div>
+
+  <section class="panel" aria-labelledby="ord-h">
+    <h2 id="ord-h">Order: who sets it, and what it ranks by</h2>
+    <p>Each box is one way to order the same seven sample items. The list below follows the order you open. Order options are named, never lettered; the letters A to C inside sample cards are the page's own option keys.</p>
+    <div class="orders" id="orders"></div>
+    <p class="restore" id="restore-orders" hidden><button class="hidebtn" type="button" data-restore="order">Show hidden order options</button></p>
+  </section>
+
+  <section class="panel" aria-labelledby="cc-h">
+    <h2 id="cc-h">Card choices</h2>
+    <p>The approved shape (answer first, options early, details folded, an earlier note in one line, the recommendation on its option card, a plain title) is drawn as is. Two parts still have a choice.</p>
+    <div class="choices" id="choices"></div>
+  </section>
+
+  <div class="tools" aria-label="Mockup tools">
+    <div class="grp"><span>State</span>
+      <button class="kbtn" data-s="main">Open</button><button class="kbtn" data-s="picked">Picked</button><button class="kbtn" data-s="none">None of these</button><button class="kbtn" data-s="details">Details open</button><button class="kbtn" data-s="empty">Empty</button>
+    </div>
+    <div class="grp"><span>Theme</span><button class="kbtn" data-t="light">Light</button><button class="kbtn" data-t="dark">Dark</button></div>
+    <div class="grp"><span>Width</span><button class="kbtn" data-w="full">Full</button><button class="kbtn" data-w="390">390 px</button></div>
+    <div class="grp"><span>Labels</span><button class="kbtn" data-lab="on">On</button><button class="kbtn" data-lab="off">Off</button></div>
+  </div>
+</div>
+
+<div class="stagewrap">
+<div id="stage">
+  <div class="hdr"><div class="in"><span class="mark" aria-hidden="true">c</span><span class="repo">claude-settings</span></div></div>
+  <div class="in"><nav class="tabs" aria-label="Page"><a href="#" aria-selected="true">Questions <span class="cnt" id="qcount">6</span></a><a href="#">Status</a></nav></div>
+  <div class="in main">
+    <aside class="rail" id="rail" aria-label="Overview"></aside>
+    <div class="list" id="list"></div>
+  </div>
+  <div class="sendbar"><div class="in"><span class="st" id="sendst">Nothing picked yet. Pick an option on any card.</span><button class="send" id="send" disabled title="Pick an option or write a note first">Send answers</button></div></div>
+</div>
+</div>
+
+<script>
+const STAR = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.5l2.9 6.2 6.6.7-5 4.5 1.4 6.6L12 17.2l-5.9 3.3 1.4-6.6-5-4.5 6.6-.7z"/></svg>';
+const glyph = (k) => '<span class="g ' + k + '" aria-hidden="true"></span>';
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// Sample items. Field names follow skills/waiting-page/SKILL.md "The database".
+const ITEMS = {
+  mq: { n: 912, kind: "decision", tier: "holds", short: "Merge queue shape", title: "Merge lane PRs through a queue, or one at a time?",
+    holds: "Lanes ci-fix and page-rank, and PR #4440", stops: ["lane ci-fix", "lane page-rank", "PR #4440"], waited: "1 day", seen: true, newReply: true,
+    last: { when: "Dec 6", what: "None of these", note: "Can we avoid the cost of a queue run on every merge?" },
+    reply: "Yes. Option C needs no queue run. It adds one lock file on origin, which expires after 10 minutes.",
+    options: [
+      { label: "Queue every lane PR into one run", how: "The merge tool adds each PR to a queue; one run proves the batch.", gain: "Main never goes red from a race.", lose: "Each merge waits up to 20 minutes for its batch." },
+      { label: "Keep merging each PR alone", how: "No change.", gain: "The fastest single merge.", lose: "Two lanes can still race and turn main red." },
+      { label: "Merge alone, with a lock", how: "One merge at a time holds a lock file on origin.", gain: "No race and no batch wait.", lose: "A crashed session holds the lock until it expires." } ],
+    rec: 2, why: "It ends the race without the batch wait.",
+    ctx: "The merge tool merges each PR on its own green run.\nTwo lanes raced on Dec 5, and one merge turned main red.", departs: "merge/merge.py merge_one: merges go through a queue or a lock", waiting: "lanes ci-fix and page-rank; the batch runner merges next",
+    ref: "step merge-queue (one merge queue for all lanes)", home: "step merge-queue", owner: "coordinator", added: "Dec 6, 5:08 AM", writer: { rank: null } },
+  lease: { n: 921, kind: "decision", tier: "holds", short: "Lease self-renew", title: "Let triage renew its own lease?",
+    holds: "Lane lease-fix", stops: ["lane lease-fix"], waited: "1 hour", seen: false, alone: true,
+    options: [
+      { label: "Renew on each wake", how: "Triage renews the lease when it wakes, if it still holds it.", gain: "Triage never drops out overnight.", lose: "A stuck triage keeps the lease longer." },
+      { label: "Ask you each time", how: "No change: the lease ends, and a session asks you.", gain: "You see each renewal.", lose: "One more item on this page each day." } ],
+    rec: 0, why: "A stuck triage still loses it at the 24-hour cap.",
+    ctx: "The triage lease ends after 12 hours. Last night it ended at 2 AM, and no session wrote the page until 9 AM.", departs: "hooks/lease.py take: triage renews without a take", waiting: "lane lease-fix; triage acts next",
+    ref: "debt lease-expiry (triage lease lapses overnight)", home: "debt lease-expiry", owner: "triage", added: "Dec 7, 10:06 AM", writer: { rank: 1, why: "Triage is stopped until you answer." } },
+  gh: { n: 915, kind: "task", tier: "due", short: "Sign gh in again", title: "Sign gh in again on the Mac",
+    due: "Answer by Dec 8, 7:08 AM.", dueShort: "due in 20 hours", waited: "5 hours", seen: false, minutes: "about 2 min",
+    steps: ["Paste the command below in Terminal.", "Approve the sign-in in your browser.", "Press Mark done."], command: "gh auth login --web",
+    ctx: "Why yours: the sign-in needs your browser (measured 2026-12-07, gh auth status: token expired).", ref: "debt gh-token-expiry (gh token expires)", home: "debt gh-token-expiry", owner: "batch runner", added: "Dec 7, 6:08 AM", writer: { rank: null } },
+  ci: { n: 924, kind: "decision", tier: "due", short: "CI minutes cap", title: "Cap CI minutes per lane?",
+    due: "Answer by Dec 10, 9:00 AM.", dueShort: "due in 3 days", waited: "2 hours", seen: false,
+    options: [
+      { label: "Cap each lane at 60 minutes", how: "A run past 60 minutes for one lane is cancelled.", gain: "No lane can spend the month's minutes.", lose: "A slow full run on Windows may be cut off." },
+      { label: "No cap; report weekly", how: "The batch runner posts the week's minutes per lane.", gain: "Nothing is cancelled.", lose: "You find a runaway lane a week late." } ],
+    rec: 0, why: "The slowest full run this month took 41 minutes.",
+    ctx: "This month's CI minutes reached 70% on Dec 6.", departs: "ci-hygiene: no cap today", waiting: "nothing stopped; the batch runner acts next",
+    ref: "step ci-minutes-cap (cap CI minutes per lane)", home: "step ci-minutes-cap", owner: "batch runner", added: "Dec 7, 9:06 AM", writer: { rank: 1, why: "Billing resets on Dec 10." } },
+  body: { n: 918, kind: "decision", tier: "calm", group: "faces", short: "Body font", title: "Which body font should the page use?", waited: "2 days", seen: true, look: true,
+    options: [
+      { label: "Keep Atkinson Hyperlegible", how: "No change.", gain: "Built for low vision; already loaded.", lose: "Wide letters take more room.", pic: "atk" },
+      { label: "System font", how: "Use the device's own face.", gain: "No font load.", lose: "Look-alike letters, such as I and l." , pic: "sys" } ],
+    rec: 0, why: "It reads best at small sizes.",
+    ctx: "The page loads Atkinson Hyperlegible for body text.", departs: "page.html --body: the face changes", waiting: "nothing stopped; the builder acts next",
+    ref: "step page-font (page body font)", home: "step page-font", owner: "designer", added: "Dec 5, 9:08 AM", writer: { rank: null } },
+  nums: { n: 919, kind: "decision", tier: "calm", group: "faces", short: "Number font", title: "Which face should item numbers use?", waited: "2 days", seen: true,
+    options: [
+      { label: "IBM Plex Mono", how: "No change.", gain: "Numbers line up in the rail.", lose: "A second face to load." },
+      { label: "Body font, even-width figures", how: "Use the body face with tabular figures.", gain: "One face on the page.", lose: "Numbers read less like ids." } ],
+    rec: 1, why: "One face, and the rail still lines up.",
+    ctx: "Item numbers use IBM Plex Mono.", departs: "page.html --mono: numbers use the body face", waiting: "nothing stopped; the builder acts next",
+    ref: "step page-font (page body font)", home: "step page-font", owner: "designer", added: "Dec 5, 10:02 AM", writer: { rank: null } },
+  notes: { n: 923, kind: "task", tier: "calm", short: "Old notes file", title: "Delete the old notes file", waited: "3 hours", seen: false, minutes: "about 1 min",
+    steps: ["Open the PR from the link below.", "Press Merge."], links: ["PR #4442 (delete the old notes file)"],
+    ctx: "Why yours: a delete of a whole record file needs your merge (route merge-owner-only).", ref: "debt old-notes-file (old notes file takes deletes only)", home: "debt old-notes-file", owner: "triage", added: "Dec 7, 8:06 AM", writer: { rank: null } },
+};
+const GROUPS = { faces: { title: "Page faces", why: "Both set how the page's text looks, so answer them together." } };
+const TIER = { holds: "Blocking", due: "Upcoming", calm: "Whenever" };
+const SUB = {
+  rule: { holds: "Most stopped work first, then newest.", due: "Nearest deadline first, then newest.", calm: "Decisions first, then newest." },
+  writer: { holds: "New before asked before; then most stopped, then the writer's rank.", due: "New before asked before; then the writer's rank, then deadline.", calm: "New before asked before; then the writer's rank, then decisions." },
+  pin: { holds: "Most stopped work first, then newest.", due: "Nearest deadline first, then newest.", calm: "Decisions first, then newest." },
+};
+
+// The three orders of the same items. Each entry: [section, [ids or a group]].
+const ORDERS = {
+  rule: { name: "The page ranks by a fixed rule", who: "The page, from fields it already has. The writer's rank breaks a tie only.", pick: true,
+    secs: [["holds", ["mq", "lease"]], ["due", ["gh", "ci"]], ["calm", ["g:faces", "notes"]]],
+    why: { mq: "stops 3", lease: "stops 1", gh: "due in 20 hours", ci: "due in 3 days", body: "2 decisions, waited 2 days", nums: "2 decisions, waited 2 days", "g:faces": "2 decisions, waited 2 days", notes: "a task, waited 3 hours" } },
+  writer: { name: "The writer ranks every item", who: "The page writer, by rank and a one-line reason. Today's page.",
+    secs: [["holds", ["lease", "mq"]], ["due", ["ci", "gh"]], ["calm", ["notes", "g:faces"]]],
+    why: { lease: "new; rank 1: Triage is stopped until you answer.", mq: "asked before; stops 3; not placed", ci: "new; rank 1: Billing resets on Dec 10.", gh: "new; not placed", notes: "new; not placed", "g:faces": "asked before; not placed", body: "asked before; not placed", nums: "asked before; not placed" } },
+  pin: { name: "You pin, then the fixed rule", who: "You, with a pin on any card. The rest follows the fixed rule.",
+    secs: [["pin", ["notes"]], ["holds", ["mq", "lease"]], ["due", ["gh", "ci"]], ["calm", ["g:faces"]]],
+    why: { notes: "your pin", mq: "stops 3", lease: "stops 1", gh: "due in 20 hours", ci: "due in 3 days", "g:faces": "2 decisions, waited 2 days", body: "2 decisions, waited 2 days", nums: "2 decisions, waited 2 days" } },
+};
+const CHOICES = [
+  { k: "stake", name: "What it stops", alts: [["line", "A line under the title"], ["top", "The top row only"]], pick: "line" },
+  { k: "note", name: "Note box", alts: [["open", "Always open, one line"], ["fold", "Behind an Add a note button"]], pick: "open" },
+];
+
+/* ---------- Hash state ---------- */
+const S = { s: "main", t: "", w: "full", o: "rule", lab: "on", hide: [], stake: "line", note: "open" };
+function readHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  S.s = p.get("s") || "main"; S.t = p.get("t") || ""; S.w = p.get("w") || "full"; S.lab = p.get("lab") || "on";
+  S.hide = (p.get("hide") || "").split(",").filter(Boolean);
+  S.stake = p.get("stake") || "line"; S.note = p.get("note") || "open";
+  const m = /^order-(rule|writer|pin)$/.exec(S.s);
+  S.o = m ? m[1] : (ORDERS[p.get("o")] ? p.get("o") : "rule");
+}
+function writeHash(ch) {
+  const p = new URLSearchParams(location.hash.slice(1));
+  Object.entries(ch).forEach(([k, v]) => (v === null || v === "" ? p.delete(k) : p.set(k, v)));
+  location.hash = p.toString();
+}
+
+/* ---------- Drawing ---------- */
+const lab = (kind, text) => '<span class="lab ' + kind + '">' + (kind === "new" ? "New: " : "Today: ") + esc(text) + "</span>";
+
+function orderPanel() {
+  const box = document.getElementById("orders");
+  box.innerHTML = Object.entries(ORDERS).filter(([k]) => !S.hide.includes(k)).map(([k, o]) => {
+    let pos = 0;
+    const rows = o.secs.map(([t, ids]) => '<li class="sec">' + (t === "pin" ? "Pinned by you" : TIER[t]) + "</li>" + ids.map((id) => {
+      pos++;
+      const g = id.startsWith("g:"), it = g ? null : ITEMS[id];
+      const no = g ? "918+" : it.n, nm = g ? GROUPS[id.slice(2)].title : it.short, tier = g ? "calm" : it.tier;
+      return '<li><span class="pos">' + pos + '</span>' + glyph(t === "pin" ? "pin" : tier) + '<span class="no">' + no + '</span><span class="t"><b>' + esc(nm) + "</b><span>" + esc(o.why[id]) + "</span></span></li>";
+    }).join("")).join("");
+    return '<article class="ord' + (S.o === k ? " on" : "") + '" id="order-' + k + '" aria-labelledby="oh-' + k + '"><header><h3 id="oh-' + k + '">' + esc(o.name) + (o.pick ? " (my pick)" : "") + '</h3></header><p class="who">' + esc(o.who) + '</p><ol aria-label="Order">' + rows + '</ol><div class="acts"><button class="kbtn" type="button" data-o="' + k + '" aria-pressed="' + (S.o === k) + '">Show the list in this order</button><button class="hidebtn" type="button" data-hide="' + k + '">Hide this option</button></div></article>';
+  }).join("");
+  document.getElementById("restore-orders").hidden = !S.hide.some((h) => ORDERS[h]);
+}
+
+function choicePanel() {
+  document.getElementById("choices").innerHTML = CHOICES.map((c) => '<div class="choice"><b>' + c.name + "</b>" + c.alts.filter(([v]) => !S.hide.includes(c.k + "-" + v)).map(([v, l]) =>
+    '<span class="alt"><button class="kbtn" type="button" data-c="' + c.k + '" data-v="' + v + '" aria-pressed="' + (S[c.k] === v) + '">' + esc(l) + (v === c.pick ? " (my pick)" : "") + '</button><button class="hidebtn" type="button" data-hide="' + c.k + "-" + v + '" aria-label="Hide ' + esc(l) + '">Hide</button></span>').join("") + "</div>").join("");
+}
+
+function rail(o) {
+  const order = ORDERS[o];
+  let h = '<p class="prog"><b>0</b> of 7 sent</p><div class="rgroups">';
+  order.secs.forEach(([t, ids]) => {
+    const ns = ids.flatMap((id) => (id.startsWith("g:") ? ["body", "nums"] : [id]));
+    // The tier word shows once, on the list's section head. The rail carries the shape, a count and hidden words.
+    h += '<div class="rgroup"><span class="rh" role="img" aria-label="' + (t === "pin" ? "Pinned" : TIER[t]) + ", " + ns.length + '">' + glyph(t === "pin" ? "pin" : t) + '<span class="ct" aria-hidden="true">' + ns.length + "</span></span>" +
+      ns.map((id) => '<a class="rrow" href="#"><span class="no">' + ITEMS[id].n + '</span><span class="nt">' + esc(ITEMS[id].short) + "</span></a>").join("") + "</div>";
+  });
+  return h + "</div>" + (S.lab === "on" ? lab("today", "rail; shape and count, word on the section head only") : "");
+}
+
+function optCard(id, it, i, sel) {
+  const key = "ABCDEFG"[i], o = it.options[i], rec = it.rec === i;
+  const pic = o.pic ? '<div class="pic ' + o.pic + '" aria-hidden="true"><span class="pn">No. 912</span><span class="pt">Merge lane PRs through a queue, or one at a time?</span><span class="pb">Waited 1 day. Stops 3.</span></div>' : "";
+  return '<label class="opt' + (sel ? " sel" : "") + '"><input type="radio" name="o-' + id + '"' + (sel ? " checked" : "") + ">" + pic +
+    '<span class="head"><span class="key">' + key + '</span><span class="lab2">' + esc(o.label) + '</span></span><p class="how">' + esc(o.how) + '</p><div class="tr"><div class="gain"><span class="s">+</span><span>' + esc(o.gain) + '</span></div><div class="lose"><span class="s">−</span><span>' + esc(o.lose) + "</span></div></div>" +
+    (rec ? '<p class="rec">' + STAR + '<span><b>Recommended.</b> ' + esc(it.why) + "</span></p>" : "") + "</label>";
+}
+
+function details(it, open) {
+  const rows = [["Context", it.ctx], it.departs && ["Departs from", it.departs], it.waiting && ["Waiting on", it.waiting], ["About", it.ref], ["Lands in", it.home], ["From", it.owner], ["Repo", "claude-settings"], ["Added", it.added]].filter(Boolean);
+  const hint = it.ctx.split("\n")[0];
+  return '<details class="det"' + (open ? " open" : "") + '><summary>Details <span class="hint">' + esc(hint) + "</span></summary><dl>" + rows.map(([k, v]) => "<dt>" + k + "</dt><dd>" + esc(v) + "</dd>").join("") + "</dl></details>";
+}
+
+function card(id, o, inGroup) {
+  const it = ITEMS[id], ord = ORDERS[o], L = S.lab === "on";
+  const pinned = o === "pin" && id === "notes";
+  const sel = S.s === "picked" && id === "mq" ? 2 : -1, none = S.s === "none" && id === "mq";
+  const why = ord.why[id] || "";
+  const warn = /not placed/.test(why);
+  const g = pinned ? "pin" : it.tier;
+  // The reason this card sits where it does, with the tier's shape. The tier word itself is on the section head.
+  const stakeTop = S.stake === "top" && it.holds ? ': ' + esc(it.holds) : "";
+  let top = '<span class="num">No. ' + it.n + "</span>" + (inGroup ? "" : '<span class="why' + (warn ? " warn" : "") + '">' + glyph(g) + esc(why) + stakeTop + "</span>") +
+    (it.newReply ? '<span class="newmark">New reply</span>' : "") + "<span>waited " + it.waited + "</span>" + (it.minutes ? "<span>" + it.minutes + "</span>" : "") +
+    (it.alone ? "<span>Stands alone</span>" : "") + (o === "pin" && !pinned ? '<button class="linkbtn" type="button">Pin</button>' : "") + (pinned ? '<button class="linkbtn" type="button">Unpin</button>' : "");
+  let h = '<article class="card ' + (inGroup ? "" : it.tier) + (pinned ? " pinned" : "") + '" id="item-' + id + '" aria-labelledby="t-' + id + '">';
+  if (L && id === "mq") h += lab("new", "why it sits here, in the top row, with the tier's shape");
+  h += '<div class="top">' + top + "</div>";
+  if (L && id === "mq") h += lab("new", "plain title, no prefix; number in the top row");
+  h += '<h3 class="title" id="t-' + id + '">' + esc(it.title) + "</h3>";
+  if (it.holds) h += '<p class="stake holds">' + glyph("holds") + "<span>" + esc(it.holds) + "</span></p>";
+  if (it.due) h += '<p class="stake due">' + glyph("due") + "<span>" + esc(it.due) + "</span></p>";
+  if (it.last) {
+    if (L) h += lab("new", "your earlier note in one line; the reply in full");
+    h += '<div class="earlier' + (S.s === "details" ? " open" : "") + '"><p class="line"><b>You, ' + it.last.when + ":</b> " + it.last.what + ", “" + esc(it.last.note) + '”</p><button class="linkbtn" type="button" aria-expanded="' + (S.s === "details") + '">' + (S.s === "details" ? "Less" : "Show all") + '</button><p class="reply"><b>Reply:</b> ' + esc(it.reply) + "</p></div>";
+  }
+  if (it.kind === "decision") {
+    if (L && id === "mq") h += lab("new", "options right after the stake; the star sits on the option card only");
+    h += '<div class="opts" role="radiogroup" aria-label="Options for No. ' + it.n + '">' + it.options.map((_, i) => optCard(id, it, i, sel === i)).join("") + "</div>";
+    const ready = sel >= 0 ? "Ready to send: C, " + it.options[sel].label + "." : none ? "Say what you want instead, then send." : "Pick one, or None of these with a note.";
+    h += '<div class="answer"><div class="arow"><button class="sbtn" type="button" aria-pressed="' + none + '">None of these</button><button class="sbtn" type="button">Park</button><button class="sbtn addnote" type="button">Add a note</button></div><p class="ready' + (sel >= 0 || none ? " on" : "") + '" aria-live="polite">' + ready + "</p>" +
+      '<div class="note' + (none ? " need" : "") + '"><label for="n-' + id + '">' + (none ? "Note (needed with None of these)" : "Note to the session (optional)") + '</label><textarea id="n-' + id + '" rows="1" placeholder="Anything the session should know">' + (none ? "Merge alone, and drop the lock after each merge." : "") + "</textarea></div></div>";
+  } else {
+    if (L && id === "gh") h += lab("new", "a task's answer first: steps, command, Mark done");
+    h += '<ol class="steps">' + it.steps.map((s) => "<li>" + esc(s) + "</li>").join("") + "</ol>";
+    if (it.command) h += '<div class="cmd"><details><summary>Mac command</summary><code>' + esc(it.command) + '</code></details><button class="copy" type="button">Copy</button></div><div class="cmd"><details><summary>PowerShell command</summary><code>' + esc(it.command) + '</code></details><button class="copy" type="button">Copy</button></div>';
+    if (it.links) h += it.links.map((l) => '<p><a href="#" style="color:var(--acc)">' + esc(l) + "</a></p>").join("");
+    h += '<div class="answer"><div class="arow"><button class="sbtn" type="button">Mark done</button><button class="sbtn" type="button">Park</button><button class="sbtn addnote" type="button">Add a note</button></div><div class="note"><label for="n-' + id + '">Note to the session (optional)</label><textarea id="n-' + id + '" rows="1" placeholder="Anything the session should know"></textarea></div></div>';
+  }
+  if (L && id === "mq") h += lab("new", "Details folded: context, Departs from, Waiting on, about, Lands in, from, repo, added");
+  h += details(it, S.s === "details" && id === "mq");
+  return h + "</article>";
+}
+
+function list(o) {
+  const ord = ORDERS[o];
+  if (S.s === "empty") return '<div class="empty"><h2>Nothing waits on you.</h2><p>A session puts an item here when it needs your answer. To ask a session something, use Ask.</p><button class="kbtn" type="button">Ask a session</button></div>';
+  return ord.secs.map(([t, ids]) => {
+    const n = ids.reduce((a, id) => a + (id.startsWith("g:") ? 2 : 1), 0);
+    const head = t === "pin" ? "Pinned by you" : TIER[t], sub = t === "pin" ? "Your pins, in the order you pinned them." : SUB[o][t];
+    let h = '<section class="tier" aria-labelledby="h-' + t + '"><header><h2 id="h-' + t + '">' + glyph(t) + head + '<span class="ct">' + n + "</span></h2><p>" + sub + "</p></header>";
+    if (S.lab === "on" && t === ord.secs[0][0]) h += lab(o === "writer" ? "today" : "new", o === "writer" ? "order by writer's rank; new before asked before" : "order by what the answer stops, then deadline, then age");
+    ids.forEach((id) => {
+      if (id.startsWith("g:")) {
+        const gk = id.slice(2), G = GROUPS[gk];
+        h += '<div class="bundle" role="group" aria-label="' + esc(G.title) + '"><header><b>' + esc(G.title) + '</b><p>' + esc(G.why) + " " + glyph("calm") + " " + esc(ord.why[id]) + "</p></header>" + card("body", o, true) + card("nums", o, true) + "</div>";
+      } else h += card(id, o, false);
+    });
+    return h + "</section>";
+  }).join("");
+}
+
+function draw() {
+  readHash();
+  if (S.t) document.documentElement.dataset.theme = S.t; else delete document.documentElement.dataset.theme;
+  document.body.classList.toggle("narrow", S.w === "390");
+  document.body.classList.toggle("nolab", S.lab === "off");
+  document.body.classList.toggle("nokit", new URLSearchParams(location.hash.slice(1)).get("kit") === "off");
+  document.body.classList.toggle("stake-top", S.stake === "top");
+  document.body.classList.toggle("note-fold", S.note === "fold");
+  orderPanel(); choicePanel();
+  document.getElementById("rail").innerHTML = S.s === "empty" ? '<p class="prog">Nothing waits on you.</p>' : rail(S.o);
+  document.getElementById("list").innerHTML = list(S.o);
+  document.getElementById("qcount").textContent = S.s === "empty" ? "0" : "7";
+  const send = document.getElementById("send"), st = document.getElementById("sendst");
+  const on = S.s === "picked" || S.s === "none";
+  send.disabled = !on; send.title = on ? "" : "Pick an option or write a note first";
+  st.textContent = S.s === "picked" ? "1 answer ready: No. 912." : S.s === "none" ? "1 answer ready: No. 912, None of these, with a note." : S.s === "empty" ? "Nothing to send." : "Nothing picked yet. Pick an option on any card.";
+  document.querySelectorAll("[data-s]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.s === S.s)));
+  document.querySelectorAll("[data-t]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === (S.t || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")))));
+  document.querySelectorAll("[data-w]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.w === S.w)));
+  document.querySelectorAll("[data-lab]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lab === S.lab)));
+  if (/^order-/.test(S.s)) { const el = document.getElementById(S.s); if (el) el.scrollIntoView({ block: "center" }); }
+}
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.s) writeHash({ s: b.dataset.s });
+  else if (b.dataset.t) writeHash({ t: b.dataset.t });
+  else if (b.dataset.w) writeHash({ w: b.dataset.w === "full" ? null : b.dataset.w });
+  else if (b.dataset.lab) writeHash({ lab: b.dataset.lab === "on" ? null : "off" });
+  else if (b.dataset.o) writeHash({ s: "order-" + b.dataset.o, o: null });
+  else if (b.dataset.c) writeHash({ [b.dataset.c]: b.dataset.v });
+  else if (b.dataset.hide) writeHash({ hide: [...new Set([...S.hide, b.dataset.hide])].join(",") });
+  else if (b.dataset.restore) writeHash({ hide: S.hide.filter((h) => !ORDERS[h]).join(",") || null });
+  else if (b.classList.contains("linkbtn") && b.closest(".earlier")) { const box = b.closest(".earlier"), open = box.classList.toggle("open"); b.textContent = open ? "Less" : "Show all"; b.setAttribute("aria-expanded", String(open)); }
+});
+addEventListener("hashchange", draw);
+draw();
+</script>
+</body>
+</html>
