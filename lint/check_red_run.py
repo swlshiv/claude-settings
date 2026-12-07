@@ -57,6 +57,7 @@ Exit 0: clean. Exit 1: a commit is named with its short sha, subject and test pa
 could not read the range or no base was given. Unknown is never 0 here: a green exit on an unread range would hide a gap.
 """
 import io
+import ntpath
 import os
 import re
 import sys
@@ -191,8 +192,11 @@ def _in_tree(root, rev, rel):
 
 
 def _safe(rel):
+    """True when `rel` stays inside the tree: no `..` part, no leading slash, no drive letter or UNC share. `ntpath` reads
+    the Windows forms on every platform, so a drive-letter cite fails on Linux CI too, not only where `os.path.isabs` knows it."""
+    drive, tail = ntpath.splitdrive(rel)
     parts = rel.replace("\\", "/").split("/")
-    return not (rel.startswith("/") or ".." in parts)
+    return not (drive or tail.startswith(("/", "\\")) or ".." in parts)
 
 
 def _extract(root, rev, rel, into):
