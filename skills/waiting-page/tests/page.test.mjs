@@ -11172,10 +11172,11 @@ test("page-filter-bar: under a Step filter a group mate is marked Outside your f
   assert.match(text, /\bstep c2\b/, `the Outside your filter tag on No. ${L2.n} does not name its step, step c2: ${JSON.stringify(text)}`);
 });
 
-// Under By lane the words "Why here:" and "Stands alone" show on the first card on screen, once. No. 101 is first in page order; No. 102 is first under By lane, since the two swap lanes.
-test("page-filter-bar: under By lane the Why here and Stands alone words show once, on the first card on screen", async (t) => {
-  const W101 = mk("why-101", 101, { owner: "sess-a", lane: "lane-y", rank: 1, rankWhy: "Blocks the release.", alone: true });
-  const W102 = mk("why-102", 102, { owner: "sess-a", lane: "lane-x", rank: 2, rankWhy: "Blocks the release.", alone: true });
+// Under a Step filter the words "Why here:" and "Stands alone" show on the first card the list draws, once. No. 101 is first in page order; under
+// the step c2 filter No. 101 is hidden and No. 102 is first on screen.
+test("page-filter-bar: under a Step filter the Why here and Stands alone words show once, on the first card on screen", async (t) => {
+  const W101 = mk("why-101", 101, { owner: "sess-a", home: "c1", rank: 1, rankWhy: "Blocks the release.", alone: true });
+  const W102 = mk("why-102", 102, { owner: "sess-a", home: "c2", rank: 2, rankWhy: "Blocks the release.", alone: true });
   const page = await open(t, { items: sevenWith([W101, W102]) }); if (!page) return;
   await need(card(page, W101), `No. ${W101.n} is not drawn`);
   await need(card(page, W102), `No. ${W102.n} is not drawn`);
@@ -11192,12 +11193,14 @@ test("page-filter-bar: under By lane the Why here and Stands alone words show on
   let got = await carried();
   assert.deepEqual(got.why, [`item-${W101.id}`], `in page order, the Why here: words are not on No. ${W101.n}, the first card`);
   assert.deepEqual(got.alone, [`item-${W101.id}`], `in page order, the Stands alone words are not on No. ${W101.n}, the first card`);
-  await pickFilter(filterOf(page, "Order"), "By lane");
+  await need(filterOf(page, "Step"), "the page with two steps has no Step select");
+  await pickFilter(filterOf(page, "Step"), "c2");
+  // Scope first: No. 101 is hidden by the step c2 filter, so No. 102 is the first card on screen.
+  assert.equal(await gone(page, W101), true, `No. ${W101.n} is still drawn under a step c2 filter`);
   got = await carried();
-  // Scope first: No. 102 is the first card on screen under By lane.
-  assert.equal(got.first, `item-${W102.id}`, `under By lane the first card on screen is not No. ${W102.n}`);
-  assert.deepEqual(got.why, [`item-${W102.id}`], `under By lane the Why here: words are not on No. ${W102.n}, the first card on screen`);
-  assert.deepEqual(got.alone, [`item-${W102.id}`], `under By lane the Stands alone words are not on No. ${W102.n}, the first card on screen`);
+  assert.equal(got.first, `item-${W102.id}`, `under a step c2 filter the first card on screen is not No. ${W102.n}`);
+  assert.deepEqual(got.why, [`item-${W102.id}`], `under a step c2 filter the Why here: words are not on No. ${W102.n}, the first card on screen`);
+  assert.deepEqual(got.alone, [`item-${W102.id}`], `under a step c2 filter the Stands alone words are not on No. ${W102.n}, the first card on screen`);
 });
 
 // ---------------------------------------------------------------- lucidity: group heads under an order and a filter
