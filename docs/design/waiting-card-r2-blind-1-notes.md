@@ -81,9 +81,12 @@ and 1440 px. Phone is drawn at 390 px wide, and its frame grows with the page.
     a press and hides what will run. The other way: the command behind a "Show the command"
     disclosure, with Copy outside it. Gain: you see what you will run. Loss: it departs from the house
     guidance. Pick: show in clear. **Owner grant: yes**, because it sets how the guidance applies.
-11. **A chore's Mark done shows its minutes ("5 min" with a tick) in the row.** Gain: the time cost is
-    visible in the dense view. Loss: the tick next to the minutes can read as done already. The other
-    way: a plain tick, with the minutes in the stops column. Pick: keep, and test it.
+11. **A chore's Mark done shows its minutes in the row: an empty box and "5 min".** The box fills
+    with a tick once marked. Gain: the time cost is visible in the dense view. Loss: a box with minutes
+    is less plain than the words "Mark done". The other way: a plain "Mark done" button, with the
+    minutes in the stops column. Pick: keep, and test it.
+18. **Sent items have their own mark**: a grey filled circle with a tick. They do not reuse the hollow
+    can-wait mark, so each mark has one meaning (`ux-one-plain-name`). Pick: keep.
 12. **Send is never hidden.** With nothing picked it shows as off. On hover or focus it says "Pick an
     answer first." Pick: keep.
 13. **Fonts.** The screen uses the system font. Long background text uses the system serif
