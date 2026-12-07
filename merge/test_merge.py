@@ -14083,29 +14083,35 @@ class RecordsRebuild(RecordsEnv):
         self.assertEqual(self.head(), before, "pushed a page commit on top of the claim")
         self.assertEqual(self.host.readies, [], "marked ready on a refusal")
 
-    def test_prepare_under_the_lock_extends_it_and_releases_it(self):
-        # A PR that turns draft once the lock is held: the draft step runs under confirm's lock, and its ready call runs with the
-        # lock's own extend_for as before_wait, so a rate wait there extends the lock. Without it a rate wait could outlive the lock.
-        self.kinds_off()
-        self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
-        lock = merge.GitLock(self.co, now=lambda: self.now, pause=lambda s: None)
-        real_acquire, real_ready, seen = lock.acquire, self.host.ready, []
-        drafted = []
+    def turn_draft_once_locked(self, lock):
+        """main's read sees a ready PR; the read under the lock of the claim run sees a draft. The first take of `lock` turns the host's PR draft."""
+        real_acquire, drafted = lock.acquire, []
         def acquire(*a, **k):
             token = real_acquire(*a, **k)
-            if not drafted:  # main's read saw a ready PR; the read under the lock of the claim run sees a draft
+            if not drafted:
                 drafted.append(True)
                 self.host.draft = True
             return token
+        lock.acquire = acquire
+
+    def test_prepare_under_the_lock_releases_it_before_the_draft_step(self):
+        # A PR that turns draft once the lock is held: confirm releases the lock before the draft step, so the draft step's ready call runs
+        # with no lock held and no before_wait. The CPU wait has no time cap, so none may run under the lock (c2a1c3f3a2 held it through the draft step).
+        self.kinds_off()
+        self.on("feat", {"debts/gap-one.md": DEBT_TEXT})
+        lock = merge.GitLock(self.co, now=lambda: self.now, pause=lambda s: None)
+        self.turn_draft_once_locked(lock)
+        real_ready, seen, held = self.host.ready, [], []
         def ready(n):
             seen.append(self.host.before_wait)
+            held.append(self.lock_ref())
             return real_ready(n)
-        lock.acquire = acquire
         self.host.ready = ready
         rc, out = self.run_merge("7", "--confirm", lock=lock)
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.host.readies, [7], out)  # the draft step readies once: the merge run's head is ready already
-        self.assertEqual(seen, [lock.extend_for], "the draft step's ready call did not run under the lock's extend_for")
+        self.assertEqual(seen, [None], "the draft step's ready call ran with a before_wait, not None: %s" % (seen,))
+        self.assertEqual(held, [False], "the merge lock was held when the draft step's ready call ran: %s" % (held,))
         self.assertFalse(self.lock_ref(), "the lock was not released")
         self.assertEqual(len(self.run_texts), 2, out)  # the claim run stops; the merge run merges the claim
         self.assertTrue(getattr(self.host, "merged", False), out)
