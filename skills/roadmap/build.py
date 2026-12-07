@@ -2063,7 +2063,7 @@ def stale_by_phase(stale, ages, steps):
         by.setdefault(steps[k].get("phase"), []).append(k)
     order = sorted(by, key=lambda ph: (-len(by[ph]), str(ph)))
     label = "untouched %d days in a live phase" % STALE_DAYS
-    out = ["  %s: %d in %d phases, oldest first" % (label, len(stale), len(by))]
+    out = ["  %s: %d in %d phase%s, largest first" % (label, len(stale), len(by), "" if len(by) == 1 else "s")]
     for ph in order[:STALE_PHASES]:
         oldest = sorted(by[ph], key=lambda k: (ages[k] is not None, -(ages[k] or 0), k))[:STALE_OLDEST]
         out.append("    %s: %d (%s)" % (ph, len(by[ph]), ", ".join(

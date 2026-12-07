@@ -2814,7 +2814,7 @@ class LiveStatusPhase(UpkeepFixture):
                                       "it must read the status constants in build")
 
     def test_thirty_stale_steps_in_a_live_phase_are_all_counted_and_grouped(self):
-        # Re-pointed (owner approved the grouped row at 17:57 CST Dec 6): over build.STALE_LIST_MAX the row prints a phase
+        # Re-pointed (owner approved the grouped row at 17:57 CST Dec 6, relayed by the coordinator in the backlog-health brief; the ruling is not yet filed in the ruled store): over build.STALE_LIST_MAX the row prints a phase
         # line, not 30 ids. What the old case protected holds: no step drops out of the count, and the line says 30.
         self.commit_step("build-doing", status="doing", phase="build", note="Working.", updatedAt=iso_ago(5), order=1)
         for n, sid in enumerate(sorted("ready-%02d" % i for i in range(30)), start=2):
