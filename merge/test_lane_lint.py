@@ -140,6 +140,9 @@ sys.exit(RC)
 # merge.py fixes CI_JOB at import, so a subprocess run names the stub here, before main runs. Same argv and exit code as merge.py's __main__.
 RUNNER_SCRIPT = '''import sys
 sys.path.insert(0, __HERE__)
+sys.path.insert(0, __TESTING__)
+import cpu_wait
+cpu_wait.start_quiet()  # the lint's CPU wait returns at once in this child too: a patch in the test process does not reach it
 import merge
 merge.CI_JOB = __STUB__
 sys.exit(merge.main(sys.argv[1:]))
@@ -742,7 +745,7 @@ class LaneLint(LaneFixture):
         text = self.stub_text(steps, rc)
         tm.put(self.stub, text.replace("lines = [", PROGRESS.replace("__GO__", repr(go)) + "lines = [", 1))
         runner = os.path.join(self.t, "lane_lint_progress.py")
-        tm.put(runner, RUNNER_SCRIPT.replace("__HERE__", repr(HERE)).replace("__STUB__", repr(self.stub)))
+        tm.put(runner, RUNNER_SCRIPT.replace("__HERE__", repr(HERE)).replace("__TESTING__", repr(os.path.join(HERE, "..", "testing"))).replace("__STUB__", repr(self.stub)))
         env = {**os.environ, "CLAUDE_CONFIG_DIR": self.cfg}
         env.pop("CLAUDE_CODE_REMOTE", None)
         proc = subprocess.Popen([sys.executable, runner, *argv], cwd=self.co, env=env,
@@ -862,7 +865,8 @@ class LaneLint(LaneFixture):
 
     def test_the_lane_lint_waits_for_the_cpu_as_lint_after_the_disk_floor_and_before_its_tree(self):
         """A lane lint waits while the CPU is over the brake's limit, as the caller `lint` (decision machine-load-brake). The wait
-        comes after the full-disk floor and before the lint tree is made, so a full disk refuses first and a waiting lint makes no tree."""
+        comes after the full-disk floor and before the lint tree is made, and the floor is read again after the wait, since the
+        wait has no time cap and a drive may fill meanwhile. So the events are the floor, the wait, the floor, then the tree."""
         events = []
         real_floor, real_tree = merge.refuse_full_disk, merge.add_lane_lint_worktree
 
@@ -880,7 +884,7 @@ class LaneLint(LaneFixture):
                 unittest.mock.patch.object(merge, "add_lane_lint_worktree", tree):
             rc, out = self.lint_run("--lane-lint", "7")
         self.assertEqual(rc, 0, out)
-        self.assertEqual(events, ["disk", ("wait", "lint"), "tree"],
+        self.assertEqual(events, ["disk", ("wait", "lint"), "disk", "tree"],
                          "the lane lint did not wait as caller lint between the disk floor and its tree: %s" % (events,))
 
     def test_a_failed_step_refuses_names_each_failing_step_and_gives_the_remedy(self):
@@ -1283,7 +1287,7 @@ class LaneLint(LaneFixture):
     def test_a_sigterm_during_the_lint_removes_the_lint_tree_and_its_temp_dir(self):
         self.write_stub(PASSING, 0, sleep=120)
         runner = os.path.join(self.t, "lane_lint_run.py")
-        tm.put(runner, RUNNER_SCRIPT.replace("__HERE__", repr(HERE)).replace("__STUB__", repr(self.stub)))
+        tm.put(runner, RUNNER_SCRIPT.replace("__HERE__", repr(HERE)).replace("__TESTING__", repr(os.path.join(HERE, "..", "testing"))).replace("__STUB__", repr(self.stub)))
         tmp_root = tempfile.mkdtemp(dir=self.run_dir, prefix="sigterm-")  # the lint tree's temp dir lands here, not in the system temp dir
         env = {**os.environ, "CLAUDE_CONFIG_DIR": self.cfg, "TMPDIR": tmp_root, "TMP": tmp_root, "TEMP": tmp_root}
         env.pop("CLAUDE_CODE_REMOTE", None)
