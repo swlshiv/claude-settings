@@ -58,10 +58,12 @@ from shared_names import GH_DEFAULT_LOGIN  # noqa: E402  the owner's login (hook
 sys.path.append(os.path.join(HERE, "..", "janitor"))  # noqa: E402  janitor/sweep.py: the sweep a lane lint runs under a full floor
 import sweep  # noqa: E402
 REAL_SWEEP_REPO = sweep.sweep_repo  # read before any case patches it: the real-sweep case puts it back
+REAL_REFUSE_FULL_DISK = merge.refuse_full_disk  # read before setUpModule stands the floor in: the cases that test the floor put it back
 import guard  # noqa: E402  the full-disk floor's constants: hooks/guard_load_brake.py LOAD_FULL_DISK_SHARE and LOAD_FULL_DISK_GB, re-exported by guard
 import guard_load_brake  # noqa: E402  the load brake's memory reader: hooks/guard_load_brake.py _read_memory
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
 import cpu_wait  # noqa: E402  the one stand-in for the CPU wait (testing/cpu_wait.py)
+import disk_floor  # noqa: E402  the one stand-in for the disk floor (testing/disk_floor.py): the lane lint reads the drives first
 from pin_note import MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's marker (hooks/pin_note.py)
 import _nowindow  # noqa: E402  the one home of the hang stop's default (HANG_SECONDS_DEFAULT, hooks/_nowindow.py)
 from workflow_steps import CHECKS_SUITE_JOBS, job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
@@ -75,6 +77,7 @@ atexit.register(shutil.rmtree, RUN_FOLDER, True)
 def setUpModule():
     tm.install_model_guard()  # the test base of test_merge: a join here runs the prose judge, and no case starts `claude -p`
     cpu_wait.start_quiet()  # the lint's CPU wait returns at once here: a live wait reads this host's load and has no time cap
+    disk_floor.start_clear()  # the lane lint and the ready checks refuse a full disk first: a live floor reads this host's drives, so the module stands it in
 
 PASSING = [("PASS", "record slugs"), ("PASS", "ste lint")]
 FAILING = [("PASS", "record slugs"), ("FAIL", "comment narration")]
@@ -143,6 +146,8 @@ sys.path.insert(0, __HERE__)
 sys.path.insert(0, __TESTING__)
 import cpu_wait
 cpu_wait.start_quiet()  # the lint's CPU wait returns at once in this child too: a patch in the test process does not reach it
+import disk_floor
+disk_floor.start_clear()  # the child's floor reads clear too, for the same reason
 import merge
 merge.CI_JOB = __STUB__
 sys.exit(merge.main(sys.argv[1:]))
@@ -8057,6 +8062,12 @@ class LaneLintDiskFloor(LaneFixture):
     """`merge --lane-lint` on a drive under the guard's full floor. The refusal comes before any worktree is made, in a cloud session and in a
     local one, and it names the full sweep of the lane's checkout. The reading is shutil.disk_usage, the reader the guard and the janitor use."""
 
+    def setUp(self):
+        super().setUp()
+        floor = unittest.mock.patch.object(merge, "refuse_full_disk", REAL_REFUSE_FULL_DISK)  # these cases test the floor: setUpModule's stand-in is put back here
+        floor.start()
+        self.addCleanup(floor.stop)
+
     @contextlib.contextmanager
     def disk_reading(self, free_gib=None, total_gib=DISK_GIB, error=None, tmp=None):
         """Patch shutil.disk_usage for every path: `free_gib` free of `total_gib` GiB, or `error` raised on each read. `tmp` = (folder, free_gib)
@@ -8851,7 +8862,8 @@ class LintResumesPassedJobs(LaneFixture):
         self.push_second_lane_commit()
         full = types.SimpleNamespace(total=int(DISK_GIB * GIB), used=int((DISK_GIB - REFUSE_GIB) * GIB), free=int(REFUSE_GIB * GIB))
         ran = self.ran()
-        with unittest.mock.patch.object(shutil, "disk_usage", return_value=full):
+        with unittest.mock.patch.object(merge, "refuse_full_disk", REAL_REFUSE_FULL_DISK), \
+                unittest.mock.patch.object(shutil, "disk_usage", return_value=full):
             rc, out = self.lint_at(self.DATE_A)
         self.assertEqual(rc, 1, "precondition: the full disk did not stop the lint: " + out)
         self.assertEqual(self.ran(), ran, "precondition: the lint ran its job on a full disk: " + out)
