@@ -1353,10 +1353,18 @@ def _layout():
 def waiting_page_root(tool_input, cwd, any_form=False):  # glossary-ok: the name main already uses
     """The git root of cwd's repo when the call's url is that repo's waiting page (lint/layout.py, the one
     home), else None. A repo with no page reads as unknown; only the none-key check judges its calls.
-    `any_form` is layout.is_waiting_page_url's: the page's id in any url form."""
+    `any_form` is layout.is_waiting_page_url's: the page's id in any url form. A claude-artifacts db call carries its `slug`
+    beside the url made from it: a slug that names no artifact the repo registers counts as the repo's page when it has one
+    (ruling mac-db-unknown-artifact-id, owner, Nov 10)."""
     layout = _layout()
     root = _git_root_of(cwd)
-    return root if root and layout.is_waiting_page_url(root, tool_input.get("url"), any_form) else None
+    if not root:
+        return None
+    if layout.is_waiting_page_url(root, tool_input.get("url"), any_form):
+        return root
+    slug = tool_input.get("slug")
+    unmatched = isinstance(slug, str) and slug and not layout.names_a_registered_artifact(root, slug)
+    return root if unmatched and layout.waiting_page(root) != "unknown" else None
 
 
 def names_no_artifact(url):

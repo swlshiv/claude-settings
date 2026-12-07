@@ -3469,7 +3469,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
 # `command-in-item`, `gh-login-switch`, `task-names-check`, `task-why-cited`, `owner-judge`, `question-form`, `question-departs`, `option-letter-keys`, `option-letters-frozen`). This check runs them only for a
 # write to this repo's waiting page. `option-labels-match-chat` runs after them (data_tool_label_hit): it
 # reads the transcript, and starts that read only for a write that carries options.
-from shared_names import COMMENTS_TOOL, DATA_TOOL  # noqa: E402  the one home of the tool name, shared with hooks/call_judge.py
+from shared_names import CLAUDE_ARTIFACTS_DB, COMMENTS_TOOL, DATA_TOOL  # noqa: E402  the one home of the tool name, shared with hooks/call_judge.py
 
 
 def data_tool_judge(tool_input, cwd="", session_id=None):
@@ -3830,6 +3830,8 @@ def judge(payload) -> None:
     tool_input = payload.get("tool_input", {}) or {}
     if not isinstance(tool_input, dict):
         return
+    if tool.startswith(CLAUDE_ARTIFACTS_DB):  # a claude-artifacts db_write is the ArtifactData write it stands for; no other tool pays the import (a guard copy with no lint/ cannot make it)
+        tool, tool_input = guard_core.transcript_module().as_artifact_data(tool, tool_input)
     # Read and Grep: no rule judges them, so the guard leaves at once and spends no git call.
     # worktree-home never judged them, the settings deny list owns the env files (Read and Edit of
     # `.env*` at any depth, `.env.example` carved out), and a frozen path stays readable.
