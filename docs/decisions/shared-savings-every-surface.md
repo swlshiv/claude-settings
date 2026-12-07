@@ -37,7 +37,7 @@ Homes are remolded, not added: Read A in `lint/search_claims.py` behind `bin/ite
 
 Left to existing steps, not slices here: tool pins wired into CI (steps `tool-pins-wiring`, `pr-3968-tool-pins-run-the`); `bin/ci-job` has one writer at a time, in the order the tool-pins step, then `ci-job-runs-remote-cites` (draft PR 3551 was closed on the owner's page pick, item 1007). Whether the question vetting checks that Goal, Gain and Lose are true is step `option-cost-read-from-code`.
 
-## Open (the owner's word needed)
+## Open (a pick for the owner)
 
 1. The one id reader for Read B: `cited_rulings` over the `past_rulings` index, or `citation_problem` with a git read for ruled-store ids. The refuter found `citation_problem` reads only `path::name` and that the `past_rulings` index is filtered open entries only, so a valid id can fail it.
 
