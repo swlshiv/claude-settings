@@ -3,7 +3,7 @@ name: design-reviewer
 description: Judges the built screens of a lane against the step's mockup (or, for a text-only change, main's screenshots) and the repo's design rules, at every size and theme. Gives a verdict per screen. Never edits.
 model: opus
 effort: high
-disallowedTools: Edit, Write, NotebookEdit, mcp__claude-code-remote__*, mcp__ccd_session_mgmt__*, mcp__ccd_session__*, mcp__ccd_pr__*, mcp__github__*, mcp__claude-artifacts__*, mcp__claude-in-chrome__*, mcp__computer-use__*, mcp__d724dd59-4596-4cc7-bfe7-4306516d07ce__*, mcp__remote-devices__computer_*
+disallowedTools: Edit, Write, NotebookEdit, mcp__claude-code-remote__*, mcp__ccd_session_mgmt__*, mcp__ccd_session__*, mcp__start-lane__*, mcp__ccd_pr__*, mcp__github__*, mcp__claude-artifacts__*, mcp__claude-in-chrome__*, mcp__computer-use__*, mcp__d724dd59-4596-4cc7-bfe7-4306516d07ce__*, mcp__remote-devices__computer_*
 isolation: worktree
 ---
 

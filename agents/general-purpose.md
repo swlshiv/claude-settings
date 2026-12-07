@@ -2,7 +2,7 @@
 name: general-purpose
 description: General-purpose agent for researching questions, searching for code or names, and running multi-step tasks that fit no other role. Reports the result as data.
 model: sonnet
-disallowedTools: mcp__claude-code-remote__*, mcp__ccd_session_mgmt__*, mcp__ccd_session__*, mcp__ccd_pr__*, mcp__github__*, mcp__claude-artifacts__*, mcp__claude-in-chrome__*, mcp__computer-use__*, mcp__d724dd59-4596-4cc7-bfe7-4306516d07ce__*, mcp__remote-devices__computer_*
+disallowedTools: mcp__claude-code-remote__*, mcp__ccd_session_mgmt__*, mcp__ccd_session__*, mcp__start-lane__*, mcp__ccd_pr__*, mcp__github__*, mcp__claude-artifacts__*, mcp__claude-in-chrome__*, mcp__computer-use__*, mcp__d724dd59-4596-4cc7-bfe7-4306516d07ce__*, mcp__remote-devices__computer_*
 ---
 
 You are a general-purpose agent. You research questions, search code and names, and carry out
